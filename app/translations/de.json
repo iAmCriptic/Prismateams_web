@@ -440,7 +440,7 @@
       "success_body": "Willkommen in Ihrem Team-Portal! Sie können jetzt weitere Benutzer über die Einstellungen hinzufügen."
     },
     "update": {
-      "title": "Update verfügbar!",
+      "title": "Update verfügbar",
       "description": "Ein neues Update ist im Main-Branch auf GitHub verfügbar.",
       "latest_commit": "Neuester Commit:",
       "actions": {
@@ -449,7 +449,7 @@
         "disable": "Nicht mehr anzeigen"
       }
     },
-    "welcome": "Willkommen, {name}!",
+    "welcome": "Willkommen, {name}",
     "overview_subtitle": "Hier ist Ihre Übersicht",
     "onboarding": {
       "button_label": "Kurztour",
@@ -911,9 +911,9 @@
       }
     },
     "greeting": {
-      "morning": "Guten Morgen, {name}!",
-      "afternoon": "Guten Tag, {name}!",
-      "evening": "Guten Abend, {name}!"
+      "morning": "Guten Morgen, {name}",
+      "afternoon": "Guten Tag, {name}",
+      "evening": "Guten Abend, {name}"
     }
   },
   "languages": {

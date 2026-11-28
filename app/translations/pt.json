@@ -231,7 +231,7 @@
       "success_body": "Bem-vindo ao seu portal da equipe! Agora você pode adicionar mais usuários nas configurações."
     },
     "update": {
-      "title": "Atualização disponível!",
+      "title": "Atualização disponível",
       "description": "Uma nova atualização está disponível no branch principal do GitHub.",
       "latest_commit": "Último commit:",
       "actions": {
@@ -240,7 +240,7 @@
         "disable": "Não mostrar novamente"
       }
     },
-    "welcome": "Bem-vindo, {name}!",
+    "welcome": "Bem-vindo, {name}",
     "overview_subtitle": "Aqui está a sua visão geral",
     "widgets": {
       "common": {
@@ -353,9 +353,9 @@
       "edit_dashboard": "Editar painel"
     },
     "greeting": {
-      "morning": "Bom dia, {name}!",
-      "afternoon": "Boa tarde, {name}!",
-      "evening": "Boa noite, {name}!"
+      "morning": "Bom dia, {name}",
+      "afternoon": "Boa tarde, {name}",
+      "evening": "Boa noite, {name}"
     },
     "edit": {
       "widgets": {

@@ -414,7 +414,7 @@
       }
     },
     "update": {
-      "title": "Доступно обновление!",
+      "title": "Доступно обновление",
       "description": "Новое обновление доступно в основной ветке GitHub.",
       "latest_commit": "Последний коммит:",
       "actions": {
@@ -423,7 +423,7 @@
         "disable": "Не показывать снова"
       }
     },
-    "welcome": "Добро пожаловать, {name}!",
+    "welcome": "Добро пожаловать, {name}",
     "overview_subtitle": "Ваш обзор",
     "onboarding": {
       "button_label": "Быстрый тур",
@@ -877,9 +877,9 @@
       "saved": "Настройки панели успешно сохранены!"
     },
     "greeting": {
-      "morning": "Доброе утро, {name}!",
-      "afternoon": "Добрый день, {name}!",
-      "evening": "Добрый вечер, {name}!"
+      "morning": "Доброе утро, {name}",
+      "afternoon": "Добрый день, {name}",
+      "evening": "Добрый вечер, {name}"
     }
   },
   "languages": {

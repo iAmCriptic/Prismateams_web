@@ -414,7 +414,7 @@
       }
     },
     "update": {
-      "title": "¡Actualización disponible!",
+      "title": "Actualización disponible",
       "description": "Hay una nueva actualización disponible en la rama principal de GitHub.",
       "latest_commit": "Último commit:",
       "actions": {
@@ -423,7 +423,7 @@
         "disable": "No mostrar de nuevo"
       }
     },
-    "welcome": "¡Bienvenido, {name}!",
+    "welcome": "Bienvenido, {name}",
     "overview_subtitle": "Aquí tienes tu resumen",
     "onboarding": {
       "button_label": "Visita rápida",
@@ -877,9 +877,9 @@
       "saved": "¡Configuración del panel guardada correctamente!"
     },
     "greeting": {
-      "morning": "¡Buenos días, {name}!",
-      "afternoon": "¡Buenas tardes, {name}!",
-      "evening": "¡Buenas noches, {name}!"
+      "morning": "Buenos días, {name}",
+      "afternoon": "Buenas tardes, {name}",
+      "evening": "Buenas noches, {name}"
     }
   },
   "languages": {

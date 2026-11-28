@@ -436,7 +436,7 @@
       }
     },
     "update": {
-      "title": "Update available!",
+      "title": "Update available",
       "description": "A new update is available on the main branch on GitHub.",
       "latest_commit": "Latest commit:",
       "actions": {
@@ -445,7 +445,7 @@
         "disable": "Don't show again"
       }
     },
-    "welcome": "Welcome, {name}!",
+    "welcome": "Welcome, {name}",
     "overview_subtitle": "Here is your overview",
     "onboarding": {
       "button_label": "Quick tour",
@@ -911,9 +911,9 @@
       "saved": "Dashboard configuration successfully saved!"
     },
     "greeting": {
-      "morning": "Good morning, {name}!",
-      "afternoon": "Good afternoon, {name}!",
-      "evening": "Good evening, {name}!"
+      "morning": "Good morning, {name}",
+      "afternoon": "Good afternoon, {name}",
+      "evening": "Good evening, {name}"
     }
   },
   "languages": {
