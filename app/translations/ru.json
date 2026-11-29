@@ -4921,7 +4921,8 @@
         "menu": "Меню папок"
       },
       "dropdown": {
-        "new_entry": "Новая запись"
+        "new_entry": "Новая запись",
+        "new_pin": "Новый PIN / Пароль"
       },
       "view_toggle": {
         "label": "Переключение просмотра",
@@ -4936,7 +4937,8 @@
         "password": "Пароль",
         "notes": "Заметки",
         "empty_message": "Учётные данные не сохранены.",
-        "empty_hint": "Добавьте первые учётные данные!"
+        "empty_hint": "Добавьте первые учётные данные!",
+        "pin_password": "PIN / Пароль"
       },
       "actions": {
         "edit": "Редактировать",
@@ -4991,11 +4993,15 @@
         "no_folder": "Без папки",
         "root_folder": "Без папки",
         "is_favorite": "Отметить как избранное",
-        "storage_location": "Расположение"
+        "storage_location": "Расположение",
+        "pin_name": "Название",
+        "pin_password": "PIN / Пароль",
+        "description": "Описание (необязательно)"
       },
       "placeholders": {
         "website_name": "напр. GitHub",
-        "website_url": "https://example.com"
+        "website_url": "https://example.com",
+        "pin_name": "напр. PIN сейфа, код Wi-Fi"
       },
       "buttons": {
         "save": "Сохранить",
@@ -5043,6 +5049,30 @@
     "errors": {
       "decrypt_error": "Ошибка расшифровки пароля",
       "encryption_key_missing": "Отсутствует ключ шифрования (CREDENTIAL_ENCRYPTION_KEY). Укажите его в .env."
+    },
+    "entry_type": {
+      "label": "Тип записи",
+      "website": "Веб-доступ",
+      "pin": "PIN / Пароль"
+    },
+    "filter": {
+      "button_title": "Фильтр и сортировка",
+      "active": "Фильтр активен",
+      "title": "Фильтр и сортировка",
+      "reset": "Сбросить",
+      "type_label": "Тип записи",
+      "all_types": "Все типы",
+      "type_website": "Веб-доступы",
+      "type_pin": "PIN / Пароль",
+      "favorite_label": "Избранное",
+      "all_entries": "Все записи",
+      "only_favorites": "Только избранное",
+      "sort_by": "Сортировка",
+      "sort_name_asc": "Название (А–Я)",
+      "sort_name_desc": "Название (Я–А)",
+      "sort_newest": "Сначала новые",
+      "sort_oldest": "Сначала старые",
+      "sort_updated": "Недавно изменённые"
     }
   },
   "contacts": {

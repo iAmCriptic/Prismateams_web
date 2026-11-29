@@ -5098,7 +5098,8 @@
         "menu": "Folder menu"
       },
       "dropdown": {
-        "new_entry": "New entry"
+        "new_entry": "New entry",
+        "new_pin": "New PIN / Password"
       },
       "view_toggle": {
         "label": "Toggle view",
@@ -5113,7 +5114,8 @@
         "password": "Password",
         "notes": "Notes",
         "empty_message": "No credentials stored.",
-        "empty_hint": "Add the first credentials!"
+        "empty_hint": "Add the first credentials!",
+        "pin_password": "PIN / Password"
       },
       "actions": {
         "edit": "Edit",
@@ -5168,11 +5170,15 @@
         "no_folder": "No folder",
         "root_folder": "No folder",
         "is_favorite": "Mark as favorite",
-        "storage_location": "Storage location"
+        "storage_location": "Storage location",
+        "pin_name": "Name",
+        "pin_password": "PIN / Password",
+        "description": "Description (optional)"
       },
       "placeholders": {
         "website_name": "e.g. GitHub",
-        "website_url": "https://example.com"
+        "website_url": "https://example.com",
+        "pin_name": "e.g. Safe PIN, Wi-Fi code"
       },
       "buttons": {
         "save": "Save",
@@ -5220,6 +5226,30 @@
     "errors": {
       "decrypt_error": "Error decrypting password",
       "encryption_key_missing": "Encryption key missing (CREDENTIAL_ENCRYPTION_KEY). Please set it in .env."
+    },
+    "entry_type": {
+      "label": "Entry type",
+      "website": "Website login",
+      "pin": "PIN / Password"
+    },
+    "filter": {
+      "button_title": "Filter & Sort",
+      "active": "Filter active",
+      "title": "Filter & Sort",
+      "reset": "Reset",
+      "type_label": "Entry type",
+      "all_types": "All types",
+      "type_website": "Website logins",
+      "type_pin": "PIN / Password",
+      "favorite_label": "Favorites",
+      "all_entries": "All entries",
+      "only_favorites": "Favorites only",
+      "sort_by": "Sort by",
+      "sort_name_asc": "Name (A–Z)",
+      "sort_name_desc": "Name (Z–A)",
+      "sort_newest": "Newest first",
+      "sort_oldest": "Oldest first",
+      "sort_updated": "Recently updated"
     }
   },
   "contacts": {

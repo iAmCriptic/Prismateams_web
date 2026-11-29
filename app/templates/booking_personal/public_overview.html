@@ -4,6 +4,19 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Booking Overview: {{ event.name }} - {{ entry.name }}</title>
+    {% if event and event.header_image_path %}
+    <link rel="icon" href="{{ event.header_image_path }}">
+    <link rel="apple-touch-icon" href="{{ event.header_image_path }}">
+    {% elif portal_logo_filename %}
+    <link rel="icon" type="image/png" href="{{ url_for('settings.portal_logo', filename=portal_logo_filename) }}">
+    <link rel="apple-touch-icon" href="{{ url_for('settings.portal_logo', filename=portal_logo_filename) }}">
+    {% elif app_logo %}
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename=app_logo) }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename=app_logo) }}">
+    {% else %}
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/logo.png') }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/logo.png') }}">
+    {% endif %}
     {% include 'partials/vendor_bootstrap_css.html' %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/booking_personal.css', v='20261129_2115') }}">
     {% include 'auth/_auth_bg.html' %}

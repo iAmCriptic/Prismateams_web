@@ -268,12 +268,12 @@
                     </div>
                     <div class="col-12 col-md-6 {% if can_create_portal_invite %}col-xl-3{% else %}col-xl-3{% endif %}">
                         <label class="form-label small text-muted mb-1" for="inviteAccountActiveUntil">{{ _('settings.admin.teams.invite.account_active_until') }}</label>
-                        <input type="date" class="form-control" id="inviteAccountActiveUntil" name="account_active_until" min="{{ today_iso }}" title="{{ _('settings.admin.teams.invite.account_active_until_help') }}">
+                        <input type="text" class="form-control mod-pill-input" id="inviteAccountActiveUntil" name="account_active_until" data-mod-pill-datetime data-date-only="true" data-placeholder="{{ _('kanban.card.date_placeholder') }}" data-clear-label="{{ _('common.delete') }}" title="{{ _('settings.admin.teams.invite.account_active_until_help') }}">
                     </div>
                     {% if can_create_portal_invite %}
                     <div class="col-12 col-md-6 col-xl-2">
                         <label class="form-label small text-muted mb-1" for="inviteRole">{{ _('settings.admin.teams.invite.role_label') }}</label>
-                        <select class="form-select" id="inviteRole" name="role">
+                        <select class="form-select mod-pill-input" id="inviteRole" name="role" data-mod-pill-select>
                             <option value="team_only" selected>{{ _('settings.admin.teams.invite.role_team_only') }}</option>
                             <option value="portal_user">{{ _('settings.admin.teams.invite.role_portal_user') }}</option>
                         </select>

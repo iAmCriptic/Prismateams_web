@@ -791,7 +791,7 @@
             if (f.field_type === 'textarea') {
                 html += `<textarea class="form-control form-control-sm" name="${f.field_key}" rows="2">${escapeHtml(val)}</textarea>`;
             } else if (f.field_type === 'badge_select' && f.options && f.options.length > 0) {
-                html += `<select class="form-select form-select-sm" name="${f.field_key}">
+                html += `<select class="form-select form-select-sm mod-pill-input" name="${f.field_key}" data-mod-pill-select>
                     <option value="">-- Keine Angabe --</option>`;
                 f.options.forEach(opt => {
                     const optVal = typeof opt === 'object' ? opt.value : opt;
@@ -800,7 +800,7 @@
                 });
                 html += `</select>`;
             } else if (f.field_type === 'counter' || f.field_type === 'number') {
-                html += `<input type="number" class="form-control form-control-sm" name="${f.field_key}" value="${escapeHtml(val)}">`;
+                html += `<input type="number" class="form-control form-control-sm mod-pill-input" name="${f.field_key}" value="${escapeHtml(val)}">`;
             } else if (f.field_type === 'boolean') {
                 const isChecked = val === true || ['true', '1', 'ja', 'yes', 'on'].includes(String(val).toLowerCase());
                 html += `<div class="form-check form-switch pt-1">
@@ -808,13 +808,16 @@
                     <label class="form-check-label small text-muted" for="bpDetailField_${f.field_key}">Aktiv</label>
                 </div>`;
             } else {
-                html += `<input type="text" class="form-control form-control-sm" name="${f.field_key}" value="${escapeHtml(val)}">`;
+                html += `<input type="text" class="form-control form-control-sm mod-pill-input" name="${f.field_key}" value="${escapeHtml(val)}">`;
             }
             html += `</div>`;
         });
 
         html += `</div></form>`;
-        if (bodyEl) bodyEl.innerHTML = html;
+        if (bodyEl) {
+            bodyEl.innerHTML = html;
+            if (window.InventoryPillSelect) window.InventoryPillSelect.enhanceAll(bodyEl);
+        }
 
         if (saveBtn) {
             saveBtn.onclick = async function () {
@@ -1129,8 +1132,8 @@
         const row = document.createElement('div');
         row.className = 'd-flex gap-2 align-items-center';
         row.innerHTML = `
-            <input type="text" class="form-control form-control-sm bp-badge-val" placeholder="Wert (z. B. Angenommen)" value="${escapeHtml(val)}" required>
-            <select class="form-select form-select-sm w-auto bp-badge-color">
+            <input type="text" class="form-control form-control-sm mod-pill-input bp-badge-val" placeholder="Wert (z. B. Angenommen)" value="${escapeHtml(val)}" required>
+            <select class="form-select form-select-sm mod-pill-input w-auto bp-badge-color" data-mod-pill-select>
                 <option value="primary" ${color === 'primary' ? 'selected' : ''}>Blau</option>
                 <option value="info" ${color === 'info' ? 'selected' : ''}>Hellblau</option>
                 <option value="success" ${color === 'success' ? 'selected' : ''}>Grün</option>
@@ -1144,6 +1147,7 @@
             <button type="button" class="btn btn-xs btn-link text-danger p-0" onclick="this.closest('div').remove()"><i class="bi bi-x-circle-fill"></i></button>
         `;
         list.appendChild(row);
+        if (window.InventoryPillSelect) window.InventoryPillSelect.enhanceAll(row);
     };
 
     const saveColBtn = document.getElementById('bpSaveColumnBtn');
@@ -1505,7 +1509,7 @@
     if (actDetailEl) {
         actDetailEl.addEventListener('click', function (e) {
             // Ignore if clicked on buttons, links, or inputs
-            if (e.target.closest('a, button, input, select, textarea, .dropdown-menu, .dropdown-toggle')) {
+            if (e.target.closest('a, button, input, select, textarea, .dropdown-menu, .dropdown-toggle, .mod-pill-select, .mod-pill-select__menu')) {
                 return;
             }
 
@@ -1540,10 +1544,8 @@
                     opts = JSON.parse(row.dataset.options || '[]');
                 } catch (err) {}
                 const select = document.createElement('select');
-                select.className = 'form-select form-select-sm mod-pill-input py-0 px-2';
-                select.style.fontSize = '0.82rem';
-                select.style.width = 'auto';
-                select.style.minWidth = '110px';
+                select.className = 'form-select form-select-sm mod-pill-input';
+                select.dataset.modPillSelect = '1';
 
                 const emptyOpt = document.createElement('option');
                 emptyOpt.value = '';
@@ -1560,25 +1562,71 @@
                 });
 
                 valContainer.appendChild(select);
-                select.focus();
+                const pillWrap = window.InventoryPillSelect ? window.InventoryPillSelect.enhance(select) : null;
+                if (pillWrap) {
+                    pillWrap.style.width = 'auto';
+                    pillWrap.style.minWidth = '150px';
+                    pillWrap.style.maxWidth = '240px';
+                }
 
                 let finished = false;
+                function cleanupSelect() {
+                    document.removeEventListener('click', onOutsideClick, true);
+                    document.removeEventListener('keydown', onEscapeKey);
+                    if (pillWrap) {
+                        if (pillWrap._invObserver) pillWrap._invObserver.disconnect();
+                        if (pillWrap._invMenu && pillWrap._invMenu.parentElement) {
+                            pillWrap._invMenu.remove();
+                        }
+                        pillWrap.remove();
+                    } else {
+                        select.remove();
+                    }
+                    displayEl.classList.remove('d-none');
+                    if (penEl) penEl.classList.remove('d-none');
+                    row.classList.remove('is-editing');
+                }
+
                 async function finishSelect() {
                     if (finished) return;
                     finished = true;
                     const newVal = select.value;
-                    select.remove();
-                    displayEl.classList.remove('d-none');
-                    if (penEl) penEl.classList.remove('d-none');
-                    row.classList.remove('is-editing');
+                    cleanupSelect();
 
                     if (newVal !== rawVal) {
                         await saveDetailInline(entryId, fieldKey, newVal, row, displayEl, fieldType);
                     }
                 }
 
+                function onOutsideClick(evt) {
+                    const t = evt.target;
+                    if (pillWrap && (pillWrap.contains(t) || (pillWrap._invMenu && pillWrap._invMenu.contains(t)))) {
+                        return;
+                    }
+                    if (t === select) return;
+                    finishSelect();
+                }
+
+                function onEscapeKey(evt) {
+                    if (evt.key === 'Escape') {
+                        finished = true;
+                        cleanupSelect();
+                    }
+                }
+
                 select.addEventListener('change', finishSelect);
-                select.addEventListener('blur', finishSelect);
+                if (pillWrap && pillWrap._invTrigger) {
+                    setTimeout(() => {
+                        if (finished) return;
+                        document.addEventListener('click', onOutsideClick, true);
+                        document.addEventListener('keydown', onEscapeKey);
+                        pillWrap._invTrigger.focus();
+                        pillWrap._invTrigger.click();
+                    }, 0);
+                } else {
+                    select.focus();
+                    select.addEventListener('blur', finishSelect);
+                }
             } else {
                 const wrap = document.createElement('div');
                 wrap.className = 'd-inline-flex align-items-center gap-1';

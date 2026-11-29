@@ -96,7 +96,7 @@
               <span class="sp-row-label-text">{{ _('settings.admin.teams.field_leader') }}</span>
             </div>
             <div class="sp-row-control">
-              <select class="form-select" id="leader_id" name="leader_id" style="min-width:16rem">
+              <select class="form-select mod-pill-input" id="leader_id" name="leader_id" data-mod-pill-select style="min-width:16rem">
                 <option value="">{{ _('settings.admin.teams.no_leader') }}</option>
                 {% for u in leader_choices %}
                 <option value="{{ u.id }}" {% if is_edit and team.leader_id == u.id %}selected{% endif %}>

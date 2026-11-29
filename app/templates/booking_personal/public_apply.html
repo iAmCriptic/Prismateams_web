@@ -4,8 +4,22 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% if lang == 'en' %}Artist Application{% else %}Bewerbung{% endif %} - {{ event.name }}</title>
+    {% if event and event.header_image_path %}
+    <link rel="icon" href="{{ event.header_image_path }}">
+    <link rel="apple-touch-icon" href="{{ event.header_image_path }}">
+    {% elif portal_logo_filename %}
+    <link rel="icon" type="image/png" href="{{ url_for('settings.portal_logo', filename=portal_logo_filename) }}">
+    <link rel="apple-touch-icon" href="{{ url_for('settings.portal_logo', filename=portal_logo_filename) }}">
+    {% elif app_logo %}
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename=app_logo) }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename=app_logo) }}">
+    {% else %}
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/logo.png') }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/logo.png') }}">
+    {% endif %}
     {% include 'partials/vendor_bootstrap_css.html' %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/booking_personal.css', v='20261129_2115') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/mod-forms.css') }}">
     {% include 'auth/_auth_bg.html' %}
     <style>
         :root {
@@ -157,7 +171,7 @@
                             {% if f.field_type == 'textarea' %}
                                 <textarea name="{{ f.field_key }}" class="form-control" rows="3" {% if f.is_required %}required{% endif %} placeholder="{{ f.help_text or '' }}"></textarea>
                             {% elif f.field_type == 'badge_select' %}
-                                <select name="{{ f.field_key }}" class="form-select" {% if f.is_required %}required{% endif %}>
+                                <select name="{{ f.field_key }}" class="form-select mod-pill-input" data-mod-pill-select {% if f.is_required %}required{% endif %}>
                                     <option value="">{% if lang == 'en' %}-- Please choose --{% else %}-- Bitte wählen --{% endif %}</option>
                                     {% for opt in f.get_options() %}
                                         {% set opt_val = opt.value if opt is mapping else opt %}
@@ -231,7 +245,7 @@
                         </div>
                         <div class="col-12 col-md-6">
                             <label class="form-label">{% if lang == 'en' %}Pronouns{% else %}Pronomen{% endif %}</label>
-                            <select name="pronouns" class="form-select">
+                            <select name="pronouns" class="form-select mod-pill-input" data-mod-pill-select>
                                 <option value="">{% if lang == 'en' %}-- Not specified --{% else %}-- Keine Angabe --{% endif %}</option>
                                 <option value="she/her">she/her</option>
                                 <option value="he/him">he/him</option>
@@ -318,5 +332,13 @@
     </div>
 </div>
 
+<script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    if (window.InventoryPillSelect) {
+        window.InventoryPillSelect.enhanceAll(document);
+    }
+});
+</script>
 </body>
 </html>

@@ -422,7 +422,7 @@
         <div class="sp-row" id="cloudImportDestFolderWrap">
           <div class="sp-row-label"><span class="sp-row-label-text">{{ _('settings.cloud_import.dest_folder') }}</span></div>
           <div class="sp-row-control">
-            <select class="form-select" id="cloudImportDestFolder" style="min-width:14rem">
+            <select class="form-select mod-pill-input" id="cloudImportDestFolder" data-mod-pill-select style="min-width:14rem">
               <option value="">{{ _('settings.cloud_import.dest_root') }}</option>
             </select>
           </div>
@@ -438,7 +438,7 @@
             <span class="sp-row-label-text">{{ _('settings.kanban_import.visibility_label') }}</span>
           </div>
           <div class="sp-row-control">
-            <select class="form-select" id="wizardKanbanTarget" style="min-width:14rem">
+            <select class="form-select mod-pill-input" id="wizardKanbanTarget" data-mod-pill-select style="min-width:14rem">
               {% for t in import_targets %}
               <option value="{% if t.visibility == 'team' %}team:{{ t.team_id }}{% else %}{{ t.visibility }}{% endif %}">
                 {% if t.team_name %}{{ _(t.label_key) }}: {{ t.team_name }}{% else %}{{ _(t.label_key) }}{% endif %}

@@ -15,7 +15,7 @@
     {% if users is defined and show_owner|default(false) %}
     <div class="settings-admin-email-field">
         <label class="form-label" for="owner_id">{{ _('settings.mailboxes.owner') }}</label>
-        <select class="form-select" id="owner_id" name="owner_id">
+        <select class="form-select mod-pill-input" id="owner_id" name="owner_id" data-mod-pill-select>
             {% for u in users %}
             <option value="{{ u.id }}" {% if mb and mb.owner_id == u.id %}selected{% endif %}>{{ u.full_name }}</option>
             {% endfor %}

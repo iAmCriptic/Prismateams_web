@@ -520,6 +520,7 @@ def export_credentials() -> List[Dict]:
         try:
             decrypted_password = cred.get_password(key)
             result.append({
+                'entry_type': getattr(cred, 'entry_type', 'website') or 'website',
                 'website_url': cred.website_url,
                 'website_name': cred.website_name,
                 'username': cred.username,

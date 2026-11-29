@@ -596,11 +596,15 @@
   }
 
   function initPillSelects(root) {
-    if (!window.InventoryPillSelect) return;
-    if (typeof InventoryPillSelect.enhanceAll === 'function') {
-      InventoryPillSelect.enhanceAll(root || document);
-    } else if (typeof InventoryPillSelect.enhanceMarked === 'function') {
-      InventoryPillSelect.enhanceMarked(root || document);
+    if (window.InventoryPillSelect) {
+      if (typeof InventoryPillSelect.enhanceAll === 'function') {
+        InventoryPillSelect.enhanceAll(root || document);
+      } else if (typeof InventoryPillSelect.enhanceMarked === 'function') {
+        InventoryPillSelect.enhanceMarked(root || document);
+      }
+    }
+    if (typeof window.enhancePillDateTimeInputs === 'function') {
+      window.enhancePillDateTimeInputs(root || document);
     }
   }
 

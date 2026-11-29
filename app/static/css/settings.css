@@ -4070,6 +4070,88 @@ a.sp-dir-card:hover {
 }
 .settings-avatar-crop-zoom { display: flex; align-items: center; gap: 0.6rem; max-width: 20rem; margin: 1rem auto 0; color: var(--bs-secondary-color); }
 
+/* Profil: Meine Teams */
+.settings-profile-teams-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 17.5rem), 1fr));
+  gap: 0.75rem;
+}
+
+.settings-profile-team-row {
+  --team-accent: var(--accent-color, var(--bs-primary));
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  padding: 0.75rem 1rem 0.75rem 1.15rem;
+  border: 1px solid var(--sp-border, var(--bs-border-color));
+  border-radius: var(--sp-radius, 1rem);
+  background: var(--sp-surface);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.settings-profile-team-row::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 0.28rem;
+  background: var(--team-accent);
+}
+
+.settings-profile-team-avatar {
+  width: 2.6rem;
+  height: 2.6rem;
+  border-radius: 50%;
+  flex: 0 0 auto;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--team-accent) 18%, transparent);
+  color: var(--team-accent);
+  font-size: 1.15rem;
+}
+
+.settings-profile-team-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.settings-profile-team-row > div:last-child {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.settings-profile-team-name {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  font-weight: 650;
+  font-size: 0.95rem;
+  line-height: 1.3;
+  color: var(--bs-body-color);
+}
+
+.settings-profile-team-name .badge {
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.settings-profile-team-desc {
+  margin-top: 0.15rem;
+  font-size: 0.82rem;
+  line-height: 1.35;
+  color: var(--sp-muted, var(--bs-secondary-color));
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
 /* Postfach-Assistent (Wizard) + Postfach-Listen */
 .mailbox-wizard-steps {
   display: flex; flex-wrap: wrap; gap: 0.5rem; margin: 0 0 1rem;

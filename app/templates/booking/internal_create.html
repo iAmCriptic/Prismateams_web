@@ -61,7 +61,7 @@
                 <!-- Raumauswahl -->
                 <div class="col-12">
                     <label class="form-label fw-semibold" for="room_id">{{ _('booking.internal_create.room_label') }} <span class="text-danger">*</span></label>
-                    <select class="form-select mod-pill-input" id="room_id" name="room_id" required>
+                    <select class="form-select mod-pill-input" id="room_id" name="room_id" required data-mod-pill-select>
                         <option value="">{{ _('booking.internal_create.select_room') }}</option>
                         {% for r in rooms %}
                         <option value="{{ r.id }}" {% if preselect_room_id == r.id %}selected{% endif %}>
@@ -103,7 +103,7 @@
                 {% if events %}
                 <div class="col-12 pt-2 border-top">
                     <label class="form-label fw-semibold" for="event_id">{{ _('booking.internal_create.link_event_label') }}</label>
-                    <select class="form-select mod-pill-input" id="event_id" name="event_id">
+                    <select class="form-select mod-pill-input" id="event_id" name="event_id" data-mod-pill-select>
                         <option value="">{{ _('booking.internal_create.no_linked_event') }}</option>
                         {% for ev in events %}
                         <option value="{{ ev.id }}" {% if preselect_event_id == ev.id %}selected{% endif %}>
@@ -140,4 +140,15 @@
 </div>
 </div>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    if (window.InventoryPillSelect) {
+        window.InventoryPillSelect.enhanceAll(document.getElementById('internalBookingForm') || document);
+    }
+});
+</script>
 {% endblock %}

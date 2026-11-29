@@ -726,16 +726,32 @@ def import_credentials(credentials_data: List[Dict], user_map: Dict[str, int], c
         resolved_team_id = resolve_team_id(c_data.get('team_name'), team_map, c_data.get('team_id'))
         resolved_folder_id = (folder_map or {}).get(c_data.get('folder_name')) if c_data.get('folder_name') else None
 
-        # Prüfe ob Credential bereits existiert (nach URL, Username und Ersteller)
-        existing = Credential.query.filter_by(
-            website_url=c_data.get('website_url'),
-            username=c_data.get('username'),
-            created_by=created_by_id
-        ).first()
+        entry_type = (c_data.get('entry_type') or 'website').strip().lower()
+        if entry_type not in ('website', 'pin'):
+            entry_type = 'website'
+        website_url = c_data.get('website_url') or ''
+        username = c_data.get('username') or ''
+
+        # Prüfe ob Credential bereits existiert
+        if entry_type == 'pin':
+            existing = Credential.query.filter_by(
+                entry_type='pin',
+                website_name=c_data.get('website_name'),
+                created_by=created_by_id,
+            ).first()
+        else:
+            existing = Credential.query.filter_by(
+                website_url=website_url,
+                username=username,
+                created_by=created_by_id,
+            ).first()
         
         if existing:
             # Aktualisiere bestehendes Credential
+            existing.entry_type = entry_type
+            existing.website_url = website_url
             existing.website_name = c_data['website_name']
+            existing.username = username
             existing.notes = c_data.get('notes')
             existing.favicon_url = c_data.get('favicon_url')
             if c_data.get('visibility'):
@@ -751,9 +767,10 @@ def import_credentials(credentials_data: List[Dict], user_map: Dict[str, int], c
         else:
             # Neues Credential
             credential = Credential(
-                website_url=c_data['website_url'],
+                entry_type=entry_type,
+                website_url=website_url,
                 website_name=c_data['website_name'],
-                username=c_data['username'],
+                username=username,
                 notes=c_data.get('notes'),
                 favicon_url=c_data.get('favicon_url'),
                 created_by=created_by_id,

@@ -4131,7 +4131,8 @@
         "menu": "Ordner-Menü"
       },
       "dropdown": {
-        "new_entry": "Neuer Eintrag"
+        "new_entry": "Neuer Eintrag",
+        "new_pin": "Neuer PIN / Passwort"
       },
       "view_toggle": {
         "label": "Ansicht umschalten",
@@ -4146,7 +4147,8 @@
         "password": "Passwort",
         "notes": "Notizen",
         "empty_message": "Keine Zugangsdaten gespeichert.",
-        "empty_hint": "Fügen Sie die ersten Zugangsdaten hinzu!"
+        "empty_hint": "Fügen Sie die ersten Zugangsdaten hinzu!",
+        "pin_password": "PIN / Passwort"
       },
       "actions": {
         "edit": "Bearbeiten",
@@ -4201,11 +4203,15 @@
         "no_folder": "Kein Ordner",
         "root_folder": "Kein Ordner",
         "is_favorite": "Als Favorit markieren",
-        "storage_location": "Speicherort"
+        "storage_location": "Speicherort",
+        "pin_name": "Name",
+        "pin_password": "PIN / Passwort",
+        "description": "Beschreibung (optional)"
       },
       "placeholders": {
         "website_name": "z.B. GitHub",
-        "website_url": "https://example.com"
+        "website_url": "https://example.com",
+        "pin_name": "z.B. Tresor-PIN, WLAN-Code"
       },
       "buttons": {
         "save": "Speichern",
@@ -4238,6 +4244,30 @@
         "access": "Zugangsdaten",
         "options": "Optionen"
       }
+    },
+    "entry_type": {
+      "label": "Eintragstyp",
+      "website": "Website-Zugang",
+      "pin": "PIN / Passwort"
+    },
+    "filter": {
+      "button_title": "Filtern & Sortieren",
+      "active": "Filter aktiv",
+      "title": "Filter & Sortierung",
+      "reset": "Zurücksetzen",
+      "type_label": "Eintragstyp",
+      "all_types": "Alle Typen",
+      "type_website": "Website-Zugänge",
+      "type_pin": "PIN / Passwort",
+      "favorite_label": "Favoriten",
+      "all_entries": "Alle Einträge",
+      "only_favorites": "Nur Favoriten",
+      "sort_by": "Sortierung",
+      "sort_name_asc": "Name (A–Z)",
+      "sort_name_desc": "Name (Z–A)",
+      "sort_newest": "Neueste zuerst",
+      "sort_oldest": "Älteste zuerst",
+      "sort_updated": "Zuletzt bearbeitet"
     }
   },
   "contacts": {

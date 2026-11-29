@@ -82,7 +82,7 @@
               <span class="sp-row-label-text">{{ _('settings.admin.system.timezone_label') }}</span>
             </div>
             <div class="sp-row-control">
-              <select class="form-select" id="portal_timezone" name="portal_timezone" style="min-width:14rem">
+              <select class="form-select mod-pill-input" id="portal_timezone" name="portal_timezone" data-mod-pill-select style="min-width:14rem">
                 {% for tz_value, tz_label in timezone_choices %}
                 <option value="{{ tz_value }}" {% if portal_timezone == tz_value %}selected{% endif %}>{{ tz_label }}</option>
                 {% endfor %}
@@ -138,8 +138,8 @@
             </div>
             <div class="sp-row-control" style="width:100%;flex-direction:column;align-items:stretch;gap:0.35rem">
               <div class="input-group">
-                <span class="input-group-text rounded-pill-start">@</span>
-                <input type="text" class="form-control" id="guest_email_domain" name="guest_email_domain"
+                <span class="input-group-text rounded-start-pill">@</span>
+                <input type="text" class="form-control rounded-end-pill" id="guest_email_domain" name="guest_email_domain"
                        value="{{ guest_email_domain }}" placeholder="{{ _('settings.admin.system.guest_email_domain_placeholder') }}"
                        autocomplete="off" spellcheck="false">
               </div>

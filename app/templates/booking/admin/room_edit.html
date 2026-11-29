@@ -98,7 +98,7 @@
             <small class="text-muted d-block">Wird verknüpft, wenn extern oder intern gebucht wird.</small>
           </div>
           <div class="sp-row-control">
-            <select class="form-select" id="default_form_id" name="default_form_id">
+            <select class="form-select mod-pill-input" id="default_form_id" name="default_form_id" data-mod-pill-select>
               <option value="">-- Kein Standardformular --</option>
               {% for f in all_forms|default([]) %}
               <option value="{{ f.id }}" {% if room and room.default_form_id == f.id %}selected{% endif %}>

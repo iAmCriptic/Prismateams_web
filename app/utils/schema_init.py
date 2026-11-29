@@ -731,6 +731,16 @@ def ensure_critical_columns(db) -> None:
                     except Exception as err:
                         logger.warning("Konnte calendar_events.%s nicht ergänzen: %s", col_name, err)
 
+        if inspector.has_table("credentials"):
+            cred_cols = {col["name"] for col in inspector.get_columns("credentials")}
+            if "entry_type" not in cred_cols:
+                try:
+                    with db.engine.begin() as conn:
+                        conn.execute(text("ALTER TABLE credentials ADD COLUMN entry_type VARCHAR(20) NOT NULL DEFAULT 'website'"))
+                    logger.info("[OK] credentials.entry_type ergänzt")
+                except Exception as err:
+                    logger.warning("Konnte credentials.entry_type nicht ergänzen: %s", err)
+
     except Exception as exc:
         logger.warning("ensure_critical_columns fehlgeschlagen: %s", exc)
 

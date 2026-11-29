@@ -936,7 +936,7 @@
                                             <i class="bi bi-info-circle" aria-hidden="true"></i>
                                         </button>
                                     </div>
-                                    <input type="datetime-local" class="form-control rounded-pill" id="guestEditExpires" name="guest_expires_at">
+                                    <input type="text" class="form-control mod-pill-input" id="guestEditExpires" name="guest_expires_at" data-mod-pill-datetime data-placeholder="{{ _('kanban.card.date_placeholder') }}" data-clear-label="{{ _('common.delete') }}">
                                 </div>
                             </div>
                         </div>
@@ -1413,7 +1413,13 @@ function loadGuestEdit(userId) {
         document.getElementById('guestEditUsername').value = data.guest_username
             ? (data.guest_username + guestEmailSuffix)
             : (data.email || '');
-        document.getElementById('guestEditExpires').value = data.guest_expires_at || '';
+        var expEl = document.getElementById('guestEditExpires');
+        var expWrap = expEl && expEl.closest('.mod-pill-datetime');
+        if (expWrap && expWrap._pillDtApi) {
+            expWrap._pillDtApi.setValue(data.guest_expires_at || '');
+        } else if (expEl) {
+            expEl.value = data.guest_expires_at || '';
+        }
         document.getElementById('guestEditModalName').textContent = data.full_name || '';
 
         fillGuestChipGroup(

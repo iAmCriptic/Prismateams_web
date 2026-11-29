@@ -88,7 +88,7 @@
                 <label class="sp-row-label-text" for="letterhead_mode">{{ _('settings.admin.letterhead.mode_label') }}</label>
               </div>
               <div class="sp-row-control">
-                <select class="form-select" id="letterhead_mode" name="letterhead_mode">
+                <select class="form-select mod-pill-input" id="letterhead_mode" name="letterhead_mode" data-mod-pill-select>
                   <option value="editor" {% if cfg.mode == 'editor' %}selected{% endif %}>{{ _('settings.admin.system.letterhead_mode_editor') }}</option>
                   <option value="image" {% if cfg.mode == 'image' %}selected{% endif %}>{{ _('settings.admin.system.letterhead_mode_image') }}</option>
                 </select>
@@ -128,7 +128,7 @@
                 <label class="sp-row-label-text" for="logo_position">{{ _('settings.admin.letterhead.logo_position_label') }}</label>
               </div>
               <div class="sp-row-control">
-                <select class="form-select" id="logo_position" name="logo_position">
+                <select class="form-select mod-pill-input" id="logo_position" name="logo_position" data-mod-pill-select>
                   <option value="right" {% if cfg.logo_position == 'right' %}selected{% endif %}>{{ _('settings.admin.letterhead.align_right') }}</option>
                   <option value="left" {% if cfg.logo_position == 'left' %}selected{% endif %}>{{ _('settings.admin.letterhead.align_left') }}</option>
                 </select>
@@ -167,7 +167,7 @@
                 <label class="sp-row-label-text" for="text_align">{{ _('settings.admin.letterhead.text_align_label') }}</label>
               </div>
               <div class="sp-row-control">
-                <select class="form-select" id="text_align" name="text_align">
+                <select class="form-select mod-pill-input" id="text_align" name="text_align" data-mod-pill-select>
                   <option value="right" {% if cfg.text_align == 'right' %}selected{% endif %}>{{ _('settings.admin.letterhead.align_right') }}</option>
                   <option value="left" {% if cfg.text_align == 'left' %}selected{% endif %}>{{ _('settings.admin.letterhead.align_left') }}</option>
                 </select>
