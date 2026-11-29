@@ -48,6 +48,26 @@
               <input type="file" class="form-control" id="portal_logo" name="portal_logo" accept="image/png,image/jpeg,image/jpg,image/gif,image/svg+xml">
             </div>
           </div>
+          <div class="sp-row">
+            <div class="sp-row-label">
+              <span class="sp-row-label-text">
+                {% if letterhead_configured %}
+                  <span class="badge bg-success-subtle text-success-emphasis me-2">{{ _('settings.admin.system.letterhead_status_configured') }}</span>
+                  {% if letterhead_mode == 'image' %}{{ _('settings.admin.system.letterhead_mode_image') }}{% else %}{{ _('settings.admin.system.letterhead_mode_editor') }}{% endif %}
+                {% else %}
+                  <span class="badge bg-secondary-subtle text-secondary-emphasis me-2">{{ _('settings.admin.system.letterhead_status_missing') }}</span>
+                  {{ _('settings.admin.system.letterhead_not_configured_hint') }}
+                {% endif %}
+              </span>
+              {{ sp_info(_('settings.admin.system.portal_letterhead_help')) }}
+            </div>
+            <div class="sp-row-control">
+              <a href="{{ url_for('settings.admin_letterhead') }}" class="btn btn-accent btn-sm mod-pill-btn">
+                <i class="bi bi-layout-text-window-reverse me-1" aria-hidden="true"></i>
+                {{ _('settings.admin.system.letterhead_open_editor') }}
+              </a>
+            </div>
+          </div>
         </div>
       </section>
 

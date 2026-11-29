@@ -1,5 +1,5 @@
 {% extends "settings/base_settings.html" %}
-{% from 'settings/_macros.html' import sp_info %}
+{% from 'settings/_macros.html' import sp_info, sp_pdf_letterhead_card %}
 
 {% block title %}{{ _('settings.admin.email_module.page_title') }}{% endblock %}
 {% block settings_mobile_title %}{{ _('settings.sidebar.email_module') }}{% endblock %}
@@ -346,6 +346,7 @@
     </div>
   </section>
   </div>
+  {{ sp_pdf_letterhead_card('module_email') }}
 </div>
 
 <script>

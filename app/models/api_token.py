@@ -83,8 +83,11 @@ class ApiToken(db.Model):
             return False
         return datetime.utcnow() > self.expires_at
 
-    def mark_as_used(self):
-        self.last_used_at = datetime.utcnow()
+    def mark_as_used(self, min_interval_seconds=300):
+        now = datetime.utcnow()
+        if self.last_used_at and (now - self.last_used_at).total_seconds() < min_interval_seconds:
+            return
+        self.last_used_at = now
         db.session.commit()
 
     @staticmethod

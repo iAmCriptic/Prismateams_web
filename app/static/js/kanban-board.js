@@ -27,7 +27,7 @@
     try {
       localStorage.setItem(collapsedListStorageKey, JSON.stringify(Array.from(set)));
     } catch (_) {
-      /* ignore */
+
     }
   }
   const collapsedListIds = getCollapsedListIds();
@@ -61,7 +61,7 @@
         if (!count) return;
         coverEl.style.backgroundColor = `rgb(${Math.round(r / count)}, ${Math.round(g / count)}, ${Math.round(b / count)})`;
       } catch (_) {
-        /* ignore cross-origin or canvas errors */
+
       }
     };
     if (img.complete && img.naturalWidth > 0) {
@@ -193,6 +193,346 @@
     return toDatetimeLocalValue(s);
   }
 
+  function formatCustomFieldDateDisplay(raw) {
+    if (!raw) return '';
+    const s = String(raw).trim();
+    const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+    if (dateOnly) return `${dateOnly[3]}.${dateOnly[2]}.${dateOnly[1]}`;
+    const dtMatch = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(s);
+    if (dtMatch) return `${dtMatch[3]}.${dtMatch[2]}.${dtMatch[1]}, ${dtMatch[4]}:${dtMatch[5]}`;
+    const d = new Date(s);
+    if (Number.isNaN(d.getTime())) return s;
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  }
+
+  function createWheelDateTimePicker(rootEl, opts = {}) {
+    if (!rootEl) return null;
+    const ITEM_H = 36;
+    const timeOnly = Boolean(opts.timeOnly);
+    const pad = (n) => String(n).padStart(2, '0');
+    const monthNames = ['Jan', 'Feb', 'Mär', 'Apr', 'Mai', 'Jun', 'Jul', 'Aug', 'Sep', 'Okt', 'Nov', 'Dez'];
+    const now = new Date();
+    const minYear = Math.min(now.getFullYear() - 10, 2015);
+    const maxYear = Math.max(now.getFullYear() + 15, 2040);
+
+    const state = {
+      year: now.getFullYear(),
+      month: now.getMonth() + 1,
+      day: now.getDate(),
+      hour: now.getHours(),
+      minute: now.getMinutes(),
+      useTime: timeOnly,
+    };
+
+    rootEl.innerHTML = `
+      <div class="kanban-wheel-picker">
+        <div class="kanban-wheel-picker__head">
+          <span class="kanban-wheel-picker__preview" data-wheel-preview></span>
+          ${timeOnly ? '' : `
+          <label class="kanban-wheel-time-toggle">
+            <input type="checkbox" class="form-check-input" data-wheel-time-check>
+            <span>${esc(i18n.withTime || 'Uhrzeit')}</span>
+          </label>`}
+        </div>
+        <div class="kanban-wheel-picker__stage">
+          <div class="kanban-wheel-picker__highlight" aria-hidden="true"></div>
+          <div class="kanban-wheel-col" data-wheel-col="day" aria-label="Tag" ${timeOnly ? 'hidden' : ''}></div>
+          <div class="kanban-wheel-col kanban-wheel-col--month" data-wheel-col="month" aria-label="Monat" ${timeOnly ? 'hidden' : ''}></div>
+          <div class="kanban-wheel-col kanban-wheel-col--year" data-wheel-col="year" aria-label="Jahr" ${timeOnly ? 'hidden' : ''}></div>
+          <div class="kanban-wheel-col" data-wheel-col="hour" aria-label="Stunde" ${timeOnly ? '' : 'hidden'}></div>
+          <span class="kanban-wheel-sep" data-wheel-sep ${timeOnly ? '' : 'hidden'}>:</span>
+          <div class="kanban-wheel-col" data-wheel-col="minute" aria-label="Minute" ${timeOnly ? '' : 'hidden'}></div>
+        </div>
+        ${opts.showFooter ? `
+        <div class="kanban-wheel-picker__footer">
+          <div class="d-flex gap-1">
+            ${timeOnly ? '' : `<button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--ghost" data-wheel-today>${esc(i18n.today || 'Heute')}</button>`}
+            <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--ghost text-danger" data-wheel-clear>${esc(i18n.delete || 'Löschen')}</button>
+          </div>
+          <button type="button" class="btn btn-sm btn-accent mod-pill-btn" data-wheel-apply>${esc(i18n.customFieldDone || 'Speichern')}</button>
+        </div>` : ''}
+      </div>
+    `;
+
+    const previewEl = rootEl.querySelector('[data-wheel-preview]');
+    const timeCheck = rootEl.querySelector('[data-wheel-time-check]');
+    const sepEl = rootEl.querySelector('[data-wheel-sep]');
+    const cols = {
+      day: rootEl.querySelector('[data-wheel-col="day"]'),
+      month: rootEl.querySelector('[data-wheel-col="month"]'),
+      year: rootEl.querySelector('[data-wheel-col="year"]'),
+      hour: rootEl.querySelector('[data-wheel-col="hour"]'),
+      minute: rootEl.querySelector('[data-wheel-col="minute"]'),
+    };
+
+    const colMeta = {
+      day: { items: [], loop: true },
+      month: { items: [], loop: true },
+      year: { items: [], loop: false },
+      hour: { items: [], loop: true },
+      minute: { items: [], loop: true },
+    };
+    const LOOP_COPIES = 5;
+    const MID_COPY = 2;
+
+    function daysInMonth(y, m) {
+      return new Date(y, m, 0).getDate();
+    }
+
+    function getValue() {
+      if (timeOnly) return `${pad(state.hour)}:${pad(state.minute)}`;
+      const dateStr = `${state.year}-${pad(state.month)}-${pad(state.day)}`;
+      return state.useTime ? `${dateStr}T${pad(state.hour)}:${pad(state.minute)}` : dateStr;
+    }
+
+    function updatePreview() {
+      if (!previewEl) return;
+      if (timeOnly) {
+        previewEl.textContent = `${pad(state.hour)}:${pad(state.minute)}`;
+        return;
+      }
+      const base = `${pad(state.day)}.${pad(state.month)}.${state.year}`;
+      previewEl.textContent = state.useTime ? `${base} · ${pad(state.hour)}:${pad(state.minute)}` : base;
+    }
+
+    function emitChange() {
+      updatePreview();
+      if (typeof opts.onChange === 'function') opts.onChange(getValue());
+    }
+
+    function renderCol(name, items, currentVal) {
+      const col = cols[name];
+      if (!col) return;
+      colMeta[name].items = items;
+      const copies = colMeta[name].loop ? LOOP_COPIES : 1;
+      const htmlParts = [];
+      for (let c = 0; c < copies; c++) {
+        for (let i = 0; i < items.length; i++) {
+          const it = items[i];
+          htmlParts.push(`<div class="kanban-wheel-item${it.value === currentVal ? ' is-selected' : ''}" data-wheel-val="${it.value}">${esc(it.label)}</div>`);
+        }
+      }
+      col.innerHTML = htmlParts.join('');
+    }
+
+    function syncSelectedClass(name, val) {
+      const col = cols[name];
+      if (!col) return;
+      col.querySelectorAll('.kanban-wheel-item').forEach((el) => {
+        el.classList.toggle('is-selected', Number(el.getAttribute('data-wheel-val')) === val);
+      });
+    }
+
+    function scrollColToVal(name, val, behavior = 'auto') {
+      const col = cols[name];
+      const meta = colMeta[name];
+      if (!col || !meta.items.length) return;
+      const idx = meta.items.findIndex((it) => it.value === val);
+      if (idx < 0) return;
+      const targetIdx = meta.loop ? (MID_COPY * meta.items.length + idx) : idx;
+      col.scrollTo({ top: targetIdx * ITEM_H, behavior });
+    }
+
+    function renderDays(behavior = 'auto') {
+      const maxD = daysInMonth(state.year, state.month);
+      if (state.day > maxD) state.day = maxD;
+      const dayItems = [];
+      for (let d = 1; d <= maxD; d++) dayItems.push({ value: d, label: pad(d) });
+      renderCol('day', dayItems, state.day);
+      scrollColToVal('day', state.day, behavior);
+    }
+
+    function renderAllCols() {
+      const monthItems = monthNames.map((m, i) => ({ value: i + 1, label: m }));
+      const yMin = Math.min(minYear, state.year);
+      const yMax = Math.max(maxYear, state.year);
+      const yearItems = [];
+      for (let y = yMin; y <= yMax; y++) yearItems.push({ value: y, label: String(y) });
+      const hourItems = [];
+      for (let h = 0; h < 24; h++) hourItems.push({ value: h, label: pad(h) });
+      const minItems = [];
+      for (let m = 0; m < 60; m++) minItems.push({ value: m, label: pad(m) });
+
+      if (!timeOnly) {
+        renderDays('auto');
+        renderCol('month', monthItems, state.month);
+        renderCol('year', yearItems, state.year);
+      }
+      renderCol('hour', hourItems, state.hour);
+      renderCol('minute', minItems, state.minute);
+    }
+
+    function syncTimeVisibility() {
+      const showTime = timeOnly || state.useTime;
+      if (timeCheck) timeCheck.checked = showTime;
+      if (cols.hour) cols.hour.hidden = !showTime;
+      if (cols.minute) cols.minute.hidden = !showTime;
+      if (sepEl) sepEl.hidden = !showTime;
+      if (showTime) {
+        requestAnimationFrame(() => {
+          scrollColToVal('hour', state.hour, 'auto');
+          scrollColToVal('minute', state.minute, 'auto');
+        });
+      }
+    }
+
+    function snapNow() {
+      if (!timeOnly) {
+        scrollColToVal('day', state.day, 'auto');
+        scrollColToVal('month', state.month, 'auto');
+        scrollColToVal('year', state.year, 'auto');
+      }
+      if (timeOnly || state.useTime) {
+        scrollColToVal('hour', state.hour, 'auto');
+        scrollColToVal('minute', state.minute, 'auto');
+      }
+    }
+
+    function setValue(raw, { hasTimeHint } = {}) {
+      const s = raw ? String(raw).trim() : '';
+      if (timeOnly) {
+        const tm = /^(\d{1,2}):(\d{2})/.exec(s);
+        if (tm) {
+          state.hour = Math.max(0, Math.min(23, Number(tm[1])));
+          state.minute = Math.max(0, Math.min(59, Number(tm[2])));
+        } else {
+          const cur = new Date();
+          state.hour = cur.getHours();
+          state.minute = cur.getMinutes();
+        }
+        state.useTime = true;
+        renderAllCols();
+        syncTimeVisibility();
+        snapNow();
+        updatePreview();
+        return;
+      }
+      let parsed = false;
+      let useTime = false;
+      const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s);
+      const dtMatch = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})/.exec(s);
+      if (dateOnly) {
+        state.year = Number(dateOnly[1]);
+        state.month = Number(dateOnly[2]);
+        state.day = Number(dateOnly[3]);
+        state.hour = 12;
+        state.minute = 0;
+        useTime = false;
+        parsed = true;
+      } else if (dtMatch) {
+        state.year = Number(dtMatch[1]);
+        state.month = Number(dtMatch[2]);
+        state.day = Number(dtMatch[3]);
+        state.hour = Number(dtMatch[4]);
+        state.minute = Number(dtMatch[5]);
+        useTime = hasTimeHint !== undefined ? Boolean(hasTimeHint) : true;
+        parsed = true;
+      } else if (s) {
+        const d = new Date(s);
+        if (!Number.isNaN(d.getTime())) {
+          state.year = d.getFullYear();
+          state.month = d.getMonth() + 1;
+          state.day = d.getDate();
+          state.hour = d.getHours();
+          state.minute = d.getMinutes();
+          useTime = hasTimeHint !== undefined ? Boolean(hasTimeHint) : (state.hour !== 0 || state.minute !== 0);
+          parsed = true;
+        }
+      }
+      if (!parsed) {
+        const cur = new Date();
+        state.year = cur.getFullYear();
+        state.month = cur.getMonth() + 1;
+        state.day = cur.getDate();
+        state.hour = cur.getHours();
+        state.minute = 0;
+        useTime = false;
+      }
+      state.useTime = useTime;
+      renderAllCols();
+      syncTimeVisibility();
+      snapNow();
+      updatePreview();
+    }
+
+    Object.entries(cols).forEach(([name, col]) => {
+      if (!col) return;
+      let scrollTimer = null;
+      col.addEventListener('scroll', () => {
+        if (scrollTimer) clearTimeout(scrollTimer);
+        scrollTimer = setTimeout(() => {
+          const meta = colMeta[name];
+          const n = meta.items.length;
+          if (!n) return;
+          const total = meta.loop ? n * LOOP_COPIES : n;
+          const rawIdx = Math.max(0, Math.min(total - 1, Math.round(col.scrollTop / ITEM_H)));
+          const logicalIdx = meta.loop ? (((rawIdx % n) + n) % n) : rawIdx;
+          const newVal = meta.items[logicalIdx].value;
+          if (meta.loop) {
+            const centerIdx = MID_COPY * n + logicalIdx;
+            if (rawIdx !== centerIdx) {
+              col.scrollTop = centerIdx * ITEM_H;
+            }
+          }
+          if (state[name] !== newVal) {
+            state[name] = newVal;
+            syncSelectedClass(name, newVal);
+            if (name === 'month' || name === 'year') {
+              renderDays('smooth');
+            }
+            emitChange();
+          }
+        }, 70);
+      });
+
+      col.addEventListener('click', (e) => {
+        const item = e.target.closest('.kanban-wheel-item');
+        if (!item) return;
+        const idx = Array.from(col.children).indexOf(item);
+        if (idx >= 0) {
+          col.scrollTo({ top: idx * ITEM_H, behavior: 'smooth' });
+        }
+      });
+
+      col.addEventListener('wheel', (e) => {
+        if (Math.abs(e.deltaY) < 1) return;
+        e.preventDefault();
+        const dir = e.deltaY > 0 ? 1 : -1;
+        col.scrollBy({ top: dir * ITEM_H, behavior: 'smooth' });
+      }, { passive: false });
+    });
+
+    timeCheck?.addEventListener('change', () => {
+      state.useTime = Boolean(timeCheck.checked);
+      syncTimeVisibility();
+      emitChange();
+    });
+
+    rootEl.querySelector('[data-wheel-today]')?.addEventListener('click', () => {
+      const cur = new Date();
+      state.year = cur.getFullYear();
+      state.month = cur.getMonth() + 1;
+      state.day = cur.getDate();
+      state.hour = cur.getHours();
+      state.minute = cur.getMinutes();
+      renderAllCols();
+      snapNow();
+      emitChange();
+    });
+
+    rootEl.querySelector('[data-wheel-clear]')?.addEventListener('click', () => {
+      if (typeof opts.onClear === 'function') opts.onClear();
+    });
+
+    rootEl.querySelector('[data-wheel-apply]')?.addEventListener('click', () => {
+      if (typeof opts.onApply === 'function') opts.onApply(getValue());
+    });
+
+    setValue(opts.initialValue || '', { hasTimeHint: opts.hasTimeHint });
+    return { setValue, getValue, snapNow };
+  }
+
   function renderBoardMembers() {
     const el = document.getElementById('kanbanBoardMembers');
     if (!el) return;
@@ -211,7 +551,6 @@
     }
     el.innerHTML = topbarHtml;
 
-    // Populate the members dropdown
     const countEl = document.getElementById('kanbanBoardMembersCount');
     if (countEl) countEl.textContent = String(members.length);
 
@@ -283,7 +622,6 @@
         commentSystem = null;
         window.commentSystem = null;
       }
-      // DOM leeren um Ressourcen / Speicher zu schonen
       const clRoot = document.getElementById('cardChecklists');
       if (clRoot) clRoot.innerHTML = '';
       const attRoot = document.getElementById('cardAttachments');
@@ -410,20 +748,63 @@
     const disabled = readonly ? 'disabled' : '';
     const data = `data-field-id="${field.id}" data-field-type="${esc(field.field_type)}"`;
     if (field.field_type === 'select') {
+      const placeholder = i18n.customFieldSelect || 'Auswählen …';
+      const displayLabel = val || placeholder;
       const opts = (field.options || []).map((o) =>
-        `<option value="${esc(o)}" ${o === val ? 'selected' : ''}>${esc(o)}</option>`
+        `<li><button type="button" class="dropdown-item${o === val ? ' active' : ''}" data-cf-select-opt="${esc(o)}">${esc(o)}</button></li>`
       ).join('');
-      return `<select class="form-select form-select-sm kanban-pill-input" ${data} ${disabled}>
-        <option value="">${esc(i18n.customFieldSelect || 'Auswählen …')}</option>
-        ${opts}
-      </select>`;
+      return `<div class="dropdown kanban-cf-select-wrap w-100">
+        <button type="button"
+                class="btn btn-sm kanban-card-list-select kanban-cf-select-btn dropdown-toggle w-100 justify-content-between"
+                data-bs-toggle="dropdown"
+                data-bs-popper-config='{"strategy":"fixed"}'
+                aria-expanded="false"
+                ${disabled}>
+          <span class="text-truncate">${esc(displayLabel)}</span>
+        </button>
+        <ul class="dropdown-menu kanban-pill-menu kanban-cf-pill-menu">
+          <li><button type="button" class="dropdown-item${!val ? ' active' : ''}" data-cf-select-opt="">${esc(placeholder)}</button></li>
+          ${opts}
+        </ul>
+        <input type="hidden" ${data} value="${esc(val)}">
+      </div>`;
     }
     if (field.field_type === 'date') {
-      const dtVal = toCustomFieldDatetimeLocalValue(val);
-      return `<input type="datetime-local" class="form-control form-control-sm kanban-pill-input" ${data} value="${esc(dtVal)}" ${disabled}>`;
+      const placeholder = i18n.datePlaceholder || 'Datum wählen …';
+      const displayLabel = formatCustomFieldDateDisplay(val) || placeholder;
+      return `<div class="dropdown kanban-cf-date-wrap w-100">
+        <button type="button"
+                class="btn btn-sm kanban-card-list-select kanban-cf-select-btn dropdown-toggle w-100 justify-content-between"
+                data-bs-toggle="dropdown"
+                data-bs-auto-close="outside"
+                data-bs-popper-config='{"strategy":"fixed"}'
+                aria-expanded="false"
+                ${disabled}>
+          <span class="text-truncate">${esc(displayLabel)}</span>
+        </button>
+        <div class="dropdown-menu kanban-pill-menu kanban-cf-date-menu">
+          <div class="kanban-cf-date-wheel-root"></div>
+        </div>
+        <input type="hidden" ${data} value="${esc(val)}">
+      </div>`;
     }
     if (field.field_type === 'time') {
-      return `<input type="time" class="form-control form-control-sm kanban-pill-input" ${data} value="${esc(val)}" ${disabled}>`;
+      const displayLabel = val || '--:--';
+      return `<div class="dropdown kanban-cf-time-wrap w-100">
+        <button type="button"
+                class="btn btn-sm kanban-card-list-select kanban-cf-select-btn dropdown-toggle w-100 justify-content-between"
+                data-bs-toggle="dropdown"
+                data-bs-auto-close="outside"
+                data-bs-popper-config='{"strategy":"fixed"}'
+                aria-expanded="false"
+                ${disabled}>
+          <span class="text-truncate">${esc(displayLabel)}</span>
+        </button>
+        <div class="dropdown-menu kanban-pill-menu kanban-cf-time-menu">
+          <div class="kanban-cf-time-wheel-root"></div>
+        </div>
+        <input type="hidden" ${data} value="${esc(val)}">
+      </div>`;
     }
     if (field.field_type === 'checkbox') {
       const checked = val === 'true' || val === '1' ? 'checked' : '';
@@ -483,6 +864,90 @@
     if (!canEdit) return;
     grid.querySelectorAll('[data-field-id]').forEach((el) => {
       el.addEventListener('change', () => saveCustomFieldValue(el));
+    });
+    grid.querySelectorAll('[data-cf-select-opt]').forEach((optBtn) => {
+      optBtn.addEventListener('click', () => {
+        const wrap = optBtn.closest('.kanban-cf-select-wrap');
+        if (!wrap) return;
+        const hidden = wrap.querySelector('input[type="hidden"][data-field-id]');
+        const labelSpan = wrap.querySelector('.kanban-cf-select-btn .text-truncate');
+        const nextVal = optBtn.getAttribute('data-cf-select-opt') || '';
+        if (labelSpan) {
+          labelSpan.textContent = nextVal || (i18n.customFieldSelect || 'Auswählen …');
+        }
+        wrap.querySelectorAll('[data-cf-select-opt]').forEach((b) => {
+          b.classList.toggle('active', b === optBtn);
+        });
+        if (hidden) {
+          hidden.value = nextVal;
+          saveCustomFieldValue(hidden);
+        }
+      });
+    });
+    grid.querySelectorAll('.kanban-cf-date-wrap').forEach((wrap) => {
+      const toggleBtn = wrap.querySelector('.kanban-cf-select-btn');
+      const labelSpan = wrap.querySelector('.kanban-cf-select-btn .text-truncate');
+      const wheelRoot = wrap.querySelector('.kanban-cf-date-wheel-root');
+      const hidden = wrap.querySelector('input[type="hidden"][data-field-id]');
+      if (!wheelRoot || !hidden) return;
+      const closeDropdown = () => {
+        if (toggleBtn && window.bootstrap && bootstrap.Dropdown) {
+          bootstrap.Dropdown.getOrCreateInstance(toggleBtn).hide();
+        }
+      };
+      const picker = createWheelDateTimePicker(wheelRoot, {
+        initialValue: hidden.value,
+        showFooter: true,
+        onApply: (val) => {
+          hidden.value = val;
+          if (labelSpan) labelSpan.textContent = formatCustomFieldDateDisplay(val) || (i18n.datePlaceholder || 'Datum wählen …');
+          closeDropdown();
+          saveCustomFieldValue(hidden);
+        },
+        onClear: () => {
+          hidden.value = '';
+          if (labelSpan) labelSpan.textContent = i18n.datePlaceholder || 'Datum wählen …';
+          closeDropdown();
+          saveCustomFieldValue(hidden);
+        },
+      });
+      toggleBtn?.addEventListener('shown.bs.dropdown', () => {
+        picker?.setValue(hidden.value);
+        picker?.snapNow();
+      });
+    });
+    grid.querySelectorAll('.kanban-cf-time-wrap').forEach((wrap) => {
+      const toggleBtn = wrap.querySelector('.kanban-cf-select-btn');
+      const labelSpan = wrap.querySelector('.kanban-cf-select-btn .text-truncate');
+      const wheelRoot = wrap.querySelector('.kanban-cf-time-wheel-root');
+      const hidden = wrap.querySelector('input[type="hidden"][data-field-id]');
+      if (!wheelRoot || !hidden) return;
+      const closeDropdown = () => {
+        if (toggleBtn && window.bootstrap && bootstrap.Dropdown) {
+          bootstrap.Dropdown.getOrCreateInstance(toggleBtn).hide();
+        }
+      };
+      const picker = createWheelDateTimePicker(wheelRoot, {
+        timeOnly: true,
+        initialValue: hidden.value,
+        showFooter: true,
+        onApply: (val) => {
+          hidden.value = val;
+          if (labelSpan) labelSpan.textContent = val || '--:--';
+          closeDropdown();
+          saveCustomFieldValue(hidden);
+        },
+        onClear: () => {
+          hidden.value = '';
+          if (labelSpan) labelSpan.textContent = '--:--';
+          closeDropdown();
+          saveCustomFieldValue(hidden);
+        },
+      });
+      toggleBtn?.addEventListener('shown.bs.dropdown', () => {
+        picker?.setValue(hidden.value);
+        picker?.snapNow();
+      });
     });
     grid.querySelectorAll('[data-remove-cf]').forEach((btn) => {
       btn.addEventListener('click', async () => {
@@ -831,18 +1296,18 @@
 
   function destroyChecklistItemSortables() {
     checklistItemSortables.forEach((inst) => {
-      try { inst.destroy(); } catch (_) { /* ignore */ }
+      try { inst.destroy(); } catch (_) { }
     });
     checklistItemSortables = [];
   }
 
   function destroySortables() {
     cardSortables.forEach((inst) => {
-      try { inst.destroy(); } catch (_) { /* ignore */ }
+      try { inst.destroy(); } catch (_) { }
     });
     cardSortables.clear();
     if (listsSortable) {
-      try { listsSortable.destroy(); } catch (_) { /* ignore */ }
+      try { listsSortable.destroy(); } catch (_) { }
       listsSortable = null;
     }
     destroyChecklistItemSortables();
@@ -1157,7 +1622,7 @@
   function pruneCardSortables() {
     cardSortables.forEach((inst, listId) => {
       if (listsEl.querySelector(`[data-list-cards="${listId}"]`)) return;
-      try { inst.destroy(); } catch (_) { /* ignore */ }
+      try { inst.destroy(); } catch (_) { }
       cardSortables.delete(listId);
     });
   }
@@ -1446,7 +1911,6 @@
     }
   }
 
-  // Delegated error handling for failed cover images (hides empty cover)
   app.addEventListener('error', (e) => {
     if (e.target && e.target.tagName === 'IMG' && e.target.closest('.kanban-card__cover')) {
       const cover = e.target.closest('.kanban-card__cover');
@@ -1454,7 +1918,6 @@
     }
   }, true);
 
-  // Delegated clicks / submits on the board
   app.addEventListener('click', async (e) => {
     const titleClickTarget = e.target.closest('[data-list-title]');
     if (titleClickTarget && canEdit && listsEl.contains(titleClickTarget)) {
@@ -2478,7 +2941,6 @@
       });
     });
 
-    // Comments – Form klonen, damit Listener nicht doppelt hängen
     const commentsRoot = document.getElementById('kanbanCardComments');
     if (commentsRoot) {
       if (isShare) {
@@ -2711,7 +3173,6 @@
             linkTitleInput.value = res.title;
           }
         } catch (_) {
-          // ignore background fetch error
         } finally {
           linkTitleInput.setAttribute('placeholder', 'Titel (optional / automatisch)');
         }
@@ -3032,10 +3493,33 @@
     }
   }
 
+  const dueWheelRoot = document.getElementById('kanbanDueWheelRoot');
+  const dueWheelPicker = dueWheelRoot
+    ? createWheelDateTimePicker(dueWheelRoot, {
+        showFooter: false,
+        onChange: (val) => {
+          const inp = document.getElementById('kanbanDueInput');
+          if (inp) inp.value = val;
+        },
+      })
+    : null;
+
   if (dueModalEl) {
     dueModalEl.addEventListener('show.bs.modal', () => {
       dueModalHandled = false;
-      dueModalInitialValue = document.getElementById('kanbanDueInput')?.value || '';
+      const inp = document.getElementById('kanbanDueInput');
+      dueModalInitialValue = inp?.value || '';
+      if (dueWheelPicker) {
+        const hasNonZeroTime = /T\d{2}:\d{2}/.test(dueModalInitialValue) && !dueModalInitialValue.endsWith('T00:00');
+        dueWheelPicker.setValue(dueModalInitialValue, { hasTimeHint: hasNonZeroTime });
+        if (inp && !dueModalInitialValue) {
+          dueModalInitialValue = dueWheelPicker.getValue();
+          inp.value = dueModalInitialValue;
+        }
+      }
+    });
+    dueModalEl.addEventListener('shown.bs.modal', () => {
+      dueWheelPicker?.snapNow();
     });
     dueModalEl.addEventListener('hide.bs.modal', () => {
       if (dueModalEl.contains(document.activeElement)) {
@@ -3417,7 +3901,7 @@
           </td>
           <td>
             ${canManage && !m.is_owner ? `
-              <select class="form-select form-select-sm kanban-pill-input" data-change-role="${m.id}" style="width: auto; min-width: 8.5rem;">
+              <select class="form-select form-select-sm kanban-pill-input" data-change-role="${m.id}" data-mod-pill-select style="width: auto; min-width: 8.5rem;">
                 <option value="member" ${m.role === 'member' ? 'selected' : ''}>Mitglied</option>
                 <option value="admin" ${m.role === 'admin' ? 'selected' : ''}>Administrator</option>
               </select>
@@ -3442,6 +3926,7 @@
       `;
     }).join('');
 
+    window.InventoryPillSelect?.enhanceMarked(list);
     list.querySelectorAll('[data-transfer-owner]').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const userId = Number(btn.getAttribute('data-transfer-owner'));
@@ -3577,7 +4062,7 @@
         try {
           await navigator.clipboard.writeText(btn.getAttribute('data-copy-pw'));
           btn.innerHTML = '<i class="bi bi-check2"></i>';
-        } catch (_) { /* ignore */ }
+        } catch (_) { }
       });
     });
     list.querySelectorAll('[data-edit-share]').forEach((btn) => {
@@ -3687,7 +4172,6 @@
   function markAppear(el) {
     if (!el || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     el.classList.remove('is-appear');
-    // Force reflow so re-adding the class restarts the animation
     void el.offsetWidth;
     el.classList.add('is-appear');
     const clear = () => el.classList.remove('is-appear');
@@ -3776,7 +4260,6 @@
   });
 
   document.getElementById('kanbanOpenShareFromMenuBtn')?.addEventListener('click', (e) => {
-    // Hide dropdown if open
     const dropdownToggle = document.getElementById('kanbanBoardMembers');
     if (dropdownToggle && window.bootstrap && bootstrap.Dropdown) {
       try {
@@ -4012,8 +4495,10 @@
         let cardMatchesInCol = 0;
 
         cards.forEach((cardEl) => {
+          const cardObj = findCard(Number(cardEl.dataset.cardId));
           const cardText = (cardEl.textContent || '').toLowerCase();
-          const cardMatches = listMatches || cardText.includes(query);
+          const deepText = (cardObj && cardObj.search_text) ? cardObj.search_text : '';
+          const cardMatches = listMatches || cardText.includes(query) || deepText.includes(query);
           cardEl.classList.toggle('is-filtered-out', !cardMatches);
           if (cardMatches) cardMatchesInCol++;
         });
@@ -4106,7 +4591,6 @@
     getModal('kanbanFilterModal')?.show();
   });
 
-  // ── Board Notifications (Trello-Style Feed) ─────────────────────────────
   let notifState = {
     unread_only: true,
     notifications: [],
@@ -4224,13 +4708,11 @@
       `;
     }).join('');
 
-    // Click handler on notification cards
     feed.querySelectorAll('.kanban-notif-card').forEach((el) => {
       el.addEventListener('click', async () => {
         const notifId = Number(el.dataset.notifId);
         const cardId = el.dataset.cardId ? Number(el.dataset.cardId) : null;
 
-        // Mark as read immediately on client & server
         if (el.classList.contains('is-unread')) {
           el.classList.remove('is-unread');
           const dot = el.querySelector('.kanban-notif-card__dot');
@@ -4246,7 +4728,6 @@
           } catch (_) {}
         }
 
-        // If card associated, open card and close notification panel
         if (cardId) {
           openCard(cardId);
           hideNotificationsPanel();
@@ -4263,7 +4744,6 @@
     }
   }
 
-  // Hook up event listeners for notifications
   const notifBtn = document.getElementById('kanbanNotificationsBtn');
   if (notifBtn) {
     notifBtn.addEventListener('show.bs.dropdown', () => {
@@ -4334,7 +4814,6 @@
   document.getElementById('kanbanFilterPanel')?.addEventListener('change', (ev) => {
     const t = ev.target;
     if (!t) return;
-    // Status: nur eine Option gleichzeitig
     if (t.id === 'kanbanFilterCompleted' && t.checked) {
       const other = document.getElementById('kanbanFilterNotCompleted');
       if (other) other.checked = false;
@@ -4343,7 +4822,6 @@
       const other = document.getElementById('kanbanFilterCompleted');
       if (other) other.checked = false;
     }
-    // Keine Mitglieder vs. konkrete Mitglieder
     if (t.id === 'kanbanFilterNoMembers' && t.checked) {
       document.querySelectorAll('[data-filter-assignee]').forEach((el) => { el.checked = false; });
       const me = document.getElementById('kanbanFilterAssignedMe');
@@ -4365,7 +4843,6 @@
     scheduleFilter();
   });
 
-  // Topbar / Navbar & Mobile Search
   const navSearchInput = document.getElementById('kanbanBoardSearchInput');
   const mobileSearchInput = document.getElementById('kanbanBoardSearchInputMobile');
   const navSearchClear = document.getElementById('kanbanBoardSearchClear');
@@ -4404,7 +4881,6 @@
     }
   });
 
-  // Mobile collapsible topbar
   const boardTopbar = document.getElementById('kanbanBoardTopbar');
   const topbarToggleBtn = document.getElementById('kanbanTopbarToggleBtn');
   const topbarToggleDot = document.getElementById('kanbanTopbarToggleDot');
@@ -4451,7 +4927,7 @@
   function disconnectSSE() {
     stopPolling();
     if (eventSource) {
-      try { eventSource.close(); } catch (_) { /* ignore */ }
+      try { eventSource.close(); } catch (_) { }
       eventSource = null;
     }
     sseLive = false;
@@ -4488,7 +4964,7 @@
         if (ignoreSSE) return;
         try {
           handleLiveEvent(JSON.parse(ev.data));
-        } catch (_) { /* ignore */ }
+        } catch (_) { }
       };
       ['kanban:card_created', 'kanban:card_updated', 'kanban:card_moved', 'kanban:card_deleted',
         'kanban:list_created', 'kanban:list_updated', 'kanban:list_deleted', 'kanban:lists_reordered',
@@ -4588,12 +5064,11 @@
         if (data.custom_fields) board.custom_fields = data.custom_fields;
         renderBoard();
       }
-    } catch (_) { /* ignore */ }
+    } catch (_) { }
   }
 
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) {
-      // Freigabe von Gunicorn-Threads: Hintergrund-Tabs brauchen kein Live-SSE/Polling.
       disconnectSSE();
       return;
     }
@@ -4613,14 +5088,13 @@
     setTimeout(() => openCard(Number(params.get('card'))), 300);
   }
 
-  // Per-board external notification filter preference
   const notifModeSelect = document.getElementById('kanbanBoardNotifModeSelect');
   if (notifModeSelect && !isShare) {
     (async () => {
       try {
         const res = await api(`/kanban/api/boards/${boardId}/notification-preference`);
         if (res && res.mode) notifModeSelect.value = res.mode;
-      } catch (_) { /* ignore */ }
+      } catch (_) { }
     })();
     notifModeSelect.addEventListener('change', async () => {
       try {
@@ -4634,7 +5108,6 @@
     });
   }
 
-  // Copy & Move modal controller (cards, lists, checklists, boards)
   let transferCtx = null;
   let transferTargetsCache = null;
 
@@ -4665,7 +5138,9 @@
     });
 
     const titleMap = {
-      'card:copy': i18n.copyCard || 'Karte kopieren',
+      'card:copy': ctx.fromTemplate
+        ? (i18n.createFromTemplate || 'Karte aus Vorlage erstellen')
+        : (i18n.copyCard || 'Karte kopieren'),
       'card:move': i18n.moveCard || 'Karte verschieben',
       'list:copy': i18n.copyList || 'Liste kopieren',
       'list:move': i18n.moveList || 'Liste verschieben',
@@ -4740,7 +5215,7 @@
     if (ctx.kind === 'card') {
       if (ctx.action === 'copy' && titleGroup && titleInput) {
         titleGroup.hidden = false;
-        const srcCard = findCardLocal(ctx.id);
+        const srcCard = findCard(ctx.id) || (currentCardDetail && Number(currentCardDetail.id) === Number(ctx.id) ? currentCardDetail : null);
         titleInput.value = srcCard ? (ctx.fromTemplate ? srcCard.title : `${srcCard.title} (Kopie)`) : '';
       }
       if (boardGroup) boardGroup.hidden = false;
@@ -4789,6 +5264,11 @@
     }
 
     getModal('kanbanTransferModal')?.show();
+    if (window.InventoryPillSelect) {
+      [boardSelect, listSelect, cardSelect, posSelect, visSelect, teamSelect].forEach((sel) => {
+        if (sel) window.InventoryPillSelect.sync(sel);
+      });
+    }
   }
 
   document.getElementById('kanbanTransferForm')?.addEventListener('submit', async (e) => {
@@ -4899,7 +5379,6 @@
     openTransferModal({ kind: 'board', action: 'move', id: boardId });
   });
 
-  // ── Image Lightbox (over card detail modal) ────────────────────────────
   const lbRoot = document.getElementById('kanbanImageLightbox');
   const lbStage = document.getElementById('kanbanLightboxStage');
   const lbImg = document.getElementById('kanbanLightboxImg');
@@ -5168,6 +5647,214 @@
     openImageLightbox([{ src, title, openUrl: src, downloadUrl: src }], 0);
   });
 
+  // ── Custom right-click context menu (Desktop) ────────────────────────────
+  if (window.PrismateamsContextMenu && window.PrismateamsContextMenu.isEnabled()) {
+    const canTransfer = !isShare && Boolean(document.getElementById('kanbanBoardCopyBtn') || document.getElementById('cardCopyBtn'));
+
+    // 1. Card context menu
+    window.PrismateamsContextMenu.registerMatcher(
+      (target) => target.closest('.kanban-card[data-card-id]'),
+      (_e, cardEl) => {
+        const cardId = Number(cardEl.getAttribute('data-card-id'));
+        const card = findCard(cardId);
+        if (!card) return null;
+        const actions = [
+          {
+            label: esc(i18n.view || 'Öffnen'),
+            icon: 'bi-box-arrow-up-right',
+            onClick: () => openCard(card.id),
+          },
+        ];
+        if (canEdit) {
+          actions.push({
+            label: esc(card.completed ? (i18n.uncomplete || 'Erledigt aufheben') : (i18n.complete || 'Als erledigt markieren')),
+            icon: card.completed ? 'bi-circle' : 'bi-check-circle',
+            onClick: async () => {
+              try {
+                const r = await api(`/kanban/api/cards/${card.id}`, {
+                  method: 'PATCH',
+                  body: { completed: !card.completed },
+                });
+                if (r && r.card) {
+                  upsertCardLocal(r.card);
+                  renderBoard();
+                }
+              } catch (err) {
+                notify(err.message || 'Fehler', 'danger');
+              }
+            },
+          });
+        }
+        if (canEdit && canTransfer) {
+          if (card.is_template) {
+            actions.push({
+              label: esc(i18n.createFromTemplate || 'Karte aus Vorlage erstellen'),
+              icon: 'bi-box-arrow-up-right',
+              onClick: () => openTransferModal({ kind: 'card', action: 'copy', id: card.id, fromTemplate: true }),
+            });
+          }
+          actions.push({
+            label: esc(i18n.copyCard || 'Karte kopieren'),
+            icon: 'bi-copy',
+            onClick: () => openTransferModal({ kind: 'card', action: 'copy', id: card.id }),
+          });
+          actions.push({
+            label: esc(i18n.moveCard || 'Karte verschieben'),
+            icon: 'bi-arrow-right-circle',
+            onClick: () => openTransferModal({ kind: 'card', action: 'move', id: card.id }),
+          });
+          actions.push({
+            label: esc(card.is_template ? (i18n.cardTemplateUnmark || 'Vorlage aufheben') : (i18n.cardTemplateMark || 'Als Vorlage markieren')),
+            icon: 'bi-card-heading',
+            onClick: async () => {
+              try {
+                const r = await api(`/kanban/api/cards/${card.id}`, {
+                  method: 'PATCH',
+                  body: { is_template: !card.is_template },
+                });
+                if (r && r.card) {
+                  upsertCardLocal(r.card);
+                  renderBoard();
+                }
+              } catch (err) {
+                notify(err.message || 'Fehler', 'danger');
+              }
+            },
+          });
+        }
+        if (canEdit) {
+          actions.push({ divider: true });
+          actions.push({
+            label: esc(i18n.delete || 'Löschen'),
+            icon: 'bi-trash',
+            danger: true,
+            onClick: async () => {
+              if (!(await askConfirm(i18n.deleteCardConfirm || 'Karte löschen?'))) return;
+              try {
+                await api(`/kanban/api/cards/${card.id}`, { method: 'DELETE' });
+                for (const l of board.lists || []) {
+                  l.cards = (l.cards || []).filter((c) => c.id !== card.id);
+                }
+                renderBoard();
+              } catch (err) {
+                notify(err.message || 'Fehler', 'danger');
+              }
+            },
+          });
+        }
+        return actions;
+      }
+    );
+
+    // 2. List context menu
+    window.PrismateamsContextMenu.registerMatcher(
+      (target) => {
+        if (target.closest('.kanban-card[data-card-id]')) return null;
+        return target.closest('.kanban-list-col[data-list-id]');
+      },
+      (_e, listEl) => {
+        if (!canEdit) return null;
+        const listId = Number(listEl.getAttribute('data-list-id'));
+        const list = findList(listId);
+        if (!list) return null;
+        const listIdx = (board.lists || []).findIndex((l) => l.id === listId);
+        const actions = [
+          {
+            label: esc(i18n.addCard || 'Karte hinzufügen'),
+            icon: 'bi-plus-lg',
+            onClick: () => {
+              if (listEl.classList.contains('is-collapsed')) {
+                listEl.classList.remove('is-collapsed');
+                collapsedListIds.delete(listId);
+                setCollapsedListIds(collapsedListIds);
+              }
+              listEl.querySelector(`.kanban-add-card-btn[data-list-id="${listId}"]`)?.click();
+            },
+          },
+          {
+            label: esc(i18n.rename || 'Umbenennen'),
+            icon: 'bi-pencil',
+            onClick: () => listEl.querySelector(`[data-list-rename="${listId}"]`)?.click(),
+          },
+          {
+            label: esc(i18n.listDefaultFields || 'Standard-Felder'),
+            icon: 'bi-ui-checks-grid',
+            onClick: () => openListDefaultFieldsModal(listId),
+          },
+        ];
+        if (canTransfer) {
+          actions.push({
+            label: esc(i18n.copyList || 'Liste kopieren…'),
+            icon: 'bi-copy',
+            onClick: () => openTransferModal({ kind: 'list', action: 'copy', id: listId }),
+          });
+          actions.push({
+            label: esc(i18n.moveList || 'Liste verschieben…'),
+            icon: 'bi-arrow-right-circle',
+            onClick: () => openTransferModal({ kind: 'list', action: 'move', id: listId }),
+          });
+        }
+        if (listIdx > 0) {
+          actions.push({
+            label: esc(i18n.moveListLeft || 'Nach links verschieben'),
+            icon: 'bi-arrow-left',
+            onClick: () => moveListByOffset(listId, -1),
+          });
+        }
+        if (listIdx >= 0 && listIdx < (board.lists || []).length - 1) {
+          actions.push({
+            label: esc(i18n.moveListRight || 'Nach rechts verschieben'),
+            icon: 'bi-arrow-right',
+            onClick: () => moveListByOffset(listId, 1),
+          });
+        }
+        actions.push({ divider: true });
+        actions.push({
+          label: esc(i18n.delete || 'Löschen'),
+          icon: 'bi-trash',
+          danger: true,
+          onClick: () => listEl.querySelector(`[data-list-delete="${listId}"]`)?.click(),
+        });
+        return actions;
+      }
+    );
+
+    // 3. Empty board canvas context menu
+    window.PrismateamsContextMenu.registerMatcher(
+      (target) => {
+        if (target.closest('.kanban-card[data-card-id], .kanban-list-col[data-list-id], .kanban-add-list-wrap')) return null;
+        return target.closest('#kanbanLists');
+      },
+      () => {
+        const actions = [];
+        if (canEdit) {
+          actions.push({
+            label: esc(i18n.addList || 'Liste hinzufügen'),
+            icon: 'bi-plus-lg',
+            onClick: () => document.getElementById('kanbanShowAddList')?.click(),
+          });
+        }
+        const filterBtn = document.getElementById('kanbanFilterBtn');
+        if (filterBtn) {
+          actions.push({
+            label: esc(i18n.filter || 'Filtern'),
+            icon: 'bi-funnel',
+            onClick: () => filterBtn.click(),
+          });
+        }
+        if (canTransfer) {
+          actions.push({
+            label: esc(i18n.copyBoard || 'Board kopieren'),
+            icon: 'bi-copy',
+            onClick: () => openTransferModal({ kind: 'board', action: 'copy', id: boardId }),
+          });
+        }
+        return actions.length ? actions : null;
+      }
+    );
+  }
+
+  window.InventoryPillSelect?.enhanceMarked();
   renderBoardMembers();
   renderBoard();
   refreshNotificationsBadge();

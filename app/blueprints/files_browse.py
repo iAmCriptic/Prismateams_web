@@ -306,7 +306,6 @@ def register_browse_routes(files_bp):
         onlyoffice_available = is_onlyoffice_enabled()
 
         file_preview_map = {}
-        file_preview_html_map = {}
 
         uploader_ids = {f.uploaded_by for f in files if f.uploaded_by}
         creator_ids = {folder.created_by for folder in subfolders if folder.created_by}
@@ -352,7 +351,6 @@ def register_browse_routes(files_bp):
             subfolders=subfolders,
             files=files,
             file_preview_map=file_preview_map,
-            file_preview_html_map=file_preview_html_map,
             files_browse_offset=browse_offset,
             files_browse_next_offset=browse_offset + FILES_BROWSE_PAGE_SIZE,
             files_has_more=files_has_more,

@@ -27,8 +27,6 @@
   margin-left: auto;
 }
 
-/* Grid: Dropdowns nicht abschneiden / über Nachbarkarten und nachfolgende Sektionen legen */
-
 .kanban-section {
   position: relative;
 }
@@ -102,8 +100,6 @@
   vertical-align: middle;
 }
 
-/* Grid-Karten: Cover wie Dateien-Preview, mit Board-Farbe */
-
 .kanban-board-card .kanban-grid-cover {
   height: 5.5rem;
   border-radius: 0.85rem;
@@ -130,7 +126,6 @@
   box-shadow: 0 12px 28px rgba(0, 0, 0, 0.1);
 }
 
-/* Verhindert, dass nachfolgende oder benachbarte Karten beim Hover über das Menü springen */
 .kanban-main:has(.dropdown-menu.show) .kanban-board-card:not(:has(.dropdown-menu.show)):hover,
 body:has(.kanban-section.has-dropdown-open) .kanban-board-card:not(.has-dropdown-open):hover {
   transform: none !important;
@@ -258,8 +253,22 @@ body.kanban-board-dragging .kanban-section--empty {
 }
 
 .kanban-modal .mod-pill-input,
-.kanban-card-modal .mod-pill-input {
+.kanban-card-modal .mod-pill-input,
+.kanban-board-page .kanban-pill-input,
+.kanban-modal .kanban-pill-input,
+.kanban-card-modal .kanban-pill-input {
   border-radius: var(--mod-radius-pill, 1.5rem) !important;
+  padding-inline: 0.9rem;
+}
+
+.kanban-board-page .form-check-input[type="checkbox"]:not([role="switch"]),
+.kanban-modal .form-check-input[type="checkbox"]:not([role="switch"]),
+.kanban-card-modal .form-check-input[type="checkbox"]:not([role="switch"]) {
+  border-radius: 999px !important;
+}
+
+.kanban-modal .mod-pill-select {
+  width: 100%;
 }
 
 .kanban-card-modal .mod-pill-btn {
@@ -297,8 +306,6 @@ body.kanban-board-dragging .kanban-section--empty {
   color: var(--kanban-muted);
 }
 
-/* Viewport lock: only lists scroll, not the whole page */
-
 html:has(.kanban-board-page),
 body:has(.kanban-board-page) {
   overflow: hidden !important;
@@ -324,8 +331,6 @@ body:has(.kanban-board-page) {
   background-color: #111213;
 }
 
-/* Spezifisch inkl. .py-3 — Bootstrap-Utilities sonst oft stärker */
-
 .main-content:has(.kanban-board-page) > .container-fluid,
 .main-content:has(.kanban-board-page) > .container-fluid.py-3 {
   flex: 1 1 auto;
@@ -337,14 +342,12 @@ body:has(.kanban-board-page) {
   flex-direction: column !important;
   box-sizing: border-box !important;
   margin: 0 !important;
-  /* Fast bündig an die Navbar; unten Platz für Radius */
+
   padding-top: 0 !important;
   padding-bottom: 12px !important;
   padding-left: 0.45rem !important;
   padding-right: 0.45rem !important;
 }
-
-/* Board füllt Flex-Raum — kein height:100% (schneidet den unteren Radius ab) */
 
 .main-content:has(.kanban-board-page) .kanban-board-page {
   flex: 1 1 auto;
@@ -355,8 +358,6 @@ body:has(.kanban-board-page) {
   border-radius: 1rem;
   overflow: hidden;
 }
-
-/* Board page — surface tokens (dark default on colorful canvas) */
 
 .kanban-board-page,
 .kanban-card-modal {
@@ -393,8 +394,6 @@ body:has(.kanban-board-page) {
   --kanban-poll-bg: rgba(15, 23, 42, 0.04);
   --kanban-soft-btn: rgba(15, 23, 42, 0.06);
 }
-
-/* Board page */
 
 .kanban-board-page {
   margin: 0;
@@ -676,7 +675,6 @@ body:has(.kanban-board-page) {
   z-index: 1060 !important;
 }
 
-/* Collapsed list state */
 .kanban-list-col.is-collapsed {
   width: 46px !important;
   min-width: 46px !important;
@@ -1273,6 +1271,17 @@ body:has(.kanban-board-page) {
   overflow: hidden;
 }
 
+.kanban-cf-pill-menu {
+  min-width: 11rem;
+  max-width: 18rem;
+  max-height: 16rem;
+  overflow-y: auto;
+}
+
+.kanban-cf-select-btn {
+  min-height: 2rem;
+}
+
 .kanban-pill-menu .dropdown-item {
   border-radius: var(--mod-radius-pill);
   color: var(--kanban-surface-text) !important;
@@ -1351,8 +1360,6 @@ body:has(.kanban-board-page) {
   flex-shrink: 0;
 }
 
-/* Theme-following modals (Share, Filter, Create, Import, …) */
-
 .kanban-modal .form-control,
 .kanban-modal .form-select {
   background: var(--bs-body-bg, #fff);
@@ -1374,8 +1381,6 @@ body:has(.kanban-board-page) {
 [data-bs-theme="dark"] .kanban-modal .form-control::placeholder {
   color: rgba(243, 244, 246, 0.55) !important;
 }
-
-/* Card detail modal — follows app theme via surface tokens */
 
 .kanban-card-modal .form-control,
 .kanban-card-modal .form-select {
@@ -1810,7 +1815,6 @@ body:has(.kanban-board-page) {
   margin-left: auto;
 }
 
-/* Due badge pill */
 .kanban-checklist-item__due {
   display: inline-flex;
   align-items: center;
@@ -1835,7 +1839,6 @@ body:has(.kanban-board-page) {
   font-size: 0.72rem;
 }
 
-/* Due badge states */
 .kanban-checklist-item__due--done {
   background: #84cc16;
   color: #143306;
@@ -1877,7 +1880,6 @@ body:has(.kanban-board-page) {
   border-color: var(--kanban-border, rgba(255, 255, 255, 0.15));
 }
 
-/* Assignee avatar */
 .kanban-checklist-item__avatar {
   width: 26px;
   height: 26px;
@@ -1916,7 +1918,6 @@ body:has(.kanban-board-page) {
   text-transform: uppercase;
 }
 
-/* Circular icon buttons for empty due, empty assignee */
 .kanban-checklist-item__icon-btn {
   width: 26px;
   height: 26px;
@@ -1940,7 +1941,6 @@ body:has(.kanban-board-page) {
   border-color: var(--bs-secondary-color);
 }
 
-/* More / Three-dots button */
 .kanban-checklist-item__more-btn {
   width: 26px;
   height: 26px;
@@ -2440,8 +2440,6 @@ body:has(.kanban-board-page) {
   max-width: 9rem;
 }
 
-/* Premium motion */
-
 @keyframes kanban-cover-fade {
   from { opacity: 0; transform: scale(1.04); }
   to { opacity: 1; transform: scale(1); }
@@ -2497,16 +2495,15 @@ body:has(.kanban-board-page) {
   animation: kanban-modal-enter 0.32s ease both;
 }
 
-/* Nested sub-modals opened above #kanbanCardModal must stack cleanly above its backdrop */
 #kanbanLabelModal,
 #kanbanMembersModal,
 #kanbanDueModal,
 #kanbanPollModal,
-#kanbanInsertFieldsModal {
+#kanbanInsertFieldsModal,
+#kanbanTransferModal {
   z-index: 1085;
 }
 
-/* Styleguide utility classes replacing static inline styles in templates */
 .kanban-unread-badge-sm {
   font-size: 0.65rem;
 }
@@ -2636,7 +2633,6 @@ body:has(.kanban-board-page) {
   }
 }
 
-/* ── Notifications Dropdown Panel (Floating under Bell) ── */
 .kanban-notifications-dropdown {
   position: relative;
 }
@@ -2722,12 +2718,10 @@ body:has(.kanban-board-page) {
   background: rgba(150, 150, 150, 0.6);
 }
 
-/* App Flash Banner (System-Meldungen & Toasts) immer ganz oben über dem Board & Menüs */
 .app-flash-banner {
   z-index: 2000 !important;
 }
 
-/* ── Kanban Board Unread Notification Badge (Overview / Dashboard) ── */
 .kanban-board-unread-badge {
   display: inline-flex;
   align-items: center;
@@ -2830,8 +2824,6 @@ body:has(.kanban-board-page) {
   font-size: 0.72rem;
   color: var(--kanban-muted, #64748b);
 }
-
-/* ── Card Markdown Description View & Toolbar ────────────────────────────── */
 
 .kanban-desc-view {
   padding: 0;
@@ -2948,7 +2940,6 @@ body:has(.kanban-board-page) {
   font-size: 0.88rem;
 }
 
-/* Card Templates */
 .kanban-card.is-template {
   border-color: color-mix(in srgb, var(--accent-color, var(--bs-primary)) 45%, var(--kanban-border));
 }
@@ -2976,7 +2967,6 @@ body:has(.kanban-board-page) {
   color: var(--bs-body-color);
 }
 
-/* ── Image Lightbox (over card detail modal) ─────────────────────────── */
 .kanban-card-modal__cover img,
 .kanban-attach-thumb[data-lightbox-index],
 .kanban-desc-view.markdown-content img {
@@ -3196,4 +3186,166 @@ body:has(.kanban-board-page) {
   }
   .kanban-lightbox__nav--prev { left: 0.5rem; }
   .kanban-lightbox__nav--next { right: 0.5rem; }
+}
+
+.kanban-due-modal-dialog {
+  max-width: 24.5rem;
+}
+
+.kanban-cf-date-menu {
+  min-width: 20rem;
+  max-width: calc(100vw - 2rem);
+  padding: 0.75rem !important;
+}
+
+.kanban-cf-time-menu {
+  min-width: 14rem;
+  max-width: calc(100vw - 2rem);
+  padding: 0.75rem !important;
+}
+
+.kanban-wheel-picker {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.kanban-wheel-picker__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.kanban-wheel-picker__preview {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.25rem 0.75rem;
+  border-radius: var(--mod-radius-pill, 999px);
+  background: var(--kanban-soft-btn);
+  border: 1px solid var(--kanban-border);
+  color: var(--kanban-surface-text);
+  font-size: 0.84rem;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.kanban-wheel-time-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.2rem 0.65rem;
+  border-radius: var(--mod-radius-pill, 999px);
+  background: var(--kanban-soft-btn);
+  border: 1px solid var(--kanban-border);
+  color: var(--kanban-surface-text);
+  font-size: 0.8rem;
+  cursor: pointer;
+  user-select: none;
+}
+
+.kanban-wheel-time-toggle .form-check-input {
+  margin: 0;
+  cursor: pointer;
+}
+
+.kanban-wheel-picker__stage {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.15rem;
+  height: 180px;
+  overflow: hidden;
+  border-radius: 1rem;
+  background: color-mix(in srgb, var(--kanban-soft-btn) 55%, transparent);
+  padding-inline: 0.35rem;
+}
+
+.kanban-wheel-picker__highlight {
+  position: absolute;
+  left: 0.35rem;
+  right: 0.35rem;
+  top: 50%;
+  height: 36px;
+  transform: translateY(-50%);
+  border-radius: var(--mod-radius-pill, 999px);
+  background: color-mix(in srgb, var(--accent-color, var(--bs-primary)) 16%, var(--kanban-soft-btn));
+  border: 1px solid color-mix(in srgb, var(--accent-color, var(--bs-primary)) 45%, transparent);
+  pointer-events: none;
+  z-index: 0;
+}
+
+.kanban-wheel-col {
+  position: relative;
+  z-index: 1;
+  flex: 1 1 0;
+  min-width: 0;
+  height: 180px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scroll-snap-type: y mandatory;
+  padding-block: 72px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+  -webkit-overflow-scrolling: touch;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 28%, #000 72%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 28%, #000 72%, transparent 100%);
+}
+
+.kanban-wheel-col::-webkit-scrollbar {
+  display: none;
+}
+
+.kanban-wheel-col--month {
+  flex: 1.25 1 0;
+}
+
+.kanban-wheel-col--year {
+  flex: 1.35 1 0;
+}
+
+.kanban-wheel-col[hidden],
+.kanban-wheel-sep[hidden] {
+  display: none !important;
+}
+
+.kanban-wheel-sep {
+  position: relative;
+  z-index: 1;
+  flex: 0 0 auto;
+  font-weight: 700;
+  font-size: 0.95rem;
+  color: var(--kanban-surface-text);
+  opacity: 0.7;
+  user-select: none;
+  padding-inline: 0.05rem;
+}
+
+.kanban-wheel-item {
+  height: 36px;
+  line-height: 36px;
+  scroll-snap-align: center;
+  text-align: center;
+  font-size: 0.88rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--kanban-surface-text);
+  opacity: 0.45;
+  cursor: pointer;
+  user-select: none;
+  white-space: nowrap;
+  transition: opacity 0.12s ease, font-weight 0.12s ease;
+}
+
+.kanban-wheel-item.is-selected {
+  opacity: 1;
+  font-weight: 700;
+}
+
+.kanban-wheel-picker__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
 }

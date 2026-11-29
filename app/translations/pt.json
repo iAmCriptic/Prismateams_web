@@ -2208,7 +2208,11 @@
       "create_from_template": "Create card from template",
       "template_badge": "This card is a template",
       "mark_template": "Mark as template",
-      "unmark_template": "Remove template mark"
+      "unmark_template": "Remove template mark",
+      "uncomplete": "Mark as incomplete",
+      "with_time": "Hora",
+      "today": "Hoje",
+      "date_placeholder": "Escolher data …"
     },
     "index": {
       "search_placeholder": "Pesquisar quadros…",

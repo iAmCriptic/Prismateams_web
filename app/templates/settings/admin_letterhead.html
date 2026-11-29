@@ -1,0 +1,290 @@
+{% extends "settings/base_settings.html" %}
+{% from 'settings/_macros.html' import sp_info %}
+
+{% block title %}{{ _('settings.admin.letterhead.page_title') }}{% endblock %}
+{% block settings_mobile_title %}{{ _('settings.admin.letterhead.heading') }}{% endblock %}
+
+{% block settings_content %}
+<div class="sp-page sp-page--fluid settings-admin-letterhead">
+  <header class="sp-page-header d-flex align-items-start justify-content-between gap-3 flex-wrap">
+    <div>
+      <div class="mb-2">
+        <a href="{{ url_for('settings.admin_system') }}" class="btn btn-sm mod-pill-btn mod-pill-btn--outline-muted">
+          <i class="bi bi-arrow-left me-1" aria-hidden="true"></i>{{ _('layout.nav.back') }}
+        </a>
+      </div>
+      <h1 class="sp-page-title"><i class="bi bi-layout-text-window-reverse" aria-hidden="true"></i><span>{{ _('settings.admin.letterhead.heading') }}</span></h1>
+      <p class="sp-page-lead">{{ _('settings.admin.letterhead.lead') }}</p>
+    </div>
+    <div class="d-flex align-items-center gap-2">
+      <a href="{{ url_for('settings.admin_letterhead_preview_pdf') }}" target="_blank" rel="noopener" class="btn btn-sm mod-pill-btn mod-pill-btn--outline-muted">
+        <i class="bi bi-file-earmark-pdf me-1" aria-hidden="true"></i>{{ _('settings.admin.letterhead.preview_pdf_btn') }}
+      </a>
+    </div>
+  </header>
+
+  <form method="POST" data-sp-autosave data-sp-save-url="{{ url_for('settings.admin_letterhead') }}" enctype="multipart/form-data">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <div class="letterhead-editor-grid">
+      <section class="sp-group" id="letterhead-preview-card" aria-labelledby="letterhead-preview-heading">
+        <div class="sp-group-head">
+          <h2 id="letterhead-preview-heading" class="sp-group-title"><i class="bi bi-eye" aria-hidden="true"></i>{{ _('settings.admin.letterhead.preview_title') }}</h2>
+          {{ sp_info(_('settings.admin.letterhead.preview_help')) }}
+        </div>
+        <div class="sp-group-body">
+          <div class="letterhead-a4-preview" id="lhPreviewSheet">
+            <span class="letterhead-fold-mark letterhead-fold-mark--top" aria-hidden="true"></span>
+
+            <div id="lhPreviewImageWrap" class="{% if cfg.mode != 'image' %}d-none{% endif %}">
+              {% if portal_letterhead %}
+              <img src="{{ url_for('settings.portal_letterhead', filename=portal_letterhead) }}" alt="{{ _('settings.admin.system.portal_letterhead_label') }}" class="letterhead-a4-image-banner">
+              {% else %}
+              <p class="sp-row-meta mb-0">{{ _('settings.admin.letterhead.no_image_uploaded') }}</p>
+              {% endif %}
+            </div>
+
+            <div id="lhPreviewEditorWrap" class="{% if cfg.mode == 'image' %}d-none{% endif %}">
+              <div class="letterhead-a4-top{% if cfg.logo_position == 'left' %} letterhead-a4-top--left{% endif %}" id="lhPreviewTop">
+                <div class="letterhead-a4-brand letterhead-a4-brand--{{ cfg.logo_position }}" id="lhPreviewBrand">
+                  {% if cfg.logo_filename %}
+                  <img src="{{ url_for('settings.portal_letterhead', filename=cfg.logo_filename) }}"
+                       alt="{{ _('settings.admin.letterhead.logo_label') }}"
+                       class="letterhead-a4-logo"
+                       id="lhPreviewLogo"
+                       style="width: {{ (cfg.logo_width_mm / 170 * 100)|round(1) }}%">
+                  {% endif %}
+                  <div class="letterhead-a4-headline{% if not cfg.headline %} d-none{% endif %}" id="lhPreviewHeadline">{{ cfg.headline }}</div>
+                  <div class="letterhead-a4-body letterhead-a4-body--{{ cfg.text_align }}{% if not cfg.body_text %} d-none{% endif %}" id="lhPreviewBody">{{ cfg.body_text }}</div>
+                </div>
+              </div>
+            </div>
+
+            <div class="letterhead-din-window" aria-label="{{ _('settings.admin.letterhead.window_label') }}">
+              <div class="letterhead-din-window-tag">
+                <i class="bi bi-envelope-paper" aria-hidden="true"></i>
+                <span>{{ _('settings.admin.letterhead.window_label') }}</span>
+              </div>
+              <div class="letterhead-din-sender" id="lhPreviewSender">{{ cfg.sender_line or _('settings.admin.letterhead.sender_placeholder') }}</div>
+              <div class="letterhead-din-recipient">
+                {{ _('settings.admin.letterhead.sample_recipient_name') }}<br>
+                {{ _('settings.admin.letterhead.sample_recipient_street') }}<br>
+                {{ _('settings.admin.letterhead.sample_recipient_city') }}
+              </div>
+            </div>
+          </div>
+          <p class="sp-row-meta mt-2 mb-0 px-0">{{ _('settings.admin.letterhead.window_note') }}</p>
+        </div>
+      </section>
+
+      <div class="d-flex flex-column gap-3">
+        <section class="sp-group" id="letterhead-mode-card" aria-labelledby="letterhead-mode-heading">
+          <div class="sp-group-head">
+            <h2 id="letterhead-mode-heading" class="sp-group-title"><i class="bi bi-sliders" aria-hidden="true"></i>{{ _('settings.admin.letterhead.mode_title') }}</h2>
+          </div>
+          <div class="sp-group-body">
+            <div class="sp-row">
+              <div class="sp-row-label">
+                <label class="sp-row-label-text" for="letterhead_mode">{{ _('settings.admin.letterhead.mode_label') }}</label>
+              </div>
+              <div class="sp-row-control">
+                <select class="form-select" id="letterhead_mode" name="letterhead_mode">
+                  <option value="editor" {% if cfg.mode == 'editor' %}selected{% endif %}>{{ _('settings.admin.system.letterhead_mode_editor') }}</option>
+                  <option value="image" {% if cfg.mode == 'image' %}selected{% endif %}>{{ _('settings.admin.system.letterhead_mode_image') }}</option>
+                </select>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="sp-group{% if cfg.mode == 'image' %} d-none{% endif %}" id="letterhead-editor-fields" aria-labelledby="letterhead-content-heading">
+          <div class="sp-group-head">
+            <h2 id="letterhead-content-heading" class="sp-group-title"><i class="bi bi-pencil-square" aria-hidden="true"></i>{{ _('settings.admin.letterhead.content_title') }}</h2>
+          </div>
+          <div class="sp-group-body">
+            <div class="sp-row sp-row--stack">
+              <div class="sp-row-label">
+                <label class="sp-row-label-text" for="letterhead_logo">{{ _('settings.admin.letterhead.logo_label') }}</label>
+                {{ sp_info(_('settings.admin.letterhead.logo_help')) }}
+              </div>
+              <div class="sp-row-control" style="width:100%;flex-direction:column;align-items:stretch;gap:0.65rem">
+                {% if cfg.logo_filename %}
+                <div class="settings-admin-system-logo">
+                  <img src="{{ url_for('settings.portal_letterhead', filename=cfg.logo_filename) }}" alt="{{ _('settings.admin.letterhead.logo_label') }}" class="settings-admin-system-letterhead-preview">
+                  <div class="settings-admin-system-logo-meta">
+                    <span class="settings-admin-system-logo-caption">{{ _('settings.admin.letterhead.current_logo') }}</span>
+                    <button type="submit" name="remove_letterhead_logo" value="1" class="btn btn-sm btn-outline-danger rounded-pill" data-sp-keep-submit data-confirm-delete="{{ _('settings.admin.letterhead.remove_logo_confirm') }}">
+                      <i class="bi bi-trash" aria-hidden="true"></i> {{ _('settings.admin.system.remove_logo') }}
+                    </button>
+                  </div>
+                </div>
+                {% endif %}
+                <input type="file" class="form-control" id="letterhead_logo" name="letterhead_logo" accept="image/png,image/jpeg,image/jpg,image/gif">
+              </div>
+            </div>
+
+            <div class="sp-row">
+              <div class="sp-row-label">
+                <label class="sp-row-label-text" for="logo_position">{{ _('settings.admin.letterhead.logo_position_label') }}</label>
+              </div>
+              <div class="sp-row-control">
+                <select class="form-select" id="logo_position" name="logo_position">
+                  <option value="right" {% if cfg.logo_position == 'right' %}selected{% endif %}>{{ _('settings.admin.letterhead.align_right') }}</option>
+                  <option value="left" {% if cfg.logo_position == 'left' %}selected{% endif %}>{{ _('settings.admin.letterhead.align_left') }}</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="sp-row">
+              <div class="sp-row-label">
+                <label class="sp-row-label-text" for="logo_width_mm">{{ _('settings.admin.letterhead.logo_width_label') }} (<span id="lhLogoWidthVal">{{ cfg.logo_width_mm }}</span> mm)</label>
+              </div>
+              <div class="sp-row-control">
+                <input type="range" class="form-range" id="logo_width_mm" name="logo_width_mm" min="20" max="90" step="5" value="{{ cfg.logo_width_mm }}" style="min-width:10rem">
+              </div>
+            </div>
+
+            <div class="sp-row sp-row--stack">
+              <div class="sp-row-label">
+                <label class="sp-row-label-text" for="headline">{{ _('settings.admin.letterhead.headline_label') }}</label>
+              </div>
+              <div class="sp-row-control" style="width:100%">
+                <input type="text" class="form-control" id="headline" name="headline" value="{{ cfg.headline }}" placeholder="{{ _('settings.admin.letterhead.headline_placeholder') }}">
+              </div>
+            </div>
+
+            <div class="sp-row sp-row--stack">
+              <div class="sp-row-label">
+                <label class="sp-row-label-text" for="body_text">{{ _('settings.admin.letterhead.body_label') }}</label>
+              </div>
+              <div class="sp-row-control" style="width:100%">
+                <textarea class="form-control" id="body_text" name="body_text" rows="5" placeholder="{{ _('settings.admin.letterhead.body_placeholder') }}">{{ cfg.body_text }}</textarea>
+              </div>
+            </div>
+
+            <div class="sp-row">
+              <div class="sp-row-label">
+                <label class="sp-row-label-text" for="text_align">{{ _('settings.admin.letterhead.text_align_label') }}</label>
+              </div>
+              <div class="sp-row-control">
+                <select class="form-select" id="text_align" name="text_align">
+                  <option value="right" {% if cfg.text_align == 'right' %}selected{% endif %}>{{ _('settings.admin.letterhead.align_right') }}</option>
+                  <option value="left" {% if cfg.text_align == 'left' %}selected{% endif %}>{{ _('settings.admin.letterhead.align_left') }}</option>
+                </select>
+              </div>
+            </div>
+
+            <div class="sp-row sp-row--stack">
+              <div class="sp-row-label">
+                <label class="sp-row-label-text" for="sender_line">{{ _('settings.admin.letterhead.sender_line_label') }}</label>
+                {{ sp_info(_('settings.admin.letterhead.sender_line_help')) }}
+              </div>
+              <div class="sp-row-control" style="width:100%">
+                <input type="text" class="form-control" id="sender_line" name="sender_line" value="{{ cfg.sender_line }}" placeholder="{{ _('settings.admin.letterhead.sender_placeholder') }}">
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section class="sp-group{% if cfg.mode != 'image' %} d-none{% endif %}" id="letterhead-image-fields" aria-labelledby="letterhead-image-heading">
+          <div class="sp-group-head">
+            <h2 id="letterhead-image-heading" class="sp-group-title"><i class="bi bi-image" aria-hidden="true"></i>{{ _('settings.admin.letterhead.image_title') }}</h2>
+          </div>
+          <div class="sp-group-body">
+            <div class="sp-row sp-row--stack">
+              <div class="sp-row-label">
+                <span class="sp-row-label-text">{{ _('settings.admin.system.portal_letterhead_label') }}</span>
+                {{ sp_info(_('settings.admin.system.portal_letterhead_help')) }}
+              </div>
+              <div class="sp-row-control" style="width:100%;flex-direction:column;align-items:stretch;gap:0.65rem">
+                {% if portal_letterhead %}
+                <div class="settings-admin-system-logo">
+                  <img src="{{ url_for('settings.portal_letterhead', filename=portal_letterhead) }}" alt="{{ _('settings.admin.system.portal_letterhead_label') }}" class="settings-admin-system-letterhead-preview">
+                  <div class="settings-admin-system-logo-meta">
+                    <span class="settings-admin-system-logo-caption">{{ _('settings.admin.system.current_letterhead') }}</span>
+                    <button type="submit" name="remove_portal_letterhead" value="1" class="btn btn-sm btn-outline-danger rounded-pill" data-sp-keep-submit data-confirm-delete="{{ _('settings.admin.system.remove_letterhead_confirm') }}">
+                      <i class="bi bi-trash" aria-hidden="true"></i> {{ _('settings.admin.system.remove_letterhead') }}
+                    </button>
+                  </div>
+                </div>
+                {% endif %}
+                <input type="file" class="form-control" id="portal_letterhead" name="portal_letterhead" accept="image/png,image/jpeg,image/jpg,image/gif">
+              </div>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </form>
+</div>
+
+<script>
+(function () {
+  var modeEl = document.getElementById('letterhead_mode');
+  var editorFields = document.getElementById('letterhead-editor-fields');
+  var imageFields = document.getElementById('letterhead-image-fields');
+  var editorPreview = document.getElementById('lhPreviewEditorWrap');
+  var imagePreview = document.getElementById('lhPreviewImageWrap');
+  var topEl = document.getElementById('lhPreviewTop');
+  var brandEl = document.getElementById('lhPreviewBrand');
+  var logoEl = document.getElementById('lhPreviewLogo');
+  var headlineEl = document.getElementById('lhPreviewHeadline');
+  var bodyEl = document.getElementById('lhPreviewBody');
+  var senderEl = document.getElementById('lhPreviewSender');
+  var logoPosEl = document.getElementById('logo_position');
+  var logoWidthEl = document.getElementById('logo_width_mm');
+  var logoWidthValEl = document.getElementById('lhLogoWidthVal');
+  var headlineInput = document.getElementById('headline');
+  var bodyInput = document.getElementById('body_text');
+  var textAlignEl = document.getElementById('text_align');
+  var senderInput = document.getElementById('sender_line');
+  var senderPlaceholder = {{ _('settings.admin.letterhead.sender_placeholder')|tojson }};
+
+  function syncPreview() {
+    var isImage = modeEl && modeEl.value === 'image';
+    if (editorFields) editorFields.classList.toggle('d-none', isImage);
+    if (imageFields) imageFields.classList.toggle('d-none', !isImage);
+    if (editorPreview) editorPreview.classList.toggle('d-none', isImage);
+    if (imagePreview) imagePreview.classList.toggle('d-none', !isImage);
+
+    if (logoPosEl && topEl && brandEl) {
+      var pos = logoPosEl.value === 'left' ? 'left' : 'right';
+      topEl.classList.toggle('letterhead-a4-top--left', pos === 'left');
+      brandEl.classList.toggle('letterhead-a4-brand--left', pos === 'left');
+      brandEl.classList.toggle('letterhead-a4-brand--right', pos === 'right');
+    }
+    if (logoWidthEl) {
+      if (logoWidthValEl) logoWidthValEl.textContent = logoWidthEl.value;
+      if (logoEl) {
+        var pct = Math.max(12, Math.min(55, (parseFloat(logoWidthEl.value) / 170) * 100));
+        logoEl.style.width = pct.toFixed(1) + '%';
+      }
+    }
+    if (headlineInput && headlineEl) {
+      var hVal = headlineInput.value.trim();
+      headlineEl.textContent = hVal;
+      headlineEl.classList.toggle('d-none', !hVal);
+    }
+    if (bodyInput && bodyEl) {
+      var bVal = bodyInput.value.trim();
+      bodyEl.textContent = bVal;
+      bodyEl.classList.toggle('d-none', !bVal);
+      if (textAlignEl) {
+        var align = textAlignEl.value === 'left' ? 'left' : 'right';
+        bodyEl.classList.toggle('letterhead-a4-body--left', align === 'left');
+        bodyEl.classList.toggle('letterhead-a4-body--right', align === 'right');
+      }
+    }
+    if (senderInput && senderEl) {
+      senderEl.textContent = senderInput.value.trim() || senderPlaceholder;
+    }
+  }
+
+  [modeEl, logoPosEl, logoWidthEl, headlineInput, bodyInput, textAlignEl, senderInput].forEach(function (el) {
+    if (!el) return;
+    el.addEventListener('input', syncPreview);
+    el.addEventListener('change', syncPreview);
+  });
+})();
+</script>
+{% endblock %}

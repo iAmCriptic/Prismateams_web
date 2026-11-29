@@ -10,6 +10,17 @@ from app.utils import format_datetime, format_time
 
 def register_template_helpers(app):
     """Context processors and Jinja filters."""
+    from app.utils.pdf_letterhead import (
+        is_letterhead_configured,
+        is_pdf_letterhead_enabled,
+        letterhead_setting_key,
+    )
+    app.jinja_env.globals.update(
+        is_letterhead_configured=is_letterhead_configured,
+        is_pdf_letterhead_enabled=is_pdf_letterhead_enabled,
+        letterhead_setting_key=letterhead_setting_key,
+    )
+
     def _asset_version():
         build = str(app.config.get('ABOUT_BUILD_NUMBER') or '').strip()
         release = str(app.config.get('ABOUT_RELEASE_VERSION') or '').strip()

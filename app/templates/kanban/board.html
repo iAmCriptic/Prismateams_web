@@ -82,7 +82,7 @@
               title="{{ _('kanban.board.search_placeholder') }}" aria-label="{{ _('kanban.board.search_placeholder') }}">
         <i class="bi bi-search" aria-hidden="true"></i>
       </button>
-      <button type="button" class="btn mod-pill-btn mod-pill-btn--icon" id="kanbanFilterBtn"
+      <button type="button" class="btn mod-pill-btn mod-pill-btn--icon position-relative" id="kanbanFilterBtn"
               title="{{ _('kanban.board.filter') }}">
         <i class="bi bi-funnel" aria-hidden="true"></i>
         <span class="kanban-filter-badge" id="kanbanFilterBadge" hidden>0</span>
@@ -119,7 +119,7 @@
             <label class="form-label small text-muted mb-1 d-block" for="kanbanBoardNotifModeSelect">
               <i class="bi bi-sliders me-1"></i>{{ _('kanban.board.notifications_external_filter') }}
             </label>
-            <select class="form-select form-select-sm mod-pill-input" id="kanbanBoardNotifModeSelect">
+            <select class="form-select form-select-sm mod-pill-input" id="kanbanBoardNotifModeSelect" data-mod-pill-select>
               <option value="all">{{ _('kanban.board.notifications_mode_all') }}</option>
               <option value="assigned">{{ _('kanban.board.notifications_mode_assigned') }}</option>
               <option value="mentions_checklist">{{ _('kanban.board.notifications_mode_mentions_checklist') }}</option>
@@ -509,7 +509,7 @@
             </div>
             <div class="col-md-3">
               <label class="form-label small mb-1" for="kanbanCfType">{{ _('kanban.custom_fields.type') }}</label>
-              <select class="form-select mod-pill-input" id="kanbanCfType" name="field_type">
+              <select class="form-select mod-pill-input" id="kanbanCfType" name="field_type" data-mod-pill-select>
                 <option value="text">{{ _('kanban.custom_fields.type_text') }}</option>
                 <option value="select">{{ _('kanban.custom_fields.type_select') }}</option>
                 <option value="date">{{ _('kanban.custom_fields.type_date') }}</option>
@@ -519,7 +519,7 @@
             </div>
             <div class="col-md-3">
               <label class="form-label small mb-1" for="kanbanCfCategory">{{ _('kanban.custom_fields.category') }}</label>
-              <select class="form-select mod-pill-input" id="kanbanCfCategory" name="category_id">
+              <select class="form-select mod-pill-input" id="kanbanCfCategory" name="category_id" data-mod-pill-select>
                 <option value="">{{ _('kanban.custom_fields.uncategorized') }}</option>
               </select>
             </div>
@@ -576,7 +576,7 @@
           </div>
           <div class="mb-3">
             <label class="form-label small mb-1" for="kanbanLocalFieldType">{{ _('kanban.custom_fields.type') }}</label>
-            <select class="form-select mod-pill-input" id="kanbanLocalFieldType" name="field_type">
+            <select class="form-select mod-pill-input" id="kanbanLocalFieldType" name="field_type" data-mod-pill-select>
               <option value="text">{{ _('kanban.custom_fields.type_text') }}</option>
               <option value="select">{{ _('kanban.custom_fields.type_select') }}</option>
               <option value="date">{{ _('kanban.custom_fields.type_date') }}</option>
@@ -621,19 +621,18 @@
         </ul>
 
         <div class="tab-content" id="kanbanShareTabContent">
-          <!-- Pane: Portalsnutzer -->
           <div class="tab-pane fade show active" id="kanbanSharePaneUsers" role="tabpanel" aria-labelledby="kanbanShareTabUsersBtn">
             {% if can_manage %}
             <form id="kanbanAddUserForm" class="kanban-share-create row g-2 align-items-end mb-3">
               <div class="col-md-5">
                 <label class="form-label small mb-1" for="kanbanAddUserSelect">{{ _('kanban.share.user_label') }}</label>
-                <select class="form-select mod-pill-input" id="kanbanAddUserSelect" required>
+                <select class="form-select mod-pill-input" id="kanbanAddUserSelect" data-mod-pill-select required>
                   <option value="">{{ _('kanban.share.user_select_ph') }}</option>
                 </select>
               </div>
               <div class="col-md-4">
                 <label class="form-label small mb-1" for="kanbanAddUserRole">{{ _('kanban.share.role_label') }}</label>
-                <select class="form-select mod-pill-input" id="kanbanAddUserRole">
+                <select class="form-select mod-pill-input" id="kanbanAddUserRole" data-mod-pill-select>
                   <option value="member">{{ _('kanban.share.role_member_desc') }}</option>
                   <option value="admin">{{ _('kanban.share.role_admin_desc') }}</option>
                 </select>
@@ -662,12 +661,11 @@
             </div>
           </div>
 
-          <!-- Pane: Öffentliche Links -->
           <div class="tab-pane fade" id="kanbanSharePaneLinks" role="tabpanel" aria-labelledby="kanbanShareTabLinksBtn">
             <form id="kanbanShareForm" class="kanban-share-create row g-2 align-items-end mb-3">
               <div class="col-md-3">
                 <label class="form-label small mb-1" for="kanbanShareMode">{{ _('kanban.share.mode') }}</label>
-                <select class="form-select mod-pill-input" id="kanbanShareMode" name="mode">
+                <select class="form-select mod-pill-input" id="kanbanShareMode" name="mode" data-mod-pill-select>
                   <option value="view">{{ _('kanban.share.mode_view') }}</option>
                   <option value="edit">{{ _('kanban.share.mode_edit') }}</option>
                 </select>
@@ -716,7 +714,7 @@
           <input type="hidden" id="kanbanShareEditId" name="share_id">
           <div>
             <label class="form-label" for="kanbanShareEditMode">{{ _('kanban.share.mode') }}</label>
-            <select class="form-select mod-pill-input" id="kanbanShareEditMode" name="mode">
+            <select class="form-select mod-pill-input" id="kanbanShareEditMode" name="mode" data-mod-pill-select>
               <option value="view">{{ _('kanban.share.mode_view') }}</option>
               <option value="edit">{{ _('kanban.share.mode_edit') }}</option>
             </select>
@@ -835,13 +833,13 @@
 
 {# Due date #}
 <div class="modal fade" id="kanbanDueModal" tabindex="-1" aria-hidden="true">
-  <div class="modal-dialog modal-sm modal-dialog-centered">
+  <div class="modal-dialog modal-dialog-centered kanban-due-modal-dialog">
     <div class="modal-content kanban-modal">
       <form id="kanbanDueForm">
         <div class="modal-header"><h5 class="modal-title">{{ _('kanban.card.due') }}</h5><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
         <div class="modal-body d-grid gap-2">
-          <label class="form-label mb-0" for="kanbanDueInput">{{ _('kanban.card.due_datetime') }}</label>
-          <input type="datetime-local" class="form-control mod-pill-input" id="kanbanDueInput" required>
+          <div id="kanbanDueWheelRoot"></div>
+          <input type="hidden" id="kanbanDueInput">
         </div>
         <div class="modal-footer border-0 pt-0 flex-column align-items-end gap-2">
           <button type="submit" class="btn mod-pill-btn">{{ _('common.save') }}</button>
@@ -926,23 +924,23 @@
           </div>
           <div id="kanbanTransferBoardGroup" hidden>
             <label class="form-label small mb-1" for="kanbanTransferBoardSelect">{{ _('kanban.transfer.target_board') }}</label>
-            <select class="form-select mod-pill-input" id="kanbanTransferBoardSelect"></select>
+            <select class="form-select mod-pill-input" id="kanbanTransferBoardSelect" data-mod-pill-select></select>
           </div>
           <div id="kanbanTransferListGroup" hidden>
             <label class="form-label small mb-1" for="kanbanTransferListSelect">{{ _('kanban.transfer.target_list') }}</label>
-            <select class="form-select mod-pill-input" id="kanbanTransferListSelect"></select>
+            <select class="form-select mod-pill-input" id="kanbanTransferListSelect" data-mod-pill-select></select>
           </div>
           <div id="kanbanTransferCardGroup" hidden>
             <label class="form-label small mb-1" for="kanbanTransferCardSelect">{{ _('kanban.transfer.target_card') }}</label>
-            <select class="form-select mod-pill-input" id="kanbanTransferCardSelect"></select>
+            <select class="form-select mod-pill-input" id="kanbanTransferCardSelect" data-mod-pill-select></select>
           </div>
           <div id="kanbanTransferPosGroup" hidden>
             <label class="form-label small mb-1" for="kanbanTransferPosSelect">{{ _('kanban.transfer.position') }}</label>
-            <select class="form-select mod-pill-input" id="kanbanTransferPosSelect"></select>
+            <select class="form-select mod-pill-input" id="kanbanTransferPosSelect" data-mod-pill-select></select>
           </div>
           <div id="kanbanTransferVisibilityGroup" hidden>
             <label class="form-label small mb-1" for="kanbanTransferVisibilitySelect">{{ _('kanban.index.visibility') }}</label>
-            <select class="form-select mod-pill-input" id="kanbanTransferVisibilitySelect">
+            <select class="form-select mod-pill-input" id="kanbanTransferVisibilitySelect" data-mod-pill-select>
               <option value="private">{{ _('kanban.index.vis_private') }}</option>
               <option value="team">{{ _('kanban.index.vis_team') }}</option>
               <option value="public">{{ _('kanban.index.vis_public') }}</option>
@@ -950,7 +948,7 @@
           </div>
           <div id="kanbanTransferTeamGroup" hidden>
             <label class="form-label small mb-1" for="kanbanTransferTeamSelect">{{ _('kanban.index.team') }}</label>
-            <select class="form-select mod-pill-input" id="kanbanTransferTeamSelect"></select>
+            <select class="form-select mod-pill-input" id="kanbanTransferTeamSelect" data-mod-pill-select></select>
           </div>
         </div>
         <div class="modal-footer">
@@ -1006,6 +1004,12 @@
     cardIsTemplateBadge: {{ _('kanban.card.template_badge') | tojson }},
     cardTemplateMark: {{ _('kanban.card.mark_template') | tojson }},
     cardTemplateUnmark: {{ _('kanban.card.unmark_template') | tojson }},
+    createFromTemplate: {{ _('kanban.card.create_from_template') | tojson }},
+    uncomplete: {{ _('kanban.card.uncomplete') | tojson }},
+    withTime: {{ _('kanban.card.with_time') | tojson }},
+    today: {{ _('kanban.card.today') | tojson }},
+    datePlaceholder: {{ _('kanban.card.date_placeholder') | tojson }},
+    filter: {{ _('kanban.board.filter') | tojson }},
     setCover: {{ _('kanban.card.cover') | tojson }},
     customFields: {{ _('kanban.custom_fields.title') | tojson }},
     customFieldSelect: {{ _('kanban.custom_fields.select_ph') | tojson }},
@@ -1104,57 +1108,6 @@
   };
 </script>
 <script src="{{ url_for('static', filename='js/comments.js') }}"></script>
-{# Transfer (Copy / Move) modal for cards, lists, checklists, boards #}
-<div class="modal fade" id="kanbanTransferModal" tabindex="-1" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered">
-    <div class="modal-content kanban-modal">
-      <div class="modal-header">
-        <h5 class="modal-title" id="kanbanTransferModalTitle">{{ _('kanban.transfer.title') }}</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-      </div>
-      <form id="kanbanTransferForm">
-        <div class="modal-body d-grid gap-3">
-          <div id="kanbanTransferTitleGroup" hidden>
-            <label class="form-label small mb-1" for="kanbanTransferTitleInput">{{ _('kanban.transfer.new_title') }}</label>
-            <input type="text" class="form-control mod-pill-input" id="kanbanTransferTitleInput" maxlength="200">
-          </div>
-          <div id="kanbanTransferBoardGroup" hidden>
-            <label class="form-label small mb-1" for="kanbanTransferBoardSelect">{{ _('kanban.transfer.target_board') }}</label>
-            <select class="form-select mod-pill-input" id="kanbanTransferBoardSelect"></select>
-          </div>
-          <div id="kanbanTransferListGroup" hidden>
-            <label class="form-label small mb-1" for="kanbanTransferListSelect">{{ _('kanban.transfer.target_list') }}</label>
-            <select class="form-select mod-pill-input" id="kanbanTransferListSelect"></select>
-          </div>
-          <div id="kanbanTransferCardGroup" hidden>
-            <label class="form-label small mb-1" for="kanbanTransferCardSelect">{{ _('kanban.transfer.target_card') }}</label>
-            <select class="form-select mod-pill-input" id="kanbanTransferCardSelect"></select>
-          </div>
-          <div id="kanbanTransferPosGroup" hidden>
-            <label class="form-label small mb-1" for="kanbanTransferPosSelect">{{ _('kanban.transfer.position') }}</label>
-            <select class="form-select mod-pill-input" id="kanbanTransferPosSelect"></select>
-          </div>
-          <div id="kanbanTransferVisibilityGroup" hidden>
-            <label class="form-label small mb-1" for="kanbanTransferVisibilitySelect">{{ _('kanban.index.visibility') }}</label>
-            <select class="form-select mod-pill-input" id="kanbanTransferVisibilitySelect">
-              <option value="private">{{ _('kanban.index.vis_private') }}</option>
-              <option value="team">{{ _('kanban.index.vis_team') }}</option>
-              <option value="public">{{ _('kanban.index.vis_public') }}</option>
-            </select>
-          </div>
-          <div id="kanbanTransferTeamGroup" hidden>
-            <label class="form-label small mb-1" for="kanbanTransferTeamSelect">{{ _('kanban.index.team') }}</label>
-            <select class="form-select mod-pill-input" id="kanbanTransferTeamSelect"></select>
-          </div>
-        </div>
-        <div class="modal-footer">
-          <button type="button" class="btn mod-pill-btn mod-pill-btn--ghost" data-bs-dismiss="modal">{{ _('common.cancel') }}</button>
-          <button type="submit" class="btn btn-accent mod-pill-btn" id="kanbanTransferSubmitBtn">{{ _('common.save') }}</button>
-        </div>
-      </form>
-    </div>
-  </div>
-</div>
 
 {# Image Lightbox overlay (above card detail modal) #}
 <div class="kanban-lightbox" id="kanbanImageLightbox" hidden role="dialog" aria-modal="true" aria-labelledby="kanbanLightboxTitle">
@@ -1209,5 +1162,6 @@
 <script src="{{ url_for('static', filename='js/markdown-toolbar.js') }}"></script>
 <script src="{{ url_for('static', filename='js/pdf-embed.js') }}"></script>
 <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
-<script src="{{ url_for('static', filename='js/kanban-board.js') }}?v={{ config.ABOUT_BUILD_NUMBER }}&t=20261126_01"></script>
+<script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}"></script>
+<script src="{{ url_for('static', filename='js/kanban-board.js') }}?v={{ config.ABOUT_BUILD_NUMBER }}&t=20261129_10"></script>
 {% endblock %}

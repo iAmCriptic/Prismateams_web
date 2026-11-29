@@ -1,5 +1,3 @@
-"""Kanban module package. Public API matches the former kanban.py."""
-
 from app.blueprints.kanban._bp import BOARD_BACKGROUNDS, CUSTOM_FIELD_TYPES, kanban_bp
 
 from app.blueprints.kanban import attachments as _attachments  # noqa: F401

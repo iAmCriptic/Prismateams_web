@@ -5,6 +5,8 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
+import time
 from datetime import datetime, timedelta
 from urllib.parse import parse_qs, urlparse
 
@@ -308,37 +310,46 @@ def _slugify_title(title, fallback='download'):
     return (text[:200] or fallback)
 
 
-def _run_ffmpeg(args, should_cancel=None):
+def _run_ffmpeg(args, should_cancel=None, timeout_seconds=1800):
     ffmpeg_path = get_ffmpeg_path()
     if not ffmpeg_path:
         raise ConvertError('incompatible', 'FFmpeg not available')
 
     cmd = [ffmpeg_path, '-y', '-hide_banner', '-loglevel', 'error', *args]
+    deadline = time.monotonic() + max(1, int(timeout_seconds))
 
     try:
-        proc = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-        )
-        while proc.poll() is None:
-            if should_cancel and should_cancel():
-                proc.terminate()
-                try:
-                    proc.wait(timeout=3)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                raise DownloadCancelledError('cancelled')
-        stdout, stderr = proc.communicate(timeout=1)
-        if proc.returncode != 0:
-            logger.error('FFmpeg failed (%s): %s', proc.returncode, stderr or stdout)
-            raise ConvertError('err_convert_failed', stderr or stdout)
-    except DownloadCancelledError:
+        # Tempfile avoids PIPE deadlocks on >64KB output while allowing non-blocking cancel checks.
+        with tempfile.TemporaryFile(mode='w+t', encoding='utf-8', errors='replace') as stderr_file:
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.DEVNULL,
+                stderr=stderr_file,
+            )
+            while proc.poll() is None:
+                if should_cancel and should_cancel():
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                    raise DownloadCancelledError('cancelled')
+                if time.monotonic() > deadline:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=3)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                    raise ConvertError('err_convert_failed', 'FFmpeg timeout')
+                time.sleep(0.25)
+
+            if proc.returncode != 0:
+                stderr_file.seek(0)
+                stderr = stderr_file.read()
+                logger.error('FFmpeg failed (%s): %s', proc.returncode, stderr)
+                raise ConvertError('err_convert_failed', stderr)
+    except (DownloadCancelledError, ConvertError):
         raise
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        raise ConvertError('err_convert_failed', 'FFmpeg timeout')
     except OSError as exc:
         raise ConvertError('err_convert_failed', str(exc)) from exc
 

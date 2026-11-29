@@ -157,6 +157,7 @@ def send_booking_personal_mail(event, entry, recipient_email, subject, body_text
     Versendet eine E-Mail im Portal-HTML-Design (mit Event-Logo und anklickbaren Links)
     über das mit dem Event verknüpfte Postfach (Mailbox) oder das Hauptpostfach.
     """
+    from email.utils import parseaddr
     from flask_mail import Message
     from app.utils.email_sender import render_portal_email
     from app.blueprints.email.compose import _send_flask_message_via_smtp
@@ -183,12 +184,21 @@ def send_booking_personal_mail(event, entry, recipient_email, subject, body_text
         sender_email = mailbox.smtp_username or mailbox.name
         if '@' not in sender_email and mailbox.display_name and '@' in mailbox.display_name:
             sender_email = mailbox.display_name
-        sender = (mailbox.display_name, sender_email)
+        _, parsed_addr = parseaddr(str(sender_email or ''))
+        final_addr = parsed_addr or str(sender_email or '').strip()
+        display_name = (event.name.strip() if event and getattr(event, 'name', None) else None) or mailbox.display_name
+        sender = (display_name, final_addr) if display_name else final_addr
     else:
         from app.utils.multi_mailboxes import get_main_smtp_config
 
         smtp_cfg = get_main_smtp_config()
-        sender = smtp_cfg.get('sender') or smtp_cfg.get('user')
+        raw_sender = smtp_cfg.get('sender') or smtp_cfg.get('user')
+        _, parsed_addr = parseaddr(str(raw_sender or ''))
+        final_addr = parsed_addr or str(raw_sender or '').strip()
+        if event and getattr(event, 'name', None) and final_addr:
+            sender = (event.name.strip(), final_addr)
+        else:
+            sender = raw_sender
 
     msg = Message(
         subject=subject,

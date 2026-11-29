@@ -43,3 +43,33 @@
   <i class="bi bi-chevron-right sp-hub-tile-chevron" aria-hidden="true"></i>
 </a>
 {%- endmacro %}
+
+{% macro sp_pdf_letterhead_card(module_key) -%}
+<form method="POST" data-sp-autosave data-sp-save-url="{{ url_for('settings.admin_pdf_letterhead_toggle', module_key=module_key) }}" class="mt-3">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <section class="sp-group" id="module-pdf-letterhead" data-settings-search-id="module-pdf-letterhead" aria-labelledby="module-pdf-letterhead-heading-{{ module_key }}">
+    <div class="sp-group-head">
+      <h2 id="module-pdf-letterhead-heading-{{ module_key }}" class="sp-group-title"><i class="bi bi-file-earmark-richtext" aria-hidden="true"></i>{{ _('settings.admin.admin_modules.section_pdf_letterhead') }}</h2>
+      {{ sp_info(_('settings.admin.admin_modules.pdf_letterhead_description')) }}
+    </div>
+    <div class="sp-group-body">
+      {% if not is_letterhead_configured() %}
+      <div class="alert alert-warning d-flex align-items-center justify-content-between gap-2 flex-wrap mb-3" role="status">
+        <span><i class="bi bi-exclamation-circle me-2" aria-hidden="true"></i>{{ _('settings.admin.admin_modules.pdf_letterhead_missing') }}</span>
+        <a href="{{ url_for('settings.admin_letterhead') }}" class="btn btn-sm mod-pill-btn mod-pill-btn--outline-muted">{{ _('settings.admin.admin_modules.pdf_letterhead_upload_link') }}</a>
+      </div>
+      {% endif %}
+      <div class="sp-row">
+        <div class="sp-row-label">
+          <label class="sp-row-label-text" for="lh_toggle_{{ module_key }}">{{ _('settings.admin.admin_modules.pdf_letterhead_module_toggle') }}</label>
+        </div>
+        <div class="sp-row-control">
+          <div class="form-check form-switch mb-0">
+            <input class="form-check-input" type="checkbox" role="switch" id="lh_toggle_{{ module_key }}" name="{{ letterhead_setting_key(module_key) }}" {% if is_pdf_letterhead_enabled(module_key) %}checked{% endif %}>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+</form>
+{%- endmacro %}

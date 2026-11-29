@@ -1,4 +1,5 @@
 {% extends "settings/base_settings.html" %}
+{% from 'settings/_macros.html' import sp_pdf_letterhead_card %}
 
 {% block title %}Raumbuchung — Administration{% endblock %}
 {% block settings_mobile_title %}Raumbuchung{% endblock %}
@@ -141,5 +142,6 @@
     </a>
   </div>
   {% endif %}
+  {{ sp_pdf_letterhead_card('module_booking') }}
 </div>
 {% endblock %}

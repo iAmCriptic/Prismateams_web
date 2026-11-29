@@ -1,5 +1,5 @@
 ﻿{% extends "settings/base_settings.html" %}
-{% from 'settings/_macros.html' import sp_info %}
+{% from 'settings/_macros.html' import sp_info, sp_pdf_letterhead_card %}
 
 {% block title %}{{ _('settings.admin.inventory.page_title') }}{% endblock %}
 {% block settings_mobile_title %}{{ _('settings.sidebar.inventory') }}{% endblock %}
@@ -201,5 +201,6 @@
       </div>
     </section>
   </form>
+  {{ sp_pdf_letterhead_card('module_inventory') }}
 </div>
 {% endblock %}

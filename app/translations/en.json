@@ -1637,7 +1637,13 @@
         "module_helpers": "Helper Management",
         "module_canvas": "Canvas (HyCanvas)",
         "module_todos": "ToDos",
-        "module_protocols": "Protocols"
+        "module_protocols": "Protocols",
+        "section_pdf_letterhead": "PDF Letterhead (Page 1)",
+        "pdf_letterhead_description": "Enables the letterhead configured in portal settings on the first page of all PDF exports for the respective module.",
+        "pdf_letterhead_lead": "Select the modules whose PDF exports should display the portal letterhead on page 1.",
+        "pdf_letterhead_missing": "No letterhead has been configured in portal settings yet.",
+        "pdf_letterhead_upload_link": "Configure letterhead",
+        "pdf_letterhead_module_toggle": "Enable letterhead on page 1 of PDFs"
       },
       "users": {
         "page_title": "User Management - Administration",
@@ -2218,7 +2224,22 @@
         "offline_mode_help": "When offline mode is enabled, a maintenance screen is shown instead of the normal login page. Administrators can still sign in via /recover and end the lockdown.",
         "offline_mode_label": "Enable Offline Mode (Maintenance)",
         "offline_mode_hint": "Blocks regular login and portal access for all non-administrators.",
-        "offline_mode_recover_hint": "Admin recovery link while offline mode is active: {recover_url}"
+        "offline_mode_recover_hint": "Admin recovery link while offline mode is active: {recover_url}",
+        "portal_letterhead_label": "Letterhead (PDFs)",
+        "portal_letterhead_help": "Optional letterhead for the first page of module PDFs (PNG, JPG, JPEG or GIF, max. 5MB)",
+        "current_letterhead": "Current letterhead",
+        "remove_letterhead": "Remove letterhead",
+        "remove_letterhead_confirm": "Really remove letterhead?",
+        "flash_letterhead_uploaded": "Letterhead uploaded successfully.",
+        "flash_letterhead_removed": "Letterhead removed.",
+        "flash_letterhead_too_large": "Letterhead is too large ({size:.1f} MB). Maximum 5 MB allowed.",
+        "flash_letterhead_invalid_type": "Invalid file format. Allowed: PNG, JPG, JPEG and GIF.",
+        "letterhead_status_configured": "Configured",
+        "letterhead_status_missing": "Not configured",
+        "letterhead_mode_editor": "DIN 5008 Editor",
+        "letterhead_mode_image": "Custom image",
+        "letterhead_not_configured_hint": "Optional letterhead for page 1 of module PDFs",
+        "letterhead_open_editor": "Open letterhead editor"
       },
       "legal": {
         "page_title": "Legal notice & terms - Administration",
@@ -2814,6 +2835,40 @@
         "imap_username_label": "IMAP username (optional)",
         "imap_username_placeholder": "Empty = same as email above",
         "test_result_hint": "Review and adjust your main mailbox settings directly in your browser:"
+      },
+      "letterhead": {
+        "page_title": "Letterhead Editor - Administration",
+        "heading": "Letterhead Editor (DIN 5008)",
+        "lead": "Design the letterhead for page 1 of module PDFs with logo, sender text and DIN 5008 envelope window.",
+        "preview_pdf_btn": "Sample PDF",
+        "preview_title": "DIN 5008 Preview (Page 1)",
+        "preview_help": "Shows the header area including the window envelope zone for German letters.",
+        "no_image_uploaded": "No custom letterhead image uploaded yet.",
+        "window_label": "Envelope window (DIN 5008)",
+        "sender_placeholder": "Example Org · Example Street 1 · 12345 Berlin",
+        "sample_recipient_name": "Jane Doe",
+        "sample_recipient_street": "Sample Road 12",
+        "sample_recipient_city": "12345 Sample City",
+        "window_note": "The dashed window frame is only a guide in the editor and is not printed in the PDF.",
+        "mode_title": "Mode",
+        "mode_label": "Letterhead type",
+        "content_title": "Logo & Sender Details",
+        "logo_label": "Letterhead logo",
+        "logo_help": "Logo for the letterhead (PNG, JPG, JPEG or GIF, max. 5 MB)",
+        "current_logo": "Current letterhead logo",
+        "remove_logo_confirm": "Really remove letterhead logo?",
+        "logo_position_label": "Logo position",
+        "align_right": "Right",
+        "align_left": "Left",
+        "logo_width_label": "Logo width",
+        "headline_label": "Headline (bold)",
+        "headline_placeholder": "e.g. Recognized non-profit organization",
+        "body_label": "Sender text block",
+        "body_placeholder": "Street, postal code, phone, email, website ...",
+        "text_align_label": "Text alignment",
+        "sender_line_label": "Window return-address line",
+        "sender_line_help": "Single-line return address shown at the top of the DIN 5008 envelope window.",
+        "image_title": "Custom letterhead image"
       }
     },
     "mailboxes": {
@@ -7590,7 +7645,11 @@
       "create_from_template": "Create card from template",
       "template_badge": "This card is a template",
       "mark_template": "Mark as template",
-      "unmark_template": "Remove template mark"
+      "unmark_template": "Remove template mark",
+      "uncomplete": "Mark as incomplete",
+      "with_time": "Time",
+      "today": "Today",
+      "date_placeholder": "Select date …"
     },
     "filter": {
       "keyword": "Keyword",

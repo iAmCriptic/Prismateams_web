@@ -43,6 +43,7 @@ def generate_area_team_pdf(event, area, detail):
             pagesize=pagesize,
             content_width=content_width,
             logo_size=1.8 * cm,
+            module_key='module_helpers',
         )
     ]
 
@@ -119,6 +120,7 @@ def generate_area_team_pdf(event, area, detail):
         topMargin=1.4 * cm,
         bottomMargin=1.8 * cm,
         output=output,
+        module_key='module_helpers',
     )
     output.seek(0)
     return output.getvalue()

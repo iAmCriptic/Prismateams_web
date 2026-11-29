@@ -1,61 +1,18 @@
-"""Kanban overview, closed boards, and board page."""
-
 from __future__ import annotations
 
-import json
-import mimetypes
-import os
-import uuid
-from datetime import datetime
-from functools import wraps
-
-from flask import (
-    Blueprint,
-    abort,
-    current_app,
-    flash,
-    jsonify,
-    redirect,
-    render_template,
-    request,
-    send_file,
-    session,
-    url_for,
-)
+from flask import abort, render_template, request, url_for
 from flask_login import current_user, login_required
 from sqlalchemy.orm import joinedload, selectinload
-from werkzeug.security import check_password_hash, generate_password_hash
-from werkzeug.utils import secure_filename
-
 from app import db
-from app.models.comment import Comment
-from app.models.public_share import PublicShare
 from app.models.kanban import (
     KanbanActivity,
     KanbanActivityRead,
-    KanbanAttachment,
     KanbanBoard,
-    KanbanBoardMember,
     KanbanBoardTemplate,
     KanbanBoardView,
-    KanbanCard,
-    KanbanCardAssignee,
-    KanbanCardFieldEnabled,
-    KanbanCardLabel,
-    KanbanCardVote,
-    KanbanCardFieldValue,
-    KanbanChecklist,
-    KanbanChecklistItem,
-    KanbanCustomField,
-    KanbanCustomFieldCategory,
-    KanbanLabel,
-    KanbanList,
 )
-from app.models.team import Team, TeamMember
-from app.models.user import User
+from app.models.team import Team
 from app.utils.access_control import check_module_access
-from app.utils.common import portal_now_naive
-from app.utils.i18n import translate
 from app.utils.list_pagination import paginate_list
 from app.utils.kanban_access import (
     VISIBILITY_PRIVATE,
@@ -66,25 +23,18 @@ from app.utils.kanban_access import (
     can_manage_board,
     can_view_board,
     get_allowed_visibilities,
-    get_board_member_roles,
-    get_board_membership,
-    is_effective_board_member,
-    KanbanImportPermissionError,
-    visibility_allowed,
 )
-from app.utils.onlyoffice import is_onlyoffice_enabled, is_onlyoffice_file_type
-from app.utils.public_share import (
-    generate_unique_share_token,
-    get_share_by_token,
-    get_shares_for_resource,
-    serialize_share_link,
-    share_is_expired,
+from app.utils.onlyoffice import is_onlyoffice_enabled
+from app.blueprints.kanban._bp import BOARD_BACKGROUNDS, kanban_bp
+from app.blueprints.kanban.helpers import (
+    _board_background_css,
+    _board_cover_url,
+    _kanban_sse_url,
+    _serialize_board,
+    _track_view,
+    _user_kanban_teams,
+    find_board,
 )
-
-from app.blueprints.kanban._bp import BOARD_BACKGROUNDS, CUSTOM_FIELD_TYPES, kanban_bp
-from app.blueprints.kanban.helpers import *  # noqa: F401,F403
-
-# ── Pages ──────────────────────────────────────────────────────────────
 
 @kanban_bp.route('/')
 @login_required
@@ -280,7 +230,6 @@ def closed_boards():
         .order_by(KanbanBoard.closed_at.desc())
         .all()
     )
-    # filter to manageable
     boards = [b for b in boards if can_manage_board(current_user, b) or can_view_board(current_user, b)]
     return render_template(
         'kanban/closed.html',
@@ -299,7 +248,6 @@ def board(board_id):
     board_obj = find_board(board_id)
     if not board_obj:
         abort(404)
-    # Security: do not disclose existence of closed or restricted boards to unauthorized users
     if board_obj.closed_at:
         if not can_manage_board(current_user, board_obj):
             abort(404)

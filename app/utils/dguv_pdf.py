@@ -85,6 +85,7 @@ def generate_dguv_exam_pdf(data: dict[str, Any]) -> bytes:
         pagesize=A4,
         content_width=usable,
         logo_size=1.5 * cm,
+        module_key='module_inventory',
     ))
     story.append(Spacer(1, 0.2 * cm))
 
@@ -181,5 +182,8 @@ def generate_dguv_exam_pdf(data: dict[str, Any]) -> bytes:
     story.append(stamp_table)
     # No extra spacer below stamp — bottomMargin reserves crypto signature area
 
+    from app.utils.pdf_letterhead import prepend_pdf_letterhead
+
+    story = prepend_pdf_letterhead(story, A4, 1.6 * cm, 1.6 * cm, 'module_inventory', top_margin=1.1 * cm)
     doc.build(story)
     return buffer.getvalue()

@@ -622,6 +622,13 @@ ALLOWED_WIKI_VIDEO_EXTS = {'.mp4', '.webm', '.ogg', '.mov', '.m4v'}
 ALLOWED_WIKI_AUDIO_EXTS = {'.mp3', '.wav', '.oga', '.m4a', '.aac'}
 
 
+def _wiki_media_dir():
+    upload_dir = current_app.config.get('UPLOAD_FOLDER') or 'uploads'
+    if not os.path.isabs(upload_dir):
+        upload_dir = os.path.join(os.path.dirname(current_app.root_path), upload_dir)
+    return os.path.abspath(os.path.join(upload_dir, 'wiki', 'media'))
+
+
 @wiki_bp.route('/api/upload-media', methods=['POST'])
 @login_required
 @check_module_access('module_wiki')
@@ -650,7 +657,7 @@ def upload_media():
             'error': f'Format {ext} nicht unterstützt. Erlaubt: {allowed_str}'
         }), 400
 
-    media_dir = os.path.join('uploads', 'wiki', 'media')
+    media_dir = _wiki_media_dir()
     os.makedirs(media_dir, exist_ok=True)
 
     timestamp = datetime.utcnow().strftime('%Y%m%d_%H%M%S')
@@ -695,7 +702,7 @@ def serve_media(filename):
     if clean_name != filename:
         abort(400)
 
-    media_dir = os.path.abspath(os.path.join('uploads', 'wiki', 'media'))
+    media_dir = _wiki_media_dir()
     filepath = os.path.join(media_dir, clean_name)
 
     if not os.path.exists(filepath) or not os.path.isfile(filepath):

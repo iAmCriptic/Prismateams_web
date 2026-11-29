@@ -1,5 +1,3 @@
-"""Access helpers and settings for the Kanban module."""
-
 from __future__ import annotations
 
 from flask import current_app, g, has_request_context
@@ -26,7 +24,6 @@ def is_kanban_module_enabled() -> bool:
 
 
 def get_allowed_visibilities(user=None) -> list[str]:
-    """Board types that may be created / openly discovered."""
     uid = getattr(user, 'id', None) if user is not None else None
     if has_request_context():
         cache = getattr(g, '_kanban_allowed_vis_cache', None)
@@ -64,11 +61,10 @@ def visibility_allowed(visibility: str, user=None) -> bool:
 
 
 class KanbanImportPermissionError(PermissionError):
-    """Raised when the user may not import a board into the requested visibility."""
+    pass
 
 
 def assert_can_import_board_visibility(user, visibility: str, team_id: int | None = None) -> None:
-    """Import rights: private=self, team=team leader, public=admin (and visibility must be enabled)."""
     if not user or not getattr(user, 'id', None):
         raise KanbanImportPermissionError('not_authenticated')
 
@@ -86,7 +82,6 @@ def assert_can_import_board_visibility(user, visibility: str, team_id: int | Non
             raise KanbanImportPermissionError('admin_required')
         return
 
-    # team
     if not team_id:
         raise KanbanImportPermissionError('team_required')
     from app.utils.multi_mailboxes import can_manage_team
@@ -96,7 +91,6 @@ def assert_can_import_board_visibility(user, visibility: str, team_id: int | Non
 
 
 def allowed_import_board_targets(user) -> list[dict]:
-    """Space options the user may import a board into (for UI)."""
     options: list[dict] = []
     if not user or not getattr(user, 'id', None):
         return options
@@ -171,7 +165,6 @@ def _team_member_user_ids(team: Team | None) -> set[int]:
 
 
 def _kanban_eligible_user_ids() -> set[int]:
-    """Active users who may use the Kanban module."""
     return {
         user.id
         for user in User.query.filter_by(is_active=True).all()
@@ -180,7 +173,6 @@ def _kanban_eligible_user_ids() -> set[int]:
 
 
 def get_board_member_roles(board: KanbanBoard) -> dict[int, str]:
-    """User id -> role for everyone shown as a board member in the UI."""
     explicit = {m.user_id: m.role for m in (board.members or []) if m.user_id}
 
     if board.visibility == VISIBILITY_PRIVATE:
@@ -253,7 +245,6 @@ def can_view_board(user, board: KanbanBoard, *, allow_closed: bool = False) -> b
             return False
         return True
 
-    # Open discovery only when the admin enabled that visibility type
     if board.visibility == VISIBILITY_PUBLIC and VISIBILITY_PUBLIC in allowed:
         return True
 
@@ -280,17 +271,14 @@ def can_edit_board(user, board: KanbanBoard) -> bool:
     membership = get_board_membership(board, user)
     if membership and membership.role in ('owner', 'admin', 'member'):
         return True
-    # Public boards: all users with view access can edit cards
     if board.visibility == VISIBILITY_PUBLIC:
         return True
     if board.visibility == VISIBILITY_TEAM and board.team_id and board.team_id in user_team_ids(user):
-        # Team members can edit team boards only when team boards are enabled
         return VISIBILITY_TEAM in set(get_allowed_visibilities(user))
     return False
 
 
 def can_manage_board(user, board: KanbanBoard) -> bool:
-    """Settings, members, shares, close/reopen board."""
     if not can_view_board(user, board, allow_closed=True):
         return False
     if board.created_by and board.created_by == getattr(user, 'id', None):
@@ -301,8 +289,6 @@ def can_manage_board(user, board: KanbanBoard) -> bool:
         if membership.role in ('owner', 'admin'):
             return True
         if membership.role == 'member':
-            # Explicitly invited as a regular member (view/edit cards, but not manage board)
-            # For team boards, actual team members retain team management rights
             if board.visibility == VISIBILITY_TEAM and board.team_id and board.team_id in user_team_ids(user):
                 return True
             return False
@@ -318,7 +304,6 @@ def can_manage_board(user, board: KanbanBoard) -> bool:
 
 
 def accessible_boards_query(user, *, include_closed: bool = False):
-    """Return SQLAlchemy query of boards the user can see."""
     from app import db
     from sqlalchemy import or_, and_
 

@@ -236,7 +236,75 @@ def admin_system():
                 else:
                     flash(translate('settings.admin.system.flash_logo_invalid_type'), 'danger')
                     return redirect(url_for('settings.admin_system'))
-        
+
+        letterhead_changed = False
+        if request.form.get('remove_portal_letterhead') == '1':
+            lh_setting = SystemSettings.query.filter_by(key='portal_letterhead').first()
+            if lh_setting and lh_setting.value:
+                try:
+                    project_root = os.path.dirname(current_app.root_path)
+                    upload_dir = os.path.join(project_root, current_app.config['UPLOAD_FOLDER'], 'system')
+                    old_path = os.path.join(upload_dir, lh_setting.value)
+                    if os.path.exists(old_path):
+                        os.remove(old_path)
+                except OSError:
+                    pass
+                db.session.delete(lh_setting)
+                letterhead_changed = True
+                flash(translate('settings.admin.system.flash_letterhead_removed'), 'success')
+
+        if 'portal_letterhead' in request.files:
+            file = request.files['portal_letterhead']
+            if file and file.filename:
+                allowed_extensions = {'png', 'jpg', 'jpeg', 'gif'}
+                if '.' in file.filename and file.filename.rsplit('.', 1)[1].lower() in allowed_extensions:
+                    file.seek(0, 2)
+                    file_size = file.tell()
+                    file.seek(0)
+
+                    max_size = 5 * 1024 * 1024
+                    if file_size > max_size:
+                        return _settings_save_response(
+                            False,
+                            translate('settings.admin.system.flash_letterhead_too_large', size=file_size / (1024 * 1024)),
+                            'settings.admin_system',
+                            status=400,
+                        )
+
+                    filename = secure_filename(file.filename)
+                    timestamp = datetime.utcnow().strftime('%Y%m%d_%H%M%S')
+                    filename = f"portal_letterhead_{timestamp}_{filename}"
+
+                    project_root = os.path.dirname(current_app.root_path)
+                    upload_dir = os.path.join(project_root, current_app.config['UPLOAD_FOLDER'], 'system')
+                    os.makedirs(upload_dir, exist_ok=True)
+
+                    filepath = os.path.join(upload_dir, filename)
+                    file.save(filepath)
+
+                    old_lh_setting = SystemSettings.query.filter_by(key='portal_letterhead').first()
+                    if old_lh_setting and old_lh_setting.value:
+                        try:
+                            old_path = os.path.join(upload_dir, old_lh_setting.value)
+                            if os.path.exists(old_path):
+                                os.remove(old_path)
+                        except OSError:
+                            pass
+
+                    if old_lh_setting:
+                        old_lh_setting.value = filename
+                    else:
+                        db.session.add(SystemSettings(key='portal_letterhead', value=filename, description='Portal-Briefkopf für PDFs'))
+                    letterhead_changed = True
+                    flash(translate('settings.admin.system.flash_letterhead_uploaded'), 'success')
+                else:
+                    return _settings_save_response(
+                        False,
+                        translate('settings.admin.system.flash_letterhead_invalid_type'),
+                        'settings.admin_system',
+                        status=400,
+                    )
+
         # Update default accent color
         default_accent_color = request.form.get('default_accent_color', '#0d6efd').strip()
         accent_color_setting = SystemSettings.query.filter_by(key='default_accent_color').first()
@@ -461,7 +529,12 @@ def admin_system():
         db.session.commit()
         from app.utils.system_settings_cache import invalidate_system_settings_cache
         invalidate_system_settings_cache()
-        return _settings_save_response(True, translate('settings.autosave.saved'), 'settings.admin_system')
+        return _settings_save_response(
+            True,
+            translate('settings.autosave.saved'),
+            'settings.admin_system',
+            full_reload=letterhead_changed,
+        )
     
     # Get current settings
     from app.utils.guest_accounts import get_guest_email_domain
@@ -473,6 +546,7 @@ def admin_system():
 
     portal_name_setting = SystemSettings.query.filter_by(key='portal_name').first()
     portal_logo_setting = SystemSettings.query.filter_by(key='portal_logo').first()
+    portal_letterhead_setting = SystemSettings.query.filter_by(key='portal_letterhead').first()
     accent_color_setting = SystemSettings.query.filter_by(key='default_accent_color').first()
     gradient_setting = SystemSettings.query.filter_by(key='color_gradient').first()
     timezone_setting = SystemSettings.query.filter_by(key='portal_timezone').first()
@@ -484,6 +558,10 @@ def admin_system():
     
     portal_name = portal_name_setting.value if portal_name_setting else ''
     portal_logo = portal_logo_setting.value if portal_logo_setting else None
+    portal_letterhead = portal_letterhead_setting.value if portal_letterhead_setting else None
+    from app.utils.pdf_letterhead import get_letterhead_config, is_letterhead_configured
+    letterhead_configured = is_letterhead_configured()
+    letterhead_mode = get_letterhead_config().get('mode', 'editor')
     default_accent_color = accent_color_setting.value if accent_color_setting else '#0d6efd'
     color_gradient = gradient_setting.value if gradient_setting else ''
     portal_timezone = timezone_setting.value if timezone_setting and timezone_setting.value else DEFAULT_TIMEZONE
@@ -508,6 +586,9 @@ def admin_system():
                          offline_mode_enabled=offline_mode_enabled,
                          portal_name=portal_name, 
                          portal_logo=portal_logo,
+                         portal_letterhead=portal_letterhead,
+                         letterhead_configured=letterhead_configured,
+                         letterhead_mode=letterhead_mode,
                          default_accent_color=default_accent_color,
                          color_gradient=color_gradient,
                          portal_timezone=portal_timezone,
@@ -523,6 +604,268 @@ def admin_system():
                          main_mail_cfg=get_main_mail_config(),
                          main_mail_configured=is_main_mail_configured(),
                          timezone_choices=get_timezone_choices())
+
+
+@settings_bp.route('/admin/letterhead', methods=['GET', 'POST'])
+@login_required
+def admin_letterhead():
+    """DIN-5008-Briefkopf-Editor für PDFs (admin only)."""
+    if not has_admin_card_access(current_user, 'admin_system'):
+        flash(translate('settings.admin.flash_unauthorized'), 'danger')
+        return redirect(url_for('settings.index'))
+
+    import json as _json
+    from app.utils.bot_protection import upsert_setting
+    from app.utils.pdf_letterhead import (
+        LETTERHEAD_CONFIG_KEY,
+        get_letterhead_config,
+        get_portal_letterhead_filename,
+    )
+    from app.utils.system_settings_cache import invalidate_system_settings_cache
+
+    if request.method == 'POST':
+        cfg = get_letterhead_config()
+        mode = request.form.get('letterhead_mode', cfg.get('mode', 'editor')).strip()
+        if mode not in ('editor', 'image'):
+            mode = 'editor'
+        logo_position = request.form.get('logo_position', cfg.get('logo_position', 'right')).strip()
+        if logo_position not in ('left', 'right'):
+            logo_position = 'right'
+        text_align = request.form.get('text_align', cfg.get('text_align', 'right')).strip()
+        if text_align not in ('left', 'right'):
+            text_align = 'right'
+        try:
+            logo_width_mm = max(20, min(90, int(request.form.get('logo_width_mm', cfg.get('logo_width_mm', 55)) or 55)))
+        except (TypeError, ValueError):
+            logo_width_mm = 55
+
+        cfg['mode'] = mode
+        cfg['logo_position'] = logo_position
+        cfg['text_align'] = text_align
+        cfg['logo_width_mm'] = logo_width_mm
+        cfg['headline'] = request.form.get('headline', '').strip()
+        cfg['body_text'] = request.form.get('body_text', '').replace('\r\n', '\n').strip()
+        cfg['sender_line'] = request.form.get('sender_line', '').strip()
+
+        project_root = os.path.dirname(current_app.root_path)
+        upload_dir = os.path.join(project_root, current_app.config['UPLOAD_FOLDER'], 'system')
+        allowed_extensions = {'png', 'jpg', 'jpeg', 'gif'}
+        max_size = 5 * 1024 * 1024
+        file_changed = False
+
+        if request.form.get('remove_letterhead_logo') == '1' and cfg.get('logo_filename'):
+            try:
+                old_path = os.path.join(upload_dir, cfg['logo_filename'])
+                if os.path.exists(old_path):
+                    os.remove(old_path)
+            except OSError:
+                pass
+            cfg['logo_filename'] = ''
+            file_changed = True
+
+        if 'letterhead_logo' in request.files:
+            file = request.files['letterhead_logo']
+            if file and file.filename:
+                if '.' not in file.filename or file.filename.rsplit('.', 1)[1].lower() not in allowed_extensions:
+                    return _settings_save_response(
+                        False,
+                        translate('settings.admin.system.flash_letterhead_invalid_type'),
+                        'settings.admin_letterhead',
+                        status=400,
+                    )
+                file.seek(0, 2)
+                file_size = file.tell()
+                file.seek(0)
+                if file_size > max_size:
+                    return _settings_save_response(
+                        False,
+                        translate('settings.admin.system.flash_letterhead_too_large', size=file_size / (1024 * 1024)),
+                        'settings.admin_letterhead',
+                        status=400,
+                    )
+                os.makedirs(upload_dir, exist_ok=True)
+                timestamp = datetime.utcnow().strftime('%Y%m%d_%H%M%S')
+                new_name = f"portal_letterhead_logo_{timestamp}_{secure_filename(file.filename)}"
+                file.save(os.path.join(upload_dir, new_name))
+                if cfg.get('logo_filename'):
+                    try:
+                        old_path = os.path.join(upload_dir, cfg['logo_filename'])
+                        if os.path.exists(old_path):
+                            os.remove(old_path)
+                    except OSError:
+                        pass
+                cfg['logo_filename'] = new_name
+                file_changed = True
+
+        if request.form.get('remove_portal_letterhead') == '1':
+            lh_setting = SystemSettings.query.filter_by(key='portal_letterhead').first()
+            if lh_setting and lh_setting.value:
+                try:
+                    old_path = os.path.join(upload_dir, lh_setting.value)
+                    if os.path.exists(old_path):
+                        os.remove(old_path)
+                except OSError:
+                    pass
+                db.session.delete(lh_setting)
+                file_changed = True
+
+        if 'portal_letterhead' in request.files:
+            file = request.files['portal_letterhead']
+            if file and file.filename:
+                if '.' not in file.filename or file.filename.rsplit('.', 1)[1].lower() not in allowed_extensions:
+                    return _settings_save_response(
+                        False,
+                        translate('settings.admin.system.flash_letterhead_invalid_type'),
+                        'settings.admin_letterhead',
+                        status=400,
+                    )
+                file.seek(0, 2)
+                file_size = file.tell()
+                file.seek(0)
+                if file_size > max_size:
+                    return _settings_save_response(
+                        False,
+                        translate('settings.admin.system.flash_letterhead_too_large', size=file_size / (1024 * 1024)),
+                        'settings.admin_letterhead',
+                        status=400,
+                    )
+                os.makedirs(upload_dir, exist_ok=True)
+                timestamp = datetime.utcnow().strftime('%Y%m%d_%H%M%S')
+                new_name = f"portal_letterhead_{timestamp}_{secure_filename(file.filename)}"
+                file.save(os.path.join(upload_dir, new_name))
+                old_lh_setting = SystemSettings.query.filter_by(key='portal_letterhead').first()
+                if old_lh_setting and old_lh_setting.value:
+                    try:
+                        old_path = os.path.join(upload_dir, old_lh_setting.value)
+                        if os.path.exists(old_path):
+                            os.remove(old_path)
+                    except OSError:
+                        pass
+                if old_lh_setting:
+                    old_lh_setting.value = new_name
+                else:
+                    db.session.add(SystemSettings(key='portal_letterhead', value=new_name, description='Portal-Briefkopf für PDFs'))
+                file_changed = True
+
+        upsert_setting(
+            LETTERHEAD_CONFIG_KEY,
+            _json.dumps(cfg, ensure_ascii=False),
+            'DIN-5008-Briefkopf-Konfiguration für PDFs',
+        )
+        db.session.commit()
+        invalidate_system_settings_cache()
+        return _settings_save_response(
+            True,
+            translate('settings.autosave.saved'),
+            'settings.admin_letterhead',
+            full_reload=file_changed,
+        )
+
+    invalidate_system_settings_cache(bump_remote=False)
+    cfg = get_letterhead_config()
+    return render_template(
+        'settings/admin_letterhead.html',
+        cfg=cfg,
+        portal_letterhead=get_portal_letterhead_filename(),
+    )
+
+
+@settings_bp.route('/admin/letterhead/preview-pdf')
+@login_required
+def admin_letterhead_preview_pdf():
+    """Erzeugt eine 2-seitige Beispiel-PDF mit dem aktuellen Briefkopf."""
+    if not has_admin_card_access(current_user, 'admin_system'):
+        flash(translate('settings.admin.flash_unauthorized'), 'danger')
+        return redirect(url_for('settings.index'))
+
+    from flask import send_file
+    from reportlab.lib.units import cm
+    from reportlab.platypus import PageBreak, Paragraph, Spacer
+    from app.utils.pdf_generator import build_standard_header, build_standard_pdf, pdf_paragraph_styles
+    from app.utils.pdf_letterhead import is_letterhead_configured
+
+    ps = pdf_paragraph_styles()
+    story = [
+        build_standard_header(
+            'Beispiel-Dokument (Seite 1)',
+            subtitle='Vorschau mit Portal-Briefkopf',
+            show_logo=not is_letterhead_configured(),
+        ),
+        Spacer(1, 0.4 * cm),
+        Paragraph('Dies ist der Inhalt auf Seite 1 unterhalb des Briefkopfs.', ps['body']),
+        PageBreak(),
+        Paragraph('Seite 2 (ohne Briefkopf)', ps['section']),
+        Spacer(1, 0.2 * cm),
+        Paragraph('Ab Seite 2 wird der Briefkopf nicht mehr wiederholt.', ps['body']),
+    ]
+    buf = build_standard_pdf(story, force_letterhead=True)
+    return send_file(buf, mimetype='application/pdf', as_attachment=False, download_name='briefkopf-vorschau.pdf')
+
+
+_MODULE_PDF_SETTINGS_META = {
+    'module_protocols': ('admin_protocols', 'bi-journal-richtext', 'settings.admin.admin_modules.module_protocols'),
+    'module_duty_roster': ('admin_duty_roster', 'bi-calendar3', 'settings.admin.admin_modules.module_duty_roster'),
+    'module_booking_personal': ('admin_booking_personal', 'bi-person-badge', 'settings.admin.admin_modules.module_booking_personal'),
+}
+
+_MODULE_TO_ADMIN_CARD = {
+    'module_inventory': 'admin_inventory',
+    'module_events': 'admin_events',
+    'module_helpers': 'admin_helpers',
+    'module_booking': 'admin_booking',
+    'module_booking_personal': 'admin_booking_personal',
+    'module_duty_roster': 'admin_duty_roster',
+    'module_email': 'admin_email',
+    'module_protocols': 'admin_protocols',
+    'module_assessment': 'admin_assessment',
+    'module_music': 'admin_music',
+}
+
+
+@settings_bp.route('/admin/pdf-letterhead-toggle/<module_key>', methods=['POST'])
+@login_required
+def admin_pdf_letterhead_toggle(module_key):
+    """Aktiviert/deaktiviert den PDF-Briefkopf für ein einzelnes Modul."""
+    from app.utils.bot_protection import upsert_setting
+    from app.utils.pdf_letterhead import PDF_LETTERHEAD_MODULES, letterhead_setting_key
+    from app.utils.system_settings_cache import invalidate_system_settings_cache
+
+    valid_keys = {k for k, _icon, _lbl in PDF_LETTERHEAD_MODULES}
+    if module_key not in valid_keys:
+        return _settings_save_response(False, translate('settings.admin.flash_unauthorized'), status=404)
+
+    card_key = _MODULE_TO_ADMIN_CARD.get(module_key, 'admin_modules')
+    if not (current_user.is_admin or has_admin_card_access(current_user, card_key) or has_admin_card_access(current_user, 'admin_modules')):
+        return _settings_save_response(False, translate('settings.admin.flash_unauthorized'), status=403)
+
+    lh_key = letterhead_setting_key(module_key)
+    enabled = request.form.get(lh_key) == 'on'
+    upsert_setting(lh_key, str(enabled).lower(), f'PDF-Briefkopf für {module_key}')
+    db.session.commit()
+    invalidate_system_settings_cache()
+    return _settings_save_response(True, translate('settings.autosave.saved'))
+
+
+@settings_bp.route('/admin/module-pdf/<module_key>')
+@login_required
+def admin_module_pdf_settings(module_key):
+    """Moduleinstellungen für Module ohne eigene Unterseite (z. B. Protokolle, Dienstplan)."""
+    meta = _MODULE_PDF_SETTINGS_META.get(module_key)
+    if not meta:
+        flash(translate('settings.admin.flash_unauthorized'), 'danger')
+        return redirect(url_for('settings.index'))
+
+    card_key, icon, title_key = meta
+    if not has_admin_card_access(current_user, card_key):
+        flash(translate('settings.admin.flash_unauthorized'), 'danger')
+        return redirect(url_for('settings.index'))
+
+    return render_template(
+        'settings/admin_module_pdf_settings.html',
+        module_key=module_key,
+        module_icon=icon,
+        module_title_key=title_key,
+    )
 
 
 @settings_bp.route('/admin/legal', methods=['GET', 'POST'])
@@ -1235,11 +1578,19 @@ def admin_modules():
         ):
             sync_legacy_visibility_keys(allow_private, allow_team, allow_public)
 
+        from app.utils.pdf_letterhead import PDF_LETTERHEAD_MODULES, letterhead_setting_key
+        for mod_key, _icon, _label_key in PDF_LETTERHEAD_MODULES:
+            lh_key = letterhead_setting_key(mod_key)
+            lh_enabled = request.form.get(lh_key) == 'on'
+            upsert_setting(lh_key, str(lh_enabled).lower(), f'PDF-Briefkopf für {mod_key}')
+
         try:
             db.session.commit()
         except Exception:
             db.session.rollback()
             raise
+        from app.utils.system_settings_cache import invalidate_system_settings_cache
+        invalidate_system_settings_cache()
         return _settings_save_response(
             True,
             translate('settings.autosave.saved'),
@@ -1258,7 +1609,24 @@ def admin_modules():
     )
     from app.utils.mirotalk import mirotalk_configured
     from app.utils.canvas import is_hycanvas_installed
+    from app.utils.pdf_letterhead import (
+        PDF_LETTERHEAD_MODULES,
+        get_portal_letterhead_path,
+        is_pdf_letterhead_enabled,
+        letterhead_setting_key,
+    )
     module_flags = {f'{key}_enabled': is_module_enabled(key) for key in AVAILABLE_MODULES}
+    pdf_letterhead_modules = [
+        {
+            'key': mod_key,
+            'setting_key': letterhead_setting_key(mod_key),
+            'icon': icon,
+            'label_key': label_key,
+            'enabled': is_pdf_letterhead_enabled(mod_key),
+            'module_enabled': is_module_enabled(mod_key),
+        }
+        for mod_key, icon, label_key in PDF_LETTERHEAD_MODULES
+    ]
     
     return render_template(
         'settings/admin_modules.html',
@@ -1267,6 +1635,8 @@ def admin_modules():
         modules_allow_public=is_global_public_enabled(),
         mirotalk_ready=mirotalk_configured(),
         hycanvas_installed=is_hycanvas_installed(),
+        pdf_letterhead_modules=pdf_letterhead_modules,
+        has_portal_letterhead=bool(get_portal_letterhead_path()),
         **module_flags,
     )
 

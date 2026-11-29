@@ -38,6 +38,7 @@ def generate_blank_evaluation_pdf(evaluation_list, targets, criteria, output=Non
             "Bewertungsformular",
             subtitle=list_name,
             pagesize=A4,
+            module_key="module_assessment",
         ),
         Spacer(1, 0.35 * cm),
         Paragraph("Bitte Punkte eintragen und unterschreiben.", ps["body"]),
@@ -62,7 +63,7 @@ def generate_blank_evaluation_pdf(evaluation_list, targets, criteria, output=Non
     story.append(_build_table(headers, rows, col_widths=col_widths))
     story.append(Spacer(1, 0.8 * cm))
     story.append(Paragraph("Unterschrift Bewerter: ____________________________", ps["body"]))
-    return build_standard_pdf(story, output=output)
+    return build_standard_pdf(story, output=output, module_key="module_assessment")
 
 
 def generate_evaluation_detail_pdf(evaluation, target_name, score_rows, list_name=None, output=None):
@@ -77,6 +78,7 @@ def generate_evaluation_detail_pdf(evaluation, target_name, score_rows, list_nam
             "Bewertung",
             subtitle=" · ".join(subtitle_parts) if subtitle_parts else None,
             pagesize=A4,
+            module_key="module_assessment",
         ),
         Spacer(1, 0.35 * cm),
     ]
@@ -94,7 +96,7 @@ def generate_evaluation_detail_pdf(evaluation, target_name, score_rows, list_nam
     if rows:
         rows.append(["Gesamt", str(total)])
     story.append(_build_table(["Kriterium", "Punkte"], rows, col_widths=[12 * cm, 4 * cm]))
-    return build_standard_pdf(story, output=output)
+    return build_standard_pdf(story, output=output, module_key="module_assessment")
 
 
 def generate_ranking_pdf(evaluation_list, rows, sort_label, output=None):
@@ -108,6 +110,7 @@ def generate_ranking_pdf(evaluation_list, rows, sort_label, output=None):
             "Rangliste",
             subtitle=f"{list_name} · Sortierung: {_safe(sort_label)}",
             pagesize=A4,
+            module_key="module_assessment",
         ),
         Spacer(1, 0.4 * cm),
     ]
@@ -130,7 +133,7 @@ def generate_ranking_pdf(evaluation_list, rows, sort_label, output=None):
             col_widths=[1.4 * cm, 6.5 * cm, 3.5 * cm, 2 * cm, 1.8 * cm, 1.6 * cm],
         )
     )
-    return build_standard_pdf(story, output=output)
+    return build_standard_pdf(story, output=output, module_key="module_assessment")
 
 
 def generate_inspections_pdf(rooms_payload, output=None):
@@ -139,7 +142,7 @@ def generate_inspections_pdf(rooms_payload, output=None):
         output = BytesIO()
 
     story = [
-        build_standard_header("Rauminspektionen", subtitle="Aktueller Stand", pagesize=A4),
+        build_standard_header("Rauminspektionen", subtitle="Aktueller Stand", pagesize=A4, module_key="module_assessment"),
         Spacer(1, 0.4 * cm),
     ]
     rows = []
@@ -163,7 +166,7 @@ def generate_inspections_pdf(rooms_payload, output=None):
             col_widths=[4.5 * cm, 3 * cm, 6 * cm, 3.5 * cm],
         )
     )
-    return build_standard_pdf(story, output=output)
+    return build_standard_pdf(story, output=output, module_key="module_assessment")
 
 
 def generate_warnings_pdf(warnings, output=None):
@@ -172,7 +175,7 @@ def generate_warnings_pdf(warnings, output=None):
         output = BytesIO()
 
     story = [
-        build_standard_header("Verwarnungen", subtitle="Übersicht", pagesize=A4),
+        build_standard_header("Verwarnungen", subtitle="Übersicht", pagesize=A4, module_key="module_assessment"),
         Spacer(1, 0.4 * cm),
     ]
     rows = []
@@ -192,4 +195,4 @@ def generate_warnings_pdf(warnings, output=None):
             col_widths=[4 * cm, 7.5 * cm, 2.5 * cm, 3 * cm],
         )
     )
-    return build_standard_pdf(story, output=output)
+    return build_standard_pdf(story, output=output, module_key="module_assessment")

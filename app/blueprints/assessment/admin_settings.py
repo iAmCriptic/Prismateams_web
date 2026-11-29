@@ -37,9 +37,14 @@ def admin_settings_page():
 @admin_settings_bp.route("/api/admin_settings", methods=["GET", "POST"])
 @assessment_role_required(["Administrator"])
 def api_get_admin_settings():
+    from app.utils.bot_protection import upsert_setting
+    from app.utils.pdf_letterhead import is_pdf_letterhead_enabled, letterhead_setting_key
+    from app.utils.system_settings_cache import invalidate_system_settings_cache
+
     if request.method == "GET":
         settings = AssessmentAppSetting.query.all()
         payload = {s.setting_key: s.setting_value for s in settings}
+        payload["pdf_letterhead_enabled"] = is_pdf_letterhead_enabled("module_assessment")
         if current_user.is_authenticated:
             payload["dark_mode"] = current_user.dark_mode
             payload["oled_mode"] = getattr(current_user, "oled_mode", False)
@@ -52,7 +57,17 @@ def api_get_admin_settings():
             continue
         _store_setting(key, str(value) if value is not None else "")
         saved[key] = value
+    if "pdf_letterhead_enabled" in data:
+        lh_enabled = bool(data.get("pdf_letterhead_enabled"))
+        upsert_setting(
+            letterhead_setting_key("module_assessment"),
+            str(lh_enabled).lower(),
+            "PDF-Briefkopf für module_assessment",
+        )
+        saved["pdf_letterhead_enabled"] = lh_enabled
     db.session.commit()
+    if "pdf_letterhead_enabled" in data:
+        invalidate_system_settings_cache()
     return jsonify({"success": True, "message": "Einstellungen gespeichert.", "saved": saved})
 
 

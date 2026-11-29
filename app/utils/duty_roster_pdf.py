@@ -252,6 +252,7 @@ def generate_duty_roster_pdf(roster, output=None):
         topMargin=top_m,
         bottomMargin=bottom_m,
         output=output,
+        module_key='module_duty_roster',
     )
     if isinstance(buf, BytesIO):
         buf.seek(0)

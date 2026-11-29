@@ -215,6 +215,26 @@ def portal_logo(filename):
         abort(404)
 
 
+@settings_bp.route('/portal-letterhead/<path:filename>')
+@login_required
+def portal_letterhead(filename):
+    """Serve portal letterhead image (authenticated)."""
+    try:
+        from urllib.parse import unquote
+        filename = unquote(filename)
+
+        project_root = os.path.dirname(current_app.root_path)
+        directory = os.path.join(project_root, current_app.config['UPLOAD_FOLDER'], 'system')
+        full_path = os.path.join(directory, filename)
+
+        if not os.path.isfile(full_path):
+            abort(404)
+
+        return send_from_directory(directory, filename)
+    except FileNotFoundError:
+        abort(404)
+
+
 @settings_bp.route('/auth-brand-image/<path:filename>')
 def auth_brand_image(filename):
     """Serve auth brand panel background image (public access)."""

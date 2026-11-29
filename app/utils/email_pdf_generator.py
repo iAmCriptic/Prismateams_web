@@ -190,6 +190,7 @@ def generate_email_print_pdf(email_msg, output=None):
             logo_size=2.0 * cm,
             content_width=usable,
             show_accent=False,
+            module_key='module_email',
         ),
         Spacer(1, 0.45 * cm),
     ]
@@ -240,7 +241,7 @@ def generate_email_print_pdf(email_msg, output=None):
             name = _decode_display(attachment.filename) or '—'
             story.append(Paragraph(f"• {_pdf_escape(name)}", ps['muted']))
 
-    return build_standard_pdf(story, pagesize=A4, output=output)
+    return build_standard_pdf(story, pagesize=A4, output=output, module_key='module_email')
 
 
 def safe_email_pdf_filename(email_msg) -> str:

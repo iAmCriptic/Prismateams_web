@@ -1,5 +1,5 @@
 ﻿{% extends "settings/base_settings.html" %}
-{% from 'settings/_macros.html' import sp_info %}
+{% from 'settings/_macros.html' import sp_info, sp_pdf_letterhead_card %}
 
 {% block title %}{{ _('music.admin.page_title') }}{% endblock %}
 {% block settings_mobile_title %}{{ _('booking.admin.cards.music_module.title') }}{% endblock %}
@@ -92,6 +92,7 @@
       </div>
     </section>
   </form>
+  {{ sp_pdf_letterhead_card('module_music') }}
 </div>
 
 <script>

@@ -1,5 +1,3 @@
-"""Export Kanban boards in Trello-compatible JSON / CSV formats."""
-
 from __future__ import annotations
 
 import csv
@@ -17,7 +15,6 @@ from app.utils.kanban_access import get_board_member_roles
 
 EXPORT_VERSION = 'trello-compat-1.0'
 
-# Nearest Trello named colors for our hex labels
 _HEX_TO_TRELLO = {
     '#22c55e': 'green',
     '#16a34a': 'green',
@@ -81,7 +78,6 @@ def _hex_to_trello_color(hex_color: str | None) -> str:
         raw = '#' + raw
     if raw in _HEX_TO_TRELLO:
         return _HEX_TO_TRELLO[raw]
-    # nearest by simple channel distance among known hexes
     try:
         r, g, b = int(raw[1:3], 16), int(raw[3:5], 16), int(raw[5:7], 16)
     except Exception:
@@ -130,7 +126,6 @@ def _user_email(user: User | None) -> str | None:
 
 
 def build_trello_board_dict(board: KanbanBoard) -> dict[str, Any]:
-    """Build a Trello board JSON export object (single file, no binaries)."""
     board_tid = _tid()
     list_id_map: dict[int, str] = {}
     label_id_map: dict[int, str] = {}
@@ -230,7 +225,6 @@ def build_trello_board_dict(board: KanbanBoard) -> dict[str, Any]:
             cid = _tid()
             card_id_map[card.id] = cid
 
-            # attachments
             attachments = []
             cover_att_tid = None
             for att in card.attachments:
@@ -255,7 +249,6 @@ def build_trello_board_dict(board: KanbanBoard) -> dict[str, Any]:
                 if card.cover_attachment_id == att.id:
                     cover_att_tid = aid
 
-            # checklists (top-level + idChecklists on card)
             id_checklists = []
             check_item_total = 0
             check_item_done = 0
@@ -293,10 +286,8 @@ def build_trello_board_dict(board: KanbanBoard) -> dict[str, Any]:
                 for cl in card.card_labels
                 if cl.label_id in label_id_map
             ]
-            # Card members/assignees are intentionally excluded from export
             id_members = []
 
-            # custom field items
             cf_items = []
             for fv in card.field_values:
                 fid = field_id_map.get(fv.field_id)
@@ -313,7 +304,6 @@ def build_trello_board_dict(board: KanbanBoard) -> dict[str, Any]:
                 elif ft == 'date':
                     value = {'date': str(raw or '')}
                 elif ft == 'select':
-                    # match option by text
                     matched = None
                     for cf in custom_fields_out:
                         if cf['id'] != fid:
@@ -342,7 +332,6 @@ def build_trello_board_dict(board: KanbanBoard) -> dict[str, Any]:
                     'modelType': 'card',
                 })
 
-            # also include local card fields as text customFieldItems under ephemeral defs? skip — board templates only
 
             cards_out.append({
                 'id': cid,
@@ -377,7 +366,6 @@ def build_trello_board_dict(board: KanbanBoard) -> dict[str, Any]:
                     'dueComplete': bool(card.completed_at),
                     'votes': len(card.votes),
                 },
-                # Prismateams extension (ignored by Trello, used by us on re-import)
                 'pollText': card.poll_text,
             })
 
@@ -421,7 +409,6 @@ def build_trello_board_dict(board: KanbanBoard) -> dict[str, Any]:
         'customFields': custom_fields_out,
         'actions': [],
         'pluginData': [],
-        # Prismateams metadata (harmless for Trello consumers)
         'prismateams': {
             'export_version': EXPORT_VERSION,
             'source_board_id': board.id,
@@ -440,7 +427,6 @@ def export_board_json_bytes(board: KanbanBoard) -> tuple[bytes, str]:
 
 
 def export_board_csv_bytes(board: KanbanBoard) -> tuple[bytes, str]:
-    """Trello-style flat CSV (one row per card)."""
     buf = io.StringIO()
     writer = csv.writer(buf)
     writer.writerow([
@@ -464,7 +450,6 @@ def export_board_csv_bytes(board: KanbanBoard) -> tuple[bytes, str]:
                 f"{cl.label.name}" if cl.label and cl.label.name else (cl.label.color if cl.label else '')
                 for cl in card.card_labels if cl.label
             )
-            # Card members/assignees are intentionally excluded from export
             members = ''
             att_links = ' '.join(
                 filter(None, (_attachment_public_url(a) or a.url or '' for a in card.attachments))

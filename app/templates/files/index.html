@@ -739,7 +739,6 @@
                     <!-- File Preview/Icon -->
                     <div class="mod-grid-preview text-center mb-3">
                         {% set file_preview = file_preview_map.get(file.id) %}
-                        {% set file_preview_html = file_preview_html_map.get(file.id) %}
                         {% if file.name.endswith(('.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp')) %}
                             <img src="{{ url_for('files.serve_thumb', file_id=file.id) }}" 
                                  loading="lazy"
@@ -760,10 +759,6 @@
                             </div>
                         {% elif file.name.endswith('.pdf') %}
                             <div class="pdf-mini-preview rounded overflow-hidden" data-pdf-thumb-url="{{ url_for('files.serve_pdf', file_id=file.id) }}"></div>
-                        {% elif file_preview_html %}
-                            <div class="file-text-preview file-markdown-preview rounded p-3 text-start markdown-content">
-                                {{ file_preview_html|safe }}
-                            </div>
                         {% elif file_preview %}
                             <div class="file-text-preview rounded p-3 text-start">
                                 <div class="small text-muted mb-1">Vorschau</div>

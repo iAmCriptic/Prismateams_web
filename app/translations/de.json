@@ -1637,7 +1637,13 @@
         "module_helpers": "Helferverwaltung",
         "module_canvas": "Canvas (HyCanvas)",
         "module_todos": "ToDos",
-        "module_protocols": "Protokollführung"
+        "module_protocols": "Protokollführung",
+        "section_pdf_letterhead": "PDF-Briefkopf (1. Seite)",
+        "pdf_letterhead_description": "Aktiviert den in den Portalseinstellungen hinterlegten Briefkopf für die erste Seite aller PDF-Exporte des jeweiligen Moduls.",
+        "pdf_letterhead_lead": "Wähle die Module aus, auf deren PDF-Exporten der Portal-Briefkopf auf Seite 1 angezeigt werden soll.",
+        "pdf_letterhead_missing": "In den Portalseinstellungen ist noch kein Briefkopf hinterlegt.",
+        "pdf_letterhead_upload_link": "Briefkopf hinterlegen",
+        "pdf_letterhead_module_toggle": "Briefkopf auf 1. Seite von PDFs aktivieren"
       },
       "users": {
         "page_title": "Benutzerverwaltung - Administration",
@@ -1917,7 +1923,22 @@
         "offline_mode_help": "Wenn der Offline-Modus aktiviert ist, wird statt dem normalen Anmeldebildschirm eine Wartungsseite angezeigt. Administratoren können sich weiterhin über /recover anmelden und den Lockdown beenden.",
         "offline_mode_label": "Offline-Modus aktivieren (Wartungsarbeiten)",
         "offline_mode_hint": "Sperrt den regulären Login und das Portal für alle Nicht-Administratoren.",
-        "offline_mode_recover_hint": "Admin-Wiederherstellungslink bei aktivem Offline-Modus: {recover_url}"
+        "offline_mode_recover_hint": "Admin-Wiederherstellungslink bei aktivem Offline-Modus: {recover_url}",
+        "portal_letterhead_label": "Briefkopf (PDFs)",
+        "portal_letterhead_help": "Optionaler Briefkopf für die 1. Seite von Modul-PDFs (PNG, JPG, JPEG oder GIF, max. 5MB)",
+        "current_letterhead": "Aktueller Briefkopf",
+        "remove_letterhead": "Briefkopf entfernen",
+        "remove_letterhead_confirm": "Briefkopf wirklich entfernen?",
+        "flash_letterhead_uploaded": "Briefkopf erfolgreich hochgeladen.",
+        "flash_letterhead_removed": "Briefkopf entfernt.",
+        "flash_letterhead_too_large": "Briefkopf ist zu groß ({size:.1f} MB). Maximal 5 MB erlaubt.",
+        "flash_letterhead_invalid_type": "Ungültiges Dateiformat. Erlaubt sind PNG, JPG, JPEG und GIF.",
+        "letterhead_status_configured": "Konfiguriert",
+        "letterhead_status_missing": "Nicht eingerichtet",
+        "letterhead_mode_editor": "DIN 5008 Editor",
+        "letterhead_mode_image": "Eigenes Bild",
+        "letterhead_not_configured_hint": "Optionaler Briefkopf für die 1. Seite von Modul-PDFs",
+        "letterhead_open_editor": "Briefkopf-Editor öffnen"
       },
       "legal": {
         "page_title": "Rechtliche Hinweise - Administration",
@@ -2814,6 +2835,40 @@
         "imap_username_label": "IMAP-Benutzername (optional)",
         "imap_username_placeholder": "Leer = wie E-Mail-Adresse oben",
         "test_result_hint": "Prüfen und passen Sie die Einstellungen des Hauptpostfachs direkt im Browser an:"
+      },
+      "letterhead": {
+        "page_title": "Briefkopf-Editor - Administration",
+        "heading": "Briefkopf-Editor (DIN 5008)",
+        "lead": "Gestalte den Briefkopf für die 1. Seite von Modul-PDFs mit Logo, Absendertext und DIN-5008-Sichtfenster.",
+        "preview_pdf_btn": "Beispiel-PDF",
+        "preview_title": "DIN-5008-Vorschau (Seite 1)",
+        "preview_help": "Zeigt den Kopfbereich inklusive Position des Sichtfensters für deutsche Fensterbriefumschläge.",
+        "no_image_uploaded": "Noch kein eigenes Briefkopf-Bild hochgeladen.",
+        "window_label": "Sichtfenster (DIN 5008)",
+        "sender_placeholder": "Musterverein e.V. · Musterstraße 1 · 12345 Berlin",
+        "sample_recipient_name": "Max Mustermann",
+        "sample_recipient_street": "Beispielweg 12",
+        "sample_recipient_city": "12345 Musterstadt",
+        "window_note": "Der gestrichelte Sichtfenster-Rahmen dient nur zur Orientierung im Editor und wird im PDF nicht gedruckt.",
+        "mode_title": "Modus",
+        "mode_label": "Briefkopf-Art",
+        "content_title": "Logo & Absenderdaten",
+        "logo_label": "Briefkopf-Logo",
+        "logo_help": "Logo für den Briefkopf (PNG, JPG, JPEG oder GIF, max. 5 MB)",
+        "current_logo": "Aktuelles Briefkopf-Logo",
+        "remove_logo_confirm": "Briefkopf-Logo wirklich entfernen?",
+        "logo_position_label": "Logo-Position",
+        "align_right": "Rechts",
+        "align_left": "Links",
+        "logo_width_label": "Logo-Breite",
+        "headline_label": "Überschrift (fett)",
+        "headline_placeholder": "z. B. Anerkannter Träger der freien Jugendhilfe",
+        "body_label": "Absender-Textblock",
+        "body_placeholder": "Straße, PLZ Ort, Telefon, E-Mail, Website ...",
+        "text_align_label": "Textausrichtung",
+        "sender_line_label": "Sichtfenster-Absenderzeile",
+        "sender_line_help": "Einzeilige Rücksendeadresse im oberen Bereich des DIN-5008-Sichtfensters.",
+        "image_title": "Eigenes Briefkopf-Bild"
       }
     },
     "mailboxes": {
@@ -7590,7 +7645,11 @@
       "create_from_template": "Karte aus Vorlage erstellen",
       "template_badge": "Diese Karte ist eine Vorlage",
       "mark_template": "Als Vorlage markieren",
-      "unmark_template": "Vorlage aufheben"
+      "unmark_template": "Vorlage aufheben",
+      "uncomplete": "Erledigt aufheben",
+      "with_time": "Uhrzeit",
+      "today": "Heute",
+      "date_placeholder": "Datum wählen …"
     },
     "filter": {
       "keyword": "Stichwort",

@@ -167,6 +167,7 @@ def generate_booking_request_pdf(booking_request, output=None):
         subtitle=booking_request.event_name or None,
         pagesize=A4,
         content_width=usable_width,
+        module_key='module_booking',
     )
     secondary = _secondary_logo_flowable(getattr(form, 'secondary_logo_path', None))
     if secondary:
@@ -234,7 +235,7 @@ def generate_booking_request_pdf(booking_request, output=None):
         )
         story.append(Paragraph(footer_extra, footer_style))
 
-    build_standard_pdf(story, pagesize=A4, output=output)
+    build_standard_pdf(story, pagesize=A4, output=output, module_key='module_booking')
 
     if isinstance(output, BytesIO):
         output.seek(0)

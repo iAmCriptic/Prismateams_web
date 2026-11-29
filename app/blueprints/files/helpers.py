@@ -383,7 +383,7 @@ def _extract_preview_from_zip_xml(file_path, xml_candidates):
                 if member not in archive.namelist():
                     continue
                 with archive.open(member) as stream:
-                    raw_xml = stream.read().decode('utf-8', errors='ignore')
+                    raw_xml = stream.read(256 * 1024).decode('utf-8', errors='ignore')
                 # Remove tags and decode common XML entities.
                 text = re.sub(r'<[^>]+>', ' ', raw_xml)
                 text = (

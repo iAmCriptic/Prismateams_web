@@ -130,6 +130,7 @@ def generate_protocol_pdf(protocol, output=None):
             pagesize=pagesize,
             content_width=usable,
             logo_align='right',
+            module_key='module_protocols',
         ),
         Spacer(1, 0.35 * cm),
     ]
@@ -221,4 +222,4 @@ def generate_protocol_pdf(protocol, output=None):
     ]))
     story.append(content_table)
 
-    return build_standard_pdf(story, pagesize=pagesize, output=output)
+    return build_standard_pdf(story, pagesize=pagesize, output=output, module_key='module_protocols')

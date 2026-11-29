@@ -86,3 +86,41 @@ def test_sse_concurrency_cap_returns_503_and_releases_slot(client, monkeypatch):
     assert resp_ok.status_code == 200
     assert b'event: error' in resp_ok.data
     assert sse._active_sse_streams == 0
+
+
+def test_sse_public_stream_does_not_starve_authenticated_slots(monkeypatch):
+    monkeypatch.setenv('SSE_MAX_CONCURRENT_PER_WORKER', '4')
+    monkeypatch.setattr(sse, '_active_sse_streams', 0)
+    monkeypatch.setattr(sse, '_active_public_sse_streams', 0)
+
+    # Public streams capped at half (2 of 4), leaving 2 for authenticated users
+    assert sse._acquire_sse_slot(public=True) is True
+    assert sse._acquire_sse_slot(public=True) is True
+    assert sse._acquire_sse_slot(public=True) is False
+    assert sse._acquire_sse_slot(public=False) is True
+    assert sse._acquire_sse_slot(public=False) is True
+
+    sse._release_sse_slot(public=True)
+    sse._release_sse_slot(public=True)
+    sse._release_sse_slot(public=False)
+    sse._release_sse_slot(public=False)
+    assert sse._active_sse_streams == 0
+    assert sse._active_public_sse_streams == 0
+
+
+def test_user_check_password_survives_rehash_commit_failure(app):
+    from app.models.user import User
+
+    with app.app_context():
+        user = User(email='rehash@example.com', first_name='R', last_name='H', is_active=True)
+        user.set_password('StrongPassw0rd!')
+        fake_ph = MagicMock()
+        fake_ph.verify.return_value = True
+        fake_ph.check_needs_rehash.return_value = True
+        fake_ph.hash.return_value = 'newhash'
+        with patch('app.models.user.ph', fake_ph), \
+             patch.object(db.session, 'commit', side_effect=RuntimeError('db locked')), \
+             patch.object(db.session, 'rollback') as mock_rollback:
+            assert user.check_password('StrongPassw0rd!') is True
+            assert mock_rollback.called
+        assert user.check_password('WrongPass!') is False

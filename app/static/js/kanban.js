@@ -9,7 +9,6 @@
     bgMap[b.key] = b.css;
   });
 
-  // Overview: list/grid toggle (Files-kompatibel: indicator + data-view + active)
   var listBtn = qs('#kanbanListViewBtn');
   var gridBtn = qs('#kanbanGridViewBtn');
   var viewToggle = qs('.kanban-toolbar .mod-view-toggle') || qs('.mod-view-toggle');
@@ -40,7 +39,7 @@
     try {
       qsa('.dropdown-menu.show').forEach(function (m) { m.classList.remove('show'); });
       qsa('.dropdown.show').forEach(function (d) { d.classList.remove('show'); });
-    } catch (e) { /* ignore */ }
+    } catch (e) {  }
   }
 
   function isVisible(el) {
@@ -60,7 +59,7 @@
     if (!_inlineRenameActive) return;
     try {
       _inlineRenameActive.el.outerHTML = _inlineRenameActive.restoreHtml;
-    } catch (e) { /* ignore */ }
+    } catch (e) {  }
     _inlineRenameActive = null;
   }
 
@@ -352,7 +351,6 @@
     }
   });
 
-  // Create board modal
   var form = qs('#createBoardForm');
   if (form) {
     var templateWrap = qs('#boardTemplateWrap');
@@ -458,7 +456,6 @@
     });
   }
 
-  // Live unread notification badges on board cards
   async function refreshBoardUnreadCounts() {
     try {
       var res = await fetch('/kanban/api/boards/unread_counts', {
@@ -499,7 +496,6 @@
     refreshBoardUnreadCounts();
   });
 
-  // Stellt sicher, dass das ⋮-Menü auf Index-Karten immer über allen Nachbarkarten & Sektionen liegt
   document.addEventListener('show.bs.dropdown', function (e) {
     var toggle = e.target;
     var card = toggle.closest ? toggle.closest('.kanban-board-card') : null;
@@ -529,7 +525,6 @@
     });
   });
 
-  // Live-Suche nach Boards auf der Startseite (Navbar & Mobile)
   (function initKanbanBoardSearch() {
     var inputs = [
       qs('#kanbanIndexSearchInput'),
@@ -561,7 +556,6 @@
         if (match) totalVisible++;
       });
 
-      // Filter sections: hide sections that have no visible boards when searching
       qsa('.kanban-section').forEach(function (sec) {
         if (!query) {
           sec.classList.remove('d-none');
@@ -620,7 +614,6 @@
     }
   })();
 
-  // Board zwischen Bereichen verschieben (Modal + Drag & Drop, inkl. Berechtigungsanpassung)
   function moveBoardToArea(boardId, visibility, teamId) {
     if (!boardId || !visibility) return Promise.resolve();
     return fetch('/kanban/api/boards/' + boardId, {

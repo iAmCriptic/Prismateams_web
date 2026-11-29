@@ -1,16 +1,9 @@
-"""Attachments, OnlyOffice, preview, and download."""
-
 from __future__ import annotations
 
-import json
 import mimetypes
 import os
 import uuid
-from datetime import datetime
-from functools import wraps
-
 from flask import (
-    Blueprint,
     abort,
     current_app,
     flash,
@@ -19,76 +12,37 @@ from flask import (
     render_template,
     request,
     send_file,
-    session,
     url_for,
 )
 from flask_login import current_user, login_required
-from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
-
 from app import db
-from app.models.comment import Comment
-from app.models.public_share import PublicShare
-from app.models.kanban import (
-    KanbanActivity,
-    KanbanAttachment,
-    KanbanBoard,
-    KanbanBoardMember,
-    KanbanBoardTemplate,
-    KanbanBoardView,
-    KanbanCard,
-    KanbanCardAssignee,
-    KanbanCardFieldEnabled,
-    KanbanCardLabel,
-    KanbanCardVote,
-    KanbanCardFieldValue,
-    KanbanChecklist,
-    KanbanChecklistItem,
-    KanbanCustomField,
-    KanbanCustomFieldCategory,
-    KanbanLabel,
-    KanbanList,
-)
-from app.models.team import Team, TeamMember
-from app.models.user import User
+from app.models.kanban import KanbanAttachment, KanbanBoard
 from app.utils.access_control import check_module_access
-from app.utils.common import portal_now_naive
-from app.utils.i18n import translate
-from app.utils.kanban_access import (
-    VISIBILITY_PRIVATE,
-    VISIBILITY_PUBLIC,
-    VISIBILITY_TEAM,
-    accessible_boards_query,
-    can_edit_board,
-    can_manage_board,
-    can_view_board,
-    get_allowed_visibilities,
-    get_board_member_roles,
-    get_board_membership,
-    is_effective_board_member,
-    KanbanImportPermissionError,
-    visibility_allowed,
-)
+from app.utils.kanban_access import can_edit_board, can_manage_board, can_view_board
 from app.utils.onlyoffice import (
     is_onlyoffice_enabled,
     is_onlyoffice_file_type,
     get_onlyoffice_document_server_url,
 )
-from app.utils.public_share import (
-    generate_unique_share_token,
-    get_share_by_token,
-    get_shares_for_resource,
-    serialize_share_link,
-    share_is_expired,
+from app.utils.public_share import get_share_by_token, share_is_expired
+from app.blueprints.kanban._bp import kanban_bp
+from app.blueprints.kanban.helpers import (
+    _actor_user_id,
+    _cleanup_unreferenced_kanban_files,
+    _emit_board,
+    _enqueue_kanban_notify,
+    _log_activity,
+    _require_card_edit,
+    _serialize_attachment,
+    _serialize_card_detail,
+    _share_guest_ok,
+    _share_token_from_request,
+    _upload_root,
+    login_or_share_required,
 )
 
-from app.blueprints.kanban._bp import BOARD_BACKGROUNDS, CUSTOM_FIELD_TYPES, kanban_bp
-from app.blueprints.kanban.helpers import *  # noqa: F401,F403
-
-# ── Attachments ────────────────────────────────────────────────────────
-
 def _fetch_url_title(raw_url: str, timeout: float = 3.5) -> str | None:
-    """Fetches the HTML <title> tag of a webpage, or derives a readable name."""
     import html
     import re
     from urllib.parse import urlparse, unquote
@@ -239,7 +193,6 @@ def api_upload_attachment(card_id):
         return err
     board = card.list.board
 
-    # Link attachment (JSON)
     if request.is_json or (request.content_type or '').startswith('application/json'):
         data = request.get_json(silent=True) or {}
         if data.get('portal_file_id') is not None:
@@ -448,8 +401,6 @@ def download_attachment(attachment_id):
     return resp
 
 
-# ── Euro-Office for Kanban attachments ───────────────────────────────────
-
 def _kanban_oo_cors(payload, status_code=200):
     response = jsonify(payload)
     onlyoffice_url = get_onlyoffice_document_server_url()
@@ -469,7 +420,6 @@ def _kanban_oo_cors(payload, status_code=200):
 @login_required
 @check_module_access('module_kanban')
 def edit_onlyoffice(attachment_id):
-    """Open a Kanban attachment in OnlyOffice (auto-save via callback)."""
     from types import SimpleNamespace
     from urllib.parse import quote
     import logging
@@ -614,7 +564,6 @@ def edit_onlyoffice(attachment_id):
 @kanban_bp.route('/api/onlyoffice-document/<int:attachment_id>', methods=['GET', 'HEAD', 'OPTIONS'])
 @kanban_bp.route('/api/eurooffice-document/<int:attachment_id>', methods=['GET', 'HEAD', 'OPTIONS'])
 def onlyoffice_document(attachment_id):
-    """Serve Kanban attachment binary to OnlyOffice Document Server."""
     from app.utils.onlyoffice import validate_onlyoffice_access_token
 
     if request.method == 'OPTIONS':
@@ -640,7 +589,6 @@ def onlyoffice_document(attachment_id):
 @kanban_bp.route('/onlyoffice-callback/<int:attachment_id>', methods=['POST', 'OPTIONS'])
 @kanban_bp.route('/eurooffice-callback/<int:attachment_id>', methods=['POST', 'OPTIONS'])
 def onlyoffice_callback(attachment_id):
-    """Autosave callback from OnlyOffice for Kanban attachments."""
     import logging
 
     from app.utils.onlyoffice import (
@@ -677,7 +625,6 @@ def onlyoffice_callback(attachment_id):
         return _kanban_oo_cors({'error': 'key mismatch'}, 403)[0]
 
     status = payload.get('status')
-    # 2 = ready for saving (close), 6 = force save while editing
     if status in (2, 6):
         saved_url = payload.get('url')
         if saved_url:
@@ -714,7 +661,6 @@ def onlyoffice_callback(attachment_id):
 @login_required
 @check_module_access('module_kanban')
 def onlyoffice_forcesave(attachment_id):
-    """Force-save an open Kanban OnlyOffice attachment."""
     import logging
 
     from app.utils.onlyoffice import onlyoffice_document_key_matches_resource, send_onlyoffice_command

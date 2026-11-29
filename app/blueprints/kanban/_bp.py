@@ -1,5 +1,3 @@
-"""Shared Flask blueprint and constants for the kanban module."""
-
 from flask import Blueprint
 
 kanban_bp = Blueprint("kanban", "app.blueprints.kanban")

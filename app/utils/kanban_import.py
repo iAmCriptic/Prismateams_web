@@ -1,5 +1,3 @@
-"""Import Kanban boards from Trello-compatible JSON / CSV exports."""
-
 from __future__ import annotations
 
 import csv
@@ -24,7 +22,6 @@ from app.models.kanban import (
     KanbanBoard,
     KanbanBoardMember,
     KanbanCard,
-    KanbanCardAssignee,
     KanbanCardFieldEnabled,
     KanbanCardFieldValue,
     KanbanCardLabel,
@@ -47,7 +44,6 @@ logger = logging.getLogger(__name__)
 
 _KNOWN_BACKGROUNDS = frozenset({'teal', 'slate', 'ocean', 'forest', 'sunset', 'berry'})
 
-# Map Trello prefs.background color names → our gradient keys
 _TRELLO_BG_MAP = {
     'teal': 'teal',
     'slate': 'slate',
@@ -70,7 +66,7 @@ _TRELLO_BG_MAP = {
 }
 
 _DOWNLOAD_TIMEOUT = (5, 15)
-_DOWNLOAD_MAX_BYTES = 40 * 1024 * 1024  # 40 MB
+_DOWNLOAD_MAX_BYTES = 40 * 1024 * 1024
 _IMAGE_EXTS = frozenset({'.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg', '.bmp'})
 
 TRELLO_COLOR_HEX = {
@@ -116,7 +112,7 @@ _CF_FROM_TRELLO = {
 
 
 class KanbanImportError(ValueError):
-    """Invalid or unsupported import payload."""
+    pass
 
 
 def _parse_dt(raw: Any) -> datetime | None:
@@ -127,7 +123,6 @@ def _parse_dt(raw: Any) -> datetime | None:
     text = str(raw).strip()
     if not text:
         return None
-    # Trello: 2024-07-26T11:42:00.000Z
     try:
         if text.endswith('Z'):
             text = text[:-1] + '+00:00'
@@ -202,7 +197,6 @@ def detect_import_format(filename: str, raw: bytes) -> str:
         return 'csv'
     if name.endswith('.json'):
         return 'json'
-    # Heuristic
     head = (raw or b'')[:64].lstrip()
     if head.startswith(b'{') or head.startswith(b'['):
         return 'json'
@@ -217,7 +211,6 @@ def import_boards_from_zip(
     team_id: int | None = None,
     trello_auth: tuple[str, str] | None = None,
 ) -> tuple[list[KanbanBoard], list[dict]]:
-    """Import every *.json / *.csv entry inside a ZIP. Returns (boards, errors)."""
     import zipfile
 
     boards: list[KanbanBoard] = []
@@ -269,7 +262,6 @@ def import_trello_board_dict(
     title_override: str | None = None,
     trello_auth: tuple[str, str] | None = None,
 ) -> KanbanBoard:
-    """Import a Trello board dictionary (e.g. fetched directly from Trello API)."""
     assert_can_import_board_visibility(user, visibility, team_id)
     visibility = (visibility or VISIBILITY_PRIVATE).strip().lower()
     if not visibility_allowed(visibility):
@@ -384,7 +376,6 @@ def _is_image_name_or_mime(name: str | None, mime: str | None) -> bool:
 
 
 def _safe_stored_filename(original: str, max_orig_len: int = 160) -> str:
-    """Build a UUID-prefixed filename that always stays well under 255 bytes."""
     cleaned = secure_filename(original or '') or 'attachment'
     stem, ext = os.path.splitext(cleaned)
     ext = ext[:20]
@@ -400,11 +391,6 @@ def _download_remote_file(
     dest_dir: str | None = None,
     trello_auth: tuple[str, str] | None = None,
 ) -> dict[str, Any] | None:
-    """Download a remote URL into the kanban upload folder.
-
-    Returns dict with keys: path, filename, original_filename, mime_type, file_size
-    or None on failure.
-    """
     url = (url or '').strip()
     if not url.startswith(('http://', 'https://')):
         return None
@@ -457,7 +443,6 @@ def _download_remote_file(
                     return None
                 if not mime or mime in ('application/octet-stream', 'binary/octet-stream'):
                     mime = mimetypes.guess_type(original)[0] or mime
-                # Improve filename from content-disposition if present
                 cd = resp.headers.get('Content-Disposition') or ''
                 if 'filename=' in cd:
                     part = cd.split('filename=')[-1].strip().strip('"\'')
@@ -515,7 +500,6 @@ def _map_trello_background(
     *,
     trello_auth: tuple[str, str] | None = None,
 ) -> tuple[str, str | None]:
-    """Return (gradient_key, cover_path_or_None) from Trello prefs."""
     prefs = prefs or {}
     bg = prefs.get('background')
     key = 'teal'
@@ -527,7 +511,6 @@ def _map_trello_background(
         elif lower in _TRELLO_BG_MAP:
             key = _TRELLO_BG_MAP[lower]
         else:
-            # Trello custom image ids are opaque hashes — color names may appear as prefix
             for trello_name, mapped in _TRELLO_BG_MAP.items():
                 if lower.startswith(trello_name):
                     key = mapped
@@ -536,7 +519,6 @@ def _map_trello_background(
     cover_path = None
     img_url = prefs.get('backgroundImage') or prefs.get('backgroundImageScaled')
     if isinstance(img_url, list) and img_url:
-        # backgroundImageScaled: list of {width, height, url}
         best = max(img_url, key=lambda x: (x or {}).get('width') or 0)
         img_url = (best or {}).get('url')
     if isinstance(img_url, str) and img_url.startswith(('http://', 'https://')):
@@ -562,7 +544,6 @@ def _create_attachment_from_url(
     trello_auth: tuple[str, str] | None = None,
     download: bool = True,
 ) -> KanbanAttachment:
-    """Try to download URL as a local attachment; fall back to link."""
     downloaded = _download_remote_file(url, preferred_name=name, trello_auth=trello_auth) if download else None
     if downloaded:
         return KanbanAttachment(
@@ -615,7 +596,6 @@ def _import_trello_json(
     db.session.flush()
     db.session.add(KanbanBoardMember(board_id=board.id, user_id=user.id, role='owner'))
 
-    # Members from export → best-effort by email / username match
     trello_member_to_user: dict[str, int] = {}
     emails: set[str] = set()
     for m in data.get('members') or []:
@@ -633,21 +613,18 @@ def _import_trello_json(
             existing = KanbanBoardMember.query.filter_by(board_id=board.id, user_id=u.id).first()
             if not existing:
                 role = 'admin' if m.get('memberType') == 'admin' else 'member'
-                # check memberships for admin
                 for ms in data.get('memberships') or []:
                     if ms.get('idMember') == mid and ms.get('memberType') in ('admin', 'owner'):
                         role = 'admin'
                         break
                 db.session.add(KanbanBoardMember(board_id=board.id, user_id=u.id, role=role))
 
-    # Labels
     label_map: dict[str, KanbanLabel] = {}
     for i, lb in enumerate(data.get('labels') or []):
         lid = lb.get('id')
         name = (lb.get('name') or '').strip()
         color_name = lb.get('color')
         if not name and color_name:
-            # fall back to labelNames map only if non-empty
             name = ((data.get('labelNames') or {}).get(color_name) or '').strip()
         label = KanbanLabel(
             board_id=board.id,
@@ -660,7 +637,6 @@ def _import_trello_json(
         if lid:
             label_map[lid] = label
 
-    # Lists (open first, preserve pos)
     lists_sorted = sorted(
         data.get('lists') or [],
         key=lambda x: (bool(x.get('closed')), _safe_pos(x.get('pos'))),
@@ -682,15 +658,13 @@ def _import_trello_json(
             list_map[lid] = kl
 
     if not list_map:
-        # ensure at least one list
         kl = KanbanList(board_id=board.id, title='To Do', position=0)
         db.session.add(kl)
         db.session.flush()
         list_map['__default__'] = kl
 
-    # Custom fields (board-level)
     field_map: dict[str, KanbanCustomField] = {}
-    option_value_map: dict[str, str] = {}  # trello option id -> text
+    option_value_map: dict[str, str] = {}
     for i, cf in enumerate(data.get('customFields') or []):
         fid = cf.get('id')
         ftype = _CF_FROM_TRELLO.get(cf.get('type') or 'text', 'text')
@@ -716,7 +690,6 @@ def _import_trello_json(
         if fid:
             field_map[fid] = field
 
-    # Index checklists by id and by card
     checklists_by_id: dict[str, dict] = {}
     checklists_by_card: dict[str, list[dict]] = {}
     for cl in data.get('checklists') or []:
@@ -736,8 +709,6 @@ def _import_trello_json(
     )
     list_card_pos: dict[int, int] = {}
 
-    # Commit board/lists/labels before card attachment downloads so no DB row locks
-    # (e.g. on users) are held during slow HTTP requests.
     db.session.commit()
 
     for card_data in cards_sorted:
@@ -759,12 +730,10 @@ def _import_trello_json(
         db.session.add(card)
         db.session.flush()
 
-        # labels
         for lid in card_data.get('idLabels') or []:
             label = label_map.get(lid)
             if label:
                 db.session.add(KanbanCardLabel(card_id=card.id, label_id=label.id))
-        # also from embedded labels array
         for lb in card_data.get('labels') or []:
             lid = lb.get('id')
             if lid and lid in label_map:
@@ -772,9 +741,7 @@ def _import_trello_json(
                 if not exists:
                     db.session.add(KanbanCardLabel(card_id=card.id, label_id=label_map[lid].id))
 
-        # Card members/assignees are intentionally excluded from import
 
-        # checklists (support idCard, idChecklists references, and embedded card.checklists)
         card_checklists: list[dict] = []
         seen_cl_ids: set[str] = set()
         card_tid = str(card_data.get('id') or '')
@@ -824,8 +791,6 @@ def _import_trello_json(
                     assignee_id=None,
                 ))
 
-        # attachments — download binaries when possible, else keep as links
-        # Commit pending card/checklist changes before remote HTTP downloads.
         db.session.commit()
         cover_tid = card_data.get('idAttachmentCover')
         cover_new_id = None
@@ -834,7 +799,6 @@ def _import_trello_json(
             name = (att.get('name') or att.get('fileName') or url or 'Attachment')[:255]
             if not url:
                 continue
-            # Trello marks external web links (Google Docs, WeTransfer, etc.) with isUpload=False
             should_download = att.get('isUpload') is not False
             ka = _create_attachment_from_url(
                 card_id=card.id,
@@ -860,7 +824,6 @@ def _import_trello_json(
         if cover_new_id:
             card.cover_attachment_id = cover_new_id
 
-        # custom field values
         for item in card_data.get('customFieldItems') or []:
             fid = item.get('idCustomField')
             field = field_map.get(fid)
@@ -903,7 +866,6 @@ def _import_trello_csv(
     if not reader.fieldnames:
         raise KanbanImportError('invalid_csv')
 
-    # Normalize headers
     def col(*names):
         lower = {(h or '').strip().lower(): h for h in reader.fieldnames}
         for n in names:
@@ -990,7 +952,6 @@ def _import_trello_csv(
                     label_map[name] = label
                 db.session.add(KanbanCardLabel(card_id=card.id, label_id=label_map[name].id))
 
-        # Card members/assignees are intentionally excluded from CSV import
 
         if c_att:
             db.session.commit()

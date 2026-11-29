@@ -1,5 +1,3 @@
-"""Transactional copy and move helpers for Kanban boards, lists, cards, and checklists."""
-
 from __future__ import annotations
 
 import os
@@ -33,7 +31,6 @@ def _kanban_upload_root() -> str:
 
 
 def _copy_physical_file(src_path: str | None, original_name: str | None) -> tuple[str | None, str | None]:
-    """Copy a Kanban attachment file on disk if it exists, returning (new_filename, new_storage_path)."""
     if not src_path or not os.path.isfile(src_path):
         return None, src_path or ''
     base_name = os.path.basename(original_name or src_path) or 'file'
@@ -46,7 +43,6 @@ def _copy_physical_file(src_path: str | None, original_name: str | None) -> tupl
 
 
 def _ensure_label_map(source_board_id: int, target_board: KanbanBoard) -> dict[int, int]:
-    """Return a mapping from source label IDs to target board label IDs (creating missing labels)."""
     if source_board_id == target_board.id:
         return {lbl.id: lbl.id for lbl in target_board.labels}
 
@@ -74,7 +70,6 @@ def _ensure_label_map(source_board_id: int, target_board: KanbanBoard) -> dict[i
 
 
 def _ensure_board_field_map(source_board_id: int, target_board: KanbanBoard) -> dict[int, int]:
-    """Map board-level custom fields from source board to target board (matching or creating)."""
     if source_board_id == target_board.id:
         return {f.id: f.id for f in target_board.custom_fields}
 
@@ -132,7 +127,6 @@ def _ensure_board_field_map(source_board_id: int, target_board: KanbanBoard) -> 
 
 
 def _insert_at_position(siblings: list, item, position: int | None, pos_attr: str = 'position') -> None:
-    """Reorder a list of ORM objects and insert/move `item` to `position`."""
     ordered = [s for s in siblings if s.id != item.id]
     idx = len(ordered) if position is None else max(0, min(int(position), len(ordered)))
     ordered.insert(idx, item)
@@ -146,7 +140,6 @@ def copy_checklist(
     *,
     position: int | None = None,
 ) -> KanbanChecklist:
-    """Copy a checklist and all its items onto `target_card`."""
     target_board = target_card.list.board
     same_board = source_checklist.card.list.board_id == target_board.id
     pos = len(target_card.checklists) if position is None else max(0, int(position))
@@ -183,7 +176,6 @@ def move_checklist(
     *,
     position: int | None = None,
 ) -> KanbanChecklist:
-    """Move a checklist (and its items) to `target_card`."""
     source_card = checklist.card
     source_board_id = source_card.list.board_id
     target_board = target_card.list.board
@@ -208,7 +200,6 @@ def move_checklist(
 
 
 def _copy_card_comments(source_card_id: int, target_card_id: int) -> None:
-    """Copy top-level and threaded comments for a Kanban card."""
     comments = (
         Comment.query
         .filter_by(content_type='kanban_card', content_id=source_card_id, is_deleted=False)
@@ -242,7 +233,6 @@ def copy_card(
     label_map: dict[int, int] | None = None,
     field_map: dict[int, int] | None = None,
 ) -> KanbanCard:
-    """Copy a card with all checklists, labels, assignees, custom fields, attachments, cover, and comments."""
     source_board_id = source_card.list.board_id
     target_board = target_list.board
     same_board = source_board_id == target_board.id
@@ -270,12 +260,10 @@ def copy_card(
     if position is not None:
         _insert_at_position(active_cards + [new_card], new_card, position)
 
-    # Assignees
     for a in source_card.assignees:
         if same_board or is_effective_board_member(target_board, a.user_id):
             db.session.add(KanbanCardAssignee(card_id=new_card.id, user_id=a.user_id))
 
-    # Labels
     seen_labels: set[int] = set()
     for cl in source_card.card_labels:
         mapped_lid = label_map.get(cl.label_id)
@@ -283,11 +271,9 @@ def copy_card(
             seen_labels.add(mapped_lid)
             db.session.add(KanbanCardLabel(card_id=new_card.id, label_id=mapped_lid))
 
-    # Checklists
     for cl in source_card.checklists:
         copy_checklist(cl, new_card)
 
-    # Card-local custom fields + board-level custom field values/enabled
     local_field_map: dict[int, int] = {}
     for lf in source_card.local_fields:
         nlf = KanbanCustomField(
@@ -314,7 +300,6 @@ def copy_card(
         if tfid:
             db.session.add(KanbanCardFieldValue(card_id=new_card.id, field_id=tfid, value=fv.value))
 
-    # Attachments + cover
     att_id_map: dict[int, int] = {}
     for att in source_card.attachments:
         if att.storage_path:
@@ -338,7 +323,6 @@ def copy_card(
     if source_card.cover_attachment_id and source_card.cover_attachment_id in att_id_map:
         new_card.cover_attachment_id = att_id_map[source_card.cover_attachment_id]
 
-    # Comments
     _copy_card_comments(source_card.id, new_card.id)
     db.session.flush()
     return new_card
@@ -350,7 +334,6 @@ def _remap_card_for_target_board(
     label_map: dict[int, int],
     field_map: dict[int, int],
 ) -> None:
-    """Update a card's labels, assignees, checklist assignees, and custom fields when moving across boards."""
     for a in list(card.assignees):
         if not is_effective_board_member(target_board, a.user_id):
             db.session.delete(a)
@@ -386,7 +369,6 @@ def move_card_to_list(
     *,
     position: int | None = None,
 ) -> KanbanCard:
-    """Move a card to `target_list` (same board or cross-board)."""
     source_list = card.list
     source_board_id = source_list.board_id
     target_board = target_list.board
@@ -430,7 +412,6 @@ def copy_list(
     label_map: dict[int, int] | None = None,
     field_map: dict[int, int] | None = None,
 ) -> KanbanList:
-    """Copy a list and all its non-archived cards to `target_board`."""
     if label_map is None:
         label_map = _ensure_label_map(source_list.board_id, target_board)
     if field_map is None:
@@ -472,7 +453,6 @@ def move_list_to_board(
     *,
     position: int | None = None,
 ) -> KanbanList:
-    """Move a list (and all its cards) to `target_board` or reorder within the same board."""
     source_board = lst.board
     if source_board.id != target_board.id:
         label_map = _ensure_label_map(source_board.id, target_board)
@@ -513,7 +493,6 @@ def copy_board(
     visibility: str | None = None,
     team_id: int | None = None,
 ) -> KanbanBoard:
-    """Duplicate a complete Kanban board with cover, members, labels, custom fields, lists, cards, and comments."""
     new_cover_path = source_board.cover_path
     if source_board.cover_path:
         _, copied_cover = _copy_physical_file(source_board.cover_path, os.path.basename(source_board.cover_path))
@@ -532,7 +511,6 @@ def copy_board(
     db.session.add(new_board)
     db.session.flush()
 
-    # Copy members (ensure actor is owner)
     db.session.add(KanbanBoardMember(board_id=new_board.id, user_id=actor_user_id, role='owner'))
     for m in source_board.members:
         if m.user_id != actor_user_id:

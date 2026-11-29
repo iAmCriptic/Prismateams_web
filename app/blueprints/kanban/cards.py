@@ -1,40 +1,11 @@
-"""Cards, labels, assignees, checklists, custom fields, and votes."""
-
 from __future__ import annotations
 
-import json
-import mimetypes
-import os
-import uuid
 from datetime import datetime
-from functools import wraps
-
-from flask import (
-    Blueprint,
-    current_app,
-    flash,
-    jsonify,
-    redirect,
-    render_template,
-    request,
-    send_file,
-    session,
-    url_for,
-)
+from flask import jsonify, request
 from flask_login import current_user, login_required
-from werkzeug.security import check_password_hash, generate_password_hash
-from werkzeug.utils import secure_filename
-
 from app import db
-from app.models.comment import Comment
-from app.models.public_share import PublicShare
 from app.models.kanban import (
-    KanbanActivity,
     KanbanAttachment,
-    KanbanBoard,
-    KanbanBoardMember,
-    KanbanBoardTemplate,
-    KanbanBoardView,
     KanbanCard,
     KanbanCardAssignee,
     KanbanCardFieldEnabled,
@@ -48,39 +19,36 @@ from app.models.kanban import (
     KanbanLabel,
     KanbanList,
 )
-from app.models.team import Team, TeamMember
 from app.models.user import User
 from app.utils.access_control import check_module_access
 from app.utils.common import portal_now_naive
-from app.utils.i18n import translate
-from app.utils.kanban_access import (
-    VISIBILITY_PRIVATE,
-    VISIBILITY_PUBLIC,
-    VISIBILITY_TEAM,
-    accessible_boards_query,
-    can_edit_board,
-    can_manage_board,
-    can_view_board,
-    get_allowed_visibilities,
-    get_board_member_roles,
-    get_board_membership,
-    is_effective_board_member,
-    KanbanImportPermissionError,
-    visibility_allowed,
+from app.utils.kanban_access import is_effective_board_member
+from app.blueprints.kanban._bp import CUSTOM_FIELD_TYPES, kanban_bp
+from app.blueprints.kanban.helpers import (
+    _actor_user_id,
+    _can_edit_board_ctx,
+    _card_board_summary_load_options,
+    _cleanup_unreferenced_kanban_files,
+    _collect_card_file_paths,
+    _emit_board,
+    _enqueue_kanban_notify,
+    _log_activity,
+    _parse_custom_field_options,
+    _parse_int,
+    _parse_int_list,
+    _reload_with_options,
+    _require_board_edit,
+    _require_board_manage,
+    _require_board_view,
+    _require_card_edit,
+    _require_card_view,
+    _require_list_edit,
+    _serialize_card_detail,
+    _serialize_card_summary,
+    _serialize_custom_field,
+    _share_token_from_request,
+    login_or_share_required,
 )
-from app.utils.onlyoffice import is_onlyoffice_enabled, is_onlyoffice_file_type
-from app.utils.public_share import (
-    generate_unique_share_token,
-    get_share_by_token,
-    get_shares_for_resource,
-    serialize_share_link,
-    share_is_expired,
-)
-
-from app.blueprints.kanban._bp import BOARD_BACKGROUNDS, CUSTOM_FIELD_TYPES, kanban_bp
-from app.blueprints.kanban.helpers import *  # noqa: F401,F403
-
-# ── Cards ──────────────────────────────────────────────────────────────
 
 @kanban_bp.route('/api/lists/<int:list_id>/cards', methods=['POST'])
 @login_or_share_required
@@ -163,7 +131,6 @@ def api_card(card_id):
             if card.poll_text:
                 _log_activity(board.id, 'poll_deleted', detail=card.poll_text, card_id=card.id)
             card.poll_text = None
-            # Clear votes when poll removed
             KanbanCardVote.query.filter_by(card_id=card.id).delete()
         else:
             new_poll = str(raw_poll).strip()
@@ -265,7 +232,6 @@ def api_move_card(board_id):
     lst = KanbanList.query.filter_by(id=list_id, board_id=board.id).first_or_404()
     card.list_id = lst.id
     card.position = position
-    # compact sibling positions among active (non-archived) cards
     siblings = (
         KanbanCard.query.filter_by(list_id=lst.id)
         .filter(KanbanCard.archived_at.is_(None), KanbanCard.id != card.id)
@@ -285,8 +251,6 @@ def api_move_card(board_id):
     _enqueue_kanban_notify(board, card.id, 'change', push_suffix=f'move:{card.id}:{int(portal_now_naive().timestamp())}')
     return jsonify({'success': True, 'card': payload})
 
-
-# ── Labels / Assignees / Checklists / Votes ────────────────────────────
 
 @kanban_bp.route('/api/boards/<int:board_id>/labels', methods=['POST'])
 @login_or_share_required

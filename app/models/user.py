@@ -127,13 +127,15 @@ class User(UserMixin, db.Model):
         """Verify the user's password."""
         try:
             ph.verify(self.password_hash, password)
-            # Rehash if needed (Argon2 does this automatically)
-            if ph.check_needs_rehash(self.password_hash):
+        except Exception:
+            return False
+        if ph.check_needs_rehash(self.password_hash):
+            try:
                 self.password_hash = ph.hash(password)
                 db.session.commit()
-            return True
-        except:
-            return False
+            except Exception:
+                db.session.rollback()
+        return True
     
     @property
     def full_name(self):

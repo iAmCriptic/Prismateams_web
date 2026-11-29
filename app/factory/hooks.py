@@ -32,22 +32,6 @@ def _csp_frame_src_extra(app):
 def register_request_hooks(app):
     """before_request guards, CSRF error page, indexing headers."""
     @app.before_request
-    def redirect_loopback_ip_to_localhost():
-        """Passkeys/WebAuthn: Browser lehnen 127.0.0.1 ab — lokal auf localhost umleiten."""
-        return
-        from flask import redirect
-        host = (request.host or '').split(':')[0].lower()
-        if host != '127.0.0.1':
-            return
-        port = request.host.split(':', 1)[1] if ':' in (request.host or '') else ''
-        target_host = f'localhost:{port}' if port else 'localhost'
-        scheme = request.headers.get('X-Forwarded-Proto', request.scheme or 'http')
-        path = request.full_path
-        if path.endswith('?') and not request.query_string:
-            path = path[:-1]
-        return redirect(f'{scheme}://{target_host}{path}', code=302)
-
-    @app.before_request
     def prune_session_bloat():
         """Begrenzt große Session-Keys (Share-Passwords, Auth-Flags, Cart)."""
         if request.path == '/healthz' or request.path.startswith('/socket.io/'):

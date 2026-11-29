@@ -420,12 +420,17 @@ def get_portal_name():
 
 def build_standard_header(title, subtitle=None, pagesize=A4, logo_size=2.0 * cm,
                           content_width=None, show_logo=True, show_accent=True,
-                          logo_align='left'):
+                          logo_align='left', module_key=None):
     """
     Einheitlicher PDF-Kopf: Portal-Logo und Titel (optional Untertitel),
     darunter dezente Akzentlinie. show_logo=False für QR-Bögen.
     logo_align: 'left' (Standard) oder 'right' (z. B. Protokolle).
     """
+    if show_logo and module_key:
+        from app.utils.pdf_letterhead import should_render_pdf_letterhead
+        if should_render_pdf_letterhead(module_key):
+            show_logo = False
+
     ps = pdf_paragraph_styles()
     usable_width = content_width if content_width is not None else (pagesize[0] - 4 * cm)
 
@@ -655,10 +660,23 @@ def draw_standard_footer(canvas, doc):
 
 
 def build_standard_pdf(story, pagesize=A4, leftMargin=2 * cm, rightMargin=2 * cm,
-                       topMargin=1.5 * cm, bottomMargin=2 * cm, output=None):
+                       topMargin=1.5 * cm, bottomMargin=2 * cm, output=None,
+                       module_key=None, force_letterhead=False):
     """Baut PDF mit Standard-Footer und Seitenzahl X/Y auf jeder Seite."""
     if output is None:
         output = BytesIO()
+
+    if module_key or force_letterhead:
+        from app.utils.pdf_letterhead import prepend_pdf_letterhead
+        story = prepend_pdf_letterhead(
+            story,
+            pagesize,
+            leftMargin,
+            rightMargin,
+            module_key,
+            top_margin=topMargin,
+            force=force_letterhead,
+        )
 
     doc = SimpleDocTemplate(
         output,
@@ -709,6 +727,7 @@ def generate_music_wish_pdf(public_url, output=None):
             pagesize=A5,
             logo_size=2.0 * cm,
             content_width=usable,
+            module_key='module_music',
         ),
         Spacer(1, 0.7 * cm),
     ]
@@ -753,6 +772,7 @@ def generate_music_wish_pdf(public_url, output=None):
         topMargin=1.3 * cm,
         bottomMargin=1.8 * cm,
         output=output,
+        module_key='module_music',
     )
 
 
@@ -903,6 +923,7 @@ def generate_guest_credentials_pdf(full_name, username, password, login_url, out
         topMargin=1.3 * cm,
         bottomMargin=1.8 * cm,
         output=output,
+        module_key='module_music',
     )
 
 
@@ -926,6 +947,7 @@ def generate_borrow_receipt_pdf(borrow_transactions, output=None):
                 subtitle=f"Stand: {stand}",
                 pagesize=A4,
                 logo_size=2.0 * cm,
+                module_key='module_inventory',
             ),
             Spacer(1, 0.4 * cm),
         ]
@@ -975,7 +997,7 @@ def generate_borrow_receipt_pdf(borrow_transactions, output=None):
             f"Der QR-Code dient zur schnellen Rückgabe am Scanner.",
             ps['muted'],
         ))
-        return build_standard_pdf(story, pagesize=A4, output=output)
+        return build_standard_pdf(story, pagesize=A4, output=output, module_key='module_inventory')
 
     # --- Legacy BorrowTransaction list ---
     if not isinstance(borrow_transactions, list):
@@ -988,7 +1010,7 @@ def generate_borrow_receipt_pdf(borrow_transactions, output=None):
     display_ref = first_transaction.borrow_group_id or first_transaction.transaction_number
 
     story = [
-        build_standard_header("Ausleihschein", subtitle=f"Stand: {stand}", pagesize=A4, logo_size=2.0 * cm),
+        build_standard_header("Ausleihschein", subtitle=f"Stand: {stand}", pagesize=A4, logo_size=2.0 * cm, module_key='module_inventory'),
         Spacer(1, 0.4 * cm),
     ]
 
@@ -1035,7 +1057,7 @@ def generate_borrow_receipt_pdf(borrow_transactions, output=None):
         f"<b>{first_transaction.expected_return_date.strftime('%d.%m.%Y')}</b>.",
         ps['muted'],
     ))
-    return build_standard_pdf(story, pagesize=A4, output=output)
+    return build_standard_pdf(story, pagesize=A4, output=output, module_key='module_inventory')
 
 
 def _append_device_style_qr_grid(story, items, *, stand, styles, get_qr_payload, get_name, continuation_title):
@@ -1388,13 +1410,14 @@ def generate_inventory_list_pdf(products, output=None):
             subtitle=f"Stand: {stand} · {len(products)} Produkte",
             pagesize=A4,
             logo_size=2.0 * cm,
+            module_key='module_inventory',
         ),
         Spacer(1, 0.35 * cm),
     ]
 
     if not products:
         story.append(Paragraph("Keine Produkte vorhanden.", styles['Normal']))
-        return build_standard_pdf(story, pagesize=A4, output=output)
+        return build_standard_pdf(story, pagesize=A4, output=output, module_key='module_inventory')
 
     table_data = [["#", "Name", "ID", "Kategorie", "Standort", "Status"]]
     for idx, product in enumerate(products, 1):
@@ -1410,7 +1433,7 @@ def generate_inventory_list_pdf(products, output=None):
     table = Table(table_data, colWidths=[1 * cm, 5.5 * cm, 1.8 * cm, 3.2 * cm, 3.5 * cm, 2.2 * cm], repeatRows=1)
     table.setStyle(standard_table_style())
     story.append(table)
-    return build_standard_pdf(story, pagesize=A4, output=output)
+    return build_standard_pdf(story, pagesize=A4, output=output, module_key='module_inventory')
 
 
 def generate_inventory_tool_pdf(inventory, items, output=None):
@@ -1420,7 +1443,7 @@ def generate_inventory_tool_pdf(inventory, items, output=None):
     stand = datetime.now().strftime('%d.%m.%Y')
     title = f"Inventur: {getattr(inventory, 'name', 'Unbenannt')}"
     story = [
-        build_standard_header(title, subtitle=f"Stand: {stand}", pagesize=A4, logo_size=2.0 * cm),
+        build_standard_header(title, subtitle=f"Stand: {stand}", pagesize=A4, logo_size=2.0 * cm, module_key='module_inventory'),
         Spacer(1, 0.3 * cm),
     ]
 
@@ -1464,7 +1487,7 @@ def generate_inventory_tool_pdf(inventory, items, output=None):
     table = Table(table_data, colWidths=[4.5 * cm, 1.8 * cm, 3.8 * cm, 3 * cm, 3.1 * cm], repeatRows=1)
     table.setStyle(standard_table_style())
     story.append(table)
-    return build_standard_pdf(story, pagesize=A4, output=output)
+    return build_standard_pdf(story, pagesize=A4, output=output, module_key='module_inventory')
 
 
 def generate_return_confirmation_pdf(borrow_transaction, output=None, returned_items=None):
@@ -1475,7 +1498,7 @@ def generate_return_confirmation_pdf(borrow_transaction, output=None, returned_i
     ps = pdf_paragraph_styles()
     stand = datetime.now().strftime('%d.%m.%Y')
     story = [
-        build_standard_header("Rückgabeschein", subtitle=f"Stand: {stand}", pagesize=A4, logo_size=2.0 * cm),
+        build_standard_header("Rückgabeschein", subtitle=f"Stand: {stand}", pagesize=A4, logo_size=2.0 * cm, module_key='module_inventory'),
         Spacer(1, 0.35 * cm),
     ]
 
@@ -1581,7 +1604,7 @@ def generate_return_confirmation_pdf(borrow_transaction, output=None, returned_i
             ps['muted'],
         ))
 
-    return build_standard_pdf(story, pagesize=A4, output=output)
+    return build_standard_pdf(story, pagesize=A4, output=output, module_key='module_inventory')
 
 
 def generate_booking_personal_pdf(event, fields, entries, output=None):
@@ -1625,6 +1648,7 @@ def generate_booking_personal_pdf(event, fields, entries, output=None):
             pagesize=landscape(A4),
             content_width=content_width,
             logo_size=1.8 * cm,
+            module_key='module_booking_personal',
         ),
         Spacer(1, 0.35 * cm),
     ]
@@ -1641,6 +1665,7 @@ def generate_booking_personal_pdf(event, fields, entries, output=None):
             topMargin=1.2 * cm,
             bottomMargin=1.5 * cm,
             output=output,
+            module_key='module_booking_personal',
         )
 
     # Header Row
@@ -1700,5 +1725,6 @@ def generate_booking_personal_pdf(event, fields, entries, output=None):
         topMargin=1.2 * cm,
         bottomMargin=1.5 * cm,
         output=output,
+        module_key='module_booking_personal',
     )
 
