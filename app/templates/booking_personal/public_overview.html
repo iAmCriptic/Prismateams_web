@@ -4,8 +4,21 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Booking Overview: {{ event.name }} - {{ entry.name }}</title>
+    {% if event and event.header_image_path %}
+    <link rel="icon" href="{{ event.header_image_path }}">
+    <link rel="apple-touch-icon" href="{{ event.header_image_path }}">
+    {% elif portal_logo_filename %}
+    <link rel="icon" type="image/png" href="{{ url_for('settings.portal_logo', filename=portal_logo_filename) }}">
+    <link rel="apple-touch-icon" href="{{ url_for('settings.portal_logo', filename=portal_logo_filename) }}">
+    {% elif app_logo %}
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename=app_logo) }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename=app_logo) }}">
+    {% else %}
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/logo.png') }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/logo.png') }}">
+    {% endif %}
     {% include 'partials/vendor_bootstrap_css.html' %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/booking_personal.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/booking_personal.css', v='20261129_2115') }}">
     {% include 'auth/_auth_bg.html' %}
     <style>
         :root {
@@ -16,96 +29,77 @@
 <body class="bp-public-body">
 
 <div class="bp-public-shell" id="bpPublicOverview">
-    <!-- Portal Branding Header (wird beim Drucken ausgeblendet) -->
-    <div class="bp-public-brand no-print">
-        {% if event.header_image_path %}
-        <img src="{{ event.header_image_path }}" alt="{{ event.name }}" class="bp-public-brand-logo mb-2 rounded-3 shadow-sm" style="max-height: 90px; max-width: 260px; object-fit: contain;">
-        {% elif portal_logo_filename %}
-        <img src="{{ url_for('settings.portal_logo', filename=portal_logo_filename) }}" alt="{{ app_name or 'Portal' }}" class="bp-public-brand-logo mb-2">
-        {% elif app_logo %}
-        <img src="{{ url_for('static', filename=app_logo) }}" alt="{{ app_name or 'Portal' }}" class="bp-public-brand-logo mb-2">
-        {% else %}
-        <div class="d-inline-flex align-items-center justify-content-center bg-white rounded-circle shadow-sm p-3 mb-2" style="width: 58px; height: 58px;">
-            <i class="bi bi-person-badge text-primary fs-3"></i>
-        </div>
-        {% endif %}
-        <div>
-            {% set cur_status = entry.status or custom_data.get('status_booking') or 'Angefragt' %}
-            <span class="bp-public-brand-pill">
-                <i class="bi {% if cur_status in ('Zusage gesendet', 'Abgeschlossen') %}bi-check2-circle{% else %}bi-info-circle{% endif %} me-1"></i>
-                {{ app_name or 'Prismateams' }} &bull;
-                {% if cur_status in ('Zusage gesendet', 'Abgeschlossen') %}
-                    {% if lang == 'en' %}Official Booking Confirmation{% else %}Offizielle Buchungsbestätigung{% endif %}
-                {% else %}
-                    {% if lang == 'en' %}Artist & Booking Overview{% else %}Auftritts- & Buchungsübersicht{% endif %}
-                {% endif %}
-            </span>
-        </div>
-    </div>
+    {% set cur_status = entry.status or custom_data.get('status_booking') or 'Angefragt' %}
 
     <!-- Haupt-Dokumentkarte -->
     <div class="bp-public-card bp-public-card--wide">
+        <div class="bp-public-card-inner">
         <!-- Dokument-Kopfzeile -->
         <div class="bp-doc-header">
-            <div>
-                {% if cur_status in ('Zusage gesendet', 'Abgeschlossen') %}
-                    <span class="badge rounded-pill bg-success-subtle text-success border border-success-subtle px-3 py-1.5 mb-2 d-inline-flex align-items-center gap-1.5 shadow-xs">
-                        <i class="bi bi-check-circle-fill"></i>
-                        <span>{% if lang == 'en' %}{{ status_en_map.get(cur_status, 'Confirmed Booking') }}{% else %}{% if cur_status == 'Zusage gesendet' %}Bestätigte Buchung{% else %}Abgeschlossen{% endif %}{% endif %}</span>
+            <div class="bp-public-header-main">
+                <div class="bp-public-eyebrow">
+                    {% if cur_status in ('Zusage gesendet', 'Abgeschlossen') %}
+                        {% if lang == 'en' %}Official Booking Confirmation{% else %}Offizielle Buchungsbestätigung{% endif %}
+                    {% else %}
+                        {% if lang == 'en' %}Artist &amp; Booking Overview{% else %}Auftritts- &amp; Buchungsübersicht{% endif %}
+                    {% endif %}
+                </div>
+                <h1 class="bp-public-title">{{ event.name }}</h1>
+                <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
+                    <span class="fw-semibold text-primary">
+                        {{ entry.name or custom_data.get('project_name', '') }}
                     </span>
-                {% elif cur_status == 'Absage' %}
-                    <span class="badge rounded-pill bg-danger-subtle text-danger border border-danger-subtle px-3 py-1.5 mb-2 d-inline-flex align-items-center gap-1.5 shadow-xs">
-                        <i class="bi bi-x-circle-fill"></i>
-                        <span>{% if lang == 'en' %}{{ status_en_map.get(cur_status, 'Declined') }}{% else %}Absage{% endif %}</span>
-                    </span>
-                {% elif cur_status == 'Formular ausgefüllt' %}
-                    <span class="badge rounded-pill bg-primary-subtle text-primary border border-primary-subtle px-3 py-1.5 mb-2 d-inline-flex align-items-center gap-1.5 shadow-xs">
-                        <i class="bi bi-file-earmark-check-fill"></i>
-                        <span>{% if lang == 'en' %}{{ status_en_map.get(cur_status, 'Form Submitted') }}{% else %}Formular ausgefüllt{% endif %}</span>
-                    </span>
-                {% elif cur_status in ('Formular gesendet', 'Bewerbung eingegangen') %}
-                    <span class="badge rounded-pill bg-info-subtle text-info-emphasis border border-info-subtle px-3 py-1.5 mb-2 d-inline-flex align-items-center gap-1.5 shadow-xs">
-                        <i class="bi {% if cur_status == 'Formular gesendet' %}bi-envelope-paper-fill{% else %}bi-inbox-fill{% endif %}"></i>
-                        <span>{% if lang == 'en' %}{{ status_en_map.get(cur_status, cur_status) }}{% else %}{{ cur_status }}{% endif %}</span>
-                    </span>
-                {% elif cur_status == 'Rechnung weitergeleitet' %}
-                    <span class="badge rounded-pill bg-warning-subtle text-warning-emphasis border border-warning-subtle px-3 py-1.5 mb-2 d-inline-flex align-items-center gap-1.5 shadow-xs">
-                        <i class="bi bi-receipt"></i>
-                        <span>{% if lang == 'en' %}{{ status_en_map.get(cur_status, 'Invoice Forwarded') }}{% else %}Rechnung weitergeleitet{% endif %}</span>
-                    </span>
-                {% else %}
-                    <span class="badge rounded-pill bg-secondary-subtle text-secondary border border-secondary-subtle px-3 py-1.5 mb-2 d-inline-flex align-items-center gap-1.5 shadow-xs">
-                        <i class="bi bi-hourglass-split"></i>
-                        <span>{% if lang == 'en' %}Status: {{ status_en_map.get(cur_status, cur_status) }}{% else %}Status: {{ cur_status }}{% endif %}</span>
-                    </span>
-                {% endif %}
-                <h2 class="fw-bold mb-1 text-dark">{{ event.name }}</h2>
-                <h4 class="text-primary fw-bold mb-0">
-                    <i class="bi bi-person-fill me-1"></i>{{ entry.name or custom_data.get('project_name', '') }}
-                </h4>
+                    <span class="text-body-secondary">&bull;</span>
+                    {% if cur_status in ('Zusage gesendet', 'Abgeschlossen') %}
+                        <span class="badge rounded-2 bg-success-subtle text-success border border-success-subtle px-2 py-1">
+                            {% if lang == 'en' %}{{ status_en_map.get(cur_status, 'Confirmed Booking') }}{% else %}{% if cur_status == 'Zusage gesendet' %}Bestätigte Buchung{% else %}Abgeschlossen{% endif %}{% endif %}
+                        </span>
+                    {% elif cur_status == 'Absage' %}
+                        <span class="badge rounded-2 bg-danger-subtle text-danger border border-danger-subtle px-2 py-1">
+                            {% if lang == 'en' %}{{ status_en_map.get(cur_status, 'Declined') }}{% else %}Absage{% endif %}
+                        </span>
+                    {% elif cur_status == 'Formular ausgefüllt' %}
+                        <span class="badge rounded-2 bg-primary-subtle text-primary border border-primary-subtle px-2 py-1">
+                            {% if lang == 'en' %}{{ status_en_map.get(cur_status, 'Form Submitted') }}{% else %}Formular ausgefüllt{% endif %}
+                        </span>
+                    {% elif cur_status in ('Formular gesendet', 'Bewerbung eingegangen') %}
+                        <span class="badge rounded-2 bg-info-subtle text-info-emphasis border border-info-subtle px-2 py-1">
+                            {% if lang == 'en' %}{{ status_en_map.get(cur_status, cur_status) }}{% else %}{{ cur_status }}{% endif %}
+                        </span>
+                    {% elif cur_status == 'Rechnung weitergeleitet' %}
+                        <span class="badge rounded-2 bg-warning-subtle text-warning-emphasis border border-warning-subtle px-2 py-1">
+                            {% if lang == 'en' %}{{ status_en_map.get(cur_status, 'Invoice Forwarded') }}{% else %}Rechnung weitergeleitet{% endif %}
+                        </span>
+                    {% else %}
+                        <span class="badge rounded-2 bg-secondary-subtle text-secondary border border-secondary-subtle px-2 py-1">
+                            {% if lang == 'en' %}Status: {{ status_en_map.get(cur_status, cur_status) }}{% else %}Status: {{ cur_status }}{% endif %}
+                        </span>
+                    {% endif %}
+                </div>
             </div>
 
-            <!-- Sprachumschalter & Drucken (no-print) -->
-            <div class="no-print d-flex align-items-center gap-2">
-                <div class="btn-group btn-group-sm rounded-pill p-0.5 border bg-light shadow-sm">
-                    <a href="{{ url_for('booking_personal.public_overview', token=entry.overview_token, lang='de') }}"
-                       class="btn btn-sm rounded-pill px-3 py-1 {% if lang == 'de' %}btn-primary shadow-sm{% else %}btn-light text-muted{% endif %}">
-                        DE
-                    </a>
-                    <a href="{{ url_for('booking_personal.public_overview', token=entry.overview_token, lang='en') }}"
-                       class="btn btn-sm rounded-pill px-3 py-1 {% if lang == 'en' %}btn-primary shadow-sm{% else %}btn-light text-muted{% endif %}">
-                        EN
-                    </a>
+            <!-- Sprachumschalter, Drucken & vollständiges Logo oben rechts -->
+            <div class="bp-public-header-aside">
+                <div class="no-print d-flex align-items-center gap-2">
+                    <div class="bp-lang-switch" role="group" aria-label="Language">
+                        <a href="{{ url_for('booking_personal.public_overview', token=entry.overview_token, lang='de') }}" class="{% if lang == 'de' %}is-active{% endif %}">DE</a>
+                        <a href="{{ url_for('booking_personal.public_overview', token=entry.overview_token, lang='en') }}" class="{% if lang == 'en' %}is-active{% endif %}">EN</a>
+                    </div>
+                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-2 px-3 py-1" onclick="window.print();" title="Drucken / Als PDF speichern">
+                        <i class="bi bi-printer me-1"></i>
+                        <span>{% if lang == 'en' %}Print / PDF{% else %}Drucken / PDF{% endif %}</span>
+                    </button>
                 </div>
-                <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill px-3 py-1.5 shadow-sm" onclick="window.print();" title="Drucken / Als PDF speichern">
-                    <i class="bi bi-printer me-1"></i>
-                    <span>{% if lang == 'en' %}Print / PDF{% else %}Drucken / PDF{% endif %}</span>
-                </button>
+                {% if event.header_image_path %}
+                <div class="bp-public-logo-wrap">
+                    <img src="{{ event.header_image_path }}" alt="{{ event.name }}" class="bp-public-logo">
+                </div>
+                {% endif %}
             </div>
         </div>
 
-        <div class="p-3 bg-light rounded-4 border mb-4">
-            <p class="text-secondary small mb-0">
+        <div class="p-3 bg-body-tertiary rounded-3 border mb-4">
+            <p class="text-body-secondary small mb-0">
                 <i class="bi bi-info-circle text-primary me-1"></i>
                 {% if lang == 'en' %}
                     {{ event.overview_intro_text_en or ('This is your official artist and booking summary for ' ~ event.name ~ '. All verified details, agreed compensation, hospitality allocations, and logistics are listed below.') }}
@@ -116,9 +110,41 @@
         </div>
 
         {% if fields_by_category and overview_fields %}
+        <div class="bp-public-workspace">
+            <aside class="bp-public-rail no-print">
+                <div class="bp-public-rail-label">
+                    {% if lang == 'en' %}Sections{% else %}Bereiche{% endif %}
+                </div>
+                <nav class="bp-public-rail-nav" aria-label="{% if lang == 'en' %}Overview sections{% else %}Übersichts-Bereiche{% endif %}">
+                    {% for category_name, cat_fields in fields_by_category.items() %}
+                    <a href="#bp-sec-{{ loop.index }}" class="bp-public-rail-link">
+                        {% if 'Stamm' in category_name or 'Status' in category_name or 'Kontakt' in category_name %}
+                            <i class="bi bi-person-lines-fill"></i>
+                        {% elif 'Finanz' in category_name or 'Geld' in category_name %}
+                            <i class="bi bi-cash-stack"></i>
+                        {% elif 'Hospitality' in category_name or 'Logistik' in category_name %}
+                            <i class="bi bi-cup-hot-fill"></i>
+                        {% elif 'Presse' in category_name or 'Technik' in category_name or 'Rider' in category_name %}
+                            <i class="bi bi-sliders"></i>
+                        {% else %}
+                            <i class="bi bi-folder-fill"></i>
+                        {% endif %}
+                        <span>
+                            {% if lang == 'en' and category_en_map and category_name in category_en_map %}
+                                {{ category_en_map[category_name] }}
+                            {% else %}
+                                {{ category_name }}
+                            {% endif %}
+                        </span>
+                    </a>
+                    {% endfor %}
+                </nav>
+            </aside>
+
+            <div class="bp-public-content">
             <!-- Strukturierte Abschnitte nach Kategorien -->
             {% for category_name, cat_fields in fields_by_category.items() %}
-            <div class="bp-public-section">
+            <div class="bp-public-section" id="bp-sec-{{ loop.index }}">
                 <div class="bp-public-section-title">
                     {% if 'Stamm' in category_name or 'Status' in category_name or 'Kontakt' in category_name %}
                         <i class="bi bi-person-lines-fill"></i>
@@ -198,7 +224,7 @@
                                     <i class="bi bi-box-arrow-up-right small"></i>
                                 </a>
                             {% else %}
-                                <span class="text-dark">{{ val or '-' }}</span>
+                                <span>{{ val or '-' }}</span>
                             {% endif %}
                         </div>
                     </div>
@@ -206,6 +232,8 @@
                 </div>
             </div>
             {% endfor %}
+            </div>
+        </div>
         {% else %}
             <!-- Fallback Tabelle falls keine Kategorien vorliegen -->
             <div class="table-responsive">
@@ -255,11 +283,17 @@
                 &copy; {{ event.name }} &bull; {{ app_name or 'Prismateams' }}
             </div>
         </div>
-    </div>
+        </div>
 
-    <!-- Footer Branding (no-print) -->
-    <div class="text-center mt-3 text-white-50 small no-print">
-        &copy; {{ event.name }} &bull; Powered by {{ app_name or 'Prismateams' }}
+        <footer class="bp-public-card-footer no-print">
+            {% if lang == 'en' %}
+            <p>This page contains sensitive event and booking details and is intended solely for the named recipient or act. If you are not the intended recipient, please contact the sender and close this page.</p>
+            <p>&copy; {{ event.name }} &bull; {{ app_name or 'Prismateams' }}. All rights reserved.</p>
+            {% else %}
+            <p>Diese Seite enthält sensible Inhalte und ist nur für den genannten Empfänger bzw. Act bestimmt. Sollten Sie nicht der adressierte Nutzer sein, wenden Sie sich bitte an den Versender und schließen Sie diese Seite.</p>
+            <p>&copy; {{ event.name }} &bull; {{ app_name or 'Prismateams' }}. Alle Rechte vorbehalten.</p>
+            {% endif %}
+        </footer>
     </div>
 </div>
 

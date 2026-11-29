@@ -186,6 +186,7 @@
       "privacy_heading": "Política de privacidad",
       "imprint_title": "Aviso legal",
       "imprint_heading": "Aviso legal",
+      "login": "Iniciar sesión",
       "back_to_login": "Volver al inicio de sesión"
     },
     "register": {
@@ -414,7 +415,7 @@
       }
     },
     "update": {
-      "title": "¡Actualización disponible!",
+      "title": "Actualización disponible",
       "description": "Hay una nueva actualización disponible en la rama principal de GitHub.",
       "latest_commit": "Último commit:",
       "actions": {
@@ -423,7 +424,7 @@
         "disable": "No mostrar de nuevo"
       }
     },
-    "welcome": "¡Bienvenido, {name}!",
+    "welcome": "Bienvenido, {name}",
     "overview_subtitle": "Aquí tienes tu resumen",
     "onboarding": {
       "button_label": "Visita rápida",
@@ -877,9 +878,9 @@
       "saved": "¡Configuración del panel guardada correctamente!"
     },
     "greeting": {
-      "morning": "¡Buenos días, {name}!",
-      "afternoon": "¡Buenas tardes, {name}!",
-      "evening": "¡Buenas noches, {name}!"
+      "morning": "Buenos días, {name}",
+      "afternoon": "Buenas tardes, {name}",
+      "evening": "Buenas noches, {name}"
     }
   },
   "languages": {
@@ -1603,7 +1604,13 @@
         "module_helpers": "Gestión de voluntarios",
         "module_canvas": "Canvas (HyCanvas)",
         "module_todos": "ToDos",
-        "module_protocols": "Actas"
+        "module_protocols": "Actas",
+        "section_pdf_letterhead": "Membrete PDF (1.ª página)",
+        "pdf_letterhead_description": "Activa el membrete configurado en los ajustes del portal en la primera página de todas las exportaciones PDF del módulo.",
+        "pdf_letterhead_lead": "Selecciona los módulos en cuyos PDF debe mostrarse el membrete del portal en la página 1.",
+        "pdf_letterhead_missing": "Aún no se ha configurado ningún membrete en los ajustes del portal.",
+        "pdf_letterhead_upload_link": "Configurar membrete",
+        "pdf_letterhead_module_toggle": "Activar membrete en la 1.ª página de los PDF"
       },
       "users": {
         "page_title": "Gestión de usuarios - Administración",
@@ -2127,7 +2134,22 @@
         "offline_mode_help": "Cuando el modo sin conexión está activado, se muestra una pantalla de mantenimiento en lugar del inicio de sesión normal. Los administradores pueden iniciar sesión mediante /recover y finalizar el bloqueo.",
         "offline_mode_label": "Activar modo sin conexión (Mantenimiento)",
         "offline_mode_hint": "Bloquea el inicio de sesión y el acceso al portal para todos los usuarios que no sean administradores.",
-        "offline_mode_recover_hint": "Enlace de recuperación para administradores: {recover_url}"
+        "offline_mode_recover_hint": "Enlace de recuperación para administradores: {recover_url}",
+        "portal_letterhead_label": "Membrete (PDF)",
+        "portal_letterhead_help": "Membrete opcional para la primera página de los PDF de módulos (PNG, JPG, JPEG o GIF, máx. 5 MB)",
+        "current_letterhead": "Membrete actual",
+        "remove_letterhead": "Eliminar membrete",
+        "remove_letterhead_confirm": "¿Seguro que deseas eliminar el membrete?",
+        "flash_letterhead_uploaded": "Membrete subido correctamente.",
+        "flash_letterhead_removed": "Membrete eliminado.",
+        "flash_letterhead_too_large": "El membrete es demasiado grande ({size:.1f} MB). Máximo 5 MB permitidos.",
+        "flash_letterhead_invalid_type": "Formato de archivo no válido. Permitidos: PNG, JPG, JPEG y GIF.",
+        "letterhead_status_configured": "Configurado",
+        "letterhead_status_missing": "No configurado",
+        "letterhead_mode_editor": "Editor DIN 5008",
+        "letterhead_mode_image": "Imagen propia",
+        "letterhead_not_configured_hint": "Membrete opcional para la 1.ª página de los PDF de módulos",
+        "letterhead_open_editor": "Abrir editor de membrete"
       },
       "legal": {
         "page_title": "Avisos legales - Administración",
@@ -2300,6 +2322,9 @@
         "public_lead": "Se muestra en la página pública del producto al escanear un código QR.",
         "ownership_label": "Texto de propiedad",
         "ownership_placeholder": "p. ej. Propiedad del departamento técnico",
+        "label_header_label": "Texto corto en etiquetas de envoltura (centrado)",
+        "label_header_placeholder": "p. ej. Técnica",
+        "label_header_help": "Se muestra centrado encima del código de barras en etiquetas de cable (máx. 24 caracteres).",
         "ownership_help": "Este texto aparece de forma destacada en las páginas públicas de producto.",
         "save": "Guardar",
         "dguv_cert_title": "Certificado de firma DGUV (FES)",
@@ -2678,6 +2703,40 @@
         "imap_username_label": "IMAP username (optional)",
         "imap_username_placeholder": "Empty = same as email above",
         "test_result_hint": "Review and adjust your main mailbox settings directly in your browser:"
+      },
+      "letterhead": {
+        "page_title": "Editor de membrete - Administración",
+        "heading": "Editor de membrete (DIN 5008)",
+        "lead": "Diseña el membrete para la 1.ª página de los PDF con logotipo, texto de remitente y ventana DIN 5008.",
+        "preview_pdf_btn": "PDF de ejemplo",
+        "preview_title": "Vista previa DIN 5008 (Página 1)",
+        "preview_help": "Muestra el encabezado y la posición de la ventana del sobre.",
+        "no_image_uploaded": "Aún no se ha subido ninguna imagen de membrete.",
+        "window_label": "Ventana del sobre (DIN 5008)",
+        "sender_placeholder": "Asociación Ejemplo · Calle 1 · 12345 Berlín",
+        "sample_recipient_name": "María Pérez",
+        "sample_recipient_street": "Calle Ejemplo 12",
+        "sample_recipient_city": "12345 Ciudad",
+        "window_note": "El marco discontinuo es solo una guía visual en el editor y no se imprime en el PDF.",
+        "mode_title": "Modo",
+        "mode_label": "Tipo de membrete",
+        "content_title": "Logotipo y datos del remitente",
+        "logo_label": "Logotipo del membrete",
+        "logo_help": "Logotipo para el membrete (PNG, JPG, JPEG o GIF, máx. 5 MB)",
+        "current_logo": "Logotipo actual",
+        "remove_logo_confirm": "¿Seguro que deseas eliminar el logotipo?",
+        "logo_position_label": "Posición del logotipo",
+        "align_right": "Derecha",
+        "align_left": "Izquierda",
+        "logo_width_label": "Ancho del logotipo",
+        "headline_label": "Título (negrita)",
+        "headline_placeholder": "p. ej. Entidad sin ánimo de lucro",
+        "body_label": "Bloque de texto del remitente",
+        "body_placeholder": "Dirección, teléfono, correo, web ...",
+        "text_align_label": "Alineación del texto",
+        "sender_line_label": "Línea de remitente en ventana",
+        "sender_line_help": "Dirección de retorno en una línea dentro de la ventana DIN 5008.",
+        "image_title": "Imagen propia de membrete"
       }
     },
     "mailboxes": {
@@ -4868,7 +4927,8 @@
         "menu": "Menú de carpetas"
       },
       "dropdown": {
-        "new_entry": "Nueva entrada"
+        "new_entry": "Nueva entrada",
+        "new_pin": "Nuevo PIN / Contraseña"
       },
       "view_toggle": {
         "label": "Cambiar vista",
@@ -4883,7 +4943,8 @@
         "password": "Contraseña",
         "notes": "Notas",
         "empty_message": "No hay credenciales guardadas.",
-        "empty_hint": "¡Añade las primeras credenciales!"
+        "empty_hint": "¡Añade las primeras credenciales!",
+        "pin_password": "PIN / Contraseña"
       },
       "actions": {
         "edit": "Editar",
@@ -4938,11 +4999,15 @@
         "no_folder": "Sin carpeta",
         "root_folder": "Sin carpeta",
         "is_favorite": "Marcar como favorito",
-        "storage_location": "Ubicación"
+        "storage_location": "Ubicación",
+        "pin_name": "Nombre",
+        "pin_password": "PIN / Contraseña",
+        "description": "Descripción (opcional)"
       },
       "placeholders": {
         "website_name": "p. ej. GitHub",
-        "website_url": "https://example.com"
+        "website_url": "https://example.com",
+        "pin_name": "p. ej. PIN de caja fuerte, Wi-Fi"
       },
       "buttons": {
         "save": "Guardar",
@@ -4990,6 +5055,30 @@
     "errors": {
       "decrypt_error": "Error al descifrar la contraseña",
       "encryption_key_missing": "Falta la clave de cifrado (CREDENTIAL_ENCRYPTION_KEY). Configúrala en el .env."
+    },
+    "entry_type": {
+      "label": "Tipo de entrada",
+      "website": "Acceso web",
+      "pin": "PIN / Contraseña"
+    },
+    "filter": {
+      "button_title": "Filtrar y ordenar",
+      "active": "Filtro activo",
+      "title": "Filtrar y ordenar",
+      "reset": "Restablecer",
+      "type_label": "Tipo de entrada",
+      "all_types": "Todos los tipos",
+      "type_website": "Accesos web",
+      "type_pin": "PIN / Contraseña",
+      "favorite_label": "Favoritos",
+      "all_entries": "Todas las entradas",
+      "only_favorites": "Solo favoritos",
+      "sort_by": "Ordenar por",
+      "sort_name_asc": "Nombre (A–Z)",
+      "sort_name_desc": "Nombre (Z–A)",
+      "sort_newest": "Más recientes primero",
+      "sort_oldest": "Más antiguos primero",
+      "sort_updated": "Editados recientemente"
     }
   },
   "contacts": {
@@ -5965,7 +6054,8 @@
         "generate_pdf": "Generar PDF"
       },
       "label_types": {
-        "cable": "Cables (franja de color)",
+        "cable": "Cables (bandera)",
+        "cable_wrap": "Cables (envoltura)",
         "device": "Equipos"
       },
       "folder": {
@@ -7338,7 +7428,11 @@
       "create_from_template": "Create card from template",
       "template_badge": "This card is a template",
       "mark_template": "Mark as template",
-      "unmark_template": "Remove template mark"
+      "unmark_template": "Remove template mark",
+      "uncomplete": "Mark as incomplete",
+      "with_time": "Hora",
+      "today": "Hoy",
+      "date_placeholder": "Elegir fecha …"
     },
     "filter": {
       "keyword": "Palabra clave",

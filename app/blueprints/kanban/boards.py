@@ -1,57 +1,31 @@
-"""Board CRUD, export/import, background, and lists."""
-
 from __future__ import annotations
 
 import json
 import mimetypes
 import os
 import uuid
-from datetime import datetime
-from functools import wraps
-
 from flask import (
-    Blueprint,
     current_app,
-    flash,
     jsonify,
     redirect,
-    render_template,
     request,
     send_file,
-    session,
     url_for,
 )
 from flask_login import current_user, login_required
 from sqlalchemy.orm import selectinload
-from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
-
 from app import db
-from app.models.comment import Comment
-from app.models.public_share import PublicShare
 from app.models.kanban import (
-    KanbanActivity,
-    KanbanAttachment,
     KanbanBoard,
     KanbanBoardMember,
     KanbanBoardTemplate,
-    KanbanBoardView,
-    KanbanCard,
-    KanbanCardAssignee,
-    KanbanCardFieldEnabled,
-    KanbanCardLabel,
-    KanbanCardVote,
-    KanbanCardFieldValue,
-    KanbanChecklist,
-    KanbanChecklistItem,
     KanbanCustomField,
-    KanbanCustomFieldCategory,
     KanbanLabel,
     KanbanList,
     _generate_board_public_id,
 )
 from app.models.team import Team, TeamMember
-from app.models.user import User
 from app.utils.access_control import check_module_access
 from app.utils.common import portal_now_naive
 from app.utils.i18n import translate
@@ -62,27 +36,32 @@ from app.utils.kanban_access import (
     accessible_boards_query,
     can_edit_board,
     can_manage_board,
-    can_view_board,
     get_allowed_visibilities,
-    get_board_member_roles,
-    get_board_membership,
-    is_effective_board_member,
     KanbanImportPermissionError,
     visibility_allowed,
 )
-from app.utils.onlyoffice import is_onlyoffice_enabled, is_onlyoffice_file_type
-from app.utils.public_share import (
-    generate_unique_share_token,
-    get_share_by_token,
-    get_shares_for_resource,
-    serialize_share_link,
-    share_is_expired,
+from app.blueprints.kanban._bp import BOARD_BACKGROUNDS, kanban_bp
+from app.blueprints.kanban.helpers import (
+    _board_cover_file_path,
+    _boards_upload_root,
+    _cleanup_unreferenced_kanban_files,
+    _collect_board_file_paths,
+    _collect_list_file_paths,
+    _delete_board_cover_file,
+    _emit_board,
+    _log_activity,
+    _parse_int,
+    _parse_int_list,
+    _require_board_edit,
+    _require_board_manage,
+    _require_board_view,
+    _require_list_edit,
+    _serialize_board,
+    _serialize_list,
+    _share_token_from_request,
+    _user_may_use_team,
+    login_or_share_required,
 )
-
-from app.blueprints.kanban._bp import BOARD_BACKGROUNDS, CUSTOM_FIELD_TYPES, kanban_bp
-from app.blueprints.kanban.helpers import *  # noqa: F401,F403
-
-# ── Board CRUD API ─────────────────────────────────────────────────────
 
 @kanban_bp.route('/api/boards', methods=['POST'])
 @login_required
@@ -154,7 +133,6 @@ def api_create_board():
 
     db.session.add(KanbanBoardMember(board_id=board.id, user_id=current_user.id, role='owner'))
 
-    # default labels
     for i, (name, color) in enumerate([
         ('Wichtig', '#ef4444'),
         ('In Arbeit', '#3b82f6'),
@@ -192,7 +170,6 @@ def api_create_board():
 @kanban_bp.route('/api/boards/<int:board_id>/export', methods=['GET'])
 @login_or_share_required
 def api_export_board(board_id):
-    """Export board as Trello-compatible JSON or CSV (anyone who can view)."""
     board, err = _require_board_view(board_id)
     if err:
         return err
@@ -222,7 +199,6 @@ def api_export_board(board_id):
 @login_required
 @check_module_access('module_kanban')
 def api_import_board():
-    """Import a Trello JSON/CSV export as a new board."""
     f = request.files.get('file')
     if not f or not f.filename:
         return jsonify({'error': translate('kanban.import.error_no_file'), 'code': 'no_file'}), 400
@@ -431,13 +407,11 @@ _SAFE_BOARD_COVER_MIMES = frozenset({
 @kanban_bp.route('/boards/<int:board_id>/background')
 @login_or_share_required
 def board_background(board_id):
-    """Serve the board background/cover image."""
     board, err = _require_board_view(board_id)
     if err:
         return err
     path = _board_cover_file_path(board)
     if not path:
-        # Redirect external/legacy URLs
         url = (board.cover_path or '').strip()
         if url.startswith(('http://', 'https://')):
             return redirect(url)
@@ -493,8 +467,6 @@ def api_board_background(board_id):
     _emit_board(board.id, 'board_updated', payload)
     return jsonify({'success': True, 'board': payload}), 201
 
-
-# ── Lists ──────────────────────────────────────────────────────────────
 
 @kanban_bp.route('/api/boards/<int:board_id>/lists', methods=['POST'])
 @login_or_share_required
@@ -745,7 +717,6 @@ def api_move_board(board_id):
 @login_required
 @check_module_access('module_kanban')
 def api_transfer_targets():
-    """Return editable boards with their active lists and cards for copy/move modals."""
     include_cards = request.args.get('include_cards') == '1'
     list_opt = selectinload(KanbanBoard.lists)
     if include_cards:

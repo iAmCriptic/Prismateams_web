@@ -231,7 +231,7 @@
       "success_body": "Bem-vindo ao seu portal da equipe! Agora você pode adicionar mais usuários nas configurações."
     },
     "update": {
-      "title": "Atualização disponível!",
+      "title": "Atualização disponível",
       "description": "Uma nova atualização está disponível no branch principal do GitHub.",
       "latest_commit": "Último commit:",
       "actions": {
@@ -240,7 +240,7 @@
         "disable": "Não mostrar novamente"
       }
     },
-    "welcome": "Bem-vindo, {name}!",
+    "welcome": "Bem-vindo, {name}",
     "overview_subtitle": "Aqui está a sua visão geral",
     "widgets": {
       "common": {
@@ -353,9 +353,9 @@
       "edit_dashboard": "Editar painel"
     },
     "greeting": {
-      "morning": "Bom dia, {name}!",
-      "afternoon": "Boa tarde, {name}!",
-      "evening": "Boa noite, {name}!"
+      "morning": "Bom dia, {name}",
+      "afternoon": "Boa tarde, {name}",
+      "evening": "Boa noite, {name}"
     },
     "edit": {
       "widgets": {
@@ -2208,7 +2208,11 @@
       "create_from_template": "Create card from template",
       "template_badge": "This card is a template",
       "mark_template": "Mark as template",
-      "unmark_template": "Remove template mark"
+      "unmark_template": "Remove template mark",
+      "uncomplete": "Mark as incomplete",
+      "with_time": "Hora",
+      "today": "Hoje",
+      "date_placeholder": "Escolher data …"
     },
     "index": {
       "search_placeholder": "Pesquisar quadros…",
@@ -2943,6 +2947,50 @@
     "source": {
       "kanban": "Kanban",
       "event": "Evento"
+    }
+  },
+  "credentials": {
+    "entry_type": {
+      "label": "Tipo de entrada",
+      "website": "Acesso web",
+      "pin": "PIN / Senha"
+    },
+    "filter": {
+      "button_title": "Filtrar e ordenar",
+      "active": "Filtro ativo",
+      "title": "Filtrar e ordenar",
+      "reset": "Redefinir",
+      "type_label": "Tipo de entrada",
+      "all_types": "Todos os tipos",
+      "type_website": "Acessos web",
+      "type_pin": "PIN / Senha",
+      "favorite_label": "Favoritos",
+      "all_entries": "Todas as entradas",
+      "only_favorites": "Apenas favoritos",
+      "sort_by": "Ordenar por",
+      "sort_name_asc": "Nome (A–Z)",
+      "sort_name_desc": "Nome (Z–A)",
+      "sort_newest": "Mais recentes primeiro",
+      "sort_oldest": "Mais antigos primeiro",
+      "sort_updated": "Editados recentemente"
+    },
+    "index": {
+      "dropdown": {
+        "new_pin": "Novo PIN / Senha"
+      },
+      "labels": {
+        "pin_password": "PIN / Senha"
+      }
+    },
+    "form": {
+      "fields": {
+        "pin_name": "Nome",
+        "pin_password": "PIN / Senha",
+        "description": "Descrição (opcional)"
+      },
+      "placeholders": {
+        "pin_name": "ex. PIN do cofre, Wi-Fi"
+      }
     }
   }
 }

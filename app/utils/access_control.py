@@ -277,11 +277,7 @@ def get_accessible_modules(user):
     is_guest = hasattr(user, 'is_guest') and user.is_guest
     
     # Vollzugriff-Benutzer haben Zugriff auf alle aktivierten Module (außer Gäste)
-    try:
-        has_full_access = getattr(user, 'has_full_access', False)
-    except:
-        # Falls Spalte noch nicht existiert, Standard: Vollzugriff (Rückwärtskompatibilität)
-        has_full_access = True
+    has_full_access = bool(getattr(user, 'has_full_access', False))
     
     if has_full_access and not is_guest:
         from app.utils.common import AVAILABLE_MODULES

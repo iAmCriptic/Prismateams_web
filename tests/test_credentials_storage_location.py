@@ -158,3 +158,131 @@ def test_create_form_shows_speicherort_and_saves_bereich_and_folder(app, client,
         assert cred.folder_id is None
         assert cred.visibility == 'private'
         assert cred.team_id is None
+
+
+def test_pin_entry_type_create_edit_and_portal_logo(app, client, cred_setup):
+    from app.models.settings import SystemSettings
+    from app.utils.system_settings_cache import invalidate_system_settings_cache
+
+    with app.app_context():
+        db.session.add(SystemSettings(key='portal_logo', value='portal_logo_test.png'))
+        db.session.commit()
+        invalidate_system_settings_cache()
+
+    _login(client)
+
+    # GET /credentials/create?type=pin pre-selects PIN / Passwort
+    resp = client.get('/credentials/create?type=pin')
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert 'id="entryTypePin"' in html
+    assert 'name="entry_type"' in html
+
+    # POST pin entry without website_url and username
+    resp = client.post(
+        '/credentials/create',
+        data={
+            'entry_type': 'pin',
+            'website_name': 'Tresor Hauptraum',
+            'password': '482910',
+            'notes': 'Code für den Haupttresor',
+            'storage_location': 'scope:private',
+        },
+        follow_redirects=False,
+    )
+    assert resp.status_code == 302
+
+    with app.app_context():
+        cred = Credential.query.filter_by(website_name='Tresor Hauptraum').first()
+        assert cred is not None
+        assert cred.entry_type == 'pin'
+        assert cred.website_url == ''
+        assert cred.username == ''
+        assert cred.notes == 'Code für den Haupttresor'
+        cred_id = cred.id
+
+    # Index renders PIN entry with portal logo and description
+    resp = client.get('/credentials/')
+    assert resp.status_code == 200
+    index_html = resp.get_data(as_text=True)
+    assert 'Tresor Hauptraum' in index_html
+    assert 'Code für den Haupttresor' in index_html
+    assert 'portal_logo_test.png' in index_html
+
+    # Edit PIN entry
+    resp = client.post(
+        f'/credentials/edit/{cred_id}',
+        data={
+            'entry_type': 'pin',
+            'website_name': 'Tresor Keller',
+            'password': '',
+            'notes': 'Aktualisierte Beschreibung',
+            'storage_location': 'scope:private',
+        },
+        follow_redirects=False,
+    )
+    assert resp.status_code == 302
+
+    with app.app_context():
+        cred = db.session.get(Credential, cred_id)
+        assert cred.entry_type == 'pin'
+        assert cred.website_name == 'Tresor Keller'
+        assert cred.notes == 'Aktualisierte Beschreibung'
+
+
+def test_credentials_filter_and_sort(app, client, cred_setup):
+    _login(client)
+    key = Fernet.generate_key()
+
+    with app.app_context():
+        c1 = Credential(
+            entry_type='website',
+            website_name='Alpha Portal',
+            website_url='https://alpha.example.com',
+            username='alice',
+            visibility='private',
+            created_by=cred_setup['user_id'],
+        )
+        c1.set_password('pw1', key)
+        c2 = Credential(
+            entry_type='pin',
+            website_name='Zeta PIN',
+            website_url='',
+            username='',
+            notes='Eingangstür',
+            visibility='private',
+            created_by=cred_setup['user_id'],
+        )
+        c2.set_password('9988', key)
+        db.session.add_all([c1, c2])
+        db.session.commit()
+
+    # Filter dropdown is rendered next to view toggle and PIN card falls back to app_logo
+    resp = client.get('/credentials/')
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert 'credentialsFilterDropdownBtn' in html
+    assert 'credentials-portal-logo' in html
+    assert 'Alpha Portal' in html
+    assert 'Zeta PIN' in html
+
+    # Filter by type=pin
+    resp = client.get('/credentials/?type=pin')
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert 'Zeta PIN' in html
+    assert 'Alpha Portal' not in html
+    assert 'credentials-filter-indicator' in html
+
+    # Filter by type=website
+    resp = client.get('/credentials/?type=website')
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert 'Alpha Portal' in html
+    assert 'Zeta PIN' not in html
+
+    # Sort name_desc puts Zeta PIN before Alpha Portal
+    resp = client.get('/credentials/?sort=name_desc')
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert html.index('Zeta PIN') < html.index('Alpha Portal')

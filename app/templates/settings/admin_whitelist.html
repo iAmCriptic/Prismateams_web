@@ -141,7 +141,7 @@
                           <button class="btn btn-sm btn-link" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-label="{{ _('common.more_actions') }}">
                             <i class="bi bi-three-dots-vertical" aria-hidden="true"></i>
                           </button>
-                          <ul class="dropdown-menu dropdown-menu-end">
+                          <ul class="dropdown-menu dropdown-menu-end mod-dropdown-menu">
                             <li>
                               <form method="POST" action="{{ url_for('settings.toggle_whitelist_entry', entry_id=entry.id) }}">
                                 <button type="submit" class="dropdown-item">
@@ -182,7 +182,7 @@
                         <button class="btn btn-sm btn-link" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-label="{{ _('common.more_actions') }}">
                           <i class="bi bi-three-dots-vertical" aria-hidden="true"></i>
                         </button>
-                        <ul class="dropdown-menu dropdown-menu-end">
+                        <ul class="dropdown-menu dropdown-menu-end mod-dropdown-menu">
                           <li>
                             <form method="POST" action="{{ url_for('settings.toggle_whitelist_entry', entry_id=entry.id) }}">
                               <button type="submit" class="dropdown-item">

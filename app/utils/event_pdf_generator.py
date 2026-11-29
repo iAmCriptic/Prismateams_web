@@ -83,6 +83,7 @@ def generate_single_event_pdf(event_obj):
             event_obj.name,
             subtitle=f"{subtitle_type} | Stand: {stand_date}",
             pagesize=A4,
+            module_key='module_events',
         ),
         Spacer(1, 0.3 * cm),
     ]
@@ -500,7 +501,7 @@ def generate_single_event_pdf(event_obj):
         story.append(Spacer(1, 0.1 * cm))
         story.append(t_mat)
 
-    return build_standard_pdf(story, pagesize=A4, leftMargin=1.8 * cm, rightMargin=1.8 * cm)
+    return build_standard_pdf(story, pagesize=A4, leftMargin=1.8 * cm, rightMargin=1.8 * cm, module_key='module_events')
 
 
 def _format_custom_field_value(f, val, users_by_id):
@@ -627,6 +628,7 @@ def generate_event_overview_pdf(events, now=None, title='Veranstaltungsübersich
             pagesize=page,
             logo_size=1.6 * cm,
             content_width=page[0] - 1.1 * cm,
+            module_key='module_events',
         ),
         Spacer(1, 0.35 * cm),
     ]
@@ -671,6 +673,7 @@ def generate_event_overview_pdf(events, now=None, title='Veranstaltungsübersich
         rightMargin=0.55 * cm,
         topMargin=0.7 * cm,
         bottomMargin=1.8 * cm,
+        module_key='module_events',
     )
 
 
@@ -678,7 +681,7 @@ def generate_appointments_overview_pdf(appointments, title='Standardübersicht')
     """Tabellen-PDF für Terminlisten (Standard / Meine / Archiv)."""
     styles = getSampleStyleSheet()
     story = [
-        build_standard_header(title, subtitle=f"Stand: {datetime.now().strftime('%d.%m.%Y')}", pagesize=A4),
+        build_standard_header(title, subtitle=f"Stand: {datetime.now().strftime('%d.%m.%Y')}", pagesize=A4, module_key='module_events'),
         Spacer(1, 0.35 * cm),
     ]
 
@@ -701,14 +704,14 @@ def generate_appointments_overview_pdf(appointments, title='Standardübersicht')
         table.setStyle(standard_table_style())
         story.append(table)
 
-    return build_standard_pdf(story, pagesize=A4)
+    return build_standard_pdf(story, pagesize=A4, module_key='module_events')
 
 
 def generate_people_overview_pdf(rows, title='Personenübersicht'):
     """Tabellen-PDF für die Personenübersicht."""
     styles = getSampleStyleSheet()
     story = [
-        build_standard_header(title, subtitle=f"Stand: {datetime.now().strftime('%d.%m.%Y')}", pagesize=A4),
+        build_standard_header(title, subtitle=f"Stand: {datetime.now().strftime('%d.%m.%Y')}", pagesize=A4, module_key='module_events'),
         Spacer(1, 0.35 * cm),
     ]
 
@@ -723,4 +726,4 @@ def generate_people_overview_pdf(rows, title='Personenübersicht'):
         table.setStyle(standard_table_style())
         story.append(table)
 
-    return build_standard_pdf(story, pagesize=A4)
+    return build_standard_pdf(story, pagesize=A4, module_key='module_events')

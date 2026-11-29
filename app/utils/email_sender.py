@@ -1118,6 +1118,21 @@ def _persist_booking_outbound(booking_request, msg, subject, body_text, body_htm
         )
     except Exception as persist_error:
         logging.error(f'Booking outbound mail sent but thread save failed: {persist_error}')
+    try:
+        from app.blueprints.email.imap_client import sync_sent_message_to_mail_module
+        sync_sent_message_to_mail_module(
+            msg,
+            subject=subject,
+            sender=getattr(msg, 'sender', None),
+            recipients=getattr(msg, 'recipients', None),
+            body_text=body_text,
+            body_html=body_html,
+            message_id=message_id,
+            sent_by_user_id=created_by,
+            mailbox=None,
+        )
+    except Exception as sync_error:
+        logging.warning(f'Booking outbound mail sent but mail module sync failed: {sync_error}')
     return True
 
 def send_booking_confirmation_email(booking_request):

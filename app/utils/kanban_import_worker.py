@@ -1,5 +1,3 @@
-"""Background worker for asynchronous Trello Kanban import jobs."""
-
 from __future__ import annotations
 
 import json
@@ -21,7 +19,6 @@ def process_trello_import_job(
     api_key: str,
     token: str,
 ) -> None:
-    """Import selected Trello boards in the background and update KanbanImportJob."""
     from app.blueprints.kanban.helpers import _log_activity
     from app.utils.kanban_access import KanbanImportPermissionError
     from app.utils.kanban_import import KanbanImportError, import_trello_board_dict
@@ -109,7 +106,6 @@ def start_trello_import_job(
     api_key: str,
     token: str,
 ) -> None:
-    """Spawn a daemon thread to run a Trello Kanban import job."""
     thread = threading.Thread(
         target=process_trello_import_job,
         args=(app, job_id, list(board_ids), api_key, token),

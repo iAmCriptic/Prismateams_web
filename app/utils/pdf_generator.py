@@ -205,13 +205,14 @@ class DashedLine(Flowable):
 
 class CableLabelFlowable(Flowable):
     """
-    Kabel-Wickeletikett: [FARBSTREIFEN][QR weiß/schwarz][TEXT weiß/schwarz][FARBSTREIFEN]
-    Kann um ein Kabel gewickelt werden – eine Seite QR, andere Seite Text.
+    Kabel-Fahnenetikett: [FARBSTREIFEN][QR weiß/schwarz][TEXT weiß/schwarz][FARBSTREIFEN]
+    Kann um ein Kabel gefaltet werden – eine Seite QR, andere Seite Text.
     """
-    def __init__(self, product, qr_bytes, stripe_color_hex, label_width, label_height):
+    def __init__(self, product, qr_bytes, stripe_color_hex, label_width, label_height, header_text=''):
         Flowable.__init__(self)
         self.product = product
         self.qr_bytes = qr_bytes
+        self.header_text = (header_text or '').strip()[:24]
         try:
             self.stripe_color = colors.HexColor(stripe_color_hex)
         except Exception:
@@ -248,16 +249,17 @@ class CableLabelFlowable(Flowable):
         c.setFillColor(colors.white)
         text_x = sw + qr_size + qr_margin * 2 + 4
 
-        # Produktname (fett)
-        name = self.product.name or f'ID {self.product.id}'
-        if len(name) > 16:
-            name = name[:15] + u'…'
+        # Erste Zeile (fett): konfigurierter kurzer Kopftext oder Produktname
+        top_text = self.header_text or self.product.name or str(self.product.id)
+        if len(top_text) > 16:
+            top_text = top_text[:15] + u'…'
         c.setFont('Helvetica-Bold', 8)
-        c.drawString(text_x, lh * 0.70, name)
+        c.drawString(text_x, lh * 0.70, top_text)
 
-        # Produkt-ID
-        c.setFont('Helvetica', 6.5)
-        c.drawString(text_x, lh * 0.46, f'ID: {self.product.id}')
+        # Inventar-Nr. bzw. Portal-Produkt-ID (ohne "ID:")
+        display_id = _get_product_display_id(self.product)
+        c.setFont('Helvetica', 7)
+        c.drawString(text_x, lh * 0.46, display_id)
 
         # Länge mit farbigem Punkt
         if self.product.length:
@@ -270,6 +272,90 @@ class CableLabelFlowable(Flowable):
             c.setFillColor(colors.white)
             c.setFont('Helvetica-Bold', 8)
             c.drawString(text_x + dot_r * 2 + 4, lh * 0.17, length_str)
+
+        # Gestrichelter Schnittrahmen
+        c.setStrokeColor(colors.HexColor('#aaaaaa'))
+        c.setDash([2, 2])
+        c.setLineWidth(0.4)
+        c.rect(0, 0, lw, lh, fill=0, stroke=1)
+        c.setDash([])
+
+
+class CableWrapLabelFlowable(Flowable):
+    """
+    Kabel-Wickeletikett (kompakt, invertiert):
+    [FARBSTREIFEN][Länge & optionaler Kopftext & ID (1 Zeile) + weißer Code-128 Barcode auf Schwarz][FARBSTREIFEN]
+    """
+    def __init__(self, product, barcode_value, stripe_color_hex, label_width, label_height, header_text=''):
+        Flowable.__init__(self)
+        self.product = product
+        self.barcode_value = barcode_value
+        self.header_text = (header_text or '').strip()[:24]
+        try:
+            self.stripe_color = colors.HexColor(stripe_color_hex)
+        except Exception:
+            self.stripe_color = colors.HexColor('#888888')
+        self.width = label_width
+        self.height = label_height
+
+    def draw(self):
+        from reportlab.graphics.barcode import createBarcodeDrawing
+
+        c = self.canv
+        lw = self.width
+        lh = self.height
+        sw = 0.65 * cm  # Seitlicher Farbstreifen
+
+        # Schwarzer Hintergrund (invertiert)
+        c.setFillColor(colors.black)
+        c.rect(0, 0, lw, lh, fill=1, stroke=0)
+
+        # Linker & rechter Farbstreifen
+        c.setFillColor(self.stripe_color)
+        c.rect(0, 0, sw, lh, fill=1, stroke=0)
+        c.rect(lw - sw, 0, sw, lh, fill=1, stroke=0)
+
+        # Beschriftung oben in einer Zeile: Länge | mittiger Text | Produkt-ID / Inventar-Nr.
+        pad_x = 0.15 * cm
+        inner_left = sw + pad_x
+        inner_right = lw - sw - pad_x
+        inner_w = inner_right - inner_left
+        text_y = lh - 0.48 * cm
+
+        c.setFillColor(colors.white)
+        display_id = _get_product_display_id(self.product)
+        if self.product.length:
+            length_str = _format_length(self.product.length)
+            c.setFont('Helvetica-Bold', 8.5)
+            c.drawString(inner_left, text_y, length_str)
+            c.setFont('Helvetica-Bold', 8)
+            c.drawRightString(inner_right, text_y, display_id)
+        elif self.header_text:
+            c.setFont('Helvetica-Bold', 8)
+            c.drawRightString(inner_right, text_y, display_id)
+        else:
+            c.setFont('Helvetica-Bold', 8.5)
+            c.drawCentredString(lw / 2, text_y, display_id)
+
+        if self.header_text:
+            header_size = 7.5 if len(self.header_text) <= 14 else 6.5
+            c.setFont('Helvetica-Bold', header_size)
+            c.drawCentredString(lw / 2, text_y, self.header_text)
+
+        # Weißer 1D-Barcode (Code-128) auf schwarzem Grund
+        barcode_h = 1.25 * cm
+        barcode_w = min(inner_w, 6.0 * cm)
+        drawing = createBarcodeDrawing(
+            'Code128',
+            value=self.barcode_value,
+            barHeight=barcode_h,
+            width=barcode_w,
+            humanReadable=False,
+            barFillColor=colors.white,
+        )
+        barcode_x = inner_left + max(0, (inner_w - float(drawing.width)) / 2)
+        barcode_y = 0.18 * cm
+        drawing.drawOn(c, barcode_x, barcode_y)
 
         # Gestrichelter Schnittrahmen
         c.setStrokeColor(colors.HexColor('#aaaaaa'))
@@ -334,12 +420,17 @@ def get_portal_name():
 
 def build_standard_header(title, subtitle=None, pagesize=A4, logo_size=2.0 * cm,
                           content_width=None, show_logo=True, show_accent=True,
-                          logo_align='left'):
+                          logo_align='left', module_key=None):
     """
     Einheitlicher PDF-Kopf: Portal-Logo und Titel (optional Untertitel),
     darunter dezente Akzentlinie. show_logo=False für QR-Bögen.
     logo_align: 'left' (Standard) oder 'right' (z. B. Protokolle).
     """
+    if show_logo and module_key:
+        from app.utils.pdf_letterhead import should_render_pdf_letterhead
+        if should_render_pdf_letterhead(module_key):
+            show_logo = False
+
     ps = pdf_paragraph_styles()
     usable_width = content_width if content_width is not None else (pagesize[0] - 4 * cm)
 
@@ -569,10 +660,23 @@ def draw_standard_footer(canvas, doc):
 
 
 def build_standard_pdf(story, pagesize=A4, leftMargin=2 * cm, rightMargin=2 * cm,
-                       topMargin=1.5 * cm, bottomMargin=2 * cm, output=None):
+                       topMargin=1.5 * cm, bottomMargin=2 * cm, output=None,
+                       module_key=None, force_letterhead=False):
     """Baut PDF mit Standard-Footer und Seitenzahl X/Y auf jeder Seite."""
     if output is None:
         output = BytesIO()
+
+    if module_key or force_letterhead:
+        from app.utils.pdf_letterhead import prepend_pdf_letterhead
+        story = prepend_pdf_letterhead(
+            story,
+            pagesize,
+            leftMargin,
+            rightMargin,
+            module_key,
+            top_margin=topMargin,
+            force=force_letterhead,
+        )
 
     doc = SimpleDocTemplate(
         output,
@@ -623,6 +727,7 @@ def generate_music_wish_pdf(public_url, output=None):
             pagesize=A5,
             logo_size=2.0 * cm,
             content_width=usable,
+            module_key='module_music',
         ),
         Spacer(1, 0.7 * cm),
     ]
@@ -667,6 +772,7 @@ def generate_music_wish_pdf(public_url, output=None):
         topMargin=1.3 * cm,
         bottomMargin=1.8 * cm,
         output=output,
+        module_key='module_music',
     )
 
 
@@ -817,6 +923,7 @@ def generate_guest_credentials_pdf(full_name, username, password, login_url, out
         topMargin=1.3 * cm,
         bottomMargin=1.8 * cm,
         output=output,
+        module_key='module_music',
     )
 
 
@@ -840,6 +947,7 @@ def generate_borrow_receipt_pdf(borrow_transactions, output=None):
                 subtitle=f"Stand: {stand}",
                 pagesize=A4,
                 logo_size=2.0 * cm,
+                module_key='module_inventory',
             ),
             Spacer(1, 0.4 * cm),
         ]
@@ -889,7 +997,7 @@ def generate_borrow_receipt_pdf(borrow_transactions, output=None):
             f"Der QR-Code dient zur schnellen Rückgabe am Scanner.",
             ps['muted'],
         ))
-        return build_standard_pdf(story, pagesize=A4, output=output)
+        return build_standard_pdf(story, pagesize=A4, output=output, module_key='module_inventory')
 
     # --- Legacy BorrowTransaction list ---
     if not isinstance(borrow_transactions, list):
@@ -902,7 +1010,7 @@ def generate_borrow_receipt_pdf(borrow_transactions, output=None):
     display_ref = first_transaction.borrow_group_id or first_transaction.transaction_number
 
     story = [
-        build_standard_header("Ausleihschein", subtitle=f"Stand: {stand}", pagesize=A4, logo_size=2.0 * cm),
+        build_standard_header("Ausleihschein", subtitle=f"Stand: {stand}", pagesize=A4, logo_size=2.0 * cm, module_key='module_inventory'),
         Spacer(1, 0.4 * cm),
     ]
 
@@ -949,7 +1057,7 @@ def generate_borrow_receipt_pdf(borrow_transactions, output=None):
         f"<b>{first_transaction.expected_return_date.strftime('%d.%m.%Y')}</b>.",
         ps['muted'],
     ))
-    return build_standard_pdf(story, pagesize=A4, output=output)
+    return build_standard_pdf(story, pagesize=A4, output=output, module_key='module_inventory')
 
 
 def _append_device_style_qr_grid(story, items, *, stand, styles, get_qr_payload, get_name, continuation_title):
@@ -1040,6 +1148,79 @@ def _append_device_style_qr_grid(story, items, *, stand, styles, get_qr_payload,
         story.append(qr_table)
 
 
+def _get_product_display_id(product):
+    """Liefert die angezeigte ID: eigene Inventar-Nr. (external_barcode) oder Portal-Produkt-ID."""
+    ext = (getattr(product, 'external_barcode', None) or '').strip()
+    return ext or str(product.id)
+
+
+def _get_inventory_label_header_text():
+    """Liest den optionalen kurzen Kopftext für Kabel-Wicklungs-Etiketten aus SystemSettings."""
+    try:
+        from app.models.settings import SystemSettings
+        setting = SystemSettings.query.filter_by(key='inventory_label_header_text').first()
+        if setting and setting.value:
+            return setting.value.strip()[:24]
+    except Exception:
+        pass
+    return ''
+
+
+def _get_product_barcode_value(product):
+    """Liefert den 1D-Barcode-Wert: eigene Inventar-Nr. oder Portal-Code PROD-{id}."""
+    code = (getattr(product, 'external_barcode', None) or '').strip()
+    if code:
+        return code
+    return f'PROD-{int(product.id)}'
+
+
+def _get_cable_stripe_hex(product):
+    """Ermittelt den Farbcode-Hexwert für eine Kabellänge (Fallback: Grau)."""
+    stripe_hex = '#888888'
+    if product.length:
+        try:
+            color = get_color_for_length(product.length)
+            if color:
+                stripe_hex = color
+        except Exception:
+            pass
+    return stripe_hex
+
+
+def _append_cable_label_grid(story, products, *, label_w, label_h, labels_per_row, gap, build_label):
+    """Baut ein einheitliches Etiketten-Tabellenraster für Kabeletiketten."""
+    try:
+        initialize_color_mappings()
+    except Exception:
+        pass
+
+    rows = []
+    row_data = []
+    for product in products:
+        row_data.append(build_label(product, _get_cable_stripe_hex(product)))
+        if len(row_data) == labels_per_row:
+            rows.append(list(row_data))
+            row_data = []
+
+    if row_data:
+        while len(row_data) < labels_per_row:
+            row_data.append('')
+        rows.append(row_data)
+
+    col_widths = [label_w + gap] * labels_per_row
+    row_heights = [label_h + gap] * len(rows)
+    table = Table(rows, colWidths=col_widths, rowHeights=row_heights)
+    table.setStyle(TableStyle([
+        ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('LEFTPADDING', (0, 0), (-1, -1), 0),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 0),
+        ('TOPPADDING', (0, 0), (-1, -1), 0),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 0),
+    ]))
+    story.append(table)
+
+
 def generate_qr_code_sheet_pdf(products=None, output=None, label_type='cable', sets=None):
     """
     Generiert einen QR-Code-Druckbogen für Produkte und/oder Sets.
@@ -1058,7 +1239,9 @@ def generate_qr_code_sheet_pdf(products=None, output=None, label_type='cable', s
     if sets:
         parts.append(f"{len(sets)} Sets")
     if label_type == 'cable' and products:
-        title = "QR-Codes (Kabel)"
+        title = "QR-Codes (Kabel – Fahne)"
+    elif label_type == 'cable_wrap' and products:
+        title = "Barcodes (Kabel – Wicklung)"
     elif products and not sets:
         title = "QR-Codes (Geräte)"
     elif sets and not products:
@@ -1071,62 +1254,52 @@ def generate_qr_code_sheet_pdf(products=None, output=None, label_type='cable', s
             title,
             subtitle=f"Stand: {stand} · {' · '.join(parts)}",
             pagesize=A4,
-            show_logo=False,
+            show_logo=True,
             content_width=content_w,
         ),
         Spacer(1, 0.3 * cm),
     ]
 
     if products and label_type == 'cable':
-        try:
-            initialize_color_mappings()
-        except Exception:
-            pass
-
-        LABEL_W = 8.6 * cm
-        LABEL_H = 3.0 * cm
-        LABELS_PER_ROW = 2
-        GAP = 0.3 * cm
-
-        rows = []
-        row_data = []
-
-        for product in products:
-            stripe_hex = '#888888'
-            if product.length:
-                try:
-                    color = get_color_for_length(product.length)
-                    if color:
-                        stripe_hex = color
-                except Exception:
-                    pass
-
-            qr_url = generate_product_qr_code(product.id)
-            qr_bytes = generate_qr_code_inverted_bytes(qr_url, box_size=6, border=2)
-            label = CableLabelFlowable(product, qr_bytes, stripe_hex, LABEL_W, LABEL_H)
-            row_data.append(label)
-
-            if len(row_data) == LABELS_PER_ROW:
-                rows.append(list(row_data))
-                row_data = []
-
-        if row_data:
-            while len(row_data) < LABELS_PER_ROW:
-                row_data.append('')
-            rows.append(row_data)
-
-        col_widths = [LABEL_W + GAP] * LABELS_PER_ROW
-        row_heights = [LABEL_H + GAP] * len(rows)
-        table = Table(rows, colWidths=col_widths, rowHeights=row_heights)
-        table.setStyle(TableStyle([
-            ('ALIGN', (0, 0), (-1, -1), 'CENTER'),
-            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-            ('LEFTPADDING', (0, 0), (-1, -1), 0),
-            ('RIGHTPADDING', (0, 0), (-1, -1), 0),
-            ('TOPPADDING', (0, 0), (-1, -1), 0),
-            ('BOTTOMPADDING', (0, 0), (-1, -1), 0),
-        ]))
-        story.append(table)
+        label_w = 8.6 * cm
+        label_h = 3.0 * cm
+        header_text = _get_inventory_label_header_text()
+        _append_cable_label_grid(
+            story,
+            products,
+            label_w=label_w,
+            label_h=label_h,
+            labels_per_row=2,
+            gap=0.3 * cm,
+            build_label=lambda p, stripe_hex: CableLabelFlowable(
+                p,
+                generate_qr_code_inverted_bytes(generate_product_qr_code(p.id), box_size=6, border=2),
+                stripe_hex,
+                label_w,
+                label_h,
+                header_text=header_text,
+            ),
+        )
+    elif products and label_type == 'cable_wrap':
+        label_w = 8.6 * cm
+        label_h = 2.2 * cm
+        header_text = _get_inventory_label_header_text()
+        _append_cable_label_grid(
+            story,
+            products,
+            label_w=label_w,
+            label_h=label_h,
+            labels_per_row=2,
+            gap=0.3 * cm,
+            build_label=lambda p, stripe_hex: CableWrapLabelFlowable(
+                p,
+                _get_product_barcode_value(p),
+                stripe_hex,
+                label_w,
+                label_h,
+                header_text=header_text,
+            ),
+        )
     elif products:
         _append_device_style_qr_grid(
             story,
@@ -1146,7 +1319,7 @@ def generate_qr_code_sheet_pdf(products=None, output=None, label_type='cable', s
                 "QR-Codes (Sets)",
                 subtitle=f"Stand: {stand} · {len(sets)} Sets",
                 pagesize=A4,
-                show_logo=False,
+                show_logo=True,
                 content_width=content_w,
             ))
             story.append(Spacer(1, 0.25 * cm))
@@ -1237,13 +1410,14 @@ def generate_inventory_list_pdf(products, output=None):
             subtitle=f"Stand: {stand} · {len(products)} Produkte",
             pagesize=A4,
             logo_size=2.0 * cm,
+            module_key='module_inventory',
         ),
         Spacer(1, 0.35 * cm),
     ]
 
     if not products:
         story.append(Paragraph("Keine Produkte vorhanden.", styles['Normal']))
-        return build_standard_pdf(story, pagesize=A4, output=output)
+        return build_standard_pdf(story, pagesize=A4, output=output, module_key='module_inventory')
 
     table_data = [["#", "Name", "ID", "Kategorie", "Standort", "Status"]]
     for idx, product in enumerate(products, 1):
@@ -1259,7 +1433,7 @@ def generate_inventory_list_pdf(products, output=None):
     table = Table(table_data, colWidths=[1 * cm, 5.5 * cm, 1.8 * cm, 3.2 * cm, 3.5 * cm, 2.2 * cm], repeatRows=1)
     table.setStyle(standard_table_style())
     story.append(table)
-    return build_standard_pdf(story, pagesize=A4, output=output)
+    return build_standard_pdf(story, pagesize=A4, output=output, module_key='module_inventory')
 
 
 def generate_inventory_tool_pdf(inventory, items, output=None):
@@ -1269,7 +1443,7 @@ def generate_inventory_tool_pdf(inventory, items, output=None):
     stand = datetime.now().strftime('%d.%m.%Y')
     title = f"Inventur: {getattr(inventory, 'name', 'Unbenannt')}"
     story = [
-        build_standard_header(title, subtitle=f"Stand: {stand}", pagesize=A4, logo_size=2.0 * cm),
+        build_standard_header(title, subtitle=f"Stand: {stand}", pagesize=A4, logo_size=2.0 * cm, module_key='module_inventory'),
         Spacer(1, 0.3 * cm),
     ]
 
@@ -1313,7 +1487,7 @@ def generate_inventory_tool_pdf(inventory, items, output=None):
     table = Table(table_data, colWidths=[4.5 * cm, 1.8 * cm, 3.8 * cm, 3 * cm, 3.1 * cm], repeatRows=1)
     table.setStyle(standard_table_style())
     story.append(table)
-    return build_standard_pdf(story, pagesize=A4, output=output)
+    return build_standard_pdf(story, pagesize=A4, output=output, module_key='module_inventory')
 
 
 def generate_return_confirmation_pdf(borrow_transaction, output=None, returned_items=None):
@@ -1324,7 +1498,7 @@ def generate_return_confirmation_pdf(borrow_transaction, output=None, returned_i
     ps = pdf_paragraph_styles()
     stand = datetime.now().strftime('%d.%m.%Y')
     story = [
-        build_standard_header("Rückgabeschein", subtitle=f"Stand: {stand}", pagesize=A4, logo_size=2.0 * cm),
+        build_standard_header("Rückgabeschein", subtitle=f"Stand: {stand}", pagesize=A4, logo_size=2.0 * cm, module_key='module_inventory'),
         Spacer(1, 0.35 * cm),
     ]
 
@@ -1430,7 +1604,7 @@ def generate_return_confirmation_pdf(borrow_transaction, output=None, returned_i
             ps['muted'],
         ))
 
-    return build_standard_pdf(story, pagesize=A4, output=output)
+    return build_standard_pdf(story, pagesize=A4, output=output, module_key='module_inventory')
 
 
 def generate_booking_personal_pdf(event, fields, entries, output=None):
@@ -1474,6 +1648,7 @@ def generate_booking_personal_pdf(event, fields, entries, output=None):
             pagesize=landscape(A4),
             content_width=content_width,
             logo_size=1.8 * cm,
+            module_key='module_booking_personal',
         ),
         Spacer(1, 0.35 * cm),
     ]
@@ -1490,6 +1665,7 @@ def generate_booking_personal_pdf(event, fields, entries, output=None):
             topMargin=1.2 * cm,
             bottomMargin=1.5 * cm,
             output=output,
+            module_key='module_booking_personal',
         )
 
     # Header Row
@@ -1549,5 +1725,6 @@ def generate_booking_personal_pdf(event, fields, entries, output=None):
         topMargin=1.2 * cm,
         bottomMargin=1.5 * cm,
         output=output,
+        module_key='module_booking_personal',
     )
 

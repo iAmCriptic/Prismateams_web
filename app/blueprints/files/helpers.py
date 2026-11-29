@@ -383,7 +383,7 @@ def _extract_preview_from_zip_xml(file_path, xml_candidates):
                 if member not in archive.namelist():
                     continue
                 with archive.open(member) as stream:
-                    raw_xml = stream.read().decode('utf-8', errors='ignore')
+                    raw_xml = stream.read(256 * 1024).decode('utf-8', errors='ignore')
                 # Remove tags and decode common XML entities.
                 text = re.sub(r'<[^>]+>', ' ', raw_xml)
                 text = (
@@ -481,8 +481,12 @@ def _normalize_share_mode(raw_mode):
 def _parse_share_expires(raw_value):
     if not raw_value or not str(raw_value).strip():
         return None
+    s = str(raw_value).strip()
     try:
-        return datetime.fromisoformat(str(raw_value).strip())
+        if len(s) == 10 and s[4] == '-' and s[7] == '-':
+            d = datetime.strptime(s, '%Y-%m-%d')
+            return d.replace(hour=0, minute=0, second=0, microsecond=0)
+        return datetime.fromisoformat(s)
     except ValueError:
         return None
 

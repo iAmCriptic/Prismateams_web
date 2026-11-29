@@ -1,76 +1,36 @@
-"""Members, activity, filters, templates, and public shares."""
-
 from __future__ import annotations
 
 import json
-import mimetypes
-import os
-import uuid
 from datetime import datetime
-from functools import wraps
-
 from flask import (
-    Blueprint,
     current_app,
     flash,
     jsonify,
     redirect,
     render_template,
     request,
-    send_file,
     session,
     url_for,
 )
 from flask_login import current_user, login_required
 from sqlalchemy.orm import joinedload
 from werkzeug.security import check_password_hash, generate_password_hash
-from werkzeug.utils import secure_filename
-
 from app import db
-from app.models.comment import Comment
 from app.models.public_share import PublicShare
 from app.models.kanban import (
     KanbanActivity,
     KanbanActivityRead,
-    KanbanAttachment,
     KanbanBoard,
     KanbanBoardMember,
     KanbanBoardTemplate,
-    KanbanBoardView,
     KanbanCard,
-    KanbanCardAssignee,
-    KanbanCardFieldEnabled,
-    KanbanCardLabel,
-    KanbanCardVote,
-    KanbanCardFieldValue,
-    KanbanChecklist,
-    KanbanChecklistItem,
-    KanbanCustomField,
-    KanbanCustomFieldCategory,
-    KanbanLabel,
-    KanbanList,
 )
-from app.models.team import Team, TeamMember
+from app.models.team import Team
 from app.models.user import User
 from app.utils.access_control import check_module_access, has_module_access
 from app.utils.common import portal_now_naive
 from app.utils.i18n import translate
-from app.utils.kanban_access import (
-    VISIBILITY_PRIVATE,
-    VISIBILITY_PUBLIC,
-    VISIBILITY_TEAM,
-    accessible_boards_query,
-    can_edit_board,
-    can_manage_board,
-    can_view_board,
-    get_allowed_visibilities,
-    get_board_member_roles,
-    get_board_membership,
-    is_effective_board_member,
-    KanbanImportPermissionError,
-    visibility_allowed,
-)
-from app.utils.onlyoffice import is_onlyoffice_enabled, is_onlyoffice_file_type
+from app.utils.kanban_access import accessible_boards_query, can_manage_board, get_board_member_roles
 from app.utils.public_share import (
     generate_unique_share_token,
     get_share_by_token,
@@ -78,11 +38,27 @@ from app.utils.public_share import (
     serialize_share_link,
     share_is_expired,
 )
-
-from app.blueprints.kanban._bp import BOARD_BACKGROUNDS, CUSTOM_FIELD_TYPES, kanban_bp
-from app.blueprints.kanban.helpers import *  # noqa: F401,F403
-
-# ── Members / Activity / Templates / Filter ─────────────────────────────
+from app.blueprints.kanban._bp import BOARD_BACKGROUNDS, kanban_bp
+from app.blueprints.kanban.helpers import (
+    _actor_user_id,
+    _board_background_css,
+    _board_cover_url,
+    _board_full_load_options,
+    _emit_board,
+    _log_activity,
+    _parse_int,
+    _parse_int_list,
+    _reload_with_options,
+    _require_board_manage,
+    _require_board_view,
+    _serialize_board,
+    _serialize_board_members,
+    _share_guest_ok,
+    _user_brief,
+    card_search_text,
+    kanban_activity_label,
+    login_or_share_required,
+)
 
 @kanban_bp.route('/api/boards/<int:board_id>/members', methods=['GET', 'POST'])
 @login_required
@@ -168,7 +144,6 @@ def api_transfer_board_ownership(board_id):
         return jsonify({'error': 'User does not have access to Boards module'}), 400
 
     old_creator_id = board.created_by
-    # Demote previous owner(s) to admin so they keep access
     for m in KanbanBoardMember.query.filter_by(board_id=board.id, role='owner').all():
         if m.user_id != new_owner_id:
             m.role = 'admin'
@@ -179,7 +154,6 @@ def api_transfer_board_ownership(board_id):
         elif old_creator_member.role == 'owner':
             old_creator_member.role = 'admin'
 
-    # Promote new owner
     board.created_by = new_owner_id
     target_member = KanbanBoardMember.query.filter_by(board_id=board.id, user_id=new_owner_id).first()
     if target_member is None:
@@ -312,7 +286,6 @@ def _relative_time_de(dt) -> str:
 
 
 def _format_notification_text(activity: KanbanActivity, current_user) -> tuple[str, bool]:
-    """Generates natural language notification text and returns (text, is_for_me)."""
     action = activity.action
     detail = activity.detail or ''
     is_me = bool(activity.user_id and activity.user_id == current_user.id)
@@ -323,7 +296,6 @@ def _format_notification_text(activity: KanbanActivity, current_user) -> tuple[s
     prefix = "Du hast" if is_me else "Hat"
     is_for_me = False
 
-    # Check for target user patterns like "user_id::User Name"
     target_id = None
     target_name = detail
     rest = ''
@@ -681,11 +653,10 @@ def api_filter_cards(board_id):
     board, err = _require_board_view(board_id)
     if err:
         return err
-    from app.blueprints.kanban.helpers import _board_full_load_options, _reload_with_options
+    from app.blueprints.kanban.helpers import _board_full_load_options, _reload_with_options, card_search_text
     board = _reload_with_options(KanbanBoard, board, *_board_full_load_options())
     actor_id = _actor_user_id(board)
 
-    # Accept query string or JSON body
     data = request.get_json(silent=True) or {}
     q = (data.get('q') if 'q' in data else request.args.get('q') or '').strip().lower()
     label_ids = _parse_int_list(data.get('label_ids'))
@@ -701,13 +672,13 @@ def api_filter_cards(board_id):
 
     no_members = bool(data.get('no_members'))
     assigned_to_me = bool(data.get('assigned_to_me'))
-    completed = data.get('completed')  # True | False | None
+    completed = data.get('completed')
     if completed is None and request.args.get('completed') is not None:
         completed = request.args.get('completed') in ('1', 'true', 'yes')
     no_labels = bool(data.get('no_labels'))
 
-    due = data.get('due') or request.args.get('due')  # none|overdue|day|week|month
-    activity = data.get('activity')  # week|two_weeks|four_weeks|none_four_weeks
+    due = data.get('due') or request.args.get('due')
+    activity = data.get('activity')
 
     matching = []
     matching_list_ids = []
@@ -724,13 +695,7 @@ def api_filter_cards(board_id):
             if card.archived_at:
                 continue
             if q and not list_title_matches:
-                hay = f"{card.title or ''} {card.description or ''}".lower()
-                label_names = ' '.join((cl.label.name or '') for cl in card.card_labels if cl.label).lower()
-                member_names = ' '.join(
-                    ((a.user.full_name if a.user else '') or (a.user.email if a.user else '') or '')
-                    for a in card.assignees
-                ).lower()
-                if q not in hay and q not in label_names and q not in member_names:
+                if q not in card_search_text(card):
                     continue
             if no_members and card.assignees:
                 continue
@@ -815,8 +780,6 @@ def api_templates():
     db.session.commit()
     return jsonify({'success': True, 'id': tmpl.id}), 201
 
-
-# ── Shares ─────────────────────────────────────────────────────────────
 
 def _serialize_kanban_share(share: PublicShare) -> dict:
     data = serialize_share_link(share)

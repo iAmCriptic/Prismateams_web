@@ -18,8 +18,18 @@ def inject_settings_search_catalog():
     if not request.endpoint or not str(request.endpoint).startswith('settings.'):
         return {}
     from app.utils.settings_catalog import build_settings_catalog
+    from app.utils.pdf_letterhead import (
+        is_letterhead_configured,
+        is_pdf_letterhead_enabled,
+        letterhead_setting_key,
+    )
     catalog = build_settings_catalog(current_user)
-    ctx = {'settings_search_catalog_json': json.dumps(catalog, ensure_ascii=False)}
+    ctx = {
+        'settings_search_catalog_json': json.dumps(catalog, ensure_ascii=False),
+        'is_pdf_letterhead_enabled': is_pdf_letterhead_enabled,
+        'is_letterhead_configured': is_letterhead_configured,
+        'letterhead_setting_key': letterhead_setting_key,
+    }
     try:
         from app.utils.common import is_module_enabled
         from app.utils.kanban_access import allowed_import_board_targets

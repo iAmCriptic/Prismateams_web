@@ -739,7 +739,6 @@
                     <!-- File Preview/Icon -->
                     <div class="mod-grid-preview text-center mb-3">
                         {% set file_preview = file_preview_map.get(file.id) %}
-                        {% set file_preview_html = file_preview_html_map.get(file.id) %}
                         {% if file.name.endswith(('.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp')) %}
                             <img src="{{ url_for('files.serve_thumb', file_id=file.id) }}" 
                                  loading="lazy"
@@ -760,10 +759,6 @@
                             </div>
                         {% elif file.name.endswith('.pdf') %}
                             <div class="pdf-mini-preview rounded overflow-hidden" data-pdf-thumb-url="{{ url_for('files.serve_pdf', file_id=file.id) }}"></div>
-                        {% elif file_preview_html %}
-                            <div class="file-text-preview file-markdown-preview rounded p-3 text-start markdown-content">
-                                {{ file_preview_html|safe }}
-                            </div>
                         {% elif file_preview %}
                             <div class="file-text-preview rounded p-3 text-start">
                                 <div class="small text-muted mb-1">Vorschau</div>
@@ -1134,22 +1129,36 @@
                 <div class="modal-body">
                     <input type="hidden" name="folder_id" value="{{ current_folder.id if current_folder else '' }}">
                     <div class="mb-3">
-                        <label for="file" class="form-label">{{ _('files.index.modals.upload.file_label') }}</label>
-                        <input type="file" class="form-control" id="file" name="file">
+                        <label for="filePickerBtn" class="form-label small fw-semibold">{{ _('files.index.modals.upload.file_label') }}</label>
+                        <input type="file" class="d-none" id="file" name="file">
+                        <div class="mod-pill-file">
+                            <button type="button" class="btn mod-pill-btn mod-pill-btn--outline" id="filePickerBtn" onclick="document.getElementById('file').click()">
+                                <i class="bi bi-file-earmark-arrow-up" aria-hidden="true"></i>
+                                <span>{{ _('files.index.modals.upload.file_label') }}</span>
+                            </button>
+                            <span class="mod-pill-file__name" id="filePickerName">—</span>
+                        </div>
                         <div class="form-text">{{ _('files.index.modals.upload.file_help') }}</div>
                     </div>
                     <div class="mb-3">
-                        <label for="folder_upload" class="form-label">{{ _('files.index.modals.upload.folder_label') }}</label>
-                        <input type="file" class="form-control" id="folder_upload" name="folder_upload" webkitdirectory directory multiple>
+                        <label for="folderPickerBtn" class="form-label small fw-semibold">{{ _('files.index.modals.upload.folder_label') }}</label>
+                        <input type="file" class="d-none" id="folder_upload" name="folder_upload" webkitdirectory directory multiple>
+                        <div class="mod-pill-file">
+                            <button type="button" class="btn mod-pill-btn mod-pill-btn--outline" id="folderPickerBtn" onclick="document.getElementById('folder_upload').click()">
+                                <i class="bi bi-folder-plus" aria-hidden="true"></i>
+                                <span>{{ _('files.index.modals.upload.folder_label') }}</span>
+                            </button>
+                            <span class="mod-pill-file__name" id="folderPickerName">—</span>
+                        </div>
                         <div class="form-text">{{ _('files.index.modals.upload.folder_help') }}</div>
                     </div>
                     <div class="progress mb-3" style="display: none;" id="uploadProgress">
                         <div class="progress-bar" role="progressbar" style="width: 0%"></div>
                     </div>
                 </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">{{ _('common.cancel') }}</button>
-                    <button type="submit" class="btn btn-accent" id="uploadBtn">{{ _('files.index.buttons.upload') }}</button>
+                <div class="modal-footer border-0 pt-0 gap-2">
+                    <button type="button" class="btn mod-pill-btn mod-pill-btn--outline-muted" data-bs-dismiss="modal">{{ _('common.cancel') }}</button>
+                    <button type="submit" class="btn btn-accent mod-pill-btn mod-pill-btn--accent" id="uploadBtn">{{ _('files.index.buttons.upload') }}</button>
                 </div>
             </form>
         </div>
@@ -1168,13 +1177,13 @@
                 <div class="modal-body">
                     <input type="hidden" name="parent_id" value="{{ current_folder.id if current_folder else '' }}">
                     <div class="mb-3">
-                        <label for="folder_name" class="form-label">{{ _('files.index.modals.new_folder.name_label') }}</label>
-                        <input type="text" class="form-control" id="folder_name" name="folder_name" required>
+                        <label for="folder_name" class="form-label small fw-semibold">{{ _('files.index.modals.new_folder.name_label') }}</label>
+                        <input type="text" class="form-control mod-pill-input" id="folder_name" name="folder_name" required>
                     </div>
                 </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">{{ _('common.cancel') }}</button>
-                    <button type="submit" class="btn btn-accent">{{ _('common.create') }}</button>
+                <div class="modal-footer border-0 pt-0 gap-2">
+                    <button type="button" class="btn mod-pill-btn mod-pill-btn--outline-muted" data-bs-dismiss="modal">{{ _('common.cancel') }}</button>
+                    <button type="submit" class="btn btn-accent mod-pill-btn mod-pill-btn--accent">{{ _('common.create') }}</button>
                 </div>
             </form>
         </div>
@@ -1213,18 +1222,34 @@
                     <p class="mb-2 small text-muted">Ordner: <strong id="folderColorName"></strong></p>
                     <input type="hidden" name="clear_color" id="folderColorClear" value="0">
                     <div class="mb-3">
-                        <label for="folderColorInput" class="form-label">Farbe</label>
-                        <input type="color" class="form-control form-control-color" id="folderColorInput" name="color" value="#f6c344" title="Ordnerfarbe auswählen">
+                        <label for="folderColorHexInput" class="form-label small fw-semibold">Farbe</label>
+                        <input type="hidden" id="folderColorInput" name="color" value="#f6c344">
+                        <div class="mod-pill-color" id="folderColorPicker">
+                            <div class="mod-pill-color__swatches">
+                                <button type="button" class="mod-pill-color__swatch" data-color="#f6c344" style="--swatch-color: #f6c344;" aria-label="#f6c344"></button>
+                                <button type="button" class="mod-pill-color__swatch" data-color="#3b82f6" style="--swatch-color: #3b82f6;" aria-label="#3b82f6"></button>
+                                <button type="button" class="mod-pill-color__swatch" data-color="#10b981" style="--swatch-color: #10b981;" aria-label="#10b981"></button>
+                                <button type="button" class="mod-pill-color__swatch" data-color="#ef4444" style="--swatch-color: #ef4444;" aria-label="#ef4444"></button>
+                                <button type="button" class="mod-pill-color__swatch" data-color="#8b5cf6" style="--swatch-color: #8b5cf6;" aria-label="#8b5cf6"></button>
+                                <button type="button" class="mod-pill-color__swatch" data-color="#ec4899" style="--swatch-color: #ec4899;" aria-label="#ec4899"></button>
+                                <button type="button" class="mod-pill-color__swatch" data-color="#f97316" style="--swatch-color: #f97316;" aria-label="#f97316"></button>
+                                <button type="button" class="mod-pill-color__swatch" data-color="#64748b" style="--swatch-color: #64748b;" aria-label="#64748b"></button>
+                            </div>
+                            <div class="mod-pill-color__hex-row">
+                                <span class="mod-pill-color__preview" id="folderColorPreview" style="--swatch-color: #f6c344;"></span>
+                                <input type="text" class="form-control mod-pill-input" id="folderColorHexInput" value="#f6c344" maxlength="7" pattern="^#[0-9a-fA-F]{6}$" placeholder="#f6c344">
+                            </div>
+                        </div>
                     </div>
                     <div class="mb-2">
-                        <button type="button" class="btn btn-outline-secondary btn-sm" id="folderColorResetBtn">
+                        <button type="button" class="btn mod-pill-btn mod-pill-btn--outline-muted btn-sm" id="folderColorResetBtn">
                             Standardfarbe wiederherstellen
                         </button>
                     </div>
                 </div>
-                <div class="modal-footer">
-                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">{{ _('common.cancel') }}</button>
-                    <button type="submit" class="btn btn-accent">{{ _('common.save') }}</button>
+                <div class="modal-footer border-0 pt-0 gap-2">
+                    <button type="button" class="btn mod-pill-btn mod-pill-btn--outline-muted" data-bs-dismiss="modal">{{ _('common.cancel') }}</button>
+                    <button type="submit" class="btn btn-accent mod-pill-btn mod-pill-btn--accent">{{ _('common.save') }}</button>
                 </div>
             </form>
         </div>
@@ -1243,10 +1268,10 @@
                 <p class="mb-2">Datei mit gleichem Namen gefunden.</p>
                 <p class="mb-0 small text-muted" id="uploadConflictNames"></p>
             </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-outline-secondary" id="uploadConflictCancelBtn">{{ _('common.cancel') }}</button>
-                <button type="button" class="btn btn-outline-primary" id="uploadConflictSeparateBtn">Als separate Datei</button>
-                <button type="button" class="btn btn-accent" id="uploadConflictVersionBtn">Als neue Version</button>
+            <div class="modal-footer border-0 pt-0 gap-2">
+                <button type="button" class="btn mod-pill-btn mod-pill-btn--outline-muted" id="uploadConflictCancelBtn">{{ _('common.cancel') }}</button>
+                <button type="button" class="btn mod-pill-btn mod-pill-btn--outline" id="uploadConflictSeparateBtn">Als separate Datei</button>
+                <button type="button" class="btn btn-accent mod-pill-btn mod-pill-btn--accent" id="uploadConflictVersionBtn">Als neue Version</button>
             </div>
         </div>
     </div>
@@ -1272,8 +1297,8 @@
         <div class="mb-3">
           <label for="aclUserSelect" class="form-label small fw-semibold">{{ _('files.index.acl.share_user') }}</label>
           <div class="d-flex flex-wrap gap-2 align-items-center">
-            <select class="form-select mod-pill-input flex-grow-1" id="aclUserSelect"></select>
-            <select class="form-select mod-pill-input w-auto" id="aclPermSelect" aria-label="{{ _('files.index.acl.permission_view') }} / {{ _('files.index.acl.permission_edit') }}">
+            <select class="form-select mod-pill-input flex-grow-1" id="aclUserSelect" data-mod-pill-select></select>
+            <select class="form-select mod-pill-input w-auto" id="aclPermSelect" data-mod-pill-select aria-label="{{ _('files.index.acl.permission_view') }} / {{ _('files.index.acl.permission_edit') }}">
               <option value="view">{{ _('files.index.acl.permission_view') }}</option>
               <option value="edit">{{ _('files.index.acl.permission_edit') }}</option>
             </select>
@@ -1286,7 +1311,7 @@
         <div class="mb-3" id="aclTeamShareWrap" hidden>
           <label for="aclTeamSelect" class="form-label small fw-semibold">{{ _('files.index.acl.share_team') }}</label>
           <div class="d-flex flex-wrap gap-2 align-items-center">
-            <select class="form-select mod-pill-input flex-grow-1" id="aclTeamSelect"></select>
+            <select class="form-select mod-pill-input flex-grow-1" id="aclTeamSelect" data-mod-pill-select></select>
             <button type="button" class="btn btn-accent mod-pill-btn mod-pill-btn--accent" id="aclShareTeamBtn">
               <i class="bi bi-plus-lg" aria-hidden="true"></i>
               <span>OK</span>
@@ -1518,8 +1543,8 @@ window.FILES_MOVE_DESTINATIONS_URL = {{ url_for('files.api_move_destinations')|t
 <script src="{{ url_for('static', filename='js/files-move.js') }}"></script>
 <script src="{{ url_for('static', filename='js/lazy-load-more.js') }}"></script>
 <script src="{{ url_for('static', filename='js/mod-view-toggle.js') }}"></script>
-<script src="{{ url_for('static', filename='js/files-index.js') }}"></script>
-<script src="{{ url_for('static', filename='js/files-dati-update.js') }}"></script>
+<script src="{{ url_for('static', filename='js/files-index.js') }}?v=20261129-pill2"></script>
+<script src="{{ url_for('static', filename='js/files-dati-update.js') }}?v=20261129-pill2"></script>
 <script src="{{ url_for('static', filename='js/files-bulk.js') }}"></script>
 <script>
 (function () {
@@ -1595,6 +1620,7 @@ window.FILES_MOVE_DESTINATIONS_URL = {{ url_for('files.api_move_destinations')|t
     });
 })();
 </script>
+<script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}"></script>
 <script src="{{ url_for('static', filename='js/pdf-embed.js') }}" defer></script>
 {% endblock %}
 

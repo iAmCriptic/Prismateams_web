@@ -219,3 +219,358 @@
     z-index: 1110;
     background-color: var(--bs-dropdown-bg, var(--bs-body-bg, #fff));
 }
+
+/* ——— Portal-wide Wheel Date/Time Picker ——— */
+.mod-wheel-picker,
+.kanban-wheel-picker {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    width: 100%;
+}
+
+.mod-wheel-picker__head,
+.kanban-wheel-picker__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.mod-wheel-picker__preview,
+.kanban-wheel-picker__preview {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.25rem 0.75rem;
+    border-radius: var(--mod-radius-pill, 999px);
+    background: var(--kanban-soft-btn, var(--bs-tertiary-bg));
+    border: 1px solid var(--kanban-border, var(--bs-border-color));
+    color: var(--kanban-surface-text, var(--bs-body-color));
+    font-size: 0.84rem;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.mod-wheel-time-toggle,
+.kanban-wheel-time-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.2rem 0.65rem;
+    border-radius: var(--mod-radius-pill, 999px);
+    background: var(--kanban-soft-btn, var(--bs-tertiary-bg));
+    border: 1px solid var(--kanban-border, var(--bs-border-color));
+    color: var(--kanban-surface-text, var(--bs-body-color));
+    font-size: 0.8rem;
+    cursor: pointer;
+    user-select: none;
+}
+
+.mod-wheel-time-toggle .form-check-input,
+.kanban-wheel-time-toggle .form-check-input {
+    margin: 0;
+    cursor: pointer;
+}
+
+.mod-wheel-picker__stage,
+.kanban-wheel-picker__stage {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 0.15rem;
+    height: 180px;
+    overflow: hidden;
+    border-radius: 1rem;
+    background: color-mix(in srgb, var(--kanban-soft-btn, var(--bs-tertiary-bg)) 55%, transparent);
+    padding-inline: 0.35rem;
+}
+
+.mod-wheel-picker__highlight,
+.kanban-wheel-picker__highlight {
+    position: absolute;
+    left: 0.35rem;
+    right: 0.35rem;
+    top: 50%;
+    height: 36px;
+    transform: translateY(-50%);
+    border-radius: var(--mod-radius-pill, 999px);
+    background: color-mix(in srgb, var(--accent-color, var(--bs-primary)) 16%, var(--kanban-soft-btn, var(--bs-tertiary-bg)));
+    border: 1px solid color-mix(in srgb, var(--accent-color, var(--bs-primary)) 45%, transparent);
+    pointer-events: none;
+    z-index: 0;
+}
+
+.mod-wheel-col,
+.kanban-wheel-col {
+    position: relative;
+    z-index: 1;
+    flex: 1 1 0;
+    min-width: 0;
+    height: 180px;
+    overflow-y: auto;
+    overflow-x: hidden;
+    scroll-snap-type: y mandatory;
+    padding-block: 72px;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+    -webkit-overflow-scrolling: touch;
+    -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 28%, #000 72%, transparent 100%);
+    mask-image: linear-gradient(to bottom, transparent 0%, #000 28%, #000 72%, transparent 100%);
+}
+
+.mod-wheel-col::-webkit-scrollbar,
+.kanban-wheel-col::-webkit-scrollbar {
+    display: none;
+}
+
+.mod-wheel-col--month,
+.kanban-wheel-col--month {
+    flex: 1.25 1 0;
+}
+
+.mod-wheel-col--year,
+.kanban-wheel-col--year {
+    flex: 1.35 1 0;
+}
+
+.mod-wheel-col[hidden],
+.mod-wheel-sep[hidden],
+.kanban-wheel-col[hidden],
+.kanban-wheel-sep[hidden] {
+    display: none !important;
+}
+
+.mod-wheel-sep,
+.kanban-wheel-sep {
+    position: relative;
+    z-index: 1;
+    flex: 0 0 auto;
+    font-weight: 700;
+    font-size: 0.95rem;
+    color: var(--kanban-surface-text, var(--bs-body-color));
+    opacity: 0.7;
+    user-select: none;
+    padding-inline: 0.05rem;
+}
+
+.mod-wheel-item,
+.kanban-wheel-item {
+    height: 36px;
+    line-height: 36px;
+    scroll-snap-align: center;
+    text-align: center;
+    font-size: 0.88rem;
+    font-variant-numeric: tabular-nums;
+    color: var(--kanban-surface-text, var(--bs-body-color));
+    opacity: 0.45;
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+    transition: opacity 0.12s ease, font-weight 0.12s ease;
+}
+
+.mod-wheel-item.is-selected,
+.kanban-wheel-item.is-selected {
+    opacity: 1;
+    font-weight: 700;
+}
+
+.mod-wheel-picker__footer,
+.kanban-wheel-picker__footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+}
+
+/* ——— Pill DateTime Input Wrapper ——— */
+.mod-pill-datetime {
+    position: relative;
+    width: 100%;
+    min-width: 0;
+}
+
+.mod-pill-datetime__trigger {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    text-align: left;
+    border: 1px solid var(--bs-border-color);
+    border-radius: var(--mod-radius-pill, 1.5rem);
+    background: var(--bs-body-bg);
+    color: var(--bs-body-color);
+    padding: 0.45rem 0.95rem;
+    font-size: 0.95rem;
+    line-height: 1.4;
+    min-height: calc(1.5em + 0.9rem + 2px);
+    cursor: pointer;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.mod-pill-datetime__trigger:hover {
+    border-color: color-mix(in srgb, var(--accent-color, var(--bs-primary)) 35%, var(--bs-border-color));
+}
+
+.mod-pill-datetime.is-open .mod-pill-datetime__trigger,
+.mod-pill-datetime__trigger:focus-visible {
+    outline: none;
+    border-color: color-mix(in srgb, var(--accent-color, var(--bs-primary)) 45%, var(--bs-border-color));
+    box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--accent-color, var(--bs-primary)) 18%, transparent);
+}
+
+.mod-pill-datetime__label {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+}
+
+.mod-pill-datetime__label.is-placeholder {
+    color: var(--bs-secondary-color);
+}
+
+.mod-pill-datetime__actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-shrink: 0;
+}
+
+.mod-pill-datetime__clear {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.35rem;
+    height: 1.35rem;
+    border: 0;
+    border-radius: 999px;
+    background: var(--bs-tertiary-bg);
+    color: var(--bs-secondary-color);
+    font-size: 0.85rem;
+    padding: 0;
+    cursor: pointer;
+}
+
+.mod-pill-datetime__clear:hover {
+    color: var(--bs-danger);
+    background: color-mix(in srgb, var(--bs-danger) 14%, transparent);
+}
+
+.mod-pill-datetime__panel {
+    position: fixed;
+    z-index: 1120;
+    width: min(330px, calc(100vw - 1.5rem));
+    padding: 0.75rem;
+    border-radius: 1.15rem;
+    border: 1px solid var(--bs-border-color);
+    background: var(--bs-body-bg);
+    box-shadow: 0 0.85rem 2rem rgba(0, 0, 0, 0.24);
+}
+
+.mod-pill-datetime__panel[hidden] {
+    display: none !important;
+}
+
+/* ——— Pill Color Picker ——— */
+.mod-pill-color {
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+}
+
+.mod-pill-color__swatches {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.45rem;
+}
+
+.mod-pill-color__swatch {
+    width: 2rem;
+    height: 2rem;
+    border-radius: 999px;
+    border: 2px solid transparent;
+    padding: 0;
+    cursor: pointer;
+    background: var(--swatch-color, var(--accent-color, var(--bs-primary)));
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+    transition: transform 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.mod-pill-color__swatch:hover {
+    transform: scale(1.08);
+}
+
+.mod-pill-color__swatch.is-active {
+    border-color: var(--bs-body-color);
+    box-shadow: 0 0 0 2px var(--bs-body-bg), 0 0 0 4px var(--accent-color, var(--bs-primary));
+}
+
+.mod-pill-color__hex-row {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+
+.mod-pill-color__preview {
+    width: 2.15rem;
+    height: 2.15rem;
+    flex-shrink: 0;
+    border-radius: 999px;
+    border: 1px solid var(--bs-border-color);
+    background: var(--swatch-color, var(--accent-color, var(--bs-primary)));
+}
+
+/* ——— Pill File Picker ——— */
+.mod-pill-file {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    flex-wrap: wrap;
+}
+
+.mod-pill-file__name {
+    font-size: 0.875rem;
+    color: var(--bs-secondary-color);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 100%;
+}
+
+/* ——— Pill Check / Toggle Chip ——— */
+.mod-pill-check {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.35rem 0.85rem;
+    border-radius: var(--mod-radius-pill, 1.5rem);
+    border: 1px solid var(--bs-border-color);
+    background: var(--bs-body-bg);
+    color: var(--bs-body-color);
+    font-size: 0.9rem;
+    cursor: pointer;
+    user-select: none;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.mod-pill-check:hover {
+    border-color: color-mix(in srgb, var(--accent-color, var(--bs-primary)) 40%, var(--bs-border-color));
+}
+
+.mod-pill-check .form-check-input {
+    margin: 0;
+    cursor: pointer;
+}
+
+.mod-pill-check:has(.form-check-input:checked) {
+    border-color: color-mix(in srgb, var(--accent-color, var(--bs-primary)) 55%, var(--bs-border-color));
+    background: color-mix(in srgb, var(--accent-color, var(--bs-primary)) 10%, var(--bs-body-bg));
+}

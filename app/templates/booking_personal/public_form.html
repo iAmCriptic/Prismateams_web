@@ -4,68 +4,26 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% if lang == 'en' %}Artist Questionnaire{% else %}Künstler-Fragebogen{% endif %}: {{ event.name }} - {{ entry.name or 'Angaben' }}</title>
+    {% if event and event.header_image_path %}
+    <link rel="icon" href="{{ event.header_image_path }}">
+    <link rel="apple-touch-icon" href="{{ event.header_image_path }}">
+    {% elif portal_logo_filename %}
+    <link rel="icon" type="image/png" href="{{ url_for('settings.portal_logo', filename=portal_logo_filename) }}">
+    <link rel="apple-touch-icon" href="{{ url_for('settings.portal_logo', filename=portal_logo_filename) }}">
+    {% elif app_logo %}
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename=app_logo) }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename=app_logo) }}">
+    {% else %}
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/logo.png') }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/logo.png') }}">
+    {% endif %}
     {% include 'partials/vendor_bootstrap_css.html' %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/booking_personal.css', v='20261108_2155') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/booking_personal.css', v='20261129_2115') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/mod-forms.css') }}">
     {% include 'auth/_auth_bg.html' %}
     <style>
         :root {
             --bp-public-bg: var(--auth-page-bg, linear-gradient(135deg, #4f46e5 0%, #3b82f6 50%, #06b6d4 100%));
-        }
-        .bp-public-card {
-            overflow: hidden !important;
-        }
-        .bp-public-card--has-hero {
-            padding: 0 !important;
-        }
-        .bp-public-card--has-hero .bp-public-card-body {
-            padding: 2rem 1.5rem 2.25rem;
-        }
-        @media (min-width: 576px) {
-            .bp-public-card--has-hero .bp-public-card-body {
-                padding: 2.25rem 2.5rem 3rem;
-            }
-        }
-        .bp-public-hero {
-            position: relative !important;
-            width: 100% !important;
-            height: 240px !important;
-            max-height: 380px !important;
-            background: var(--bs-tertiary-bg, #f1f5f9) !important;
-            overflow: hidden !important;
-            display: block !important;
-        }
-        @media (min-width: 576px) {
-            .bp-public-hero {
-                height: 300px !important;
-            }
-        }
-        @media (min-width: 992px) {
-            .bp-public-hero {
-                height: 340px !important;
-            }
-        }
-        .bp-public-hero-img {
-            width: 100% !important;
-            height: 100% !important;
-            max-width: 100% !important;
-            object-fit: cover !important;
-            object-position: center !important;
-            display: block !important;
-            margin: 0 !important;
-            padding: 0 !important;
-        }
-        .bp-public-hero-lang {
-            position: absolute !important;
-            top: 1rem !important;
-            right: 1rem !important;
-            z-index: 10 !important;
-        }
-        .bp-public-hero-lang .btn-group {
-            background: rgba(255, 255, 255, 0.92) !important;
-            backdrop-filter: blur(8px) !important;
-            -webkit-backdrop-filter: blur(8px) !important;
-            border: 1px solid rgba(255, 255, 255, 0.7) !important;
-            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15) !important;
         }
     </style>
 </head>
@@ -74,95 +32,120 @@
 <div class="bp-public-shell" id="bpPublicForm">
 
 <!-- Haupt-Karte -->
-    <div class="bp-public-card {% if event.header_image_path %}bp-public-card--has-hero{% endif %}">
-        {% if event.header_image_path %}
-        <div class="bp-public-hero">
-            <img src="{{ event.header_image_path }}" alt="{{ event.name }}" class="bp-public-hero-img">
-            <div class="bp-public-hero-lang">
-                <div class="btn-group btn-group-sm rounded-pill p-0.5" role="group">
-                    <a href="?lang=de" class="btn btn-sm rounded-pill px-3 py-0.5 {% if lang == 'de' %}btn-primary fw-semibold{% else %}btn-light text-muted{% endif %}">DE</a>
-                    <a href="?lang=en" class="btn btn-sm rounded-pill px-3 py-0.5 {% if lang == 'en' %}btn-primary fw-semibold{% else %}btn-light text-muted{% endif %}">EN</a>
-                </div>
-            </div>
-        </div>
-        {% endif %}
+    <div class="bp-public-card">
+        <div class="bp-public-card-inner">
+            <!-- Formular-Kopf: Titel & Intro links, Sprache & vollständiges Logo oben rechts -->
+            <header class="bp-public-header">
+                <div class="bp-public-header-top">
+                    <div class="bp-public-header-main">
+                        <div class="bp-public-eyebrow">
+                            {% if lang == 'en' %}Artist Questionnaire{% else %}Künstler-Fragebogen{% endif %}
+                        </div>
+                        <h1 class="bp-public-title">{{ event.name }}</h1>
+                        {% if not submitted %}
+                        <p class="bp-public-intro">
+                            {% if form_intro %}
+                                {{ form_intro }}
+                            {% elif lang == 'en' %}
+                                {{ event.form_intro_text_en or ('Hello ' ~ (entry.name or 'Act') ~ ', please complete the following hospitality, technical, catering, and travel details so we can best prepare for your show.') }}
+                            {% else %}
+                                {{ event.form_intro_text or ('Hallo ' ~ (entry.name or 'Act') ~ ', bitte vervollständige die nachfolgenden Angaben für Hospitality, Technik, Verpflegung und Reise, damit wir deinen Auftritt bestmöglich vorbereiten können.') }}
+                            {% endif %}
+                        </p>
+                        {% endif %}
+                    </div>
 
-        <div class="bp-public-card-body">
-            {% if not event.header_image_path %}
-            <!-- Language Switcher Bar -->
-            <div class="d-flex justify-content-end mb-2">
-                <div class="btn-group btn-group-sm rounded-pill p-0.5 bg-light border shadow-sm" role="group">
-                    <a href="?lang=de" class="btn btn-sm rounded-pill px-3 py-0.5 {% if lang == 'de' %}btn-primary fw-semibold{% else %}btn-light text-muted{% endif %}">DE</a>
-                    <a href="?lang=en" class="btn btn-sm rounded-pill px-3 py-0.5 {% if lang == 'en' %}btn-primary fw-semibold{% else %}btn-light text-muted{% endif %}">EN</a>
+                    <div class="bp-public-header-aside">
+                        <div class="bp-lang-switch" role="group" aria-label="Language">
+                            <a href="?lang=de" class="{% if lang == 'de' %}is-active{% endif %}">DE</a>
+                            <a href="?lang=en" class="{% if lang == 'en' %}is-active{% endif %}">EN</a>
+                        </div>
+                        {% if event.header_image_path %}
+                        <div class="bp-public-logo-wrap">
+                            <img src="{{ event.header_image_path }}" alt="{{ event.name }}" class="bp-public-logo">
+                        </div>
+                        {% endif %}
+                    </div>
                 </div>
-            </div>
-            {% endif %}
+            </header>
 
         {% if submitted %}
         <!-- Erfolgs-Ansicht -->
-        <div class="text-center py-4">
-            <div class="d-inline-flex align-items-center justify-content-center bg-success-subtle text-success rounded-circle mb-3 shadow-sm" style="width: 5.5rem; height: 5.5rem; font-size: 2.75rem;">
-                <i class="bi bi-check-circle-fill"></i>
+        <div class="bp-public-success">
+            <div class="bp-public-success-icon bg-success-subtle text-success">
+                <i class="bi bi-check-lg"></i>
             </div>
             {% if lang == 'en' %}
-            <h2 class="fw-bold mb-1 text-dark">Details saved successfully!</h2>
-            <h5 class="text-muted fw-normal mb-3">Thank you for your response</h5>
-            <div class="p-3 bg-light rounded-4 border mx-auto mb-4 text-start small" style="max-width: 540px;">
+            <h2 class="h4 fw-semibold mb-1">Details saved</h2>
+            <p class="text-body-secondary mb-3">Thank you for your response</p>
+            <div class="bp-public-success-box">
                 <div class="d-flex align-items-start gap-2">
-                    <i class="bi bi-info-circle-fill text-primary fs-5 flex-shrink-0 mt-0.5"></i>
+                    <i class="bi bi-info-circle text-primary fs-5 flex-shrink-0"></i>
                     <div>
                         <strong>Hello {{ entry.name }}, your details have been received.</strong><br>
                         Our booking and production team has received your details and attachments for <strong>{{ event.name }}</strong> and is incorporating them into your appearance schedule.
                     </div>
                 </div>
             </div>
-            <p class="text-secondary small mb-0">
+            <p class="text-body-secondary small mb-0">
                 You can close this window now or update your information later using this link.
             </p>
             {% else %}
-            <h2 class="fw-bold mb-1 text-dark">Angaben gespeichert!</h2>
-            <h5 class="text-muted fw-normal mb-3">Vielen Dank für deine Rückmeldung</h5>
-            <div class="p-3 bg-light rounded-4 border mx-auto mb-4 text-start small" style="max-width: 540px;">
+            <h2 class="h4 fw-semibold mb-1">Angaben gespeichert</h2>
+            <p class="text-body-secondary mb-3">Vielen Dank für deine Rückmeldung</p>
+            <div class="bp-public-success-box">
                 <div class="d-flex align-items-start gap-2">
-                    <i class="bi bi-info-circle-fill text-primary fs-5 flex-shrink-0 mt-0.5"></i>
+                    <i class="bi bi-info-circle text-primary fs-5 flex-shrink-0"></i>
                     <div>
                         <strong>Hallo {{ entry.name }}, deine Daten wurden erfolgreich übermittelt.</strong><br>
                         Unser Booking-Team hat deine Angaben und eventuelle Anhänge für <strong>{{ event.name }}</strong> empfangen und wird diese nun für deinen Auftritt einplanen.
                     </div>
                 </div>
             </div>
-            <p class="text-secondary small mb-0">
+            <p class="text-body-secondary small mb-0">
                 Du kannst diese Seite jederzeit schließen oder bei Bedarf aktualisierte Angaben über diesen Link erneut einreichen.
             </p>
             {% endif %}
         </div>
         {% else %}
-        <!-- Formular-Kopf -->
-        <div class="text-center mb-4 pb-2 border-bottom">
-            {% if not event.header_image_path %}
-            <div class="d-inline-flex align-items-center justify-content-center bg-primary-subtle text-primary rounded-circle mb-2" style="width: 3.75rem; height: 3.75rem; font-size: 1.75rem;">
-                <i class="bi bi-music-note-beamed"></i>
-            </div>
-            {% endif %}
-            <h2 class="fw-bold mb-1 text-dark">{{ event.name }}</h2>
-            <span class="badge rounded-pill bg-primary-subtle text-primary border border-primary-subtle px-3 py-1 mb-2">
-                {% if lang == 'en' %}Artist Questionnaire{% else %}Künstler-Fragebogen / Artist Form{% endif %}
-            </span>
-            <p class="text-muted small mx-auto mb-1" style="max-width: 600px;">
-                {% if form_intro %}
-                    {{ form_intro }}
-                {% elif lang == 'en' %}
-                    {{ event.form_intro_text_en or ('Hello ' ~ (entry.name or 'Act') ~ ', please complete the following hospitality, technical, catering, and travel details so we can best prepare for your show.') }}
-                {% else %}
-                    {{ event.form_intro_text or ('Hallo ' ~ (entry.name or 'Act') ~ ', bitte vervollständige die nachfolgenden Angaben für Hospitality, Technik, Verpflegung und Reise, damit wir deinen Auftritt bestmöglich vorbereiten können.') }}
+        <div class="bp-public-workspace">
+            <aside class="bp-public-rail">
+                {% if fields_by_category and external_fields %}
+                <div class="bp-public-rail-label">
+                    {% if lang == 'en' %}Sections{% else %}Bereiche{% endif %}
+                </div>
+                <nav class="bp-public-rail-nav" aria-label="{% if lang == 'en' %}Form sections{% else %}Formular-Bereiche{% endif %}">
+                    {% for category_name, cat_fields in fields_by_category.items() %}
+                    <a href="#bp-sec-{{ loop.index }}" class="bp-public-rail-link">
+                        {% if 'Stamm' in category_name or 'Status' in category_name or 'Kontakt' in category_name %}
+                            <i class="bi bi-person-lines-fill"></i>
+                        {% elif 'Finanz' in category_name or 'Geld' in category_name %}
+                            <i class="bi bi-cash-stack"></i>
+                        {% elif 'Hospitality' in category_name or 'Logistik' in category_name %}
+                            <i class="bi bi-cup-hot-fill"></i>
+                        {% elif 'Presse' in category_name or 'Technik' in category_name or 'Rider' in category_name %}
+                            <i class="bi bi-sliders"></i>
+                        {% else %}
+                            <i class="bi bi-folder-fill"></i>
+                        {% endif %}
+                        <span>{{ category_en_map.get(category_name, category_name) if lang == 'en' and category_en_map else category_name }}</span>
+                    </a>
+                    {% endfor %}
+                </nav>
                 {% endif %}
-            </p>
-        </div>
+                {% if entry.name %}
+                <div class="bp-public-rail-meta">
+                    <span>{% if lang == 'en' %}Act / Artist{% else %}Act / Künstler{% endif %}</span>
+                    <strong>{{ entry.name }}</strong>
+                </div>
+                {% endif %}
+            </aside>
 
+            <div class="bp-public-content">
         <form action="{{ url_for('booking_personal.public_form_submit', token=entry.form_token) }}{% if lang == 'en' %}?lang=en{% endif %}" method="POST" enctype="multipart/form-data">
             {% if fields_by_category and external_fields %}
                 {% for category_name, cat_fields in fields_by_category.items() %}
-                <div class="bp-public-section">
+                <div class="bp-public-section" id="bp-sec-{{ loop.index }}">
                     <div class="bp-public-section-title">
                         {% if 'Stamm' in category_name or 'Status' in category_name or 'Kontakt' in category_name %}
                             <i class="bi bi-person-lines-fill"></i>
@@ -190,7 +173,7 @@
                             {% if f.field_type == 'textarea' %}
                                 <textarea name="{{ f.field_key }}" class="form-control" rows="3" {% if f.is_required %}required{% endif %} placeholder="{{ f.help_text or '' }}">{{ val }}</textarea>
                             {% elif f.field_type == 'badge_select' %}
-                                <select name="{{ f.field_key }}" class="form-select" {% if f.is_required %}required{% endif %}>
+                                <select name="{{ f.field_key }}" class="form-select mod-pill-input" data-mod-pill-select {% if f.is_required %}required{% endif %}>
                                     <option value="">{% if lang == 'en' %}-- Please choose --{% else %}-- Bitte wählen --{% endif %}</option>
                                     {% for opt in f.get_options() %}
                                         {% set opt_val = opt.value if opt is mapping else opt %}
@@ -204,7 +187,7 @@
                                         {% set opt_val = opt.value if opt is mapping else opt %}
                                         {% set opt_color = (opt.color if opt is mapping and opt.color else 'primary') %}
                                         {% set is_checked = (opt_val in cur_vals) %}
-                                        <label class="btn btn-outline-{{ opt_color }} btn-sm rounded-pill d-inline-flex align-items-center gap-1.5 px-3 py-1 cursor-pointer">
+                                        <label class="btn btn-outline-{{ opt_color }} btn-sm rounded-2 d-inline-flex align-items-center gap-1.5 px-3 py-1 cursor-pointer">
                                             <input type="checkbox" name="{{ f.field_key }}" value="{{ opt_val }}" class="form-check-input mt-0 me-1" {% if is_checked %}checked{% endif %}>
                                             <span>{{ opt_val }}</span>
                                         </label>
@@ -274,7 +257,7 @@
                             {% if f.field_type == 'textarea' %}
                                 <textarea name="{{ f.field_key }}" class="form-control" rows="3" {% if f.is_required %}required{% endif %}>{{ val }}</textarea>
                             {% elif f.field_type == 'badge_select' %}
-                                <select name="{{ f.field_key }}" class="form-select" {% if f.is_required %}required{% endif %}>
+                                <select name="{{ f.field_key }}" class="form-select mod-pill-input" data-mod-pill-select {% if f.is_required %}required{% endif %}>
                                     <option value="">{% if lang == 'en' %}-- Please choose --{% else %}-- Bitte wählen --{% endif %}</option>
                                     {% for opt in f.get_options() %}
                                         {% set opt_val = opt.value if opt is mapping else opt %}
@@ -288,7 +271,7 @@
                                         {% set opt_val = opt.value if opt is mapping else opt %}
                                         {% set opt_color = (opt.color if opt is mapping and opt.color else 'primary') %}
                                         {% set is_checked = (opt_val in cur_vals) %}
-                                        <label class="btn btn-outline-{{ opt_color }} btn-sm rounded-pill d-inline-flex align-items-center gap-1.5 px-3 py-1 cursor-pointer">
+                                        <label class="btn btn-outline-{{ opt_color }} btn-sm rounded-2 d-inline-flex align-items-center gap-1.5 px-3 py-1 cursor-pointer">
                                             <input type="checkbox" name="{{ f.field_key }}" value="{{ opt_val }}" class="form-check-input mt-0 me-1" {% if is_checked %}checked{% endif %}>
                                             <span>{{ opt_val }}</span>
                                         </label>
@@ -333,21 +316,36 @@
                 </div>
             {% endif %}
 
-            <div class="text-center mt-4 pt-2">
+            <div class="d-grid d-sm-flex justify-content-sm-end mt-4 pt-2">
                 <button type="submit" class="btn btn-primary btn-public-submit">
                     <i class="bi bi-check-lg me-2"></i>{% if lang == 'en' %}Save Details{% else %}Angaben speichern{% endif %}
                 </button>
             </div>
         </form>
+            </div>
+        </div>
         {% endif %}
         </div>
-    </div>
 
-    <!-- Footer -->
-    <div class="text-center mt-3 text-white-50 small">
-        &copy; {{ event.name }} &bull; Powered by {{ app_name or 'Prismateams' }}
+        <footer class="bp-public-card-footer">
+            {% if lang == 'en' %}
+            <p>This page contains sensitive event and booking details and is intended solely for the named recipient or act. If you are not the intended recipient, please contact the sender and close this page.</p>
+            <p>&copy; {{ event.name }} &bull; {{ app_name or 'Prismateams' }}. All rights reserved.</p>
+            {% else %}
+            <p>Diese Seite enthält sensible Inhalte und ist nur für den genannten Empfänger bzw. Act bestimmt. Sollten Sie nicht der adressierte Nutzer sein, wenden Sie sich bitte an den Versender und schließen Sie diese Seite.</p>
+            <p>&copy; {{ event.name }} &bull; {{ app_name or 'Prismateams' }}. Alle Rechte vorbehalten.</p>
+            {% endif %}
+        </footer>
     </div>
 </div>
 
+<script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    if (window.InventoryPillSelect) {
+        window.InventoryPillSelect.enhanceAll(document);
+    }
+});
+</script>
 </body>
 </html>

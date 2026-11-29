@@ -15,15 +15,21 @@
   <div class="row g-2 mb-3">
     <div class="col-md-6">
       <label class="form-label" for="{{ id_prefix }}_start">{{ _('settings.mailboxes.auto_reply.start_at') }}</label>
-      <input type="datetime-local" class="form-control" id="{{ id_prefix }}_start"
+      <input type="text" class="form-control mod-pill-input" id="{{ id_prefix }}_start"
              name="auto_reply_start_at"
+             data-mod-pill-datetime
+             data-placeholder="{{ _('kanban.card.date_placeholder') }}"
+             data-clear-label="{{ _('common.delete') }}"
              value="{{ auto_reply_start_at|default('') }}">
       <div class="form-text">{{ _('settings.mailboxes.auto_reply.start_help') }}</div>
     </div>
     <div class="col-md-6">
       <label class="form-label" for="{{ id_prefix }}_end">{{ _('settings.mailboxes.auto_reply.end_at') }}</label>
-      <input type="datetime-local" class="form-control" id="{{ id_prefix }}_end"
+      <input type="text" class="form-control mod-pill-input" id="{{ id_prefix }}_end"
              name="auto_reply_end_at"
+             data-mod-pill-datetime
+             data-placeholder="{{ _('kanban.card.date_placeholder') }}"
+             data-clear-label="{{ _('common.delete') }}"
              value="{{ auto_reply_end_at|default('') }}">
       <div class="form-text">{{ _('settings.mailboxes.auto_reply.end_help') }}</div>
     </div>

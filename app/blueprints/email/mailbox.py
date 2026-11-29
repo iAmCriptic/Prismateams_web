@@ -321,21 +321,15 @@ def _purge_emails_not_for_main_account() -> int:
 
 
 def _purge_stray_multi_emails_from_main() -> int:
-    """Entfernt Mails, die durch SET-NULL/Kollisionen im Hauptpostfach gelandet sind.
-
-    Erkennung:
-    - message_id mit Suffix ``#mbN`` (Kollisionsmarker eines anderen Postfachs)
-    - gleiche Basis-Message-ID oder gleiches (folder, imap_uid) wie solche Mails
-    - IMAP-UIDs, die klar außerhalb der UID-Cluster des Hauptpostfachs liegen (z. B. Gmail)
-    """
-    import statistics
-
+    """Entfernt Mails mit #mbN-Kollisionsmarker, die durch den alten SET-NULL-Bug im Hauptpostfach gelandet sind."""
     marked = (
         EmailMessage.query.filter(EmailMessage.mailbox_id.is_(None))
         .filter(EmailMessage.message_id.like('%#mb%'))
         .all()
     )
     purge_ids = {m.id for m in marked}
+    if not purge_ids:
+        return 0
 
     # Geschwister: gleiche Basis-Message-ID oder gleicher Ordner+UID
     base_mids = {_base_message_id(m.message_id) for m in marked if m.message_id}
@@ -355,33 +349,6 @@ def _purge_stray_multi_emails_from_main() -> int:
             if m.folder and m.imap_uid is not None and (m.folder, str(m.imap_uid)) in folder_uids:
                 purge_ids.add(m.id)
 
-    # UID-Ausreißer pro Ordner (Gmail-UIDs sind oft deutlich höher als Infomaniak etc.)
-    by_folder = {}
-    for m in EmailMessage.query.filter(EmailMessage.mailbox_id.is_(None)).all():
-        try:
-            uid = int(m.imap_uid) if m.imap_uid is not None else None
-        except (TypeError, ValueError):
-            uid = None
-        if uid is None:
-            continue
-        by_folder.setdefault(m.folder or '', []).append((uid, m.id))
-
-    for folder, pairs in by_folder.items():
-        if len(pairs) < 8:
-            continue
-        uids = sorted(u for u, _ in pairs)
-        try:
-            median = statistics.median(uids)
-        except statistics.StatisticsError:
-            continue
-        # Klarer Sprung: UID > max(3×Median, Median+500) und > 1000
-        threshold = max(median * 3, median + 500, 1000)
-        for uid, mid in pairs:
-            if uid > threshold:
-                purge_ids.add(mid)
-
-    if not purge_ids:
-        return 0
     logging.info(
         'Entferne %s fremde/verschmutzte Mails vom Hauptpostfach (IDs z.B. %s)',
         len(purge_ids),
@@ -440,14 +407,9 @@ def _cleanup_main_mailbox_folder_pollution():
                     names,
                 )
 
-            # 3) Einzelne Mails aus anderen Postfächern (SET-NULL / #mb-Suffix / UID-Ausreißer)
+            # 3) Einzelne Mails aus anderen Postfächern (SET-NULL / #mb-Suffix)
             n_stray = _purge_stray_multi_emails_from_main()
             if n_stray:
-                changed = True
-
-            # 4) Mails, die nicht an die konfigurierte Hauptpostfach-Adresse gehen
-            n_wrong_acct = _purge_emails_not_for_main_account()
-            if n_wrong_acct:
                 changed = True
 
         if changed:

@@ -469,7 +469,11 @@ def build_rich_email_iframe_document(
         return ''
 
 
-def process_email_body_html_for_inline_view(html_content: str, email_msg) -> str:
+def process_email_body_html_for_inline_view(
+    html_content: str,
+    email_msg,
+    inner_class: str = 'email-content-isolated-inner',
+) -> str:
     """Legacy pipeline: embed HTML in portal viewer with scoped CSS (simple / fallback)."""
     html_content = html_content.replace('\u2011', '-')
     html_content = html_content.replace('\u2013', '-')
@@ -534,7 +538,7 @@ def process_email_body_html_for_inline_view(html_content: str, email_msg) -> str
                 if '{' in line and not line_stripped.startswith('@'):
                     scoped_line = re.sub(
                         r'([^{}]+)\{',
-                        r'.email-content-isolated-inner \1{',
+                        rf'.{inner_class} \1{{',
                         line,
                     )
                     scoped_lines.append(scoped_line)
@@ -544,7 +548,7 @@ def process_email_body_html_for_inline_view(html_content: str, email_msg) -> str
                 if '{' in line:
                     scoped_line = re.sub(
                         r'([^{}]+)\{',
-                        r'.email-content-isolated-inner \1{',
+                        rf'.{inner_class} \1{{',
                         line,
                     )
                     scoped_lines.append(scoped_line)
@@ -553,19 +557,19 @@ def process_email_body_html_for_inline_view(html_content: str, email_msg) -> str
 
         scoped_css = '\n'.join(scoped_lines)
         scoped_css = re.sub(
-            r'\.email-content-isolated-inner\s+\.email-content-isolated-inner',
-            '.email-content-isolated-inner',
+            rf'\.{inner_class}\s+\.{inner_class}',
+            f'.{inner_class}',
             scoped_css,
         )
         scoped_css = re.sub(
-            r'\.email-content-isolated-inner\s+body\s*\{',
-            '.email-content-isolated-inner {',
+            rf'\.{inner_class}\s+body\s*\{{',
+            f'.{inner_class} {{',
             scoped_css,
             flags=re.IGNORECASE,
         )
         scoped_css = re.sub(
-            r'\.email-content-isolated-inner\s+html\s*\{',
-            '.email-content-isolated-inner {',
+            rf'\.{inner_class}\s+html\s*\{{',
+            f'.{inner_class} {{',
             scoped_css,
             flags=re.IGNORECASE,
         )
@@ -582,8 +586,8 @@ def process_email_body_html_for_inline_view(html_content: str, email_msg) -> str
     if not html_content.strip().startswith('<'):
         html_content = f'<div class="email-body-wrapper">{html_content}</div>'
 
-    if not html_content.strip().startswith('<div class="email-content-isolated-inner">'):
-        html_content = f'<div class="email-content-isolated-inner">{html_content}</div>'
+    if not html_content.strip().startswith(f'<div class="{inner_class}">'):
+        html_content = f'<div class="{inner_class}">{html_content}</div>'
 
     html_content = replace_cid_images_in_email_html(html_content, email_msg)
 

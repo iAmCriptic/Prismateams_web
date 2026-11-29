@@ -1,5 +1,5 @@
 {% extends "settings/base_settings.html" %}
-{% from 'settings/_macros.html' import sp_info %}
+{% from 'settings/_macros.html' import sp_info, sp_pdf_letterhead_card %}
 
 {% block title %}Veranstaltungen – Einstellungen{% endblock %}
 {% block settings_mobile_title %}Veranstaltungen{% endblock %}
@@ -138,6 +138,7 @@
       {% endif %}
     </div>
   </section>
+  {{ sp_pdf_letterhead_card('module_events') }}
 </div>
 {% endblock %}
 
@@ -169,7 +170,7 @@
           </div>
           <div class="mb-3">
             <label class="form-label fw-semibold small">Feldtyp <span class="text-danger">*</span></label>
-            <select name="field_type" class="form-select mod-pill-input" id="create_field_type" onchange="toggleOptionsVisibility('create')">
+            <select name="field_type" class="form-select mod-pill-input" id="create_field_type" data-mod-pill-select onchange="toggleOptionsVisibility('create')">
               <option value="text">Kurztext (einzeilig)</option>
               <option value="textarea">Langtext (mehrzeilig)</option>
               <option value="number">Zahl / Nummer (#)</option>
@@ -221,7 +222,7 @@
           </div>
           <div class="mb-3">
             <label class="form-label fw-semibold small">Feldtyp</label>
-            <select name="field_type" id="edit_field_type" class="form-select mod-pill-input" onchange="toggleOptionsVisibility('edit')">
+            <select name="field_type" id="edit_field_type" class="form-select mod-pill-input" data-mod-pill-select onchange="toggleOptionsVisibility('edit')">
               <option value="text">Kurztext (einzeilig)</option>
               <option value="textarea">Langtext (mehrzeilig)</option>
               <option value="number">Zahl / Nummer (#)</option>

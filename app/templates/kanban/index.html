@@ -86,6 +86,8 @@
 {% set unread_cnt = unread_counts_by_board.get(b.id, 0) if unread_counts_by_board else 0 %}
 <div class="col-12 col-md-6 col-lg-3" data-lazy-item data-board-wrapper="{{ b.id }}" data-board-search-name="{{ b.title|e }}" data-board-search-team="{{ (b.team.name if b.team else '')|e }}">
   <div class="card folder-item kanban-board-card h-100 position-relative"
+       data-context-zone
+       data-context-menu="dropdown"
        role="link"
        tabindex="0"
        data-href="{{ board_url }}"
@@ -141,7 +143,7 @@
 {% macro board_list_row(b) %}
 {% set manage = b.id in manageable_ids %}
 {% set unread_cnt = unread_counts_by_board.get(b.id, 0) if unread_counts_by_board else 0 %}
-<tr class="mod-list-row" data-lazy-item data-board-wrapper="{{ b.id }}" data-board-search-name="{{ b.title|e }}" data-board-search-team="{{ (b.team.name if b.team else '')|e }}" data-board-id="{{ b.id }}" data-board-vis="{{ b.visibility }}" data-board-team-id="{{ b.team_id or '' }}" data-board-manage="{{ '1' if manage else '0' }}" {% if manage %}draggable="true"{% endif %}>
+<tr class="mod-list-row" data-context-zone data-context-menu="dropdown" data-lazy-item data-board-wrapper="{{ b.id }}" data-board-search-name="{{ b.title|e }}" data-board-search-team="{{ (b.team.name if b.team else '')|e }}" data-board-id="{{ b.id }}" data-board-vis="{{ b.visibility }}" data-board-team-id="{{ b.team_id or '' }}" data-board-manage="{{ '1' if manage else '0' }}" {% if manage %}draggable="true"{% endif %}>
   <td class="mod-list-name-cell">
     <a class="mod-list-name text-decoration-none mod-item-name d-inline-flex align-items-center gap-2" data-rename-target="board-{{ b.id }}" href="{{ url_for('kanban.board', board_id=b.public_id or b.id) }}">
       <span class="kanban-list-swatch" data-board-swatch="{{ b.id }}" style="background: {{ board_bg(b) }};" aria-hidden="true"></span>

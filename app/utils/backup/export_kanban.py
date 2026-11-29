@@ -1,5 +1,3 @@
-"""Backup exporter for the Kanban module (all 19 models + cover & attachment files)."""
-
 from __future__ import annotations
 
 import os
@@ -31,7 +29,6 @@ from app.utils.backup_lookups import lookup_team_name, lookup_user_email
 
 
 def export_kanban_bundle() -> Dict:
-    """Export all Kanban entities and binary attachments/covers."""
     kanban_root = os.path.join(upload_root(), "kanban")
     boards_root = os.path.join(kanban_root, "boards")
 

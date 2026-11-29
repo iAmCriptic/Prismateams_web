@@ -4,68 +4,26 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>{% if lang == 'en' %}Artist Application{% else %}Bewerbung{% endif %} - {{ event.name }}</title>
+    {% if event and event.header_image_path %}
+    <link rel="icon" href="{{ event.header_image_path }}">
+    <link rel="apple-touch-icon" href="{{ event.header_image_path }}">
+    {% elif portal_logo_filename %}
+    <link rel="icon" type="image/png" href="{{ url_for('settings.portal_logo', filename=portal_logo_filename) }}">
+    <link rel="apple-touch-icon" href="{{ url_for('settings.portal_logo', filename=portal_logo_filename) }}">
+    {% elif app_logo %}
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename=app_logo) }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename=app_logo) }}">
+    {% else %}
+    <link rel="icon" type="image/png" href="{{ url_for('static', filename='img/logo.png') }}">
+    <link rel="apple-touch-icon" href="{{ url_for('static', filename='img/logo.png') }}">
+    {% endif %}
     {% include 'partials/vendor_bootstrap_css.html' %}
-    <link rel="stylesheet" href="{{ url_for('static', filename='css/booking_personal.css', v='20261108_2155') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/booking_personal.css', v='20261129_2115') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/mod-forms.css') }}">
     {% include 'auth/_auth_bg.html' %}
     <style>
         :root {
             --bp-public-bg: var(--auth-page-bg, linear-gradient(135deg, #4f46e5 0%, #3b82f6 50%, #06b6d4 100%));
-        }
-        .bp-public-card {
-            overflow: hidden !important;
-        }
-        .bp-public-card--has-hero {
-            padding: 0 !important;
-        }
-        .bp-public-card--has-hero .bp-public-card-body {
-            padding: 2rem 1.5rem 2.25rem;
-        }
-        @media (min-width: 576px) {
-            .bp-public-card--has-hero .bp-public-card-body {
-                padding: 2.25rem 2.5rem 3rem;
-            }
-        }
-        .bp-public-hero {
-            position: relative !important;
-            width: 100% !important;
-            height: 240px !important;
-            max-height: 380px !important;
-            background: var(--bs-tertiary-bg, #f1f5f9) !important;
-            overflow: hidden !important;
-            display: block !important;
-        }
-        @media (min-width: 576px) {
-            .bp-public-hero {
-                height: 300px !important;
-            }
-        }
-        @media (min-width: 992px) {
-            .bp-public-hero {
-                height: 340px !important;
-            }
-        }
-        .bp-public-hero-img {
-            width: 100% !important;
-            height: 100% !important;
-            max-width: 100% !important;
-            object-fit: cover !important;
-            object-position: center !important;
-            display: block !important;
-            margin: 0 !important;
-            padding: 0 !important;
-        }
-        .bp-public-hero-lang {
-            position: absolute !important;
-            top: 1rem !important;
-            right: 1rem !important;
-            z-index: 10 !important;
-        }
-        .bp-public-hero-lang .btn-group {
-            background: rgba(255, 255, 255, 0.92) !important;
-            backdrop-filter: blur(8px) !important;
-            -webkit-backdrop-filter: blur(8px) !important;
-            border: 1px solid rgba(255, 255, 255, 0.7) !important;
-            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.15) !important;
         }
     </style>
 </head>
@@ -74,96 +32,119 @@
 <div class="bp-public-shell">
 
 <!-- Haupt-Karte -->
-    <div class="bp-public-card {% if event.header_image_path %}bp-public-card--has-hero{% endif %}">
-        {% if event.header_image_path %}
-        <div class="bp-public-hero">
-            <img src="{{ event.header_image_path }}" alt="{{ event.name }}" class="bp-public-hero-img">
-            <div class="bp-public-hero-lang">
-                <div class="btn-group btn-group-sm rounded-pill p-0.5" role="group">
-                    <a href="?lang=de" class="btn btn-sm rounded-pill px-3 py-0.5 {% if lang == 'de' %}btn-primary fw-semibold{% else %}btn-light text-muted{% endif %}">DE</a>
-                    <a href="?lang=en" class="btn btn-sm rounded-pill px-3 py-0.5 {% if lang == 'en' %}btn-primary fw-semibold{% else %}btn-light text-muted{% endif %}">EN</a>
-                </div>
-            </div>
-        </div>
-        {% endif %}
+    <div class="bp-public-card">
+        <div class="bp-public-card-inner">
+            <!-- Formular-Kopf: Titel & Intro links, Sprache & vollständiges Logo oben rechts -->
+            <header class="bp-public-header">
+                <div class="bp-public-header-top">
+                    <div class="bp-public-header-main">
+                        <div class="bp-public-eyebrow">
+                            {% if lang == 'en' %}Artist Application{% else %}Bewerbungsformular{% endif %}
+                        </div>
+                        <h1 class="bp-public-title">{{ event.name }}</h1>
+                        {% if not submitted %}
+                        <p class="bp-public-intro">
+                            {% if apply_intro %}
+                                {{ apply_intro }}
+                            {% elif lang == 'en' %}
+                                {{ event.apply_intro_text_en or ('Apply now for ' ~ event.name ~ '. Please fill out the sections below as completely as possible.') }}
+                            {% else %}
+                                {{ event.apply_intro_text or ('Bewirb dich jetzt für einen Auftritt bei ' ~ event.name ~ '. Bitte fülle die folgenden Abschnitte möglichst vollständig aus.') }}
+                            {% endif %}
+                        </p>
+                        {% endif %}
+                    </div>
 
-        <div class="bp-public-card-body">
-            {% if not event.header_image_path %}
-            <!-- Language Switcher Bar -->
-            <div class="d-flex justify-content-end mb-2">
-                <div class="btn-group btn-group-sm rounded-pill p-0.5 bg-light border shadow-sm" role="group">
-                    <a href="?lang=de" class="btn btn-sm rounded-pill px-3 py-0.5 {% if lang == 'de' %}btn-primary fw-semibold{% else %}btn-light text-muted{% endif %}">DE</a>
-                    <a href="?lang=en" class="btn btn-sm rounded-pill px-3 py-0.5 {% if lang == 'en' %}btn-primary fw-semibold{% else %}btn-light text-muted{% endif %}">EN</a>
+                    <div class="bp-public-header-aside">
+                        <div class="bp-lang-switch" role="group" aria-label="Language">
+                            <a href="?lang=de" class="{% if lang == 'de' %}is-active{% endif %}">DE</a>
+                            <a href="?lang=en" class="{% if lang == 'en' %}is-active{% endif %}">EN</a>
+                        </div>
+                        {% if event.header_image_path %}
+                        <div class="bp-public-logo-wrap">
+                            <img src="{{ event.header_image_path }}" alt="{{ event.name }}" class="bp-public-logo">
+                        </div>
+                        {% endif %}
+                    </div>
                 </div>
-            </div>
-            {% endif %}
+            </header>
 
         {% if submitted %}
         <!-- Erfolgs-Ansicht nach Absenden -->
-        <div class="text-center py-4">
-            <div class="d-inline-flex align-items-center justify-content-center bg-success-subtle text-success rounded-circle mb-3 shadow-sm" style="width: 5.5rem; height: 5.5rem; font-size: 2.75rem;">
+        <div class="bp-public-success">
+            <div class="bp-public-success-icon bg-success-subtle text-success">
                 <i class="bi bi-check-lg"></i>
             </div>
             {% if lang == 'en' %}
-            <h2 class="fw-bold mb-1 text-dark">Application successfully submitted!</h2>
-            <h5 class="text-muted fw-normal mb-3">Thank you for your application</h5>
-            <div class="p-3 bg-light rounded-4 border mx-auto mb-4 text-start small" style="max-width: 540px;">
+            <h2 class="h4 fw-semibold mb-1">Application submitted</h2>
+            <p class="text-body-secondary mb-3">Thank you for your application</p>
+            <div class="bp-public-success-box">
                 <div class="d-flex align-items-start gap-2">
-                    <i class="bi bi-info-circle-fill text-primary fs-5 flex-shrink-0 mt-0.5"></i>
+                    <i class="bi bi-info-circle text-primary fs-5 flex-shrink-0"></i>
                     <div>
                         <strong>Thank you for applying to {{ event.name }}.</strong><br>
                         Your details have been successfully forwarded to our booking and curation team. We will review your profile carefully and get back to you by email.
                     </div>
                 </div>
             </div>
-            <p class="text-secondary small mb-0">
+            <p class="text-body-secondary small mb-0">
                 For urgent questions, please contact the event organisation team directly.
             </p>
             {% else %}
-            <h2 class="fw-bold mb-1 text-dark">Bewerbung erfolgreich eingereicht!</h2>
-            <h5 class="text-muted fw-normal mb-3">Application successfully submitted</h5>
-            <div class="p-3 bg-light rounded-4 border mx-auto mb-4 text-start small" style="max-width: 540px;">
+            <h2 class="h4 fw-semibold mb-1">Bewerbung eingereicht</h2>
+            <p class="text-body-secondary mb-3">Vielen Dank für deine Bewerbung</p>
+            <div class="bp-public-success-box">
                 <div class="d-flex align-items-start gap-2">
-                    <i class="bi bi-info-circle-fill text-primary fs-5 flex-shrink-0 mt-0.5"></i>
+                    <i class="bi bi-info-circle text-primary fs-5 flex-shrink-0"></i>
                     <div>
                         <strong>Vielen Dank für deine Bewerbung für {{ event.name }}.</strong><br>
                         Deine Angaben wurden erfolgreich an unser Booking- und Organisationsteam übermittelt. Wir prüfen dein Profil sorgfältig und melden uns zeitnah per E-Mail bei dir.
                     </div>
                 </div>
             </div>
-            <p class="text-secondary small mb-0">
+            <p class="text-body-secondary small mb-0">
                 Bei dringenden Rückfragen wende dich bitte direkt an das Organisationsteam.
             </p>
             {% endif %}
         </div>
         {% else %}
-        <!-- Formular-Kopf -->
-        <div class="text-center mb-4 pb-2 border-bottom">
-            {% if not event.header_image_path %}
-            <div class="d-inline-flex align-items-center justify-content-center bg-primary-subtle text-primary rounded-circle mb-2" style="width: 3.75rem; height: 3.75rem; font-size: 1.75rem;">
-                <i class="bi bi-music-note-beamed"></i>
-            </div>
-            {% endif %}
-            <h2 class="fw-bold mb-1 text-dark">{{ event.name }}</h2>
-            <span class="badge rounded-pill bg-primary-subtle text-primary border border-primary-subtle px-3 py-1 mb-2">
-                {% if lang == 'en' %}Artist Application{% else %}Offenes Bewerbungsformular / Artist Application{% endif %}
-            </span>
-            <p class="text-muted small mx-auto mb-1" style="max-width: 600px;">
-                {% if apply_intro %}
-                    {{ apply_intro }}
-                {% elif lang == 'en' %}
-                    {{ event.apply_intro_text_en or ('Apply now for ' ~ event.name ~ '. Please fill out the sections below as completely as possible.') }}
-                {% else %}
-                    {{ event.apply_intro_text or ('Bewirb dich jetzt für einen Auftritt bei ' ~ event.name ~ '. Bitte fülle die folgenden Abschnitte möglichst vollständig aus.') }}
-                {% endif %}
-            </p>
-        </div>
+        <div class="bp-public-workspace">
+            <aside class="bp-public-rail">
+                <div class="bp-public-rail-label">
+                    {% if lang == 'en' %}Sections{% else %}Bereiche{% endif %}
+                </div>
+                <nav class="bp-public-rail-nav" aria-label="{% if lang == 'en' %}Application sections{% else %}Bewerbungs-Bereiche{% endif %}">
+                    {% if fields_by_category and apply_fields %}
+                        {% for category_name, cat_fields in fields_by_category.items() %}
+                        <a href="#bp-sec-{{ loop.index }}" class="bp-public-rail-link">
+                            {% if 'Stamm' in category_name or 'Status' in category_name or 'Kontakt' in category_name %}
+                                <i class="bi bi-person-lines-fill"></i>
+                            {% elif 'Finanz' in category_name or 'Geld' in category_name %}
+                                <i class="bi bi-cash-stack"></i>
+                            {% elif 'Hospitality' in category_name or 'Logistik' in category_name %}
+                                <i class="bi bi-cup-hot-fill"></i>
+                            {% elif 'Presse' in category_name or 'Technik' in category_name or 'Rider' in category_name %}
+                                <i class="bi bi-sliders"></i>
+                            {% else %}
+                                <i class="bi bi-folder-fill"></i>
+                            {% endif %}
+                            <span>{{ category_en_map.get(category_name, category_name) if lang == 'en' and category_en_map else category_name }}</span>
+                        </a>
+                        {% endfor %}
+                    {% else %}
+                        <a href="#bp-sec-1" class="bp-public-rail-link"><i class="bi bi-person-lines-fill"></i><span>{% if lang == 'en' %}1. Master Data{% else %}1. Stammdaten{% endif %}</span></a>
+                        <a href="#bp-sec-2" class="bp-public-rail-link"><i class="bi bi-music-note-beamed"></i><span>{% if lang == 'en' %}2. Artist Profile{% else %}2. Künstlerprofil{% endif %}</span></a>
+                        <a href="#bp-sec-3" class="bp-public-rail-link"><i class="bi bi-chat-dots"></i><span>{% if lang == 'en' %}3. Miscellaneous{% else %}3. Sonstiges{% endif %}</span></a>
+                    {% endif %}
+                </nav>
+            </aside>
 
+            <div class="bp-public-content">
         <form action="{{ url_for('booking_personal.public_apply_submit', token=event.apply_token) }}{% if lang == 'en' %}?lang=en{% endif %}" method="POST" enctype="multipart/form-data">
             {% if fields_by_category and apply_fields %}
                 <!-- Dynamisch strukturierte Sektionen nach Kategorien -->
                 {% for category_name, cat_fields in fields_by_category.items() %}
-                <div class="bp-public-section">
+                <div class="bp-public-section" id="bp-sec-{{ loop.index }}">
                     <div class="bp-public-section-title">
                         {% if 'Stamm' in category_name or 'Status' in category_name or 'Kontakt' in category_name %}
                             <i class="bi bi-person-lines-fill"></i>
@@ -190,7 +171,7 @@
                             {% if f.field_type == 'textarea' %}
                                 <textarea name="{{ f.field_key }}" class="form-control" rows="3" {% if f.is_required %}required{% endif %} placeholder="{{ f.help_text or '' }}"></textarea>
                             {% elif f.field_type == 'badge_select' %}
-                                <select name="{{ f.field_key }}" class="form-select" {% if f.is_required %}required{% endif %}>
+                                <select name="{{ f.field_key }}" class="form-select mod-pill-input" data-mod-pill-select {% if f.is_required %}required{% endif %}>
                                     <option value="">{% if lang == 'en' %}-- Please choose --{% else %}-- Bitte wählen --{% endif %}</option>
                                     {% for opt in f.get_options() %}
                                         {% set opt_val = opt.value if opt is mapping else opt %}
@@ -202,7 +183,7 @@
                                     {% for opt in f.get_options() %}
                                         {% set opt_val = opt.value if opt is mapping else opt %}
                                         {% set opt_color = (opt.color if opt is mapping and opt.color else 'primary') %}
-                                        <label class="btn btn-outline-{{ opt_color }} btn-sm rounded-pill d-inline-flex align-items-center gap-1.5 px-3 py-1 cursor-pointer">
+                                        <label class="btn btn-outline-{{ opt_color }} btn-sm rounded-2 d-inline-flex align-items-center gap-1.5 px-3 py-1 cursor-pointer">
                                             <input type="checkbox" name="{{ f.field_key }}" value="{{ opt_val }}" class="form-check-input mt-0 me-1">
                                             <span>{{ opt_val }}</span>
                                         </label>
@@ -240,7 +221,7 @@
                 {% endfor %}
             {% else %}
                 <!-- Standard strukturierte Abschnitte -->
-                <div class="bp-public-section">
+                <div class="bp-public-section" id="bp-sec-1">
                     <div class="bp-public-section-title">
                         <i class="bi bi-person-lines-fill"></i>
                         <span>{% if lang == 'en' %}1. Master Data & Contact Person{% else %}1. Stammdaten & Ansprechpartner{% endif %}</span>
@@ -264,7 +245,7 @@
                         </div>
                         <div class="col-12 col-md-6">
                             <label class="form-label">{% if lang == 'en' %}Pronouns{% else %}Pronomen{% endif %}</label>
-                            <select name="pronouns" class="form-select">
+                            <select name="pronouns" class="form-select mod-pill-input" data-mod-pill-select>
                                 <option value="">{% if lang == 'en' %}-- Not specified --{% else %}-- Keine Angabe --{% endif %}</option>
                                 <option value="she/her">she/her</option>
                                 <option value="he/him">he/him</option>
@@ -278,7 +259,7 @@
                     </div>
                 </div>
 
-                <div class="bp-public-section">
+                <div class="bp-public-section" id="bp-sec-2">
                     <div class="bp-public-section-title">
                         <i class="bi bi-music-note-beamed"></i>
                         <span>{% if lang == 'en' %}2. Artist Profile, Media & Socials{% else %}2. Künstlerprofil, Medien & Socials{% endif %}</span>
@@ -311,7 +292,7 @@
                     </div>
                 </div>
 
-                <div class="bp-public-section">
+                <div class="bp-public-section" id="bp-sec-3">
                     <div class="bp-public-section-title">
                         <i class="bi bi-chat-heart"></i>
                         <span>{% if lang == 'en' %}3. Miscellaneous & Comments{% else %}3. Sonstiges & Bemerkungen{% endif %}</span>
@@ -325,24 +306,39 @@
                 </div>
             {% endif %}
 
-            <div class="text-center mt-4 pt-2">
-                <button type="submit" class="btn btn-primary btn-public-submit">
-                    <i class="bi bi-send-fill me-2"></i>{% if lang == 'en' %}Submit Application{% else %}Bewerbung absenden{% endif %}
-                </button>
-                <div class="text-muted small mt-2">
+            <div class="d-flex flex-column flex-sm-row align-items-sm-center justify-content-sm-between gap-3 mt-4 pt-2">
+                <div class="text-body-secondary small">
                     <i class="bi bi-shield-check me-1"></i>{% if lang == 'en' %}By submitting, you agree to be contacted for the purpose of event preparation.{% else %}Mit dem Absenden erklärst du dich mit der Kontaktaufnahme zur Vorbereitung des Events einverstanden.{% endif %}
                 </div>
+                <button type="submit" class="btn btn-primary btn-public-submit flex-shrink-0">
+                    <i class="bi bi-send me-2"></i>{% if lang == 'en' %}Submit Application{% else %}Bewerbung absenden{% endif %}
+                </button>
             </div>
         </form>
+            </div>
+        </div>
         {% endif %}
         </div>
-    </div>
 
-    <!-- Footer -->
-    <div class="text-center mt-3 text-white-50 small">
-        &copy; {{ event.name }} &bull; Powered by {{ app_name or 'Prismateams' }}
+        <footer class="bp-public-card-footer">
+            {% if lang == 'en' %}
+            <p>Submitted details are treated confidentially and used solely for event preparation and booking coordination.</p>
+            <p>&copy; {{ event.name }} &bull; {{ app_name or 'Prismateams' }}. All rights reserved.</p>
+            {% else %}
+            <p>Übermittelte Angaben werden vertraulich behandelt und ausschließlich zur Vorbereitung sowie Koordination der Veranstaltung verwendet.</p>
+            <p>&copy; {{ event.name }} &bull; {{ app_name or 'Prismateams' }}. Alle Rechte vorbehalten.</p>
+            {% endif %}
+        </footer>
     </div>
 </div>
 
+<script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}"></script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    if (window.InventoryPillSelect) {
+        window.InventoryPillSelect.enhanceAll(document);
+    }
+});
+</script>
 </body>
 </html>

@@ -1,5 +1,3 @@
-"""Kanban board models (Trello-like boards, lists, cards)."""
-
 import secrets
 from datetime import datetime
 
@@ -18,8 +16,8 @@ class KanbanBoard(db.Model):
     title = db.Column(db.String(200), nullable=False)
     description = db.Column(db.Text, nullable=True)
     cover_path = db.Column(db.String(500), nullable=True)
-    background = db.Column(db.String(100), nullable=True)  # Phase 2: color/gradient key
-    visibility = db.Column(db.String(20), nullable=False, default='private')  # private|team|public
+    background = db.Column(db.String(100), nullable=True)
+    visibility = db.Column(db.String(20), nullable=False, default='private')
     team_id = db.Column(db.Integer, db.ForeignKey('teams.id', ondelete='SET NULL'), nullable=True, index=True)
     created_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
     position = db.Column(db.Integer, nullable=False, default=0)
@@ -78,7 +76,7 @@ class KanbanBoardMember(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     board_id = db.Column(db.Integer, db.ForeignKey('kanban_boards.id', ondelete='CASCADE'), nullable=False)
     user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
-    role = db.Column(db.String(20), nullable=False, default='member')  # owner|admin|member
+    role = db.Column(db.String(20), nullable=False, default='member')
     joined_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 
     board = db.relationship('KanbanBoard', back_populates='members')
@@ -147,9 +145,9 @@ class KanbanCard(db.Model):
     list_id = db.Column(db.Integer, db.ForeignKey('kanban_lists.id', ondelete='CASCADE'), nullable=False, index=True)
     title = db.Column(db.String(300), nullable=False)
     description = db.Column(db.Text, nullable=True)
-    poll_text = db.Column(db.Text, nullable=True)  # Freitext-Abstimmung unter der Beschreibung
+    poll_text = db.Column(db.Text, nullable=True)
     due_date = db.Column(db.DateTime, nullable=True, index=True)
-    cover_attachment_id = db.Column(db.Integer, nullable=True)  # logical FK to kanban_attachments.id
+    cover_attachment_id = db.Column(db.Integer, nullable=True)
     position = db.Column(db.Integer, nullable=False, default=0)
     is_template = db.Column(db.Boolean, nullable=False, default=False)
     completed_at = db.Column(db.DateTime, nullable=True)
@@ -292,7 +290,7 @@ class KanbanAttachment(db.Model):
     mime_type = db.Column(db.String(120), nullable=True)
     file_size = db.Column(db.Integer, nullable=True)
     storage_path = db.Column(db.String(500), nullable=True)
-    url = db.Column(db.String(1000), nullable=True)  # external link attachment
+    url = db.Column(db.String(1000), nullable=True)
     uploaded_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 
@@ -305,7 +303,6 @@ class KanbanAttachment(db.Model):
 
 
 class KanbanCardVote(db.Model):
-    """Phase 2: voting on cards."""
     __tablename__ = 'kanban_card_votes'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -322,7 +319,6 @@ class KanbanCardVote(db.Model):
 
 
 class KanbanActivity(db.Model):
-    """Phase 2: activity feed entries."""
     __tablename__ = 'kanban_activities'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -339,7 +335,6 @@ class KanbanActivity(db.Model):
 
 
 class KanbanActivityRead(db.Model):
-    """Tracks which user has read which Kanban activity / notification."""
     __tablename__ = 'kanban_activity_reads'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -356,7 +351,6 @@ class KanbanActivityRead(db.Model):
 
 
 class KanbanBoardTemplate(db.Model):
-    """Phase 2: board templates (JSON snapshot of lists/labels)."""
     __tablename__ = 'kanban_board_templates'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -371,7 +365,6 @@ class KanbanBoardTemplate(db.Model):
 
 
 class KanbanBoardView(db.Model):
-    """Track recently viewed boards per user."""
     __tablename__ = 'kanban_board_views'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -388,7 +381,6 @@ class KanbanBoardView(db.Model):
 
 
 class KanbanCustomFieldCategory(db.Model):
-    """Board-level category/group for custom field templates."""
     __tablename__ = 'kanban_custom_field_categories'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -405,7 +397,6 @@ class KanbanCustomFieldCategory(db.Model):
 
 
 class KanbanCustomField(db.Model):
-    """Custom field definition: board template (card_id null) or card-local (card_id set)."""
     __tablename__ = 'kanban_custom_fields'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -417,7 +408,7 @@ class KanbanCustomField(db.Model):
     field_type = db.Column(db.String(20), nullable=False, default='text')
     label = db.Column(db.String(200), nullable=False)
     position = db.Column(db.Integer, nullable=False, default=0)
-    options = db.Column(db.Text, nullable=True)  # JSON list for select
+    options = db.Column(db.Text, nullable=True)
     placeholder = db.Column(db.String(255), nullable=True)
 
     board = db.relationship(
@@ -446,7 +437,6 @@ class KanbanCustomField(db.Model):
 
 
 class KanbanCardFieldEnabled(db.Model):
-    """Which board template fields are inserted/shown on a card."""
     __tablename__ = 'kanban_card_field_enabled'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -462,7 +452,6 @@ class KanbanCardFieldEnabled(db.Model):
 
 
 class KanbanCardFieldValue(db.Model):
-    """Per-card value for a custom field."""
     __tablename__ = 'kanban_card_field_values'
 
     id = db.Column(db.Integer, primary_key=True)
@@ -479,13 +468,11 @@ class KanbanCardFieldValue(db.Model):
 
 
 class KanbanBoardNotificationPreference(db.Model):
-    """Per-user notification filter for external channels (portal, badge, push) per board."""
     __tablename__ = 'kanban_board_notification_preferences'
 
     id = db.Column(db.Integer, primary_key=True)
     board_id = db.Column(db.Integer, db.ForeignKey('kanban_boards.id', ondelete='CASCADE'), nullable=False)
     user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
-    # 'all' | 'mentions_checklist' | 'assigned'
     mode = db.Column(db.String(32), nullable=False, default='all')
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow, nullable=False)
 

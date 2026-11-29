@@ -1,5 +1,3 @@
-"""Backup importer for the Kanban module (all 19 models + ID remapping + files)."""
-
 from __future__ import annotations
 
 import json
@@ -43,7 +41,6 @@ def import_kanban_bundle(
     results: Dict,
     team_map: Optional[Dict[str, int]] = None,
 ) -> Tuple[Dict[int, int], Dict[int, int]]:
-    """Import all Kanban models and return ``(board_map, card_map)``."""
     board_map: Dict[int, int] = {}
     list_map: Dict[int, int] = {}
     card_map: Dict[int, int] = {}
@@ -54,7 +51,6 @@ def import_kanban_bundle(
     attachment_map: Dict[int, int] = {}
     activity_map: Dict[int, int] = {}
 
-    # 1. Boards
     for row in backup_data.get("kanban_boards") or []:
         old_id = row.get("old_id")
         creator_id = resolve_user_id(row.get("created_by_email"), user_map, current_user_id)
@@ -96,7 +92,6 @@ def import_kanban_bundle(
     if backup_data.get("kanban_boards"):
         results["imported"].append("kanban_boards")
 
-    # 2. Board Members
     for row in backup_data.get("kanban_board_members") or []:
         board_id = board_map.get(row.get("old_board_id"))
         uid = resolve_user_id(row.get("user_email"), user_map)
@@ -110,7 +105,6 @@ def import_kanban_bundle(
                 joined_at=parse_dt(row.get("joined_at")),
             ))
 
-    # 3. Labels
     for row in backup_data.get("kanban_labels") or []:
         board_id = board_map.get(row.get("old_board_id"))
         if not board_id:
@@ -129,7 +123,6 @@ def import_kanban_bundle(
         if old_id is not None:
             label_map[old_id] = lb.id
 
-    # 4. Custom Field Categories
     for row in backup_data.get("kanban_custom_field_categories") or []:
         board_id = board_map.get(row.get("old_board_id"))
         if not board_id:
@@ -147,7 +140,6 @@ def import_kanban_bundle(
         if old_id is not None:
             cf_cat_map[old_id] = cat.id
 
-    # 5. Lists (defer default_custom_field_ids remapping until custom fields are created)
     deferred_list_defaults = []
     for row in backup_data.get("kanban_lists") or []:
         board_id = board_map.get(row.get("old_board_id"))
@@ -172,7 +164,6 @@ def import_kanban_bundle(
     if backup_data.get("kanban_lists"):
         results["imported"].append("kanban_lists")
 
-    # 6. Cards (defer cover_attachment_id remapping until attachments are created)
     deferred_card_covers = []
     for row in backup_data.get("kanban_cards") or []:
         list_id = list_map.get(row.get("old_list_id"))
@@ -203,7 +194,6 @@ def import_kanban_bundle(
     if backup_data.get("kanban_cards"):
         results["imported"].append("kanban_cards")
 
-    # 7. Custom Fields (board templates + card-local)
     for row in backup_data.get("kanban_custom_fields") or []:
         board_id = board_map.get(row.get("old_board_id"))
         if not board_id:
@@ -228,7 +218,6 @@ def import_kanban_bundle(
         if old_id is not None:
             field_map[old_id] = cf.id
 
-    # Remap KanbanList.default_custom_field_ids
     for lst, raw_ids in deferred_list_defaults:
         try:
             old_ids = json.loads(raw_ids) if isinstance(raw_ids, str) else raw_ids
@@ -237,7 +226,6 @@ def import_kanban_bundle(
         except Exception:
             pass
 
-    # 8. Card Field Enabled & Values
     for row in backup_data.get("kanban_card_field_enabled") or []:
         cid = card_map.get(row.get("old_card_id"))
         fid = field_map.get(row.get("old_field_id"))
@@ -250,7 +238,6 @@ def import_kanban_bundle(
         if cid and fid and not KanbanCardFieldValue.query.filter_by(card_id=cid, field_id=fid).first():
             db.session.add(KanbanCardFieldValue(card_id=cid, field_id=fid, value=row.get("value")))
 
-    # 9. Card Labels & Assignees & Votes
     for row in backup_data.get("kanban_card_labels") or []:
         cid = card_map.get(row.get("old_card_id"))
         lid = label_map.get(row.get("old_label_id"))
@@ -269,7 +256,6 @@ def import_kanban_bundle(
         if cid and uid and not KanbanCardVote.query.filter_by(card_id=cid, user_id=uid).first():
             db.session.add(KanbanCardVote(card_id=cid, user_id=uid, created_at=parse_dt(row.get("created_at"))))
 
-    # 10. Checklists & Items
     for row in backup_data.get("kanban_checklists") or []:
         cid = card_map.get(row.get("old_card_id"))
         if not cid:
@@ -298,7 +284,6 @@ def import_kanban_bundle(
             assignee_id=resolve_user_id(row.get("assignee_email"), user_map),
         ))
 
-    # 11. Attachments (and remap card cover_attachment_id)
     for row in backup_data.get("kanban_attachments") or []:
         cid = card_map.get(row.get("old_card_id"))
         uid = resolve_user_id(row.get("uploaded_by_email"), user_map, current_user_id)
@@ -335,7 +320,6 @@ def import_kanban_bundle(
     if backup_data.get("kanban_attachments"):
         results["imported"].append("kanban_attachments")
 
-    # 12. Activities & Reads
     for row in backup_data.get("kanban_activities") or []:
         board_id = board_map.get(row.get("old_board_id"))
         if not board_id:
@@ -364,7 +348,6 @@ def import_kanban_bundle(
                 read_at=parse_dt(row.get("read_at")),
             ))
 
-    # 13. Board Templates & Views
     for row in backup_data.get("kanban_board_templates") or []:
         uid = resolve_user_id(row.get("created_by_email"), user_map, current_user_id)
         if not uid:

@@ -202,104 +202,13 @@ def build_reply_context(email_msg: EmailMessage, mode: str):
                 html_content = email_msg.body_html.decode('utf-8', errors='replace')
             else:
                 html_content = str(email_msg.body_html)
-            
-            import re
-            
-            # Gleiche Formatierung wie in view_email
-            html_content = html_content.replace('\u2011', '-')
-            html_content = html_content.replace('\u2013', '-')
-            html_content = html_content.replace('\u2014', '--')
-            html_content = html_content.replace('\u2018', "'")
-            html_content = html_content.replace('\u2019', "'")
-            html_content = html_content.replace('\u201c', '"')
-            html_content = html_content.replace('\u201d', '"')
-            html_content = html_content.replace('\u2026', '...')
-            html_content = html_content.replace('\ufffc', '')
-            
-            html_content = re.sub(r'<o:p\s*/>', '', html_content)
-            html_content = re.sub(r'<o:p>.*?</o:p>', '', html_content, flags=re.DOTALL)
-            html_content = re.sub(r'<w:.*?>.*?</w:.*?>', '', html_content, flags=re.DOTALL)
-            html_content = re.sub(r'<m:.*?>.*?</m:.*?>', '', html_content, flags=re.DOTALL)
-            html_content = re.sub(r'<v:.*?>.*?</v:.*?>', '', html_content, flags=re.DOTALL)
-            
-            html_content = re.sub(r'<a([^>]*)href="([^"]*)"([^>]*)>', r'<a\1href="\2" target="_blank" rel="noopener noreferrer"\3>', html_content)
-            
-            body_match = re.search(r'<body[^>]*>(.*?)</body>', html_content, flags=re.IGNORECASE | re.DOTALL)
-            if body_match:
-                body_content = body_match.group(1)
-                html_content = re.sub(r'<body[^>]*>.*?</body>', '<div class="email-body-wrapper">' + body_content + '</div>', html_content, flags=re.IGNORECASE | re.DOTALL)
-            else:
-                if not html_content.strip().startswith('<div'):
-                    html_content = '<div class="email-body-wrapper">' + html_content + '</div>'
-            
-            # Remove html tags
-            html_content = re.sub(r'<html[^>]*>', '', html_content, flags=re.IGNORECASE)
-            html_content = re.sub(r'</html>', '', html_content, flags=re.IGNORECASE)
-            
-            def scope_style_tags(match):
-                style_content = match.group(1) if match.group(1) else ''
-                if not style_content.strip():
-                    return ''
-                
-                lines = style_content.split('\n')
-                scoped_lines = []
-                in_media = False
-                media_prefix = ''
-                
-                for line in lines:
-                    line_stripped = line.strip()
-                    if line_stripped.startswith('@'):
-                        if '@media' in line_stripped:
-                            in_media = True
-                            media_prefix = line_stripped
-                            scoped_lines.append(line)
-                            continue
-                        elif line_stripped == '}' and in_media:
-                            in_media = False
-                            media_prefix = ''
-                            scoped_lines.append(line)
-                            continue
-                    
-                    if in_media:
-                        if '{' in line and not line_stripped.startswith('@'):
-                            scoped_line = re.sub(
-                                r'([^{}]+)\{',
-                                r'.email-original-content-inner \1{',
-                                line
-                            )
-                            scoped_lines.append(scoped_line)
-                        else:
-                            scoped_lines.append(line)
-                    else:
-                        if '{' in line:
-                            scoped_line = re.sub(
-                                r'([^{}]+)\{',
-                                r'.email-original-content-inner \1{',
-                                line
-                            )
-                            scoped_lines.append(scoped_line)
-                        else:
-                            scoped_lines.append(line)
-                
-                scoped_css = '\n'.join(scoped_lines)
-                scoped_css = re.sub(r'\.email-original-content-inner\s+\.email-original-content-inner', '.email-original-content-inner', scoped_css)
-                scoped_css = re.sub(r'\.email-original-content-inner\s+body\s*\{', '.email-original-content-inner {', scoped_css, flags=re.IGNORECASE)
-                scoped_css = re.sub(r'\.email-original-content-inner\s+html\s*\{', '.email-original-content-inner {', scoped_css, flags=re.IGNORECASE)
-                
-                return f'<style type="text/css">{scoped_css}</style>'
-            
-            html_content = re.sub(r'<style[^>]*>(.*?)</style>', scope_style_tags, html_content, flags=re.IGNORECASE | re.DOTALL)
-            
-            if not html_content.strip().startswith('<'):
-                html_content = f'<div class="email-body-wrapper">{html_content}</div>'
-            
-            if not html_content.strip().startswith('<div class="email-original-content-inner">'):
-                html_content = f'<div class="email-original-content-inner">{html_content}</div>'
-            
-            html_content = replace_cid_images_in_email_html(html_content, email_msg)
 
-            from app.blueprints.email.html_render import sanitize_email_inline_html
-            original_html = sanitize_email_inline_html(html_content)
+            from app.blueprints.email.html_render import process_email_body_html_for_inline_view
+            original_html = process_email_body_html_for_inline_view(
+                html_content,
+                email_msg,
+                inner_class='email-original-content-inner',
+            )
         except Exception as e:
             logging.error(f"HTML processing error for original email: {e}")
             original_html = None

@@ -362,13 +362,21 @@ def _credentials_form_kwargs(item=None, folder_id=None):
     return ctx
 
 
-def _render_create_form(folder_id=None, is_favorite=False, **extra):
+def _normalize_entry_type(raw_type):
+    """Normalize credential entry_type to 'website' or 'pin'."""
+    value = (raw_type or '').strip().lower()
+    return 'pin' if value == 'pin' else 'website'
+
+
+def _render_create_form(folder_id=None, is_favorite=False, entry_type=None, **extra):
     selected_folder_id = folder_id
     form_ctx = _credentials_form_kwargs(folder_id=selected_folder_id)
+    resolved_type = _normalize_entry_type(entry_type if entry_type is not None else request.args.get('type'))
     return render_template(
         'credentials/create.html',
         selected_folder_id=selected_folder_id,
         is_favorite=is_favorite,
+        entry_type=resolved_type,
         **form_ctx,
         **extra,
     )
@@ -407,7 +415,17 @@ def index():
     favorite_ids = get_user_favorite_ids(current_user.id)
     show_favorites_nav = bool(favorite_ids)
 
-    credentials_query = accessible_query(current_user, Credential, 'credentials').order_by(Credential.website_name.asc())
+    filter_type = (request.args.get('type') or '').strip().lower()
+    if filter_type not in ('website', 'pin'):
+        filter_type = ''
+    filter_fav = (request.args.get('fav') or '').strip()
+    if filter_fav != '1':
+        filter_fav = ''
+    sort_by = (request.args.get('sort') or 'name_asc').strip().lower()
+    if sort_by not in ('name_asc', 'name_desc', 'newest', 'oldest', 'updated'):
+        sort_by = 'name_asc'
+
+    credentials_query = accessible_query(current_user, Credential, 'credentials')
     if active_favorites:
         if favorite_ids:
             credentials_query = credentials_query.filter(Credential.id.in_(favorite_ids))
@@ -421,6 +439,19 @@ def index():
             credentials_query = credentials_query.filter(Credential.folder_id.is_(None))
     # "Alle"-Ansicht: alle sichtbaren Einträge (ohne Ordner-Filter)
 
+    if filter_type == 'website':
+        credentials_query = credentials_query.filter(
+            or_(Credential.entry_type == 'website', Credential.entry_type.is_(None))
+        )
+    elif filter_type == 'pin':
+        credentials_query = credentials_query.filter(Credential.entry_type == 'pin')
+
+    if filter_fav == '1' and not active_favorites:
+        if favorite_ids:
+            credentials_query = credentials_query.filter(Credential.id.in_(favorite_ids))
+        else:
+            credentials_query = credentials_query.filter(db.literal(False))
+
     if search_query:
         like = f'%{search_query}%'
         credentials_query = credentials_query.filter(
@@ -432,8 +463,20 @@ def index():
             )
         )
 
+    if sort_by == 'name_desc':
+        credentials_query = credentials_query.order_by(Credential.website_name.desc(), Credential.id.desc())
+    elif sort_by == 'newest':
+        credentials_query = credentials_query.order_by(Credential.created_at.desc(), Credential.id.desc())
+    elif sort_by == 'oldest':
+        credentials_query = credentials_query.order_by(Credential.created_at.asc(), Credential.id.asc())
+    elif sort_by == 'updated':
+        credentials_query = credentials_query.order_by(Credential.updated_at.desc(), Credential.id.desc())
+    else:
+        credentials_query = credentials_query.order_by(Credential.website_name.asc(), Credential.id.asc())
+
     credentials, pagination = paginate_list(credentials_query)
     nav = visibility_nav_context('credentials', current_user, section, filter_team_id)
+    has_active_filter = bool(filter_type or filter_fav or sort_by != 'name_asc')
 
     return render_template(
         'credentials/index.html',
@@ -446,6 +489,10 @@ def index():
         favorite_ids=favorite_ids,
         show_favorites_nav=show_favorites_nav,
         search_query=search_query,
+        filter_type=filter_type,
+        filter_fav=filter_fav,
+        sort_by=sort_by,
+        has_active_filter=has_active_filter,
         list_page=pagination.page,
         list_has_more=pagination.has_next,
         **nav,
@@ -458,6 +505,7 @@ def index():
 def create():
     """Create a new credential entry."""
     if request.method == 'POST':
+        entry_type = _normalize_entry_type(request.form.get('entry_type'))
         website_url = request.form.get('website_url', '').strip()
         website_name = request.form.get('website_name', '').strip()
         username = request.form.get('username', '').strip()
@@ -465,16 +513,23 @@ def create():
         notes = request.form.get('notes', '').strip()
         folder_id, visibility, team_id = _parse_storage_location(current_user)
         is_favorite = request.form.get('is_favorite') == 'on'
-        
-        if not all([website_url, website_name, username, password]):
-            flash(translate('credentials.flash.fill_all_fields'), 'danger')
-            return _render_create_form(folder_id=folder_id, is_favorite=is_favorite)
 
-        # Get favicon
-        favicon_url = get_favicon_url(website_url)
+        if entry_type == 'pin':
+            if not all([website_name, password]):
+                flash(translate('credentials.flash.fill_all_fields'), 'danger')
+                return _render_create_form(folder_id=folder_id, is_favorite=is_favorite, entry_type=entry_type)
+            website_url = ''
+            username = ''
+            favicon_url = None
+        else:
+            if not all([website_url, website_name, username, password]):
+                flash(translate('credentials.flash.fill_all_fields'), 'danger')
+                return _render_create_form(folder_id=folder_id, is_favorite=is_favorite, entry_type=entry_type)
+            favicon_url = get_favicon_url(website_url)
 
         # Create credential
         credential = Credential(
+            entry_type=entry_type,
             website_url=website_url,
             website_name=website_name,
             username=username,
@@ -528,10 +583,32 @@ def edit(credential_id):
         return _credentials_key_missing_response()
     
     if request.method == 'POST':
-        credential.website_url = request.form.get('website_url', '').strip()
-        credential.website_name = request.form.get('website_name', '').strip()
-        credential.username = request.form.get('username', '').strip()
-        credential.notes = request.form.get('notes', '').strip()
+        entry_type = _normalize_entry_type(request.form.get('entry_type') or credential.entry_type)
+        website_url = request.form.get('website_url', '').strip()
+        website_name = request.form.get('website_name', '').strip()
+        username = request.form.get('username', '').strip()
+        notes = request.form.get('notes', '').strip()
+
+        if entry_type == 'pin':
+            if not website_name:
+                flash(translate('credentials.flash.fill_all_fields'), 'danger')
+                return redirect(url_for('credentials.edit', credential_id=credential.id))
+            credential.entry_type = 'pin'
+            credential.website_url = ''
+            credential.website_name = website_name
+            credential.username = ''
+            credential.favicon_url = None
+        else:
+            if not all([website_url, website_name, username]):
+                flash(translate('credentials.flash.fill_all_fields'), 'danger')
+                return redirect(url_for('credentials.edit', credential_id=credential.id))
+            credential.entry_type = 'website'
+            credential.website_url = website_url
+            credential.website_name = website_name
+            credential.username = username
+            credential.favicon_url = get_favicon_url(website_url)
+
+        credential.notes = notes
         folder_id, visibility, team_id = _parse_storage_location(current_user)
         credential.folder_id = folder_id
         credential.visibility = visibility
@@ -542,8 +619,6 @@ def edit(credential_id):
         if new_password:
             credential.set_password(new_password, key)
         
-        # Update favicon
-        credential.favicon_url = get_favicon_url(credential.website_url)
         set_credential_favorite(current_user.id, credential.id, want_favorite)
         
         db.session.commit()
@@ -579,6 +654,7 @@ def edit(credential_id):
         credential=credential,
         password=decrypted_password,
         is_favorite=is_favorite,
+        entry_type=_normalize_entry_type(credential.entry_type),
         **_credentials_form_kwargs(credential),
     )
 

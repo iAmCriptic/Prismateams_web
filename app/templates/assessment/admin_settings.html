@@ -55,6 +55,17 @@
         </div>
         {% endif %}
 
+        <div class="col-12"><hr class="my-1"></div>
+        <div class="col-12">
+            <h2 class="assessment-panel-title mb-3"><i class="bi bi-file-earmark-richtext me-2"></i>{{ _('settings.admin.admin_modules.section_pdf_letterhead') }}</h2>
+            <div class="settings-appearance-switch-row d-flex align-items-center justify-content-between gap-3 py-2">
+                <label class="mb-0" for="pdf_letterhead_enabled">{{ _('settings.admin.admin_modules.pdf_letterhead_module_toggle') }}</label>
+                <div class="form-check form-switch m-0">
+                    <input class="form-check-input" type="checkbox" id="pdf_letterhead_enabled" name="pdf_letterhead_enabled">
+                </div>
+            </div>
+        </div>
+
         <div class="col-12">
             <button type="submit" class="btn btn-accent mod-pill-btn"><i class="bi bi-save me-1"></i>{{ _('assessment.common.save') }}</button>
         </div>
@@ -68,6 +79,7 @@
 (async function () {
     const darkModeEl = document.getElementById('dark_mode');
     const oledModeEl = document.getElementById('oled_mode');
+    const letterheadEl = document.getElementById('pdf_letterhead_enabled');
 
     async function loadSettings() {
         const res = await fetch('/assessment/api/admin_settings');
@@ -77,6 +89,7 @@
             const el = document.querySelector(`#settingsForm [name="${key}"]`);
             if (el) el.value = s[key] ?? '';
         }
+        if (letterheadEl) letterheadEl.checked = !!s.pdf_letterhead_enabled;
         if (darkModeEl) {
             darkModeEl.checked = !!s.dark_mode;
             if (oledModeEl) {
@@ -99,6 +112,7 @@
     document.getElementById('settingsForm')?.addEventListener('submit', async (e) => {
         e.preventDefault();
         const payload = Object.fromEntries(new FormData(e.target).entries());
+        payload.pdf_letterhead_enabled = !!(letterheadEl && letterheadEl.checked);
         const res = await fetch('/assessment/api/admin_settings', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },

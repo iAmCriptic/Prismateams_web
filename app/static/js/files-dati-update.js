@@ -961,7 +961,7 @@
                 </div>
                 <div class="col-md-3">
                     <label class="form-label">Ablauf</label>
-                    <input type="datetime-local" name="expires_at" class="form-control mod-pill-input">
+                    <input type="hidden" name="expires_at" class="mod-pill-datetime" data-default-time="true">
                 </div>
                 <div class="col-12 d-flex flex-wrap gap-2">
                     <button type="submit" name="action" value="add_link" class="btn btn-accent mod-pill-btn"><i class="bi bi-plus-lg"></i> Link erstellen</button>
@@ -1042,21 +1042,28 @@
                                 <label class="form-label">Neues Passwort (leer = behalten)</label>
                                 <input type="password" class="form-control mod-pill-input" name="password" autocomplete="new-password">
                             </div>
-                            <div class="form-check mb-2">
-                                <input class="form-check-input" type="checkbox" name="clear_password" value="1" id="clearPw${link.id}">
-                                <label class="form-check-label" for="clearPw${link.id}">Passwort entfernen</label>
+                            <div class="mb-2">
+                                <label class="mod-pill-check" for="clearPw${link.id}">
+                                    <input class="form-check-input" type="checkbox" name="clear_password" value="1" id="clearPw${link.id}">
+                                    <span>Passwort entfernen</span>
+                                </label>
                             </div>
                             <div class="mb-2">
                                 <label class="form-label">Ablauf</label>
-                                <input type="datetime-local" class="form-control mod-pill-input" name="expires_at" value="${escapeHtml(exp)}">
+                                <input type="hidden" class="mod-pill-datetime" data-default-time="true" name="expires_at" value="${escapeHtml(exp)}">
                             </div>
-                            <div class="form-check mb-3">
-                                <input class="form-check-input" type="checkbox" name="enabled" value="1" id="en${link.id}" ${link.enabled ? 'checked' : ''}>
-                                <label class="form-check-label" for="en${link.id}">Aktiv</label>
+                            <div class="mb-3">
+                                <label class="mod-pill-check" for="en${link.id}">
+                                    <input class="form-check-input" type="checkbox" name="enabled" value="1" id="en${link.id}" ${link.enabled ? 'checked' : ''}>
+                                    <span>Aktiv</span>
+                                </label>
                             </div>
                             <button type="submit" class="btn btn-accent mod-pill-btn">Speichern</button>
                         </form>
                     </div>`;
+                if (typeof window.enhancePillDateTimeInputs === 'function') {
+                    window.enhancePillDateTimeInputs(panel);
+                }
             });
         });
     }
@@ -1087,6 +1094,9 @@
                 }
                 const html = renderShareMgmt(type, id, data.item || {}, flags);
                 const modal = showSimpleModal(L.manage_title || 'Freigaben', html, { large: true });
+                if (typeof window.enhancePillDateTimeInputs === 'function') {
+                    window.enhancePillDateTimeInputs(modal);
+                }
                 bindShareMgmtEvents(modal, formAction);
             })
             .catch(err => {
@@ -1251,6 +1261,9 @@
                 ).join('') || '<option value="">—</option>';
             }
             renderAclEntries(data.entries || []);
+            if (window.InventoryPillSelect && typeof window.InventoryPillSelect.enhanceMarked === 'function') {
+                window.InventoryPillSelect.enhanceMarked(modalEl);
+            }
             if (window.bootstrap && bootstrap.Modal) {
                 bootstrap.Modal.getOrCreateInstance(modalEl).show();
             } else {

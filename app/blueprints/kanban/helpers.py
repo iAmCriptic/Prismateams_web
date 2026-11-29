@@ -1,32 +1,18 @@
-"""Shared helpers for the kanban module."""
-
 from __future__ import annotations
 
 import json
-import mimetypes
 import os
 import re
-import uuid
-from datetime import datetime
 from functools import wraps
-
 from flask import (
-    Blueprint,
     current_app,
-    flash,
     jsonify,
-    redirect,
-    render_template,
     request,
-    send_file,
     session,
     url_for,
 )
-from flask_login import current_user, login_required
+from flask_login import current_user
 from sqlalchemy.orm import joinedload, selectinload
-from werkzeug.security import check_password_hash, generate_password_hash
-from werkzeug.utils import secure_filename
-
 from app import db
 from app.models.comment import Comment
 from app.models.public_share import PublicShare
@@ -36,63 +22,43 @@ from app.models.kanban import (
     KanbanAttachment,
     KanbanBoard,
     KanbanBoardMember,
-    KanbanBoardTemplate,
     KanbanBoardView,
     KanbanCard,
     KanbanCardAssignee,
     KanbanCardFieldEnabled,
     KanbanCardLabel,
-    KanbanCardVote,
-    KanbanCardFieldValue,
     KanbanChecklist,
     KanbanChecklistItem,
     KanbanCustomField,
-    KanbanCustomFieldCategory,
-    KanbanLabel,
     KanbanList,
 )
 from app.models.team import Team, TeamMember
 from app.models.user import User
-from app.utils.access_control import check_module_access
 from app.utils.common import portal_now_naive
 from app.utils.i18n import translate
 from app.utils.kanban_access import (
-    VISIBILITY_PRIVATE,
-    VISIBILITY_PUBLIC,
     VISIBILITY_TEAM,
-    accessible_boards_query,
     can_edit_board,
     can_manage_board,
     can_view_board,
     get_allowed_visibilities,
     get_board_member_roles,
-    get_board_membership,
-    is_effective_board_member,
-    KanbanImportPermissionError,
-    visibility_allowed,
 )
 from app.utils.onlyoffice import is_onlyoffice_enabled, is_onlyoffice_file_type
-from app.utils.public_share import (
-    generate_unique_share_token,
-    get_share_by_token,
-    get_shares_for_resource,
-    serialize_share_link,
-    share_is_expired,
-)
-
-from app.blueprints.kanban._bp import BOARD_BACKGROUNDS, CUSTOM_FIELD_TYPES, kanban_bp
+from app.utils.public_share import get_share_by_token, share_is_expired
+from app.blueprints.kanban._bp import BOARD_BACKGROUNDS, kanban_bp
 
 _COMMENT_COUNT_CHUNK = 500
 
 
 def _card_board_summary_load_options():
-    """Collections needed for card tiles on the board (same JSON as before)."""
     return (
         selectinload(KanbanCard.card_labels).joinedload(KanbanCardLabel.label),
         selectinload(KanbanCard.assignees).joinedload(KanbanCardAssignee.user),
         selectinload(KanbanCard.checklists).selectinload(KanbanChecklist.items),
         selectinload(KanbanCard.attachments),
         selectinload(KanbanCard.votes),
+        selectinload(KanbanCard.field_values),
     )
 
 
@@ -132,7 +98,6 @@ def _card_detail_load_options():
 
 
 def _reload_with_options(model, obj, *options):
-    """Re-fetch obj with eager loaders. Identity map keeps the same instance."""
     if obj is None or getattr(obj, 'id', None) is None:
         return obj
     loaded = db.session.get(
@@ -145,7 +110,6 @@ def _reload_with_options(model, obj, *options):
 
 
 def _kanban_comment_counts(card_ids) -> dict[int, int]:
-    """One GROUP BY per chunk instead of Comment.count() per card."""
     ids = []
     seen = set()
     for raw in card_ids or ():
@@ -270,7 +234,6 @@ def kanban_board_cover_url(board: KanbanBoard) -> str | None:
 
 
 def login_or_share_required(f):
-    """Allow authenticated users or a valid share token (checked later per-board)."""
     @wraps(f)
     def wrapped(*args, **kwargs):
         if current_user.is_authenticated:
@@ -282,7 +245,6 @@ def login_or_share_required(f):
 
 
 def _kanban_sse_url(board_id, is_share=False):
-    """SSE-URL nur mit Redis; sonst pollt der Client inkrementell."""
     if is_share or not current_app.config.get('REDIS_ENABLED'):
         return ''
     return url_for('sse.kanban_events', board_id=board_id)
@@ -370,7 +332,6 @@ KANBAN_ACTIVITY_LABELS = {
 
 
 def kanban_activity_label(action: str) -> str:
-    """Return the human-readable German label for a Kanban activity action."""
     return KANBAN_ACTIVITY_LABELS.get(action or '', action or 'Aktivität')
 
 
@@ -387,7 +348,6 @@ def _boards_upload_root():
 
 
 def _board_cover_file_path(board: KanbanBoard) -> str | None:
-    """Return absolute filesystem path if cover_path points to a local file."""
     path = (board.cover_path or '').strip()
     if not path:
         return None
@@ -395,7 +355,6 @@ def _board_cover_file_path(board: KanbanBoard) -> str | None:
         return None
     if os.path.isfile(path):
         return path
-    # Relative to upload root / project
     candidates = [
         path,
         os.path.join(_upload_root(), path),
@@ -408,7 +367,6 @@ def _board_cover_file_path(board: KanbanBoard) -> str | None:
 
 
 def _board_cover_url(board: KanbanBoard) -> str | None:
-    """Public URL for board background/cover image."""
     path = (board.cover_path or '').strip()
     if not path:
         return None
@@ -417,7 +375,6 @@ def _board_cover_url(board: KanbanBoard) -> str | None:
     if _board_cover_file_path(board):
         return url_for('kanban.board_background', board_id=board.id)
     if path.startswith('/') and not path.startswith('//'):
-        # Already an app-relative URL (legacy)
         return path
     return None
 
@@ -443,7 +400,6 @@ def _delete_board_cover_file(board: KanbanBoard) -> None:
 
 
 def _resolve_kanban_file_path(raw_path: str | None) -> str | None:
-    """Resolve a local Kanban attachment/cover path inside uploads/kanban/ if it exists on disk."""
     path = (raw_path or '').strip()
     if not path or path.startswith(('http://', 'https://', 'portal-file://')):
         return None
@@ -467,7 +423,6 @@ def _resolve_kanban_file_path(raw_path: str | None) -> str | None:
 
 
 def _referenced_kanban_file_paths(exclude_board_id: int | None = None) -> set[str]:
-    """Return all local file paths currently referenced by any KanbanAttachment or KanbanBoard."""
     refs: set[str] = set()
     att_rows = (
         db.session.query(KanbanAttachment.storage_path)
@@ -496,7 +451,6 @@ def _referenced_kanban_file_paths(exclude_board_id: int | None = None) -> set[st
 
 
 def _collect_board_file_paths(board: KanbanBoard) -> list[str]:
-    """Collect all local file paths (cover + card attachments) belonging to a board."""
     paths: list[str] = []
     if board.cover_path:
         paths.append(board.cover_path)
@@ -516,7 +470,6 @@ def _collect_board_file_paths(board: KanbanBoard) -> list[str]:
 
 
 def _collect_list_file_paths(list_id: int) -> list[str]:
-    """Collect all local attachment file paths belonging to cards in a list."""
     att_rows = (
         db.session.query(KanbanAttachment.storage_path)
         .join(KanbanCard, KanbanAttachment.card_id == KanbanCard.id)
@@ -531,7 +484,6 @@ def _collect_list_file_paths(list_id: int) -> list[str]:
 
 
 def _collect_card_file_paths(card_id: int) -> list[str]:
-    """Collect all local attachment file paths belonging to a card."""
     att_rows = (
         db.session.query(KanbanAttachment.storage_path)
         .filter(
@@ -545,7 +497,6 @@ def _collect_card_file_paths(card_id: int) -> list[str]:
 
 
 def _cleanup_unreferenced_kanban_files(candidate_paths: list[str] | set[str]) -> int:
-    """Delete local Kanban files that exist on disk and are no longer referenced in the DB."""
     resolved_candidates = {
         resolved
         for raw_path in candidate_paths
@@ -669,7 +620,6 @@ _GOOGLE_SHEET_META_CACHE: dict[tuple[int, str], tuple[float, bool, str | None]] 
 
 
 def _resolve_google_spreadsheet_info(file_id: str) -> tuple[bool, str | None]:
-    """Check if current_user has Google Drive access to `file_id` and return (has_access, title)."""
     import time
     from flask_login import current_user
     if not current_user or not getattr(current_user, 'is_authenticated', False):
@@ -736,7 +686,6 @@ def _serialize_attachment(att: KanbanAttachment, share_token: str | None = None)
     portal_file_access = None
     if is_link:
         file_url = att.url
-        # External image links can still act as card covers / previews
         preview_url = att.url if is_image else None
         raw_att_url = (att.url or '').strip()
         portal_match = re.match(r'^portal-file://(\d+)$', raw_att_url)
@@ -811,7 +760,6 @@ def _serialize_attachment(att: KanbanAttachment, share_token: str | None = None)
                         name = sheet_title
                     else:
                         name = translate('kanban.card.google_access_required')
-            # Clean up display name if it's currently a raw URL
             elif name.startswith(('http://', 'https://')):
                 try:
                     from urllib.parse import urlparse, unquote
@@ -886,6 +834,53 @@ def _serialize_checklist_item(it: KanbanChecklistItem) -> dict:
     }
 
 
+def card_search_text(card: KanbanCard) -> str:
+    parts: list[str] = []
+    if card.title:
+        parts.append(card.title)
+    if card.description:
+        parts.append(card.description)
+    if card.poll_text:
+        parts.append(card.poll_text)
+    if card.due_date:
+        parts.append(card.due_date.strftime('%Y-%m-%d %H:%M'))
+        parts.append(card.due_date.strftime('%d.%m.%Y %H:%M'))
+        parts.append(f'{card.due_date.day}.{card.due_date.month}.{card.due_date.year}')
+    for cl in card.card_labels:
+        if cl.label and cl.label.name:
+            parts.append(cl.label.name)
+    for a in card.assignees:
+        if a.user:
+            if getattr(a.user, 'full_name', None):
+                parts.append(a.user.full_name)
+            if getattr(a.user, 'email', None):
+                parts.append(a.user.email)
+    for chk in card.checklists:
+        if chk.title:
+            parts.append(chk.title)
+        for item in chk.items:
+            if item.text:
+                parts.append(item.text)
+    for att in card.attachments:
+        if att.filename:
+            parts.append(att.filename)
+        if att.url:
+            parts.append(att.url)
+    for fv in card.field_values:
+        val = (fv.value or '').strip()
+        if not val:
+            continue
+        parts.append(val)
+        if len(val) >= 10 and val[4:5] == '-' and val[7:8] == '-':
+            try:
+                y, m, d = int(val[:4]), int(val[5:7]), int(val[8:10])
+                parts.append(f'{d:02d}.{m:02d}.{y:04d}')
+                parts.append(f'{d}.{m}.{y}')
+            except ValueError:
+                pass
+    return ' '.join(parts).lower()
+
+
 def _serialize_card_summary(
     card: KanbanCard,
     share_token: str | None = None,
@@ -931,6 +926,7 @@ def _serialize_card_summary(
             getattr(current_user, 'is_authenticated', False)
             and any(v.user_id == current_user.id for v in card.votes)
         ),
+        'search_text': card_search_text(card),
     }
 
 
@@ -1085,7 +1081,7 @@ def _serialize_board(
         ]
         data['members'] = _serialize_board_members(board)
         if share_token:
-            data['can_edit'] = True  # caller passes token only for authorized share view; refine below
+            data['can_edit'] = True
             share = get_share_by_token(share_token)
             data['can_edit'] = bool(
                 share
@@ -1113,7 +1109,6 @@ def find_board(board_ref) -> KanbanBoard | None:
     ref_str = str(board_ref).strip()
     if not ref_str:
         return None
-    # Check by public_id first
     board = KanbanBoard.query.filter_by(public_id=ref_str).first()
     if not board and ref_str.isdigit():
         board = KanbanBoard.query.get(int(ref_str))
@@ -1128,7 +1123,6 @@ def _require_board_view(board_id):
         return board, None
     if not current_user.is_authenticated:
         return None, (jsonify({'error': 'Unauthorized'}), 401)
-    # Security: do not disclose existence of closed or restricted boards to unauthorized users
     if board.closed_at:
         if not can_manage_board(current_user, board):
             return None, (jsonify({'error': 'Not found'}), 404)
@@ -1213,7 +1207,6 @@ def _share_guest_ok(token: str) -> bool:
 
 
 def _user_kanban_teams(user):
-    """Teams the user may assign boards to / see as sidebar folders (members only)."""
     if VISIBILITY_TEAM not in get_allowed_visibilities(user):
         return []
     from app.utils.team_module_settings import is_team_section_enabled
@@ -1230,7 +1223,6 @@ def _user_may_use_team(user, team_id: int) -> bool:
 
 
 def _parse_int(value) -> int | None:
-    """Parse an integer from request payload; return None if missing or invalid."""
     if value is None or isinstance(value, bool):
         return None
     try:
@@ -1240,7 +1232,6 @@ def _parse_int(value) -> int | None:
 
 
 def _parse_int_list(raw) -> list[int]:
-    """Parse a list of integers from request payload, ignoring invalid entries."""
     if not isinstance(raw, (list, tuple)):
         return []
     out: list[int] = []

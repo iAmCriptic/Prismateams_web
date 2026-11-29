@@ -29,6 +29,55 @@ from app.blueprints.email.mailbox import (
     _message_mailbox_filter,
 )
 
+def _discover_imap_list_rows(mail_conn):
+    """Collect IMAP folder LIST/LSUB rows across root, Gmail, NAMESPACE, and INBOX sub-trees."""
+    list_rows = []
+
+    def _extend_from(fn, *args):
+        try:
+            st, data = fn(*args)
+            if st == 'OK' and data:
+                list_rows.extend(r for r in data if r is not None)
+                return len(data)
+        except Exception as err:
+            logging.debug("IMAP %s(%s) übersprungen: %s", getattr(fn, '__name__', 'cmd'), args, err)
+        return 0
+
+    _extend_from(mail_conn.list)
+
+    # Gmail: Sonderordner liegen unter [Gmail] / [Google Mail] – explizit nachlisten
+    for ns in ('[Gmail]', '[Google Mail]'):
+        _extend_from(mail_conn.list, f'"{ns}"', '*')
+
+    # IMAP NAMESPACE (RFC 2342): Alle deklarierten Präfixe (z.B. INBOX., Shared., etc.) abfragen
+    queried_prefixes = {'', '[Gmail]', '[Google Mail]'}
+    try:
+        ns_st, ns_data = mail_conn.namespace()
+        if ns_st == 'OK' and ns_data:
+            ns_raw = ' '.join(
+                item.decode('utf-8', errors='ignore') if isinstance(item, bytes) else str(item)
+                for item in ns_data
+                if item
+            )
+            for ns_prefix in re.findall(r'\("([^"]+)"\s+"(?:[^"]*|NIL)"\)', ns_raw, re.IGNORECASE):
+                if ns_prefix and ns_prefix not in queried_prefixes:
+                    queried_prefixes.add(ns_prefix)
+                    _extend_from(mail_conn.list, f'"{ns_prefix}"', '*')
+    except Exception as ns_err:
+        logging.debug("IMAP NAMESPACE übersprungen: %s", ns_err)
+
+    # Fallback für Plesk/Courier/Cyrus ohne NAMESPACE: explizit INBOX.* und INBOX/* prüfen
+    for pattern in ('INBOX.*', 'INBOX/*'):
+        _extend_from(mail_conn.list, '""', pattern)
+
+    # LSUB als Ergänzung für Server, die abonnierte Ordner nicht über LIST "" "*" liefern
+    lsub_fn = getattr(mail_conn, 'lsub', None)
+    if callable(lsub_fn):
+        _extend_from(lsub_fn)
+
+    return list_rows
+
+
 def sync_imap_folders(mailbox=None):
     """Sync IMAP folders from server to database."""
     mailbox_id = mailbox.id if mailbox is not None else None
@@ -43,58 +92,28 @@ def sync_imap_folders(mailbox=None):
         return False, f"IMAP-Verbindungsfehler: {str(conn_error)}"
     
     try:
-        list_rows = []
-        status, folders = mail_conn.list()
-        if status == 'OK' and folders:
-            list_rows.extend(folders)
-        else:
-            logging.warning("IMAP LIST (root) fehlgeschlagen oder leer: %s", status)
-
-        # Gmail: Sonderordner liegen unter [Gmail] / [Google Mail] – explizit nachlisten
-        for ns in ('[Gmail]', '[Google Mail]'):
-            try:
-                st, more = mail_conn.list(f'"{ns}"', '*')
-                if st == 'OK' and more:
-                    list_rows.extend(more)
-                    logging.info("IMAP LIST unter %s: %s Einträge", ns, len(more))
-            except Exception as ns_err:
-                logging.debug("IMAP LIST %s übersprungen: %s", ns, ns_err)
-
-        # IMAP NAMESPACE (RFC 2342): Manche Server (z.B. Courier/Dovecot mit INBOX.-Präfix)
-        # liefern unter LIST "" "*" nicht alle Namespace-Unterordner.
-        try:
-            ns_st, ns_data = mail_conn.namespace()
-            if ns_st == 'OK' and ns_data:
-                ns_raw = ns_data[0].decode('utf-8', errors='ignore') if isinstance(ns_data[0], bytes) else str(ns_data[0])
-                personal_match = re.match(r'^\s*\(\(([^)]*)\)', ns_raw)
-                if personal_match:
-                    prefix_match = re.search(r'"([^"]+)"', personal_match.group(1))
-                    if prefix_match:
-                        ns_prefix = prefix_match.group(1)
-                        if ns_prefix:
-                            st_ns, more_ns = mail_conn.list(f'"{ns_prefix}"', '*')
-                            if st_ns == 'OK' and more_ns:
-                                list_rows.extend(more_ns)
-        except Exception as ns_err:
-            logging.debug("IMAP NAMESPACE übersprungen: %s", ns_err)
-
+        list_rows = _discover_imap_list_rows(mail_conn)
         if not list_rows:
             return False, "Ordner-Liste konnte nicht abgerufen werden"
 
-        # Deduplizieren nach Rohzeile
-        seen_raw = set()
-        unique_rows = []
+        # Deduplizieren nach geparstem Ordnernamen (selektierbare Einträge bevorzugen)
+        parsed_by_name = {}
+        skipped_folders = []
         for row in list_rows:
-            key = row if isinstance(row, (bytes, str)) else repr(row)
-            if key in seen_raw:
+            folder_name, separator, is_noselect = _parse_imap_list_entry(row)
+            if not folder_name:
+                row_str = row.decode('utf-8', errors='ignore') if isinstance(row, bytes) else str(row)
+                skipped_folders.append(row_str)
                 continue
-            seen_raw.add(key)
-            unique_rows.append(row)
+            prev = parsed_by_name.get(folder_name)
+            if prev is None or (prev[2] and not is_noselect):
+                parsed_by_name[folder_name] = (folder_name, separator, is_noselect)
+
+        unique_entries = list(parsed_by_name.values())
         
         synced_folders = []
-        skipped_folders = []
         
-        logging.info(f"Processing {len(unique_rows)} folders from IMAP server (mailbox_id={mailbox_id})")
+        logging.info(f"Processing {len(unique_entries)} folders from IMAP server (mailbox_id={mailbox_id})")
         skip_gmail_on_main = False
         if mailbox_id is None:
             try:
@@ -103,15 +122,8 @@ def sync_imap_folders(mailbox=None):
             except Exception:
                 skip_gmail_on_main = False
         
-        for folder_info in unique_rows:
+        for folder_name, separator, is_noselect in unique_entries:
             try:
-                folder_name, separator, is_noselect = _parse_imap_list_entry(folder_info)
-                folder_str = folder_info.decode('utf-8', errors='ignore') if isinstance(folder_info, bytes) else str(folder_info)
-                if not folder_name:
-                    skipped_folders.append(folder_str)
-                    logging.debug(f"Skipping unparsable/invalid folder line: '{folder_str}'")
-                    continue
-
                 if is_noselect:
                     logging.debug(f"Skipping \\Noselect IMAP folder: '{folder_name}'")
                     continue
@@ -320,10 +332,19 @@ def cleanup_old_emails():
         return 0
 
 
-def sync_emails_from_server(mailbox=None):
+def _is_connection_error(exc_or_msg) -> bool:
+    text = str(exc_or_msg or '').upper()
+    return any(
+        m in text
+        for m in ('ABORT', 'EOF', 'BROKEN PIPE', 'RESET', 'SOCKET', 'TIMEOUT', 'TIMED OUT', 'CLOSED')
+    )
+
+
+def sync_emails_from_server(mailbox=None, priority_folder=None):
     """Sync emails from IMAP server to database with folder support.
 
     mailbox=None → Hauptpostfach (App-Config).
+    priority_folder → optionaler Ordnername, der zuerst synchronisiert wird.
     """
     label = f"mailbox#{mailbox.id}" if mailbox is not None else "main"
     logger.info(f"E-Mail-Synchronisation wird gestartet ({label})")
@@ -364,6 +385,15 @@ def sync_emails_from_server(mailbox=None):
             # Fallback: Verwende Standard-Ordner
             folder_rows = [('INBOX', 'Posteingang')]
             logging.info("Keine Ordner in Datenbank gefunden, verwende Standard-Ordner")
+
+        if priority_folder:
+            from app.blueprints.email.mailbox import _resolve_mailbox_folder
+            resolved_prio = _resolve_mailbox_folder(priority_folder, mailbox_id)
+            prio_name = resolved_prio.name if resolved_prio else priority_folder
+            folder_rows = sorted(
+                folder_rows,
+                key=lambda row: (0 if row[0] == prio_name else 1),
+            )
         
         logging.info(f"Syncing emails from {len(folder_rows)} folders: {[name for (name, _) in folder_rows]}")
         
@@ -387,6 +417,14 @@ def sync_emails_from_server(mailbox=None):
                 success, message = sync_emails_from_folder(
                     folder_name, mail_conn=shared_conn, mailbox=mailbox
                 )
+                if not success and _is_connection_error(message):
+                    logging.warning("IMAP-Verbindung getrennt, baue Verbindung für '%s' neu auf", folder_name)
+                    _imap_logout(shared_conn)
+                    shared_conn = connect_imap('INBOX', mailbox=mailbox)
+                    if shared_conn:
+                        success, message = sync_emails_from_folder(
+                            folder_name, mail_conn=shared_conn, mailbox=mailbox
+                        )
                 if success:
                     successful_folders += 1
                     import re

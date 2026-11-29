@@ -186,6 +186,7 @@
       "privacy_heading": "Политика конфиденциальности",
       "imprint_title": "Правовая информация",
       "imprint_heading": "Правовая информация",
+      "login": "Вход",
       "back_to_login": "Авторизация"
     },
     "register": {
@@ -414,7 +415,7 @@
       }
     },
     "update": {
-      "title": "Доступно обновление!",
+      "title": "Доступно обновление",
       "description": "Новое обновление доступно в основной ветке GitHub.",
       "latest_commit": "Последний коммит:",
       "actions": {
@@ -423,7 +424,7 @@
         "disable": "Не показывать снова"
       }
     },
-    "welcome": "Добро пожаловать, {name}!",
+    "welcome": "Добро пожаловать, {name}",
     "overview_subtitle": "Ваш обзор",
     "onboarding": {
       "button_label": "Быстрый тур",
@@ -877,9 +878,9 @@
       "saved": "Настройки панели успешно сохранены!"
     },
     "greeting": {
-      "morning": "Доброе утро, {name}!",
-      "afternoon": "Добрый день, {name}!",
-      "evening": "Добрый вечер, {name}!"
+      "morning": "Доброе утро, {name}",
+      "afternoon": "Добрый день, {name}",
+      "evening": "Добрый вечер, {name}"
     }
   },
   "languages": {
@@ -1603,7 +1604,13 @@
         "module_helpers": "Управление волонтёрами",
         "module_canvas": "Canvas (HyCanvas)",
         "module_todos": "Задачи",
-        "module_protocols": "Протоколы"
+        "module_protocols": "Протоколы",
+        "section_pdf_letterhead": "Бланк PDF (1-я страница)",
+        "pdf_letterhead_description": "Включает бланк из настроек портала на первой странице всех PDF-экспортов выбранного модуля.",
+        "pdf_letterhead_lead": "Выберите модули, для PDF-экспортов которых на 1-й странице должен отображаться бланк портала.",
+        "pdf_letterhead_missing": "В настройках портала ещё не загружен фирменный бланк.",
+        "pdf_letterhead_upload_link": "Загрузить бланк",
+        "pdf_letterhead_module_toggle": "Включить бланк на 1-й странице PDF"
       },
       "users": {
         "page_title": "Управление пользователями — Администрирование",
@@ -2127,7 +2134,22 @@
         "offline_mode_help": "Когда автономный режим включен, вместо обычной страницы входа отображается экран технического обслуживания. Администраторы могут войти через /recover и снять блокировку.",
         "offline_mode_label": "Включить автономный режим (Техработы)",
         "offline_mode_hint": "Блокирует обычный вход и доступ к порталу для всех, кроме администраторов.",
-        "offline_mode_recover_hint": "Ссылка восстановления для администраторов: {recover_url}"
+        "offline_mode_recover_hint": "Ссылка восстановления для администраторов: {recover_url}",
+        "portal_letterhead_label": "Фирменный бланк (PDF)",
+        "portal_letterhead_help": "Необязательный бланк для первой страницы PDF-документов модулей (PNG, JPG, JPEG или GIF, макс. 5 МБ)",
+        "current_letterhead": "Текущий бланк",
+        "remove_letterhead": "Удалить бланк",
+        "remove_letterhead_confirm": "Действительно удалить бланк?",
+        "flash_letterhead_uploaded": "Бланк успешно загружен.",
+        "flash_letterhead_removed": "Бланк удалён.",
+        "flash_letterhead_too_large": "Бланк слишком большой ({size:.1f} МБ). Допустимо максимум 5 МБ.",
+        "flash_letterhead_invalid_type": "Недопустимый формат файла. Разрешены PNG, JPG, JPEG и GIF.",
+        "letterhead_status_configured": "Настроено",
+        "letterhead_status_missing": "Не настроено",
+        "letterhead_mode_editor": "Редактор DIN 5008",
+        "letterhead_mode_image": "Своё изображение",
+        "letterhead_not_configured_hint": "Необязательный бланк для 1-й страницы PDF-документов",
+        "letterhead_open_editor": "Открыть редактор бланка"
       },
       "legal": {
         "page_title": "Выходные данные и условия — Администрирование",
@@ -2300,6 +2322,9 @@
         "public_lead": "Отображается на публичной странице товара при сканировании QR-кода.",
         "ownership_label": "Текст о принадлежности",
         "ownership_placeholder": "напр. Собственность технического отдела",
+        "label_header_label": "Короткий текст на этикетках (по центру)",
+        "label_header_placeholder": "напр. Техника",
+        "label_header_help": "Отображается по центру над штрихкодом на этикетках намотки (макс. 24 символа).",
         "ownership_help": "Этот текст отображается заметно на публичных страницах товаров.",
         "save": "Сохранить",
         "dguv_cert_title": "Сертификат подписи DGUV (FES)",
@@ -2678,6 +2703,40 @@
         "imap_username_label": "IMAP username (optional)",
         "imap_username_placeholder": "Empty = same as email above",
         "test_result_hint": "Review and adjust your main mailbox settings directly in your browser:"
+      },
+      "letterhead": {
+        "page_title": "Редактор бланка - Администрирование",
+        "heading": "Редактор бланка (DIN 5008)",
+        "lead": "Настройте бланк для 1-й страницы PDF-документов: логотип, реквизиты и окно DIN 5008.",
+        "preview_pdf_btn": "Пример PDF",
+        "preview_title": "Предпросмотр DIN 5008 (Стр. 1)",
+        "preview_help": "Показывает шапку документа и зону прозрачного окна конверта.",
+        "no_image_uploaded": "Изображение бланка ещё не загружено.",
+        "window_label": "Окно конверта (DIN 5008)",
+        "sender_placeholder": "Организация · ул. Примерная 1 · 12345 Берлин",
+        "sample_recipient_name": "Иван Иванов",
+        "sample_recipient_street": "ул. Тестовая 12",
+        "sample_recipient_city": "12345 Город",
+        "window_note": "Пунктирная рамка окна отображается только в редакторе и не печатается в PDF.",
+        "mode_title": "Режим",
+        "mode_label": "Тип бланка",
+        "content_title": "Логотип и реквизиты",
+        "logo_label": "Логотип бланка",
+        "logo_help": "Логотип для бланка (PNG, JPG, JPEG или GIF, макс. 5 МБ)",
+        "current_logo": "Текущий логотип",
+        "remove_logo_confirm": "Действительно удалить логотип?",
+        "logo_position_label": "Позиция логотипа",
+        "align_right": "Справа",
+        "align_left": "Слева",
+        "logo_width_label": "Ширина логотипа",
+        "headline_label": "Заголовок (жирный)",
+        "headline_placeholder": "напр. Некоммерческая организация",
+        "body_label": "Текстовый блок отправителя",
+        "body_placeholder": "Адрес, телефон, email, сайт ...",
+        "text_align_label": "Выравнивание текста",
+        "sender_line_label": "Строка отправителя в окне",
+        "sender_line_help": "Обратный адрес в одну строку в верхней части окна DIN 5008.",
+        "image_title": "Своё изображение бланка"
       }
     },
     "mailboxes": {
@@ -4863,7 +4922,8 @@
         "menu": "Меню папок"
       },
       "dropdown": {
-        "new_entry": "Новая запись"
+        "new_entry": "Новая запись",
+        "new_pin": "Новый PIN / Пароль"
       },
       "view_toggle": {
         "label": "Переключение просмотра",
@@ -4878,7 +4938,8 @@
         "password": "Пароль",
         "notes": "Заметки",
         "empty_message": "Учётные данные не сохранены.",
-        "empty_hint": "Добавьте первые учётные данные!"
+        "empty_hint": "Добавьте первые учётные данные!",
+        "pin_password": "PIN / Пароль"
       },
       "actions": {
         "edit": "Редактировать",
@@ -4933,11 +4994,15 @@
         "no_folder": "Без папки",
         "root_folder": "Без папки",
         "is_favorite": "Отметить как избранное",
-        "storage_location": "Расположение"
+        "storage_location": "Расположение",
+        "pin_name": "Название",
+        "pin_password": "PIN / Пароль",
+        "description": "Описание (необязательно)"
       },
       "placeholders": {
         "website_name": "напр. GitHub",
-        "website_url": "https://example.com"
+        "website_url": "https://example.com",
+        "pin_name": "напр. PIN сейфа, код Wi-Fi"
       },
       "buttons": {
         "save": "Сохранить",
@@ -4985,6 +5050,30 @@
     "errors": {
       "decrypt_error": "Ошибка расшифровки пароля",
       "encryption_key_missing": "Отсутствует ключ шифрования (CREDENTIAL_ENCRYPTION_KEY). Укажите его в .env."
+    },
+    "entry_type": {
+      "label": "Тип записи",
+      "website": "Веб-доступ",
+      "pin": "PIN / Пароль"
+    },
+    "filter": {
+      "button_title": "Фильтр и сортировка",
+      "active": "Фильтр активен",
+      "title": "Фильтр и сортировка",
+      "reset": "Сбросить",
+      "type_label": "Тип записи",
+      "all_types": "Все типы",
+      "type_website": "Веб-доступы",
+      "type_pin": "PIN / Пароль",
+      "favorite_label": "Избранное",
+      "all_entries": "Все записи",
+      "only_favorites": "Только избранное",
+      "sort_by": "Сортировка",
+      "sort_name_asc": "Название (А–Я)",
+      "sort_name_desc": "Название (Я–А)",
+      "sort_newest": "Сначала новые",
+      "sort_oldest": "Сначала старые",
+      "sort_updated": "Недавно изменённые"
     }
   },
   "contacts": {
@@ -5960,7 +6049,8 @@
         "generate_pdf": "Создать PDF"
       },
       "label_types": {
-        "cable": "Кабели (цветная полоса)",
+        "cable": "Кабели (флажок)",
+        "cable_wrap": "Кабели (намотка)",
         "device": "Устройства"
       },
       "folder": {
@@ -7333,7 +7423,11 @@
       "create_from_template": "Create card from template",
       "template_badge": "This card is a template",
       "mark_template": "Mark as template",
-      "unmark_template": "Remove template mark"
+      "unmark_template": "Remove template mark",
+      "uncomplete": "Mark as incomplete",
+      "with_time": "Время",
+      "today": "Сегодня",
+      "date_placeholder": "Выбрать дату …"
     },
     "filter": {
       "keyword": "Ключевое слово",

@@ -142,29 +142,22 @@ def sync_emails():
                                 "E-Mail-Synchronisation wird gestartet (vollständiges Postfach, mailbox=%s)",
                                 sync_mailbox_id,
                             )
-                            success, message = sync_emails_from_server(mailbox=mb_obj)
+                            success, message = sync_emails_from_server(
+                                mailbox=mb_obj, priority_folder=current_folder
+                            )
                             logger.info(
                                 "E-Mail-Synchronisation wurde beendet (mailbox=%s)",
                                 sync_mailbox_id,
                             )
-                        elif current_folder:
-                            logger.info(
-                                "E-Mail-Synchronisation wird gestartet (Ordner: %s)",
-                                folder_label or current_folder,
-                            )
-                            sync_imap_folders(mailbox=None)
-                            resolved_folder = _resolve_mailbox_folder(current_folder, None)
-                            target_folder_name = resolved_folder.name if resolved_folder else current_folder
-                            success, message = sync_emails_from_folder(
-                                target_folder_name, mailbox=None
-                            )
-                            logger.info(
-                                "E-Mail-Synchronisation wurde beendet (Ordner: %s)",
-                                folder_label or target_folder_name,
-                            )
                         else:
-                            # Nur Hauptpostfach synchronisieren
-                            success, message = sync_emails_from_server(mailbox=None)
+                            logger.info(
+                                "E-Mail-Synchronisation wird gestartet (vollständiges Hauptpostfach, Fokus: %s)",
+                                folder_label or current_folder or 'INBOX',
+                            )
+                            success, message = sync_emails_from_server(
+                                mailbox=None, priority_folder=current_folder
+                            )
+                            logger.info("E-Mail-Synchronisation wurde beendet (Hauptpostfach)")
                         
                         if success:
                             if message and (

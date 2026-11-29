@@ -93,7 +93,7 @@ document.addEventListener('DOMContentLoaded', () => {
             {{ sp_info('Das Formular bucht fest diesen Raum (wenn Raumauswahl deaktiviert ist).') }}
           </div>
           <div class="sp-row-control">
-            <select class="form-select" id="room_id" name="room_id">
+            <select class="form-select mod-pill-input" id="room_id" name="room_id" data-mod-pill-select>
               <option value="">-- Kein fester Raum / Allgemein --</option>
               {% for r in all_rooms|default([]) %}
               <option value="{{ r.id }}" {% if form.room_id == r.id %}selected{% endif %}>
@@ -282,7 +282,7 @@ document.addEventListener('DOMContentLoaded', () => {
           <div class="sp-row">
             <div class="sp-row-label"><span class="sp-row-label-text">{{ _('settings.admin.booking_forms.field_type') }}</span></div>
             <div class="sp-row-control">
-              <select class="form-select" id="edit_field_type" name="field_type" required style="min-width:14rem">
+              <select class="form-select mod-pill-input" id="edit_field_type" name="field_type" required style="min-width:14rem" data-mod-pill-select>
                 <option value="text">{{ _('settings.admin.booking_forms.field_type_text') }}</option>
                 <option value="textarea">{{ _('settings.admin.booking_forms.field_type_textarea') }}</option>
                 <option value="date">{{ _('settings.admin.booking_forms.field_type_date') }}</option>

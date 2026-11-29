@@ -26,6 +26,7 @@ _redis_url = None  # Wird beim ersten Aufruf gesetzt
 # bei gthread nie komplett verhungern.
 _sse_slots_lock = threading.Lock()
 _active_sse_streams = 0
+_active_public_sse_streams = 0
 
 
 def max_concurrent_sse_per_worker() -> int:
@@ -34,21 +35,28 @@ def max_concurrent_sse_per_worker() -> int:
     return max(1, _env_int('SSE_MAX_CONCURRENT_PER_WORKER', default_limit))
 
 
-def _acquire_sse_slot() -> bool:
-    global _active_sse_streams
+def _acquire_sse_slot(public: bool = False) -> bool:
+    global _active_sse_streams, _active_public_sse_streams
     limit = max_concurrent_sse_per_worker()
+    public_limit = max(1, limit // 2)
     with _sse_slots_lock:
         if _active_sse_streams >= limit:
             return False
+        if public and _active_public_sse_streams >= public_limit:
+            return False
         _active_sse_streams += 1
+        if public:
+            _active_public_sse_streams += 1
         return True
 
 
-def _release_sse_slot() -> None:
-    global _active_sse_streams
+def _release_sse_slot(public: bool = False) -> None:
+    global _active_sse_streams, _active_public_sse_streams
     with _sse_slots_lock:
         if _active_sse_streams > 0:
             _active_sse_streams -= 1
+        if public and _active_public_sse_streams > 0:
+            _active_public_sse_streams -= 1
 
 
 # Sync-/gthread-Worker nicht endlos blockieren: Stream nach TTL schließen.
@@ -243,16 +251,16 @@ def event_stream(channels, user_id=None):
             pass
 
 
-def _sse_response(channels, user_id=None):
+def _sse_response(channels, user_id=None, public: bool = False):
     """Wrappt SSE-Streams mit Per-Worker-Slot-Limit (verhindert gthread-Aushungerung)."""
-    if not _acquire_sse_slot():
+    if not _acquire_sse_slot(public=public):
         return jsonify({'error': 'SSE capacity reached'}), 503, {'Retry-After': '10'}
 
     def generate():
         try:
             yield from event_stream(channels, user_id)
         finally:
-            _release_sse_slot()
+            _release_sse_slot(public=public)
 
     try:
         return Response(
@@ -261,7 +269,7 @@ def _sse_response(channels, user_id=None):
             headers=_sse_stream_headers(),
         )
     except Exception:
-        _release_sse_slot()
+        _release_sse_slot(public=public)
         raise
 
 
@@ -281,7 +289,7 @@ def dashboard_events():
 def music_events():
     """SSE-Endpoint für Musik-Updates (öffentlich für Wishlist)."""
     channels = ['music:updates']
-    return _sse_response(channels)
+    return _sse_response(channels, public=True)
 
 
 @sse_bp.route('/events/email')

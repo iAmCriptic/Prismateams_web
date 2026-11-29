@@ -1,4 +1,5 @@
 {% extends "settings/base_settings.html" %}
+{% from 'settings/_macros.html' import sp_pdf_letterhead_card %}
 
 {% block title %}{{ _('helpers.heading') }} — {{ _('helpers.nav.settings') }}{% endblock %}
 {% block settings_mobile_title %}{{ _('helpers.heading') }}{% endblock %}
@@ -21,7 +22,7 @@
         <i class="bi bi-calendar2-event" aria-hidden="true"></i>
         <span>{{ _('helpers.settings.active_event') }}:</span>
       </label>
-      <select id="spHelperEventSelect" name="event_id" class="form-select form-select-sm mod-pill-input w-auto pe-5 fw-semibold" onchange="this.form.submit()" aria-label="{{ _('helpers.sidebar.events') }}">
+      <select id="spHelperEventSelect" name="event_id" class="form-select form-select-sm mod-pill-input w-auto pe-5 fw-semibold" data-mod-pill-select onchange="this.form.submit()" aria-label="{{ _('helpers.sidebar.events') }}">
         {% for ev in events %}
         <option value="{{ ev.id }}" {% if ev.id == current_event.id %}selected{% endif %}>{{ ev.name }}</option>
         {% endfor %}
@@ -61,15 +62,15 @@
             </div>
             <div class="col-md-2">
               <label class="form-label" for="spHelperStart">{{ _('helpers.modal.start_date') }}</label>
-              <input type="date" class="form-control mod-pill-input" id="spHelperStart" name="start_date" value="{{ current_event.start_date.isoformat() if current_event.start_date else '' }}">
+              <input type="text" class="form-control mod-pill-input" id="spHelperStart" name="start_date" data-mod-pill-datetime data-date-only="true" data-placeholder="{{ _('kanban.card.date_placeholder') }}" data-clear-label="{{ _('common.delete') }}" value="{{ current_event.start_date.isoformat() if current_event.start_date else '' }}">
             </div>
             <div class="col-md-2">
               <label class="form-label" for="spHelperEnd">{{ _('helpers.modal.end_date') }}</label>
-              <input type="date" class="form-control mod-pill-input" id="spHelperEnd" name="end_date" value="{{ current_event.end_date.isoformat() if current_event.end_date else '' }}">
+              <input type="text" class="form-control mod-pill-input" id="spHelperEnd" name="end_date" data-mod-pill-datetime data-date-only="true" data-placeholder="{{ _('kanban.card.date_placeholder') }}" data-clear-label="{{ _('common.delete') }}" value="{{ current_event.end_date.isoformat() if current_event.end_date else '' }}">
             </div>
             <div class="col-md-4">
               <label class="form-label" for="spHelperCalcMode">{{ _('helpers.settings.calc_mode') }}</label>
-              <select class="form-select mod-pill-input" id="spHelperCalcMode" name="voucher_calc_mode">
+              <select class="form-select mod-pill-input" id="spHelperCalcMode" name="voucher_calc_mode" data-mod-pill-select>
                 <option value="per_shift" {% if current_event.voucher_calc_mode == 'per_shift' %}selected{% endif %}>{{ _('helpers.settings.calc_per_shift') }}</option>
                 <option value="cumulative_per_person_day" {% if current_event.voucher_calc_mode == 'cumulative_per_person_day' %}selected{% endif %}>{{ _('helpers.settings.calc_cumulative') }}</option>
               </select>
@@ -285,7 +286,7 @@
             <input type="hidden" name="section" value="mail">
             <div class="col-md-5">
               <label class="form-label" for="spHelperMailbox">{{ _('helpers.mail.mailbox') }}</label>
-              <select class="form-select mod-pill-input" id="spHelperMailbox" name="mailbox_id">
+              <select class="form-select mod-pill-input" id="spHelperMailbox" name="mailbox_id" data-mod-pill-select>
                 <option value="">{{ _('helpers.mail.default_mailer') }}</option>
                 {% for mb in mailboxes %}
                 <option value="{{ mb.id }}" {% if current_event.mailbox_id == mb.id %}selected{% endif %}>{{ mb.name }} ({{ mb.email_address or mb.smtp_username or '' }})</option>
@@ -376,6 +377,7 @@
     </div>
   </div>
   {% endif %}
+  {{ sp_pdf_letterhead_card('module_helpers') }}
 </div>
 
 <!-- Modals außerhalb von .mod-shell--nav -->
@@ -396,7 +398,7 @@
         </div>
         <div>
           <label class="form-label" for="spAddFieldType">{{ _('helpers.settings.field_type') }}</label>
-          <select class="form-select mod-pill-input" id="spAddFieldType" name="field_type">
+          <select class="form-select mod-pill-input" id="spAddFieldType" name="field_type" data-mod-pill-select>
             <option value="text">text</option>
             <option value="textarea">textarea</option>
             <option value="number">number</option>

@@ -27,9 +27,10 @@ class Credential(db.Model):
     __tablename__ = 'credentials'
     
     id = db.Column(db.Integer, primary_key=True)
-    website_url = db.Column(db.String(500), nullable=False)
+    entry_type = db.Column(db.String(20), nullable=False, default='website')
+    website_url = db.Column(db.String(500), nullable=False, default='')
     website_name = db.Column(db.String(200), nullable=False)
-    username = db.Column(db.String(255), nullable=False)
+    username = db.Column(db.String(255), nullable=False, default='')
     password_encrypted = db.Column(db.Text, nullable=False)
     notes = db.Column(db.Text, nullable=True)
     favicon_url = db.Column(db.String(500), nullable=True)

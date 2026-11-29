@@ -137,7 +137,7 @@
                             {{ sp_info(_('settings.admin.create_user.expires_help')) }}
                         </label>
                         <div class="sp-row-control">
-                            <input type="datetime-local" class="form-control" id="guest_expires_at" name="guest_expires_at" data-panel="guest" disabled>
+                            <input type="text" class="form-control mod-pill-input" id="guest_expires_at" name="guest_expires_at" data-mod-pill-datetime data-placeholder="{{ _('kanban.card.date_placeholder') }}" data-clear-label="{{ _('common.delete') }}" data-panel="guest" disabled>
                         </div>
                     </div>
                 </div>

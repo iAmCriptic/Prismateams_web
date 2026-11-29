@@ -3,8 +3,8 @@ from datetime import timedelta
 from dotenv import load_dotenv
 
 # About-Seite (Release / Build)
-ABOUT_RELEASE_VERSION = 'V3.5.3'
-ABOUT_BUILD_NUMBER = 'B353.26112026.01'
+ABOUT_RELEASE_VERSION = 'V3.5.4'
+ABOUT_BUILD_NUMBER = 'B354.26112026.01'
 
 load_dotenv()
 
@@ -291,6 +291,7 @@ class TestingConfig(Config):
     SQLALCHEMY_ENGINE_OPTIONS = {}
     ENABLE_ERROR_TEST_ROUTES = False
     ENABLE_APP_GZIP = False
+    RATELIMIT_ENABLED = False
 
 
 config = {

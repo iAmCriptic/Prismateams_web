@@ -149,10 +149,12 @@ class EmailFolder(db.Model):
     @property
     def short_name(self):
         """Return the folder label without the parent path."""
+        from app.blueprints.email.imap_client import decode_imap_modutf7
+
         sep = self.separator or '/'
         if sep and sep in (self.name or ''):
-            return self.name.rsplit(sep, 1)[-1]
-        return self.name
+            return decode_imap_modutf7(self.name.rsplit(sep, 1)[-1])
+        return decode_imap_modutf7(self.name or '')
 
     @staticmethod
     def get_folder_display_name(imap_name):
@@ -238,11 +240,27 @@ class EmailFolder(db.Model):
         leaf_map = {
             'Papierkorb': 'Papierkorb',
             'Trash': 'Papierkorb',
+            'Deleted Messages': 'Papierkorb',
+            'Deleted Items': 'Papierkorb',
+            'Gelöschte Elemente': 'Papierkorb',
+            'Gelöschte Objekte': 'Papierkorb',
             'Gesendet': 'Gesendet',
+            'Sent': 'Gesendet',
             'Sent Mail': 'Gesendet',
+            'Sent Messages': 'Gesendet',
+            'Sent Items': 'Gesendet',
+            'Gesendete Nachrichten': 'Gesendet',
+            'Gesendete Elemente': 'Gesendet',
+            'Gesendete Objekte': 'Gesendet',
             'Entwürfe': 'Entwürfe',
             'Drafts': 'Entwürfe',
             'Spam': 'Spam',
+            'Junk': 'Spam',
+            'Junk E-Mail': 'Spam',
+            'Junk-E-Mail': 'Spam',
+            'Archiv': 'Archiv',
+            'Archive': 'Archiv',
+            'Archives': 'Archiv',
             'Alle Nachrichten': 'Alle Mails',
             'All Mail': 'Alle Mails',
             'Markiert': 'Markiert',

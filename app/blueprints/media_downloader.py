@@ -2,7 +2,6 @@ import logging
 import os
 import threading
 import time
-from collections import defaultdict
 from datetime import datetime
 from werkzeug.utils import secure_filename
 
@@ -39,9 +38,17 @@ logger = logging.getLogger(__name__)
 media_downloader_bp = Blueprint('media_downloader', __name__, url_prefix='/media-downloader')
 
 _queue_lock = threading.Lock()
-_user_active_converts = defaultdict(int)
 _cancelled_job_ids = set()
 _job_client_progress = {}
+_STATE_TTL_SECONDS = 3600
+
+
+def _redis():
+    try:
+        from app.blueprints.sse import get_redis_client
+        return get_redis_client()
+    except Exception:
+        return None
 
 ACTIVE_CLIENT_STATUSES = ('downloading', 'uploading')
 ACTIVE_SERVER_STATUSES = ('converting',)
@@ -90,27 +97,69 @@ def _get_max_global(app):
 
 
 def _mark_job_cancelled(job_id):
+    client = _redis()
+    if client:
+        try:
+            client.set(f'media_dl:cancel:{job_id}', '1', ex=_STATE_TTL_SECONDS)
+            return
+        except Exception:
+            pass
     with _queue_lock:
         _cancelled_job_ids.add(job_id)
 
 
 def _clear_job_cancelled(job_id):
+    client = _redis()
+    if client:
+        try:
+            client.delete(f'media_dl:cancel:{job_id}', f'media_dl:progress:{job_id}')
+        except Exception:
+            pass
     with _queue_lock:
         _cancelled_job_ids.discard(job_id)
         _job_client_progress.pop(job_id, None)
 
 
 def _is_job_cancelled(job_id):
+    client = _redis()
+    if client:
+        try:
+            if client.exists(f'media_dl:cancel:{job_id}'):
+                return True
+        except Exception:
+            pass
     with _queue_lock:
-        return job_id in _cancelled_job_ids
+        if job_id in _cancelled_job_ids:
+            return True
+    try:
+        status = db.session.query(MediaDownloadJob.status).filter_by(id=job_id).scalar()
+        return status in ('cancelling', 'cancelled')
+    except Exception:
+        return False
 
 
 def _set_job_progress(job_id, progress):
+    val = max(0, min(100, int(progress)))
+    client = _redis()
+    if client:
+        try:
+            client.set(f'media_dl:progress:{job_id}', str(val), ex=_STATE_TTL_SECONDS)
+            return
+        except Exception:
+            pass
     with _queue_lock:
-        _job_client_progress[job_id] = max(0, min(100, int(progress)))
+        _job_client_progress[job_id] = val
 
 
 def _get_job_progress(job_id):
+    client = _redis()
+    if client:
+        try:
+            raw = client.get(f'media_dl:progress:{job_id}')
+            if raw is not None:
+                return int(raw)
+        except Exception:
+            pass
     with _queue_lock:
         return _job_client_progress.get(job_id)
 
@@ -286,9 +335,6 @@ def _process_convert(app, user_id, job_id):
                     db.session.commit()
         except Exception:
             logger.exception('Could not mark media job %s as failed after crash', job_id)
-    finally:
-        with _queue_lock:
-            _user_active_converts[user_id] = max(0, _user_active_converts[user_id] - 1)
 
 
 def _start_convert_thread(app, job_id):
@@ -300,8 +346,6 @@ def _start_convert_thread(app, job_id):
         if not job:
             return
         user_id = job.user_id
-        with _queue_lock:
-            _user_active_converts[user_id] += 1
         submit_media_conversion(
             _process_convert,
             app,

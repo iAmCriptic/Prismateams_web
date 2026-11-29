@@ -1267,12 +1267,28 @@ document.addEventListener('DOMContentLoaded', function() {
         uploadBtn.disabled = !hasValidInput;
     }
     
+    const filePickerName = document.getElementById('filePickerName');
+    const folderPickerName = document.getElementById('folderPickerName');
+
+    function syncPickerNames() {
+        if (filePickerName) {
+            filePickerName.textContent = (fileInput && fileInput.files && fileInput.files.length > 0)
+                ? fileInput.files[0].name
+                : '—';
+        }
+        if (folderPickerName) {
+            const count = (folderInput && folderInput.files) ? folderInput.files.length : 0;
+            folderPickerName.textContent = count > 0 ? `${count} Dateien` : '—';
+        }
+    }
+
     if (fileInput) {
         fileInput.addEventListener('change', function() {
             if (folderInput && folderInput.files.length > 0) {
                 folderInput.value = '';
             }
             validateUpload();
+            syncPickerNames();
         });
     }
     
@@ -1282,6 +1298,7 @@ document.addEventListener('DOMContentLoaded', function() {
                 fileInput.value = '';
             }
             validateUpload();
+            syncPickerNames();
         });
     }
     
@@ -1474,9 +1491,9 @@ function openDropboxSettings(folderId) {
                 content.innerHTML = `
                     <div class="files-settings-section">
                         <h6>${escapeHtml(dropboxLabels.link_label)}</h6>
-                        <div class="input-group">
-                            <input type="text" class="form-control" id="dropboxUrl" value="${escapeHtml(folder.dropbox_url)}" readonly>
-                            <button class="btn btn-outline-secondary" type="button" onclick="copyDropboxUrl(this)">
+                        <div class="d-flex gap-2 align-items-center">
+                            <input type="text" class="form-control mod-pill-input" id="dropboxUrl" value="${escapeHtml(folder.dropbox_url)}" readonly>
+                            <button class="btn mod-pill-btn mod-pill-btn--outline-muted flex-shrink-0" type="button" onclick="copyDropboxUrl(this)">
                                 <i class="bi bi-clipboard"></i> ${dropboxLabels.copy_button}
                             </button>
                         </div>
@@ -1492,7 +1509,7 @@ function openDropboxSettings(folderId) {
                             </div>
                             <form method="POST" action="/files/folder/${folderId}/dropbox-settings" class="mb-2">
                                 <input type="hidden" name="action" value="remove_password">
-                                <button type="submit" class="btn btn-outline-danger mod-pill-btn">
+                                <button type="submit" class="btn mod-pill-btn mod-pill-btn--danger">
                                     <i class="bi bi-x-circle"></i> ${dropboxLabels.password_remove}
                                 </button>
                             </form>
@@ -1501,9 +1518,9 @@ function openDropboxSettings(folderId) {
                             <input type="hidden" name="action" value="set_password">
                             <div class="mb-3">
                                 <label for="dropboxPassword" class="form-label">${folder.has_password ? dropboxLabels.password_label_change : dropboxLabels.password_label_set}</label>
-                                <input type="password" class="form-control" id="dropboxPassword" name="password" placeholder="${dropboxLabels.password_keep_hint}">
+                                <input type="password" class="form-control mod-pill-input" id="dropboxPassword" name="password" placeholder="${dropboxLabels.password_keep_hint}">
                             </div>
-                            <button type="submit" class="btn btn-primary">
+                            <button type="submit" class="btn btn-accent mod-pill-btn mod-pill-btn--accent">
                                 <i class="bi bi-key"></i> ${folder.has_password ? dropboxLabels.password_change : dropboxLabels.password_set}
                             </button>
                         </form>
@@ -1724,21 +1741,49 @@ function openFolderColorModal(folderId, folderName, currentColor) {
     const form = document.getElementById('folderColorForm');
     const nameEl = document.getElementById('folderColorName');
     const colorInput = document.getElementById('folderColorInput');
+    const hexInput = document.getElementById('folderColorHexInput');
+    const previewEl = document.getElementById('folderColorPreview');
+    const pickerEl = document.getElementById('folderColorPicker');
     const clearInput = document.getElementById('folderColorClear');
     const resetBtn = document.getElementById('folderColorResetBtn');
 
+    function applyColor(hex, isClear) {
+        const valid = /^#[0-9a-fA-F]{6}$/.test(hex) ? hex.toLowerCase() : '#f6c344';
+        colorInput.value = valid;
+        if (hexInput && hexInput.value.toLowerCase() !== valid) hexInput.value = valid;
+        if (previewEl) previewEl.style.setProperty('--swatch-color', valid);
+        if (pickerEl) {
+            pickerEl.querySelectorAll('.mod-pill-color__swatch').forEach(btn => {
+                btn.classList.toggle('is-active', (btn.dataset.color || '').toLowerCase() === valid);
+            });
+        }
+        clearInput.value = isClear ? '1' : '0';
+    }
+
     form.action = `/files/folder/${folderId}/color`;
     nameEl.textContent = folderName || '';
-    clearInput.value = '0';
-    colorInput.value = (currentColor && /^#[0-9a-fA-F]{6}$/.test(currentColor)) ? currentColor : '#f6c344';
+    const initial = (currentColor && /^#[0-9a-fA-F]{6}$/.test(currentColor)) ? currentColor : '#f6c344';
+    applyColor(initial, false);
 
-    colorInput.oninput = function() {
-        clearInput.value = '0';
-    };
+    if (pickerEl) {
+        pickerEl.querySelectorAll('.mod-pill-color__swatch').forEach(btn => {
+            btn.onclick = function() {
+                applyColor(btn.dataset.color || '#f6c344', false);
+            };
+        });
+    }
+
+    if (hexInput) {
+        hexInput.oninput = function() {
+            const val = hexInput.value.trim();
+            if (/^#[0-9a-fA-F]{6}$/.test(val)) {
+                applyColor(val, false);
+            }
+        };
+    }
 
     resetBtn.onclick = function() {
-        clearInput.value = '1';
-        colorInput.value = '#f6c344';
+        applyColor('#f6c344', true);
     };
 
     modal.show();
@@ -1754,11 +1799,11 @@ function shareModeFieldsHtml(shareLabels, mode) {
             <h6 class="mb-2">${modeLabel}</h6>
             <div class="mb-2">
                 <label class="form-label">${shareLabels.password_label}</label>
-                <input type="password" name="password_${mode}" class="form-control">
+                <input type="password" name="password_${mode}" class="form-control mod-pill-input">
             </div>
             <div class="mb-0">
                 <label class="form-label">${shareLabels.expires_label}</label>
-                <input type="datetime-local" name="expires_at_${mode}" class="form-control">
+                <input type="hidden" name="expires_at_${mode}" class="mod-pill-datetime" data-default-time="true">
             </div>
         </div>`;
 }
@@ -1783,13 +1828,15 @@ function openShareDialog(type, id) {
     const html = `
         <form method="POST" action="${formAction}" id="shareCreateForm">
             <p class="text-muted small">${shareLabels.choose_modes || 'Wählen Sie mindestens einen Link-Typ.'}</p>
-            <div class="form-check mb-2">
-                <input class="form-check-input share-mode-toggle" type="checkbox" name="share_modes" value="view" id="share_mode_view">
-                <label class="form-check-label" for="share_mode_view">${shareLabels.mode_view || 'Betrachten-Link'}</label>
-            </div>
-            <div class="form-check mb-3">
-                <input class="form-check-input share-mode-toggle" type="checkbox" name="share_modes" value="edit" id="share_mode_edit" checked>
-                <label class="form-check-label" for="share_mode_edit">${shareLabels.mode_edit || 'Bearbeiten-Link'}</label>
+            <div class="d-flex flex-wrap gap-2 mb-3">
+                <label class="mod-pill-check" for="share_mode_view">
+                    <input class="form-check-input share-mode-toggle" type="checkbox" name="share_modes" value="view" id="share_mode_view">
+                    <span>${shareLabels.mode_view || 'Betrachten-Link'}</span>
+                </label>
+                <label class="mod-pill-check" for="share_mode_edit">
+                    <input class="form-check-input share-mode-toggle" type="checkbox" name="share_modes" value="edit" id="share_mode_edit" checked>
+                    <span>${shareLabels.mode_edit || 'Bearbeiten-Link'}</span>
+                </label>
             </div>
             ${shareModeFieldsHtml(shareLabels, 'view')}
             ${shareModeFieldsHtml(shareLabels, 'edit')}
@@ -1797,44 +1844,48 @@ function openShareDialog(type, id) {
                 <span class="files-hint__icon"><i class="bi bi-info-circle"></i></span>
                 <span class="files-hint__text">${shareLabels.info_text}</span>
             </div>
-            <div class="d-flex gap-2">
-                <button type="submit" class="btn btn-primary"><i class="bi bi-share"></i> ${shareLabels.create_button}</button>
-                <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">${shareLabels.close_button}</button>
+            <div class="d-flex flex-wrap gap-2">
+                <button type="submit" class="btn btn-accent mod-pill-btn mod-pill-btn--accent"><i class="bi bi-share"></i> ${shareLabels.create_button}</button>
+                <button type="button" class="btn mod-pill-btn mod-pill-btn--outline-muted" data-bs-dismiss="modal">${shareLabels.close_button}</button>
             </div>
         </form>`;
     showSimpleModal(title, html);
-    const form = document.getElementById('simpleModal')?.querySelector('#shareCreateForm');
+    const modalEl = document.getElementById('simpleModal');
+    const form = modalEl?.querySelector('#shareCreateForm');
     if (form) bindShareModeToggles(form);
+    if (typeof window.enhancePillDateTimeInputs === 'function') {
+        window.enhancePillDateTimeInputs(modalEl);
+    }
 }
 
 function renderShareLinkSection(shareLabels, formAction, link) {
     if (!link.enabled) {
         return `
-            <div class="border rounded p-3 mb-3">
+            <div class="border rounded-4 p-3 mb-3">
                 <h6>${link.mode === 'view' ? (shareLabels.mode_view || 'Betrachten') : (shareLabels.mode_edit || 'Bearbeiten')} – ${shareLabels.link_inactive || 'inaktiv'}</h6>
-                <button type="submit" name="action" value="create_${link.mode}" class="btn btn-sm btn-outline-primary">${shareLabels.create_link_button || 'Link anlegen'}</button>
+                <button type="submit" name="action" value="create_${link.mode}" class="btn btn-sm mod-pill-btn mod-pill-btn--outline">${shareLabels.create_link_button || 'Link anlegen'}</button>
             </div>`;
     }
     const exp = link.expires_at ? link.expires_at.substring(0, 16) : '';
     return `
-        <div class="border rounded p-3 mb-3">
+        <div class="border rounded-4 p-3 mb-3">
             <h6>${link.mode === 'view' ? (shareLabels.mode_view || 'Betrachten') : (shareLabels.mode_edit || 'Bearbeiten')}</h6>
             <div class="mb-2">
                 <label class="form-label">${shareLabels.link_label}</label>
-                <div class="input-group">
-                    <input type="text" class="form-control" value="${link.share_url}" readonly>
-                    <button class="btn btn-outline-secondary" type="button" onclick="navigator.clipboard.writeText('${link.share_url}')"><i class="bi bi-clipboard"></i></button>
+                <div class="d-flex gap-2 align-items-center">
+                    <input type="text" class="form-control mod-pill-input" value="${link.share_url}" readonly>
+                    <button class="btn mod-pill-btn mod-pill-btn--outline-muted mod-pill-btn--icon" type="button" onclick="navigator.clipboard.writeText('${link.share_url}')" aria-label="Copy"><i class="bi bi-clipboard"></i></button>
                 </div>
             </div>
             <div class="mb-2">
                 <label class="form-label">${shareLabels.password_keep_label}</label>
-                <input type="password" class="form-control" name="password_${link.mode}">
+                <input type="password" class="form-control mod-pill-input" name="password_${link.mode}">
             </div>
             <div class="mb-2">
                 <label class="form-label">${shareLabels.expires_label_compact}</label>
-                <input type="datetime-local" class="form-control" name="expires_at_${link.mode}" value="${exp}">
+                <input type="hidden" class="mod-pill-datetime" data-default-time="true" name="expires_at_${link.mode}" value="${exp}">
             </div>
-            <button type="submit" name="action" value="disable_${link.mode}" class="btn btn-sm btn-outline-danger">${shareLabels.disable_link_button || 'Link deaktivieren'}</button>
+            <button type="submit" name="action" value="disable_${link.mode}" class="btn btn-sm mod-pill-btn mod-pill-btn--danger">${shareLabels.disable_link_button || 'Link deaktivieren'}</button>
         </div>`;
 }
 
@@ -1880,13 +1931,16 @@ function openShareSettings(type, id) {
             const html = `
                 <form method="POST" action="${formAction}">
                     ${linksHtml}
-                    <div class="d-flex gap-2 mt-3">
-                        <button type="submit" class="btn btn-primary"><i class="bi bi-save"></i> ${shareLabels.save_button}</button>
-                        <button type="submit" name="action" value="disable_all" class="btn btn-outline-danger"><i class="bi bi-slash-circle"></i> ${shareLabels.disable_button}</button>
-                        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">${shareLabels.close_button}</button>
+                    <div class="d-flex flex-wrap gap-2 mt-3">
+                        <button type="submit" class="btn btn-accent mod-pill-btn mod-pill-btn--accent"><i class="bi bi-save"></i> ${shareLabels.save_button}</button>
+                        <button type="submit" name="action" value="disable_all" class="btn mod-pill-btn mod-pill-btn--danger"><i class="bi bi-slash-circle"></i> ${shareLabels.disable_button}</button>
+                        <button type="button" class="btn mod-pill-btn mod-pill-btn--outline-muted" data-bs-dismiss="modal">${shareLabels.close_button}</button>
                     </div>
                 </form>`;
             showSimpleModal(shareLabels.edit_title, html);
+            if (typeof window.enhancePillDateTimeInputs === 'function') {
+                window.enhancePillDateTimeInputs(document.getElementById('simpleModal'));
+            }
         });
 }
 

@@ -44,6 +44,6 @@ print_summary() {
     log_info "Tipp: Da COMPOSE_PROFILES in .env hinterlegt ist, starten alle gewählten"
     log_info "Sidecars automatisch auch bei 'docker compose up -d'."
     log_info "Kein systemd-Service teamportal – Steuerung nur über Docker Compose."
-    log_info "Doku: docs/INSTALLATION_DOCKER.md"
+    log_info "Doku: docs/Installation/INSTALLATION_DOCKER.md"
     echo
 }
