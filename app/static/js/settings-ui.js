@@ -99,6 +99,12 @@
 
   function flashTarget(el) {
     if (!el) return;
+    var collapse = el.hasAttribute('data-sp-collapse') ? el : el.closest('[data-sp-collapse]');
+    if (collapse && !collapse.classList.contains('is-open')) {
+      collapse.classList.add('is-open');
+      var toggleBtn = collapse.querySelector('[data-sp-collapse-toggle]');
+      if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'true');
+    }
     clearFlash();
     activeFlashEl = el;
     el.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'center' });
@@ -591,10 +597,10 @@
 
   function initPillSelects(root) {
     if (!window.InventoryPillSelect) return;
-    if (typeof InventoryPillSelect.enhanceMarked === 'function') {
-      InventoryPillSelect.enhanceMarked(root || document);
-    } else if (typeof InventoryPillSelect.enhanceAll === 'function') {
+    if (typeof InventoryPillSelect.enhanceAll === 'function') {
       InventoryPillSelect.enhanceAll(root || document);
+    } else if (typeof InventoryPillSelect.enhanceMarked === 'function') {
+      InventoryPillSelect.enhanceMarked(root || document);
     }
   }
 

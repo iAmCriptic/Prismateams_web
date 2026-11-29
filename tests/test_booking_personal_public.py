@@ -139,7 +139,7 @@ def test_public_apply_and_submission(client, app):
         follow_redirects=True
     )
     assert res.status_code == 200
-    assert 'Bewerbung erfolgreich' in res.data.decode('utf-8')
+    assert 'Bewerbung eingereicht' in res.data.decode('utf-8')
 
     # 3. Prüfen, dass der Act automatisch in der Veranstaltung angelegt wurde
     with app.app_context():

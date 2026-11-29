@@ -37,11 +37,15 @@ def app_instance():
 
 @pytest.fixture
 def app(app_instance):
+    from app.utils.system_settings_cache import invalidate_system_settings_cache
+
     with app_instance.app_context():
+        invalidate_system_settings_cache()
         db.create_all()
         yield app_instance
         db.session.remove()
         db.drop_all()
+        invalidate_system_settings_cache()
 
 
 @pytest.fixture

@@ -473,8 +473,12 @@ def is_sent_folder(folder_name):
     
     if folder_name in sent_folder_names:
         return True
-    leaf = folder_name.replace('\\', '/').rsplit('/', 1)[-1].strip().lower()
-    return leaf in ('sent', 'sent mail', 'sent messages', 'sent items', 'gesendet', 'gesendete nachrichten')
+    decoded = decode_imap_modutf7(strip_inbox_prefix(folder_name))
+    leaf = decoded.replace('\\', '/').rsplit('/', 1)[-1].rsplit('.', 1)[-1].strip().lower()
+    return leaf in (
+        'sent', 'sent mail', 'sent messages', 'sent items',
+        'gesendet', 'gesendete nachrichten', 'gesendete objekte', 'gesendete elemente',
+    )
 
 
 # Gmail-Namespace-Root (nicht auswählbar) – Kinder wie [Gmail]/Trash müssen bleiben
@@ -578,14 +582,19 @@ def is_standard_mail_folder(folder_name: str) -> bool:
     if name.upper() == 'INBOX' or is_sent_folder(name):
         return True
     standard_names = (
-        'Drafts', 'Trash', 'Deleted Messages', 'Deleted Items',
-        'Spam', 'Junk', 'Junk E-Mail',
-        'Archive', 'Archives', 'All Mail', 'Starred', 'Important',
+        'Drafts', 'Entwürfe', 'Entwuerfe',
+        'Trash', 'Deleted Messages', 'Deleted Items',
+        'Papierkorb', 'Gelöschte Elemente', 'Gelöschte Objekte',
+        'Spam', 'Junk', 'Junk E-Mail', 'Junk-E-Mail',
+        'Archive', 'Archives', 'Archiv',
+        'All Mail', 'Alle Nachrichten', 'Starred', 'Markiert', 'Important', 'Wichtig',
     )
-    stripped = strip_inbox_prefix(name)
-    if name in standard_names or stripped in standard_names:
+    standard_lower = {s.lower() for s in standard_names}
+    stripped = decode_imap_modutf7(strip_inbox_prefix(name))
+    decoded_name = decode_imap_modutf7(name)
+    if name in standard_names or stripped in standard_names or decoded_name in standard_names:
         return True
-    if stripped.lower() in {s.lower() for s in standard_names}:
+    if stripped.lower() in standard_lower or decoded_name.lower() in standard_lower:
         return True
     return gmail_folder_role(name) is not None
 
@@ -737,7 +746,8 @@ def _parse_imap_list_entry(folder_info):
         literal = folder_info[1].decode('utf-8', errors='ignore') if isinstance(folder_info[1], bytes) else str(folder_info[1])
         flags_match = re.match(r'^\s*\((?P<flags>[^)]*)\)\s+("(?P<sep1>[^"]*)"|(?P<sep2>\S+))', header)
         flags_str = flags_match.group('flags') if flags_match else ''
-        is_noselect = '\\noselect' in flags_str.lower()
+        flags_lower = flags_str.lower()
+        is_noselect = '\\noselect' in flags_lower or '\\nonexistent' in flags_lower
         sep = '/'
         if flags_match:
             raw_sep = flags_match.group('sep1') if flags_match.group('sep1') is not None else (flags_match.group('sep2') or '/')
@@ -758,7 +768,8 @@ def _parse_imap_list_entry(folder_info):
         folder_str,
     )
     if not match:
-        is_noselect = '\\noselect' in folder_str.lower()
+        folder_lower = folder_str.lower()
+        is_noselect = '\\noselect' in folder_lower or '\\nonexistent' in folder_lower
         parts = folder_str.split('"')
         if len(parts) >= 3:
             sep = (parts[1] or '/').strip() or '/'
@@ -770,7 +781,8 @@ def _parse_imap_list_entry(folder_info):
         return None, '/', is_noselect
 
     flags_str = match.group('flags') or ''
-    is_noselect = '\\noselect' in flags_str.lower()
+    flags_lower = flags_str.lower()
+    is_noselect = '\\noselect' in flags_lower or '\\nonexistent' in flags_lower
     sep = match.group('sep1') if match.group('sep1') is not None else (match.group('sep2') or '/')
     if sep and sep.upper() == 'NIL':
         sep = '/'

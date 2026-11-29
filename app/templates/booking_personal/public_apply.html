@@ -19,7 +19,7 @@
 
 <!-- Haupt-Karte -->
     <div class="bp-public-card">
-        <div class="bp-public-card-body">
+        <div class="bp-public-card-inner">
             <!-- Formular-Kopf: Titel & Intro links, Sprache & vollständiges Logo oben rechts -->
             <header class="bp-public-header">
                 <div class="bp-public-header-top">
@@ -305,11 +305,16 @@
         </div>
         {% endif %}
         </div>
-    </div>
 
-    <!-- Footer -->
-    <div class="bp-public-footer">
-        &copy; {{ event.name }} &bull; Powered by {{ app_name or 'Prismateams' }}
+        <footer class="bp-public-card-footer">
+            {% if lang == 'en' %}
+            <p>Submitted details are treated confidentially and used solely for event preparation and booking coordination.</p>
+            <p>&copy; {{ event.name }} &bull; {{ app_name or 'Prismateams' }}. All rights reserved.</p>
+            {% else %}
+            <p>Übermittelte Angaben werden vertraulich behandelt und ausschließlich zur Vorbereitung sowie Koordination der Veranstaltung verwendet.</p>
+            <p>&copy; {{ event.name }} &bull; {{ app_name or 'Prismateams' }}. Alle Rechte vorbehalten.</p>
+            {% endif %}
+        </footer>
     </div>
 </div>
 

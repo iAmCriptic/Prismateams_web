@@ -726,6 +726,100 @@
   border-top-color: var(--sp-border);
 }
 
+.sp-group.sp-collapse > .sp-group-head {
+  border-bottom: 0;
+}
+
+.sp-group-collapse-toggle {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0;
+  border-radius: var(--mod-radius-pill, 1.5rem);
+}
+
+.sp-group-collapse-toggle:focus-visible,
+.sp-nc-teams-toggle:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-color, var(--bs-primary)) 16%, transparent);
+}
+
+.sp-nc-path-row {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.sp-nc-path-row .form-control {
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.sp-nc-teams-head {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.sp-nc-teams-toggle {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 0.5rem 0.95rem;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--mod-radius-pill, 1.5rem);
+  background: var(--bs-body-bg);
+  font-weight: 600;
+  font-size: 0.9rem;
+  transition: border-color var(--sp-dur) var(--sp-ease), background var(--sp-dur) var(--sp-ease);
+}
+
+.sp-nc-teams-toggle:hover {
+  border-color: color-mix(in srgb, var(--accent-color, var(--bs-primary)) 35%, var(--sp-border));
+}
+
+.sp-nc-teams-count {
+  background: color-mix(in srgb, var(--accent-color, var(--bs-primary)) 14%, transparent);
+  color: var(--accent-color, var(--bs-primary));
+  font-weight: 650;
+  font-size: 0.75rem;
+}
+
+.sp-nc-teams-collapse.is-open > .sp-collapse-panel > .sp-collapse-panel-inner {
+  border-top-color: transparent;
+}
+
+.sp-nc-team-row {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  flex-wrap: wrap;
+  padding: 0.5rem 0.85rem;
+  border: 1px solid var(--sp-border);
+  border-radius: var(--mod-radius-pill, 1.5rem);
+  background: var(--bs-body-bg);
+}
+
+.sp-nc-team-name {
+  font-weight: 600;
+  min-width: 8rem;
+  flex: 0 1 10rem;
+}
+
+.sp-nc-team-path {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  flex: 1 1 14rem;
+  min-width: 0;
+}
+
+.sp-nc-team-path .form-control {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 /* Ã¢ÂÂÃ¢ÂÂ Hub tiles Ã¢ÂÂÃ¢ÂÂ */
 
 .sp-hub {

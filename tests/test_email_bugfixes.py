@@ -301,3 +301,155 @@ def test_sync_imap_folders_removes_stale_bootstrap_folders_and_resolves_alias(db
     resolved = _resolve_mailbox_folder('Trash', mailbox_id=None)
     assert resolved is not None
     assert resolved.name == 'INBOX.Trash'
+
+
+def test_discover_folders_plesk_courier_and_lsub_fallback(db_ctx):
+    from app.blueprints.email.sync import sync_imap_folders
+
+    class PleskNoNamespaceConn:
+        def list(self, directory='""', pattern='*'):
+            if pattern == 'INBOX.*':
+                return ('OK', [
+                    b'(\\HasNoChildren) "." "INBOX.Drafts"',
+                    b'(\\HasNoChildren) "." "INBOX.Sent"',
+                    b'(\\HasNoChildren) "." "INBOX.Trash"',
+                    b'(\\HasNoChildren) "." "INBOX.Gel&APY-schte Elemente"',
+                    b'(\\HasNoChildren) "." "INBOX.Kunden"',
+                ])
+            if directory == '""' and pattern == '*':
+                return ('OK', [b'(\\HasChildren) "." INBOX'])
+            return ('OK', [])
+
+        def namespace(self):
+            return ('NO', [])
+
+        def lsub(self):
+            return ('OK', [b'(\\HasNoChildren) "." "INBOX.Archiv_Extra"'])
+
+        def close(self):
+            pass
+
+        def logout(self):
+            pass
+
+    with patch('app.blueprints.email.sync.connect_imap', return_value=PleskNoNamespaceConn()):
+        ok, _ = sync_imap_folders(mailbox=None)
+        assert ok is True
+
+    db_names = {f.name for f in EmailFolder.query.filter(EmailFolder.mailbox_id.is_(None)).all()}
+    assert {
+        'INBOX',
+        'INBOX.Drafts',
+        'INBOX.Sent',
+        'INBOX.Trash',
+        'INBOX.Gel&APY-schte Elemente',
+        'INBOX.Kunden',
+        'INBOX.Archiv_Extra',
+    }.issubset(db_names)
+
+
+def test_folder_sync_handles_flags_before_uid_and_missing_lower_uids(db_ctx):
+    # Pre-seed DB with a high UID (50) in INBOX.Trash, while server has UIDs 5 and 6
+    existing_high = EmailMessage(
+        message_id='<old-high@example.com>',
+        sender='old@example.com',
+        subject='Old High',
+        recipients='enrico@alleins.de',
+        folder='INBOX.Trash',
+        imap_uid='50',
+        is_read=True,
+        received_at=datetime.utcnow(),
+    )
+    db.session.add(existing_high)
+    db.session.commit()
+
+    raw_msg_5 = (
+        b'From: sender5@example.com\r\n'
+        b'To: enrico@alleins.de\r\n'
+        b'Subject: Trash Mail 5\r\n'
+        b'Message-ID: <trash-5@example.com>\r\n'
+        b'Date: Sun, 29 Nov 2026 20:00:00 +0100\r\n\r\nHello 5'
+    )
+    raw_msg_6 = (
+        b'From: sender6@example.com\r\n'
+        b'To: enrico@alleins.de\r\n'
+        b'Subject: Trash Mail 6\r\n'
+        b'Message-ID: <trash-6@example.com>\r\n'
+        b'Date: Sun, 29 Nov 2026 20:05:00 +0100\r\n\r\nHello 6'
+    )
+
+    class FakeTrashConn:
+        def select(self, folder):
+            if folder in ('INBOX.Trash', '"INBOX.Trash"'):
+                return ('OK', [b'2'])
+            return ('NO', [b'NONEXISTENT'])
+
+        def search(self, charset, criterion):
+            return ('OK', [b'1 2'])
+
+        def fetch(self, seq, parts):
+            if parts == '(UID FLAGS)':
+                return ('OK', [
+                    b'1 (FLAGS (\\Seen) UID 5)',
+                    b'2 (FLAGS () UID 6)',
+                ])
+            if parts == '(BODY.PEEK[])':
+                if str(seq) == '1':
+                    return ('OK', [b'1 (FLAGS (\\Seen))', (b'1 (BODY[] {100}', raw_msg_5), b')'])
+                if str(seq) == '2':
+                    return ('OK', [(b'2 (BODY[] {100}', raw_msg_6), b')'])
+            if parts == '(FLAGS)':
+                return ('OK', [b'1 (FLAGS (\\Seen))'] if str(seq) == '1' else [b'2 (FLAGS ())'])
+            return ('NO', [])
+
+        def close(self):
+            pass
+
+        def logout(self):
+            pass
+
+    with (
+        patch('app.blueprints.email.folder_sync.connect_imap', return_value=FakeTrashConn()),
+        patch('app.utils.email_counts.emit_email_unread_update'),
+    ):
+        ok, msg = sync_emails_from_folder('INBOX.Trash', mailbox=None)
+        assert ok is True, msg
+
+    trash_msgs = EmailMessage.query.filter_by(folder='INBOX.Trash').all()
+    subjects = {m.subject for m in trash_msgs}
+    assert 'Trash Mail 5' in subjects
+    assert 'Trash Mail 6' in subjects
+
+
+def test_cleanup_does_not_delete_valid_alias_or_high_uid_emails(db_ctx):
+    from app.blueprints.email.mailbox import _cleanup_main_mailbox_folder_pollution
+
+    msgs = []
+    for i in range(1, 10):
+        msgs.append(EmailMessage(
+            message_id=f'<low-{i}@example.com>',
+            sender='a@example.com',
+            subject=f'Low {i}',
+            recipients='enrico@alleins.de',
+            folder='INBOX',
+            imap_uid=str(i),
+            received_at=datetime.utcnow(),
+        ))
+    # High UID + alias recipient (should NOT be purged!)
+    msgs.append(EmailMessage(
+        message_id='<alias-high@example.com>',
+        sender='customer@example.com',
+        subject='Alias Mail',
+        recipients='info@alleins.de',
+        folder='INBOX',
+        imap_uid='5000',
+        received_at=datetime.utcnow(),
+    ))
+    db.session.add_all(msgs)
+    db.session.commit()
+
+    with patch('app.utils.multi_mailboxes.is_email_multi_enabled', return_value=True), \
+         patch('app.utils.multi_mailboxes.cleanup_orphaned_multi_mailbox_rows', return_value={}):
+        _cleanup_main_mailbox_folder_pollution()
+
+    assert EmailMessage.query.filter_by(message_id='<alias-high@example.com>').first() is not None

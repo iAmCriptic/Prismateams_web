@@ -147,12 +147,21 @@
         </div>
       </section>
 
-      <section class="sp-group" id="files-nextcloud" data-settings-search-id="files-nextcloud" aria-labelledby="files-nextcloud-title">
+      <section class="sp-group sp-collapse{% if nc_enabled %} is-open{% endif %}" id="files-nextcloud" data-settings-search-id="files-nextcloud" data-sp-collapse aria-labelledby="files-nextcloud-title">
         <div class="sp-group-head">
-          <h2 id="files-nextcloud-title" class="sp-group-title"><i class="bi bi-cloud" aria-hidden="true"></i>{{ _('settings.admin.file_settings.nc_section_title') }}</h2>
+          <button type="button"
+                  class="sp-collapse-toggle sp-group-collapse-toggle"
+                  data-sp-collapse-toggle
+                  aria-expanded="{{ 'true' if nc_enabled else 'false' }}"
+                  aria-controls="files-nextcloud-panel">
+            <h2 id="files-nextcloud-title" class="sp-group-title"><i class="bi bi-cloud" aria-hidden="true"></i>{{ _('settings.admin.file_settings.nc_section_title') }}</h2>
+            <i class="bi bi-chevron-down sp-collapse-chevron" aria-hidden="true"></i>
+          </button>
           {{ sp_info(_('settings.admin.file_settings.nc_section_help')) }}
         </div>
-        <div class="sp-group-body">
+        <div class="sp-collapse-panel" id="files-nextcloud-panel">
+          <div class="sp-collapse-panel-inner">
+            <div class="sp-group-body">
           {% if not nc_configured %}
           <div class="alert alert-warning d-flex align-items-center justify-content-between gap-2 flex-wrap mb-3" role="status">
             <span><i class="bi bi-exclamation-triangle me-2" aria-hidden="true"></i>{{ _('settings.admin.file_settings.nc_not_configured_hint') }}</span>
@@ -246,10 +255,11 @@
               <span class="sp-row-label-text">{{ _('settings.admin.file_settings.nc_private_base_label') }}</span>
             </div>
             <div class="sp-row-control w-100">
-              <div class="input-group">
-                <input type="text" class="form-control" id="files_nextcloud_private_base_path" name="files_nextcloud_private_base_path" value="{{ nc_private_base }}" placeholder="/Ablage" autocomplete="off">
-                <button type="button" class="btn btn-outline-secondary" data-nc-pick-target="files_nextcloud_private_base_path">
-                  <i class="bi bi-folder2-open me-1" aria-hidden="true"></i>{{ _('settings.admin.file_settings.nc_pick_folder') }}
+              <div class="sp-nc-path-row">
+                <input type="text" class="form-control mod-pill-input" id="files_nextcloud_private_base_path" name="files_nextcloud_private_base_path" value="{{ nc_private_base }}" placeholder="/Ablage" autocomplete="off">
+                <button type="button" class="btn mod-pill-btn mod-pill-btn--outline-muted flex-shrink-0" data-nc-pick-target="files_nextcloud_private_base_path">
+                  <i class="bi bi-folder2-open" aria-hidden="true"></i>
+                  <span>{{ _('settings.admin.file_settings.nc_pick_folder') }}</span>
                 </button>
               </div>
             </div>
@@ -273,10 +283,11 @@
               <span class="sp-row-label-text">{{ _('settings.admin.file_settings.nc_public_path_label') }}</span>
             </div>
             <div class="sp-row-control w-100">
-              <div class="input-group">
-                <input type="text" class="form-control" id="files_nextcloud_public_path" name="files_nextcloud_public_path" value="{{ nc_public_path }}" placeholder="/Public" autocomplete="off">
-                <button type="button" class="btn btn-outline-secondary" data-nc-pick-target="files_nextcloud_public_path">
-                  <i class="bi bi-folder2-open me-1" aria-hidden="true"></i>{{ _('settings.admin.file_settings.nc_pick_folder') }}
+              <div class="sp-nc-path-row">
+                <input type="text" class="form-control mod-pill-input" id="files_nextcloud_public_path" name="files_nextcloud_public_path" value="{{ nc_public_path }}" placeholder="/Public" autocomplete="off">
+                <button type="button" class="btn mod-pill-btn mod-pill-btn--outline-muted flex-shrink-0" data-nc-pick-target="files_nextcloud_public_path">
+                  <i class="bi bi-folder2-open" aria-hidden="true"></i>
+                  <span>{{ _('settings.admin.file_settings.nc_pick_folder') }}</span>
                 </button>
               </div>
             </div>
@@ -300,32 +311,48 @@
           <hr class="my-2">
 
           <div class="sp-row sp-row--stack">
-            <div class="sp-row-label">
-              <span class="sp-row-label-text">{{ _('settings.admin.file_settings.nc_teams_title') }}</span>
-              {{ sp_info(_('settings.admin.file_settings.nc_teams_help')) }}
-            </div>
-            <div class="sp-row-control w-100">
-              {% if nc_teams %}
-              <div class="d-flex flex-column gap-2 w-100">
-                {% for t in nc_teams %}
-                {% set tm = nc_team_mappings.get(t.id, {}) %}
-                <div class="d-flex align-items-center gap-2 flex-wrap border rounded p-2">
-                  <div class="form-check form-switch mb-0">
-                    <input class="form-check-input" type="checkbox" id="nc_team_enabled_{{ t.id }}" name="nc_team_enabled_{{ t.id }}" {% if tm.get('enabled') %}checked{% endif %} aria-label="{{ t.name }}">
-                  </div>
-                  <span class="fw-semibold text-truncate" style="min-width: 8rem;">{{ t.name }}</span>
-                  <div class="input-group input-group-sm flex-grow-1" style="min-width: 14rem;">
-                    <input type="text" class="form-control" id="nc_team_path_{{ t.id }}" name="nc_team_path_{{ t.id }}" value="{{ tm.get('path', '') }}" placeholder="/Teams/{{ t.name }}" autocomplete="off">
-                    <button type="button" class="btn btn-outline-secondary" data-nc-pick-target="nc_team_path_{{ t.id }}">
-                      <i class="bi bi-folder2-open" aria-hidden="true"></i>
-                    </button>
-                  </div>
-                </div>
-                {% endfor %}
+            <div class="sp-collapse sp-nc-teams-collapse w-100" data-sp-collapse>
+              <div class="sp-nc-teams-head">
+                <button type="button"
+                        class="sp-collapse-toggle sp-nc-teams-toggle"
+                        data-sp-collapse-toggle
+                        aria-expanded="false"
+                        aria-controls="nc-teams-panel">
+                  <span class="sp-row-label-text">{{ _('settings.admin.file_settings.nc_teams_title') }}</span>
+                  {% if nc_teams %}
+                  <span class="badge rounded-pill sp-nc-teams-count">{{ nc_teams|length }}</span>
+                  {% endif %}
+                  <i class="bi bi-chevron-down sp-collapse-chevron ms-auto" aria-hidden="true"></i>
+                </button>
+                {{ sp_info(_('settings.admin.file_settings.nc_teams_help')) }}
               </div>
-              {% else %}
-              <p class="sp-row-meta mb-0">{{ _('settings.admin.file_settings.nc_teams_empty') }}</p>
-              {% endif %}
+              <div class="sp-collapse-panel" id="nc-teams-panel">
+                <div class="sp-collapse-panel-inner pt-2">
+                  {% if nc_teams %}
+                  <div class="d-flex flex-column gap-2 w-100">
+                    {% for t in nc_teams %}
+                    {% set tm = nc_team_mappings.get(t.id, {}) %}
+                    <div class="sp-nc-team-row">
+                      <div class="form-check form-switch mb-0">
+                        <input class="form-check-input" type="checkbox" id="nc_team_enabled_{{ t.id }}" name="nc_team_enabled_{{ t.id }}" {% if tm.get('enabled') %}checked{% endif %} aria-label="{{ t.name }}">
+                      </div>
+                      <span class="sp-nc-team-name text-truncate">{{ t.name }}</span>
+                      <div class="sp-nc-team-path">
+                        <input type="text" class="form-control form-control-sm mod-pill-input" id="nc_team_path_{{ t.id }}" name="nc_team_path_{{ t.id }}" value="{{ tm.get('path', '') }}" placeholder="/Teams/{{ t.name }}" autocomplete="off">
+                        <button type="button" class="btn mod-pill-btn mod-pill-btn--icon mod-pill-btn--outline-muted flex-shrink-0" data-nc-pick-target="nc_team_path_{{ t.id }}" aria-label="{{ _('settings.admin.file_settings.nc_pick_folder') }}" title="{{ _('settings.admin.file_settings.nc_pick_folder') }}">
+                          <i class="bi bi-folder2-open" aria-hidden="true"></i>
+                        </button>
+                      </div>
+                    </div>
+                    {% endfor %}
+                  </div>
+                  {% else %}
+                  <p class="sp-row-meta mb-0">{{ _('settings.admin.file_settings.nc_teams_empty') }}</p>
+                  {% endif %}
+                </div>
+              </div>
+            </div>
+          </div>
             </div>
           </div>
         </div>
@@ -549,7 +576,7 @@
       </div>
       <div class="modal-body">
         <div class="d-flex align-items-center gap-2 mb-2">
-          <button type="button" class="btn btn-sm btn-outline-secondary" id="ncPickerUpBtn" title="{{ _('layout.nav.back') }}">
+          <button type="button" class="btn mod-pill-btn mod-pill-btn--icon mod-pill-btn--outline-muted" id="ncPickerUpBtn" title="{{ _('layout.nav.back') }}" aria-label="{{ _('layout.nav.back') }}">
             <i class="bi bi-arrow-up" aria-hidden="true"></i>
           </button>
           <code id="ncPickerCurrentPath" class="flex-grow-1 text-truncate">/</code>
@@ -558,7 +585,7 @@
       </div>
       <div class="modal-footer">
         <button type="button" class="btn btn-outline-secondary mod-pill-btn mod-pill-btn--outline-muted" data-bs-dismiss="modal">{{ _('common.cancel') }}</button>
-        <button type="button" class="btn btn-accent mod-pill-btn" id="ncPickerSelectBtn">{{ _('settings.admin.file_settings.nc_picker_select') }}</button>
+        <button type="button" class="btn btn-accent mod-pill-btn mod-pill-btn--accent" id="ncPickerSelectBtn">{{ _('settings.admin.file_settings.nc_picker_select') }}</button>
       </div>
     </div>
   </div>

@@ -20,6 +20,7 @@
 
     <!-- Haupt-Dokumentkarte -->
     <div class="bp-public-card bp-public-card--wide">
+        <div class="bp-public-card-inner">
         <!-- Dokument-Kopfzeile -->
         <div class="bp-doc-header">
             <div class="bp-public-header-main">
@@ -269,11 +270,17 @@
                 &copy; {{ event.name }} &bull; {{ app_name or 'Prismateams' }}
             </div>
         </div>
-    </div>
+        </div>
 
-    <!-- Footer Branding (no-print) -->
-    <div class="bp-public-footer no-print">
-        &copy; {{ event.name }} &bull; Powered by {{ app_name or 'Prismateams' }}
+        <footer class="bp-public-card-footer no-print">
+            {% if lang == 'en' %}
+            <p>This page contains sensitive event and booking details and is intended solely for the named recipient or act. If you are not the intended recipient, please contact the sender and close this page.</p>
+            <p>&copy; {{ event.name }} &bull; {{ app_name or 'Prismateams' }}. All rights reserved.</p>
+            {% else %}
+            <p>Diese Seite enthält sensible Inhalte und ist nur für den genannten Empfänger bzw. Act bestimmt. Sollten Sie nicht der adressierte Nutzer sein, wenden Sie sich bitte an den Versender und schließen Sie diese Seite.</p>
+            <p>&copy; {{ event.name }} &bull; {{ app_name or 'Prismateams' }}. Alle Rechte vorbehalten.</p>
+            {% endif %}
+        </footer>
     </div>
 </div>
 

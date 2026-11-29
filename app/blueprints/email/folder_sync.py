@@ -51,6 +51,7 @@ class FolderFetch:
     highest_uid: int | None
     emails_to_process: list
     sync_index: object
+    seq_to_seen: dict | None = None
 
 
 
@@ -149,73 +150,70 @@ def fetch_folder_messages(mail_conn, folder_name, mailbox_id):
         logging.info(f"No emails found in folder '{folder_name}' on server")
         return True, f"Ordner '{folder_name}': Keine E-Mails vorhanden", None
     
-    # Hole UIDs für alle E-Mails
-    # Verwende FETCH mit UID für alle Sequenznummern auf einmal
+    # Hole UIDs (+ FLAGS) für alle E-Mails in Batches
+    seq_to_seen = {}
     if len(all_seq_numbers) > 0:
         try:
-            first_seq = all_seq_numbers[0].decode() if isinstance(all_seq_numbers[0], bytes) else str(all_seq_numbers[0])
-            last_seq = all_seq_numbers[-1].decode() if isinstance(all_seq_numbers[-1], bytes) else str(all_seq_numbers[-1])
-            seq_range = f"{first_seq}:{last_seq}" if len(all_seq_numbers) > 1 else first_seq
-            status, uid_data = mail_conn.fetch(seq_range, '(UID)')
-            
-            # Erstelle Mapping von Sequenznummer zu UID
-            if status == 'OK' and uid_data:
-                import re
-                for item in uid_data:
-                    uid_info = None
-                    # Handle both tuple and bytes formats
-                    if isinstance(item, tuple) and len(item) > 0:
-                        # Format: (b'1 (UID 123)', b'...')
-                        uid_info = item[0].decode('utf-8', errors='ignore') if isinstance(item[0], bytes) else str(item[0])
-                    elif isinstance(item, bytes):
-                        # Format: b'1 (UID 123)' - direct bytes object
-                        uid_info = item.decode('utf-8', errors='ignore')
-                    elif isinstance(item, str):
-                        # Format: '1 (UID 123)' - direct string
-                        uid_info = item
-                    
-                    if uid_info:
-                        # Parse: "1 (UID 123)" -> seq=1, uid=123
-                        match = re.search(r'(\d+)\s+\(UID\s+(\d+)\)', uid_info)
-                        if match:
-                            seq_num = match.group(1)
-                            uid_num = match.group(2)
-                            seq_to_uid[seq_num] = uid_num
-            
+            seq_strs = [
+                s.decode() if isinstance(s, bytes) else str(s)
+                for s in all_seq_numbers
+            ]
+            batch_size = 500
+            for start in range(0, len(seq_strs), batch_size):
+                chunk = seq_strs[start:start + batch_size]
+                seq_range = f"{chunk[0]}:{chunk[-1]}" if len(chunk) > 1 else chunk[0]
+                status, uid_data = mail_conn.fetch(seq_range, '(UID FLAGS)')
+                if status != 'OK' or not uid_data:
+                    status, uid_data = mail_conn.fetch(seq_range, '(UID)')
+                if status == 'OK' and uid_data:
+                    for item in uid_data:
+                        uid_info = None
+                        if isinstance(item, tuple) and len(item) > 0:
+                            uid_info = item[0].decode('utf-8', errors='ignore') if isinstance(item[0], bytes) else str(item[0])
+                        elif isinstance(item, bytes):
+                            uid_info = item.decode('utf-8', errors='ignore')
+                        elif isinstance(item, str):
+                            uid_info = item
+
+                        if uid_info:
+                            seq_match = re.match(r'^\s*(\d+)\s+\(', uid_info)
+                            uid_match = re.search(r'\bUID\s+(\d+)', uid_info, re.IGNORECASE)
+                            if seq_match and uid_match:
+                                seq_num = seq_match.group(1)
+                                uid_num = uid_match.group(1)
+                                seq_to_uid[seq_num] = uid_num
+                                if re.search(r'\bFLAGS\b', uid_info, re.IGNORECASE):
+                                    seq_to_seen[seq_num] = '\\seen' in uid_info.lower()
+
             # Falls Batch-Abfrage nicht alle UIDs zurückgegeben hat, hole sie einzeln
-            if len(seq_to_uid) < len(all_seq_numbers):
-                logging.debug(f"Batch UID fetch returned {len(seq_to_uid)} UIDs, but {len(all_seq_numbers)} emails exist. Fetching remaining UIDs individually...")
-                for seq_bytes in all_seq_numbers:
-                    seq_str = seq_bytes.decode() if isinstance(seq_bytes, bytes) else str(seq_bytes)
+            if len(seq_to_uid) < len(seq_strs):
+                logging.debug(f"Batch UID fetch returned {len(seq_to_uid)} UIDs, but {len(seq_strs)} emails exist. Fetching remaining UIDs individually...")
+                for seq_str in seq_strs:
                     if seq_str not in seq_to_uid:
                         try:
                             status_single, uid_data_single = mail_conn.fetch(seq_str, '(UID)')
                             if status_single == 'OK' and uid_data_single:
-                                import re
                                 for item in uid_data_single:
                                     uid_info = None
-                                    # Handle both tuple and bytes formats
                                     if isinstance(item, tuple) and len(item) > 0:
                                         uid_info = item[0].decode('utf-8', errors='ignore') if isinstance(item[0], bytes) else str(item[0])
                                     elif isinstance(item, bytes):
                                         uid_info = item.decode('utf-8', errors='ignore')
                                     elif isinstance(item, str):
                                         uid_info = item
-                                    
+
                                     if uid_info:
-                                        match = re.search(r'\(UID\s+(\d+)\)', uid_info)
+                                        match = re.search(r'\bUID\s+(\d+)', uid_info, re.IGNORECASE)
                                         if match:
                                             seq_to_uid[seq_str] = match.group(1)
                                             break
                         except Exception as single_fetch_error:
                             logging.debug(f"Failed to fetch UID for sequence {seq_str}: {single_fetch_error}")
-                            # Fallback: Verwende Sequenznummer als UID
                             seq_to_uid[seq_str] = seq_str
-            
+
             logging.debug(f"Created UID mapping for {len(seq_to_uid)} emails in folder '{folder_name}'")
         except Exception as uid_fetch_error:
             logging.warning(f"Failed to fetch UIDs for folder '{folder_name}': {uid_fetch_error}")
-            # Falls UID-Abfrage komplett fehlschlägt, verwende Sequenznummern als Fallback
             for seq_bytes in all_seq_numbers:
                 seq_str = seq_bytes.decode() if isinstance(seq_bytes, bytes) else str(seq_bytes)
                 seq_to_uid[seq_str] = seq_str
@@ -224,55 +222,114 @@ def fetch_folder_messages(mail_conn, folder_name, mailbox_id):
     from app.utils.email_sync_index import FolderSyncIndex
     sync_index = FolderSyncIndex(folder_name, mailbox_id)
 
-    # Filtere nach neuen E-Mails (UID > highest_uid)
+    # Aktualisiere Gelesen-Status für bereits synchronisierte Mails aus Batch-FLAGS
+    if seq_to_seen and sync_index.by_uid:
+        is_sent_f = is_sent_folder(folder_name)
+        flags_changed = False
+        for seq_bytes in all_seq_numbers:
+            seq_str = seq_bytes.decode() if isinstance(seq_bytes, bytes) else str(seq_bytes)
+            if seq_str not in seq_to_seen:
+                continue
+            uid_str = seq_to_uid.get(seq_str)
+            if not uid_str:
+                continue
+            existing_row = sync_index.get_by_uid(uid_str)
+            if existing_row is not None:
+                target_read = True if is_sent_f else bool(seq_to_seen[seq_str])
+                if existing_row.is_read != target_read:
+                    existing_row.is_read = target_read
+                    flags_changed = True
+                if existing_row.is_deleted_imap:
+                    existing_row.is_deleted_imap = False
+                    flags_changed = True
+        if flags_changed:
+            try:
+                db.session.commit()
+            except Exception as flag_err:
+                logging.debug("Batch flag update commit failed for '%s': %s", folder_name, flag_err)
+                db.session.rollback()
+
+    # Filtere nach neuen oder lokal fehlenden E-Mails
     logging.info(f"Filtering emails for folder '{folder_name}': highest_uid={highest_uid}, seq_to_uid mapping has {len(seq_to_uid)} entries")
     
     if highest_uid:
-        email_seqs = []
-        emails_without_uid = []
-        
-        for seq_bytes in all_seq_numbers:
-            seq_str = seq_bytes.decode() if isinstance(seq_bytes, bytes) else str(seq_bytes)
-            uid_str = seq_to_uid.get(seq_str)
-            if uid_str:
+        parsed_server_uids = []
+        for u in seq_to_uid.values():
+            try:
+                parsed_server_uids.append(int(u))
+            except (TypeError, ValueError):
+                pass
+        max_server_uid = max(parsed_server_uids) if parsed_server_uids else 0
+
+        # UIDVALIDITY-Reset oder Postfach neu aufgebaut: alle Server-UIDs sind kleiner als DB-highest_uid
+        if max_server_uid > 0 and max_server_uid < highest_uid and len(all_seq_numbers) > 200:
+            logging.warning(
+                "UID reset detected in folder '%s' (max_server_uid=%s < highest_uid=%s); syncing recent emails",
+                folder_name, max_server_uid, highest_uid,
+            )
+            email_ids = all_seq_numbers[-100:]
+        else:
+            existing_uids_int = []
+            for k in sync_index.by_uid.keys():
                 try:
-                    email_uid = int(uid_str)
-                    if email_uid > highest_uid:
-                        email_seqs.append(seq_bytes)
-                except (ValueError, AttributeError):
-                    # Falls UID nicht als Integer geparst werden kann, prüfe ob E-Mail existiert
-                    emails_without_uid.append(seq_bytes)
-            else:
-                # Falls keine UID im Mapping, prüfe ob E-Mail bereits in DB existiert
-                emails_without_uid.append(seq_bytes)
-        
-        # Für E-Mails ohne UID: Prüfe ob sie bereits in DB existieren
-        if emails_without_uid:
-            logging.info(f"Checking {len(emails_without_uid)} emails without UID mapping in folder '{folder_name}'")
-            for seq_bytes in emails_without_uid:
+                    existing_uids_int.append(int(k))
+                except (TypeError, ValueError):
+                    pass
+            min_uid_in_db = min(existing_uids_int) if existing_uids_int else 0
+            small_or_medium_folder = len(all_seq_numbers) <= 200
+
+            email_seqs = []
+            emails_without_uid = []
+            
+            for seq_bytes in all_seq_numbers:
                 seq_str = seq_bytes.decode() if isinstance(seq_bytes, bytes) else str(seq_bytes)
-                try:
-                    status_test, msg_data_test = mail_conn.fetch(seq_str, '(RFC822)')
-                    if status_test == 'OK' and msg_data_test:
-                        raw_email_test = msg_data_test[0][1]
-                        email_msg_test = email_module.message_from_bytes(raw_email_test)
-                        message_id_test = email_msg_test.get('Message-ID', '')
-                        if message_id_test:
-                            existing = sync_index.get_by_mid(message_id_test)
-                            if not existing:
-                                email_seqs.append(seq_bytes)
-                                logging.info(f"Email with sequence {seq_str} (Message-ID: {message_id_test[:50]}) not in database, adding to sync list")
-                        else:
-                            # Keine Message-ID - füge zur Sicherheit hinzu
+                uid_str = seq_to_uid.get(seq_str)
+                if uid_str:
+                    try:
+                        email_uid = int(uid_str)
+                        existing_row = sync_index.get_by_uid(uid_str)
+                        if email_uid > highest_uid:
                             email_seqs.append(seq_bytes)
-                            logging.info(f"Email with sequence {seq_str} has no Message-ID, adding to sync list")
-                except Exception as e:
-                    logging.debug(f"Error checking email with sequence {seq_str}: {e}")
-                    # Bei Fehler, füge zur Sicherheit hinzu (besser zu viel als zu wenig)
-                    email_seqs.append(seq_bytes)
-        
-        logging.info(f"Found {len(email_seqs)} new emails in folder '{folder_name}' with UID > {highest_uid} (or without UID mapping)")
-        email_ids = email_seqs
+                        elif existing_row is None and (small_or_medium_folder or email_uid >= min_uid_in_db):
+                            email_seqs.append(seq_bytes)
+                        elif existing_row is not None and existing_row.is_deleted_imap:
+                            email_seqs.append(seq_bytes)
+                    except (ValueError, AttributeError):
+                        emails_without_uid.append(seq_bytes)
+                else:
+                    emails_without_uid.append(seq_bytes)
+            
+            if emails_without_uid:
+                logging.info(f"Checking {len(emails_without_uid)} emails without UID mapping in folder '{folder_name}'")
+                for seq_bytes in emails_without_uid:
+                    seq_str = seq_bytes.decode() if isinstance(seq_bytes, bytes) else str(seq_bytes)
+                    try:
+                        status_test, msg_data_test = mail_conn.fetch(seq_str, '(BODY.PEEK[HEADER.FIELDS (MESSAGE-ID)])')
+                        if status_test != 'OK' or not msg_data_test:
+                            status_test, msg_data_test = mail_conn.fetch(seq_str, '(RFC822)')
+                        if status_test == 'OK' and msg_data_test:
+                            raw_test = None
+                            for item in msg_data_test:
+                                if isinstance(item, tuple) and len(item) >= 2 and isinstance(item[1], (bytes, bytearray)):
+                                    raw_test = bytes(item[1])
+                                    break
+                            if raw_test:
+                                email_msg_test = email_module.message_from_bytes(raw_test)
+                                message_id_test = email_msg_test.get('Message-ID', '')
+                                if message_id_test:
+                                    existing = sync_index.get_by_mid(message_id_test)
+                                    if not existing:
+                                        email_seqs.append(seq_bytes)
+                                else:
+                                    email_seqs.append(seq_bytes)
+                            else:
+                                email_seqs.append(seq_bytes)
+                    except Exception as e:
+                        logging.debug(f"Error checking email with sequence {seq_str}: {e}")
+                        email_seqs.append(seq_bytes)
+            
+            logging.info(f"Found {len(email_seqs)} new/missing emails in folder '{folder_name}' (highest_uid={highest_uid})")
+            email_ids = email_seqs
     else:
         # Erste Synchronisation: Verwende alle Sequenznummern
         email_ids = all_seq_numbers
@@ -285,8 +342,7 @@ def fetch_folder_messages(mail_conn, folder_name, mailbox_id):
     else:
         # Bei erster Synchronisation: Nur die letzten N E-Mails verarbeiten
         if not highest_uid:
-            is_special_folder = is_standard_mail_folder(folder_name)
-            max_emails = 100 if not is_special_folder else 30
+            max_emails = 100
             emails_to_process = email_ids[-max_emails:] if len(email_ids) > max_emails else email_ids
             logging.debug(f"First sync: Processing {len(emails_to_process)} emails from folder '{folder_name}' (max: {max_emails})")
         else:
@@ -299,6 +355,7 @@ def fetch_folder_messages(mail_conn, folder_name, mailbox_id):
         highest_uid=highest_uid,
         emails_to_process=emails_to_process,
         sync_index=sync_index,
+        seq_to_seen=seq_to_seen,
     )
 
 
@@ -373,15 +430,23 @@ def upsert_folder_emails(mail_conn, folder_name, mailbox_id, fetched: FolderFetc
                 logging.debug(f"Failed to fetch FLAGS for email {imap_uid_str} from folder '{folder_name}': {flags_error}")
                 # Weiter mit is_read_imap = False
             
-            # RFC822 (E-Mail-Inhalt) abrufen
-            status, msg_data = mail_conn.fetch(email_id_str, '(RFC822)')
-            
+            # RFC822 (E-Mail-Inhalt) abrufen — BODY.PEEK[] verändert \Seen-Flag auf Server nicht
+            status, msg_data = mail_conn.fetch(email_id_str, '(BODY.PEEK[])')
             if status != 'OK' or not msg_data:
+                status, msg_data = mail_conn.fetch(email_id_str, '(RFC822)')
+
+            raw_email = None
+            if status == 'OK' and msg_data:
+                for item in msg_data:
+                    if isinstance(item, tuple) and len(item) >= 2 and isinstance(item[1], (bytes, bytearray)):
+                        raw_email = bytes(item[1])
+                        break
+
+            if not raw_email:
                 logging.debug(f"Failed to fetch email {imap_uid_str} from folder '{folder_name}': {msg_data}")
                 stats['errors'] += 1
                 continue
-            
-            raw_email = msg_data[0][1]
+
             email_msg = email_module.message_from_bytes(raw_email)
             
             sender_raw = email_msg.get('From', '')
@@ -423,6 +488,9 @@ def upsert_folder_emails(mail_conn, folder_name, mailbox_id, fetched: FolderFetc
                 except Exception:
                     message_id = f"<generated-{datetime.utcnow().strftime('%Y%m%d%H%M%S%f')}@local>"
                 logging.debug(f"Generated stable message_id for email without Message-ID: {message_id}")
+            elif len(message_id) > 240:
+                digest = hashlib.sha1(message_id.encode('utf-8', errors='ignore')).hexdigest()
+                message_id = f"<sha1-{digest}@local>"
             
             received_at = datetime.utcnow()
             try:

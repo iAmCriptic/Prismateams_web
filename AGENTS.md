@@ -22,3 +22,12 @@
 10. **Keine willkürlichen Inline-Styles:** `style="..."` ausschließlich für dynamische Server-Werte (z. B. `folder.color` oder Progressbars).
 11. **Modals außerhalb der Shell:** Modals stets außerhalb von `.mod-shell--nav` platzieren, um Z-Index-Konflikte mit dem Backdrop zu vermeiden.
 12. **CI-Überprüfung:** Änderungen müssen `python scripts/qa_css_design_guardrails.py` fehlerfrei bestehen.
+
+## Pytest & GitHub Actions CI Directive
+
+> **Verbindliche Vorgabe:**
+> `python -m pytest -q` (siehe `.github/workflows/tests.yml`) muss nach jeder Änderung sowohl lokal als auch auf GitHub Actions (`ubuntu-latest`, Python 3.12, `requirements-dev.txt`) vollständig grün sein.
+
+1. **Gesamte Test-Suite prüfen:** Bei Änderungen an Python-Code, Templates oder Tests immer `python -m pytest -q` komplett ausführen (nicht nur Einzeltests).
+2. **Isolation & keine State-Leaks:** Keine globalen/In-Memory-Caches (`system_settings_cache`), Environment-Variablen oder DB-Zustände zwischen Tests leaken lassen.
+3. **CI-Kompatibilität:** Keine Abhängigkeit von lokalen `.env`-Dateien, Windows-Pfaden, laufenden lokalen Diensten oder fehlenden Paketen in `requirements-dev.txt`.
