@@ -1,35 +1,35 @@
 ﻿<p align="center">
-  <img src="../app/static/img/logo.png" alt="Prismateams Logo" width="96">
+  <img src="../../app/static/img/logo.png" alt="Prismateams Logo" width="96">
 </p>
 
 <h1 align="center">Prismateams – Installationsskript (Ubuntu)</h1>
 
 <p align="center">
-  <strong>Dokumentation · Version 3.4.12</strong><br>
-  <img src="https://img.shields.io/badge/version-3.4.12-7c3aed?style=flat-square" alt="Version 3.4.12">
+  <strong>Dokumentation · Version 3.5.4</strong><br>
+  <img src="https://img.shields.io/badge/Version-3.5.4-2563eb?style=flat-square" alt="Version 3.5.4">
   <img src="https://img.shields.io/badge/Ubuntu-24.04-E95420?style=flat-square&logo=ubuntu&logoColor=white" alt="Ubuntu 24.04">
   <img src="https://img.shields.io/badge/Ubuntu-26.04-E95420?style=flat-square&logo=ubuntu&logoColor=white" alt="Ubuntu 26.04">
   <img src="https://img.shields.io/badge/Installer-ready-22c55e?style=flat-square" alt="Installer ready">
 </p>
 
 <p align="center">
-  <a href="README.md">Übersicht</a> ·
+  <a href="../README.md">Übersicht</a> ·
   <a href="INSTALLATION.md">Manuelle Installation</a> ·
   <a href="INSTALLATION_DOCKER.md">Docker</a> ·
-  <a href="WARTUNG.md">Wartung</a> ·
-  <a href="ERROR_HANDLING.md">Fehlerbehebung</a>
+  <a href="../Wartung/WARTUNG.md">Wartung</a> ·
+  <a href="../Wartung/ERROR_HANDLING.md">Fehlerbehebung</a>
 </p>
 
 ---
 
 > **Einsatzbereit**  
 > Der modulare Ubuntu-Installer (`scripts/install_ubuntu.sh` + `scripts/install_ubuntu/*.sh`) ist für **Produktion freigegeben** (native: venv + systemd + Host-MySQL/Redis). Empfohlener Weg auf Ubuntu Server **24.04** und **26.04** LTS. Manuelle Schritte nur bei Sonderfällen: [INSTALLATION.md](INSTALLATION.md).  
-> **Reine Docker-Variante** (kein natives MySQL/venv): [`scripts/install_ubuntu_docker.sh`](../scripts/install_ubuntu_docker.sh) — siehe [INSTALLATION_DOCKER.md](INSTALLATION_DOCKER.md).
+> **Reine Docker-Variante** (kein natives MySQL/venv): [`scripts/install_ubuntu_docker.sh`](../../scripts/install_ubuntu_docker.sh) — siehe [INSTALLATION_DOCKER.md](INSTALLATION_DOCKER.md).
 
 Skript-Pfad (beide Batches gleich):
 
-- Entry: [`scripts/install_ubuntu.sh`](../scripts/install_ubuntu.sh)
-- Module: [`scripts/install_ubuntu/`](../scripts/install_ubuntu/)
+- Entry: [`scripts/install_ubuntu.sh`](../../scripts/install_ubuntu.sh)
+- Module: [`scripts/install_ubuntu/`](../../scripts/install_ubuntu/)
 
 ## Unterstützte Ubuntu-Batches
 
@@ -233,7 +233,7 @@ Details: [INSTALLATION.md – Schritt 6d](INSTALLATION.md#schritt-6d-optionale-i
 ## Gunicorn-Worker
 
 - Default: **2 Worker** × **8 Threads** (`gthread`), `--timeout 180`, `--max-requests 1000` (hängender Request blockiert nicht das ganze Portal)
-- `--profile small`: **2 Worker** × **4 Threads**, plus `.env`-Caps (`DB_POOL_SIZE=5`, `FILE_CONVERTER_MAX_GLOBAL=1`, …) — siehe [WARTUNG.md – Kleine VPS](WARTUNG.md#kleine-vps-2-cpu--2-gb-ram)
+- `--profile small`: **2 Worker** × **4 Threads**, plus `.env`-Caps (`DB_POOL_SIZE=5`, `FILE_CONVERTER_MAX_GLOBAL=1`, …) — siehe [WARTUNG.md – Kleine VPS](../Wartung/WARTUNG.md#kleine-vps-2-cpu--2-gb-ram)
 - Schema-Init läuft als One-Shot vor dem Service (`scripts/init_database.py`), unabhängig von der Worker-Zahl
 - Redis in Produktion für Kanban-SSE, SocketIO und mehrere Worker (Warnung, falls `--skip-redis`)
 - Ohne Redis: `--workers 1` (SocketIO sonst nur im jeweiligen Prozess)
@@ -257,11 +257,11 @@ Am Ende (auch bei Abbruch, soweit möglich):
 3. Admin über Setup-Assistent anlegen
 4. Status: `systemctl status teamportal` · `docker ps` (falls Docker)
 
-Weitere Schritte: [WARTUNG.md](WARTUNG.md) · Probleme: [ERROR_HANDLING.md](ERROR_HANDLING.md) · manuell: [INSTALLATION.md](INSTALLATION.md)
+Weitere Schritte: [WARTUNG.md](../Wartung/WARTUNG.md) · Probleme: [ERROR_HANDLING.md](../Wartung/ERROR_HANDLING.md) · manuell: [INSTALLATION.md](INSTALLATION.md)
 
 ---
 
 <p align="center">
-  <img src="../app/static/img/logo.png" alt="" width="40"><br>
-  <sub>Prismateams 3.4.12 · Modularer Ubuntu-Installer · 24.04 & 26.04 LTS · einsatzbereit</sub>
+  <img src="../../app/static/img/logo.png" alt="" width="40"><br>
+  <sub>Prismateams 3.5.4 · Modularer Ubuntu-Installer · 24.04 & 26.04 LTS</sub>
 </p>

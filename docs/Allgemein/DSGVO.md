@@ -1,3 +1,10 @@
+<p align="center">
+  <a href="../README.md">Übersicht</a> ·
+  <a href="SECURITY.md">Sicherheit</a> ·
+  <a href="LICENSE.md">Lizenz</a> ·
+  <a href="../Wartung/WARTUNG.md">Wartung</a>
+</p>
+
 # DSGVO / Datenschutz – Betriebsleitfaden
 
 > Keine Rechtsberatung. Dieses Dokument hilft Betreibern, Prismateams datenschutzkonform
@@ -97,7 +104,7 @@ Abgeschaltet am: […] (falls nicht mehr genutzt)
 
 - Helper: `app.utils.log_privacy.mask_email` / `mask_emails_in_text`
 - Mail-Versand, Registrierung und WebDAV-Auth loggen keine Klartext-Adressen mehr
-- Betrieb: `LOG_LEVEL`, journald-/nginx-Retention — siehe `docs/WARTUNG.md` (Datenschutz in Logs)
+- Betrieb: `LOG_LEVEL`, journald-/nginx-Retention — siehe `docs/Wartung/WARTUNG.md` (Datenschutz in Logs)
 
 ## Speicherdauern (produktseitige Defaults)
 
@@ -126,7 +133,7 @@ Export oder Löschung über Admin ausführen und Ergebnis festhalten.
 
 ## TOMs (kurz)
 
-Siehe auch `docs/WARTUNG.md` und `docs/INSTALLATION.md`:
+Siehe auch `docs/Wartung/WARTUNG.md` und `docs/Installation/INSTALLATION.md`:
 
 - Argon2-Passwörter, CSRF, Session-Cookies (`HttpOnly` / `SameSite` / `Secure` bei HTTPS)
 - In Production/Staging: Startup-Warnung und Admin-Anzeige, wenn `SESSION_COOKIE_SECURE=False`
@@ -139,4 +146,4 @@ Siehe auch `docs/WARTUNG.md` und `docs/INSTALLATION.md`:
 - Rechtstext-Vorlage: `app/utils/legal_pages.py` (`DEFAULT_PRIVACY`)
 - Retention: `app/utils/access_log_retention.py`, `app/utils/files_trash_retention.py`
 - Kontolöschung: `app/utils/account_deletion.py`
-- ENV-Beispiel: `docs/env.example`
+- ENV-Beispiel: `docs/Installation/env.example`

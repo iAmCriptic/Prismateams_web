@@ -325,7 +325,7 @@ print_manual_webserver_hint() {
     log_manual "  7. Firewall: ufw allow 'Nginx Full'"
     log_manual "  8. SSL (optional): certbot --nginx -d IHRE-DOMAIN"
     echo
-    log_manual "Details: docs/INSTALLATION.md (Schritt 11-13)"
+    log_manual "Details: docs/Installation/INSTALLATION.md (Schritt 11-13)"
     echo
 }
 
@@ -335,7 +335,7 @@ print_manual_onlyoffice_hint() {
     log_manual "  Hinweis: Portal braucht Document Server (Euro-Office), nicht Community Server/Workspace."
     log_manual "  Offiziell: https://github.com/Euro-Office/DocumentServer"
     log_manual "  ENV-Keys heißen historisch ONLYOFFICE_* (API-kompatibel)."
-    log_manual "  1. Docker installieren (docs/INSTALLATION.md Schritt 2)"
+    log_manual "  1. Docker installieren (docs/Installation/INSTALLATION.md Schritt 2)"
     log_manual "  2. Volumes: mkdir -p /var/lib/eurooffice/DocumentServer/{data,logs,config,fonts}"
     log_manual "     mkdir -p /var/lib/eurooffice/DocumentServer/logs/{adminpanel,converter,docservice,metrics}"
     log_manual "     mkdir -p /var/lib/eurooffice/DocumentServer/data/App_Data && chmod -R a+rwX /var/lib/eurooffice/DocumentServer/data /var/lib/eurooffice/DocumentServer/logs"
@@ -364,7 +364,7 @@ print_manual_onlyoffice_hint() {
     log_manual "     Legacy: bestehende Installationen können /onlyoffice behalten."
     log_manual "  7. Webserver-Proxy fuer /eurooffice, /onlyoffice und /cache auf 127.0.0.1:8080"
     echo
-    log_manual "Details: docs/INSTALLATION.md (Schritt 5, Schriftarten); optionaler Wechsel: docs/WARTUNG.md"
+    log_manual "Details: docs/Installation/INSTALLATION.md (Schritt 5, Schriftarten); optionaler Wechsel: docs/Wartung/WARTUNG.md"
     echo
 }
 
@@ -422,7 +422,7 @@ print_manual_custom_port_hint() {
 print_manual_excalidraw_hint() {
     echo
     log_manual "=== Excalidraw Room (Kollaboration) manuell einrichten ==="
-    log_manual "  1. Docker installieren (docs/INSTALLATION.md Schritt 2)"
+    log_manual "  1. Docker installieren (docs/Installation/INSTALLATION.md Schritt 2)"
     log_manual "  2. Container (nur Loopback):"
     log_manual "       docker pull excalidraw/excalidraw-room:latest"
     log_manual "       docker run -d --name excalidraw-room --restart=always \\"
@@ -515,7 +515,7 @@ print_manual_mirotalk_hint() {
     log_manual "    MIROTALK_API_KEY=… (= API_KEY_SECRET)"
     log_manual "    MIROTALK_HOST_USER=portal"
     log_manual "    MIROTALK_HOST_PASSWORD=… (= HOST_USERS-Passwort)"
-    log_manual "  Details: docs/INSTALLATION.md Schritt 6d"
+    log_manual "  Details: docs/Installation/INSTALLATION.md Schritt 6d"
     echo
 }
 

@@ -254,7 +254,7 @@ step_onlyoffice() {
         if _onlyoffice_port_in_use "${ONLYOFFICE_HOST_PORT}"; then
             log_warning "Legacy-Container ${LEGACY_ONLYOFFICE_CONTAINER} läuft weiter auf Port ${ONLYOFFICE_HOST_PORT}"
             log_warning "Bestehende .env mit ONLYOFFICE_DOCUMENT_SERVER_URL=/onlyoffice bleibt kompatibel"
-            log_warning "Optionaler Wechsel zu Euro-Office: siehe docs/WARTUNG.md"
+            log_warning "Optionaler Wechsel zu Euro-Office: siehe docs/Wartung/WARTUNG.md"
             log_success "Document Server (Legacy OnlyOffice) belassen – kein Ersatz-Install"
             return 0
         fi

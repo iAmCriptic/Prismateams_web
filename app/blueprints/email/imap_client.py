@@ -632,35 +632,17 @@ def find_sent_folder(mail_conn):
         return None
 
 
-def save_email_to_imap_sent(msg):
+def save_email_to_imap_sent(msg, mailbox=None):
     """Save sent email to IMAP Sent folder.
     
     Returns:
         tuple: (success: bool, folder_name: str|None) - Erfolg und Name des Gesendet-Ordners
     """
     try:
-        from app.utils.multi_mailboxes import get_main_imap_config
-        imap_cfg = get_main_imap_config()
-        imap_server = imap_cfg.get('server')
-        imap_port = imap_cfg.get('port', 993)
-        imap_use_ssl = imap_cfg.get('use_ssl', True)
-        username = imap_cfg.get('user')
-        password = imap_cfg.get('password')
-        
-        if not all([imap_server, username, password]):
-            logging.warning("IMAP configuration missing, cannot save to Sent folder")
-            return False, None
-        
-        # Verbindung herstellen
         try:
-            if imap_use_ssl:
-                mail_conn = imaplib.IMAP4_SSL(imap_server, imap_port, timeout=30)
-            else:
-                mail_conn = imaplib.IMAP4(imap_server, imap_port, timeout=30)
-            
-            mail_conn.login(username, password)
+            mail_conn, _, _ = _open_imap_connection(timeout=30, mailbox=mailbox)
         except Exception as conn_error:
-            logging.error(f"Fehler beim Verbinden mit IMAP zum Speichern der gesendeten E-Mail: {conn_error}")
+            logging.warning(f"IMAP nicht verfügbar zum Speichern der gesendeten E-Mail: {conn_error}")
             return False, None
         
         # Sent-Ordner finden
@@ -727,6 +709,85 @@ def save_email_to_imap_sent(msg):
         import traceback
         logging.error(f"Traceback: {traceback.format_exc()}")
         return False, None
+
+
+def sync_sent_message_to_mail_module(
+    msg,
+    *,
+    subject,
+    sender,
+    recipients,
+    body_text='',
+    body_html='',
+    message_id=None,
+    sent_by_user_id=None,
+    mailbox=None,
+):
+    """Spiegelt eine versendete E-Mail (z. B. aus Booking) in IMAP Sent und EmailMessage."""
+    from datetime import datetime
+    from app import db
+    from app.models.email import EmailFolder, EmailMessage
+
+    mailbox_id = mailbox.id if mailbox is not None else None
+    sent_folder_name = 'Sent'
+
+    try:
+        _, imap_sent_folder = save_email_to_imap_sent(msg, mailbox=mailbox)
+        if imap_sent_folder:
+            sent_folder_name = imap_sent_folder
+        else:
+            existing_folders = EmailFolder.query.filter_by(
+                folder_type='standard',
+                mailbox_id=mailbox_id,
+            ).all()
+            for folder in existing_folders:
+                if is_sent_folder(folder.name):
+                    sent_folder_name = folder.name
+                    break
+    except Exception as imap_err:
+        logging.warning(f"Sent mirror to IMAP failed (non-fatal): {imap_err}")
+
+    mid = (message_id or getattr(msg, 'msgId', None) or '').strip() or None
+    if mid:
+        existing = EmailMessage.query.filter_by(message_id=mid).first()
+        if existing:
+            return existing
+
+    if isinstance(sender, (tuple, list)) and len(sender) >= 2:
+        sender_str = f"{sender[0]} <{sender[1]}>" if sender[0] else str(sender[1])
+    else:
+        sender_str = str(sender or '')
+
+    if isinstance(recipients, (list, tuple)):
+        recipients_str = ', '.join(str(r) for r in recipients if r)
+    else:
+        recipients_str = str(recipients or '')
+
+    now_utc = datetime.utcnow()
+    record = EmailMessage(
+        message_id=mid,
+        subject=(subject or '(No Subject)')[:500],
+        sender=sender_str[:255] or 'Portal',
+        recipients=recipients_str or 'Unknown',
+        body_text=body_text or '',
+        body_html=body_html or '',
+        folder=sent_folder_name,
+        is_sent=True,
+        is_read=True,
+        sent_by_user_id=sent_by_user_id,
+        sent_at=now_utc,
+        received_at=now_utc,
+        has_attachments=bool(getattr(msg, 'attachments', None)),
+        mailbox_id=mailbox_id,
+    )
+    try:
+        db.session.add(record)
+        db.session.commit()
+        return record
+    except Exception as db_err:
+        db.session.rollback()
+        logging.warning(f"Failed to persist sent EmailMessage in mail module: {db_err}")
+        return None
 
 
 def _parse_imap_list_entry(folder_info):

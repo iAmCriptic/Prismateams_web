@@ -1,26 +1,26 @@
 ﻿<p align="center">
-  <img src="../app/static/img/logo.png" alt="Prismateams Logo" width="96">
+  <img src="../../app/static/img/logo.png" alt="Prismateams Logo" width="96">
 </p>
 
 <h1 align="center">Prismateams – Fehlerbehebung</h1>
 
 <p align="center">
-  <strong>Dokumentation · Version 3.4.12</strong><br>
-  <img src="https://img.shields.io/badge/version-3.4.12-7c3aed?style=flat-square" alt="Version 3.4.12">
+  <strong>Dokumentation · Version 3.5.4</strong><br>
+  <img src="https://img.shields.io/badge/Version-3.5.4-2563eb?style=flat-square" alt="Version 3.5.4">
 </p>
 
 <p align="center">
-  <a href="README.md">Übersicht</a> ·
-  <a href="INSTALLATION.md">Installation</a> ·
-  <a href="INSTALLATION_SCRIPT.md">Ubuntu-Skript</a> ·
+  <a href="../README.md">Übersicht</a> ·
+  <a href="../Installation/INSTALLATION.md">Installation</a> ·
+  <a href="../Installation/INSTALLATION_SCRIPT.md">Ubuntu-Skript</a> ·
   <a href="WARTUNG.md">Wartung</a>
 </p>
 
 ---
 
-Fehlerbehebung für typische Probleme nach der Installation von **Prismateams 3.4.12**.
+Fehlerbehebung für typische Probleme nach der Installation von **Prismateams 3.5.4**.
 
-> **Installer:** Modularer Ubuntu-Installer ist einsatzbereit — [INSTALLATION_SCRIPT.md](INSTALLATION_SCRIPT.md). Bei Skript-Problemen Terminal-Ausgabe und `$INSTALL_DIR/install-report.txt` prüfen.
+> **Installer:** Modularer Ubuntu-Installer ist einsatzbereit — [INSTALLATION_SCRIPT.md](../Installation/INSTALLATION_SCRIPT.md). Bei Skript-Problemen Terminal-Ausgabe und `$INSTALL_DIR/install-report.txt` prüfen.
 
 ## Skript-Installation schlägt fehl
 
@@ -29,8 +29,8 @@ Bei Problemen mit der automatischen Ubuntu-Installation:
 - Terminal-Ausgabe und `[ERROR]`-Meldungen während der Installation prüfen
 - `$INSTALL_DIR/install-report.txt` und Schritt-Status (`ok` / `failed` / `skipped`) prüfen
 - `.env`-Datei im Installationsverzeichnis überprüfen
-- Doku zum Skript: [INSTALLATION_SCRIPT.md](INSTALLATION_SCRIPT.md)
-- Manuelle Nacharbeit (Webserver, Docker): [INSTALLATION.md](INSTALLATION.md)
+- Doku zum Skript: [INSTALLATION_SCRIPT.md](../Installation/INSTALLATION_SCRIPT.md)
+- Manuelle Nacharbeit (Webserver, Docker): [INSTALLATION.md](../Installation/INSTALLATION.md)
 - Logs nach abgeschlossener Installation: [WARTUNG.md – Logs](WARTUNG.md#logs-überprüfen)
 
 ## Anwendung startet nicht
@@ -85,7 +85,7 @@ sudo systemctl restart teamportal
 sudo journalctl -u teamportal -n 100
 ```
 
-**Häufige Ursache:** Gunicorn lauscht auf einem anderen Port als in der Nginx-Konfiguration (Standard: `127.0.0.1:5000`). Siehe [INSTALLATION.md – Schritt 10 und 11](INSTALLATION.md#schritt-10-systemd-service-konfigurieren).
+**Häufige Ursache:** Gunicorn lauscht auf einem anderen Port als in der Nginx-Konfiguration (Standard: `127.0.0.1:5000`). Siehe [INSTALLATION.md – Schritt 10 und 11](../Installation/INSTALLATION.md#schritt-10-systemd-service-konfigurieren).
 
 ## Euro-Office / Document Server nicht erreichbar (falls installiert)
 
@@ -119,7 +119,7 @@ sudo nginx -t && sudo systemctl reload nginx
 
 **Hinweis:** Portal braucht **Document Server (Docs)**, nicht Community Server/Workspace.
 
-**Hinweis zur Nginx-Konfiguration:** Für `/eurooffice` und `/onlyoffice` muss `proxy_pass` mit trailing slash gesetzt sein: `proxy_pass http://127.0.0.1:8080/;` — siehe [INSTALLATION.md – Schritt 11](INSTALLATION.md#schritt-11-nginx-konfigurieren).
+**Hinweis zur Nginx-Konfiguration:** Für `/eurooffice` und `/onlyoffice` muss `proxy_pass` mit trailing slash gesetzt sein: `proxy_pass http://127.0.0.1:8080/;` — siehe [INSTALLATION.md – Schritt 11](../Installation/INSTALLATION.md#schritt-11-nginx-konfigurieren).
 
 ## Document-Server JWT-Fehler (falls installiert)
 
@@ -210,7 +210,7 @@ redis-cli ping
 ```
 
 2. **Nginx-Konfiguration fehlt Socket.IO Location:**
-   - `/socket.io/` Location-Block muss vorhanden sein — [INSTALLATION.md – Schritt 11](INSTALLATION.md#schritt-11-nginx-konfigurieren)
+   - `/socket.io/` Location-Block muss vorhanden sein — [INSTALLATION.md – Schritt 11](../Installation/INSTALLATION.md#schritt-11-nginx-konfigurieren)
    - Nginx neu starten: `sudo systemctl restart nginx`
 
 3. **Socket.IO-Abhängigkeiten (`simple-websocket`) nicht installiert:**
@@ -243,7 +243,7 @@ Wenn Fehler wie „WebSocket connection to 'wss://...' failed“ erscheinen:
 sudo grep -A 3 "map \$http_upgrade" /etc/nginx/nginx.conf
 ```
 
-Falls nicht vorhanden: Map im `http`-Block von `nginx.conf` ergänzen — [INSTALLATION.md – Schritt 11](INSTALLATION.md#schritt-11-nginx-konfigurieren).
+Falls nicht vorhanden: Map im `http`-Block von `nginx.conf` ergänzen — [INSTALLATION.md – Schritt 11](../Installation/INSTALLATION.md#schritt-11-nginx-konfigurieren).
 
 2. **Nginx testen und neu starten:**
 
@@ -290,13 +290,13 @@ Danach `/setup` erneut öffnen bzw. mit dem angelegten Admin einloggen. Details:
 Bei anhaltenden Problemen:
 
 1. Logs prüfen — [WARTUNG.md](WARTUNG.md#logs-überprüfen)
-2. Dieses Dokument und [INSTALLATION.md](INSTALLATION.md) durchgehen
+2. Dieses Dokument und [INSTALLATION.md](../Installation/INSTALLATION.md) durchgehen
 3. [GitHub Issues](https://github.com/iAmCriptic/Prismateams_web/issues) durchsuchen
 4. Neues Issue mit detaillierter Fehlerbeschreibung und Log-Auszügen erstellen
 
 ---
 
 <p align="center">
-  <img src="../app/static/img/logo.png" alt="" width="40"><br>
-  <sub>Prismateams 3.4.12</sub>
+  <img src="../../app/static/img/logo.png" alt="" width="40"><br>
+  <sub>Prismateams 3.5.4</sub>
 </p>

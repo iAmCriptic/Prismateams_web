@@ -1,69 +1,61 @@
 ﻿<p align="center">
-  <img src="../app/static/img/logo.png" alt="Prismateams Logo" width="140">
+  <img src="../app/static/img/logo.png" alt="Prismateams Logo" width="120">
 </p>
 
 <h1 align="center">Prismateams</h1>
 
 <p align="center">
-  <strong>Team-Portal · Version 3.4.12</strong><br>
-  Modernes, modulares Web-Portal für Teams – Flask · Bootstrap · Mobile-First
+  <strong>Team-Portal · Version 3.5.4</strong><br>
+  Webbasiertes Portal für interne Kommunikation, Dateien, Termine, Inventar und Team-Abläufe.
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/version-3.4.12-7c3aed?style=for-the-badge" alt="Version 3.4.12">
-  <img src="https://img.shields.io/badge/Python-3.8%2B-3776AB?style=for-the-badge&logo=python&logoColor=white" alt="Python">
-  <img src="https://img.shields.io/badge/Flask-3.x-000000?style=for-the-badge&logo=flask&logoColor=white" alt="Flask">
-  <img src="https://img.shields.io/badge/Bootstrap-5-7952B3?style=for-the-badge&logo=bootstrap&logoColor=white" alt="Bootstrap">
-  <img src="https://img.shields.io/badge/license-Non--Commercial%20Share--Alike-blue?style=for-the-badge" alt="License">
+  <img src="https://img.shields.io/badge/Version-3.5.4-2563eb?style=flat-square" alt="Version 3.5.4">
+  <img src="https://img.shields.io/badge/Python-3.12%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.12+">
+  <img src="https://img.shields.io/badge/Flask-3.x-111827?style=flat-square&logo=flask&logoColor=white" alt="Flask 3">
+  <img src="https://img.shields.io/badge/Bootstrap-5-7952B3?style=flat-square&logo=bootstrap&logoColor=white" alt="Bootstrap 5">
+  <img src="https://img.shields.io/badge/Lizenz-Non--Commercial%20Share--Alike-4b5563?style=flat-square" alt="Lizenz">
 </p>
 
 <p align="center">
-  <a href="#-neu-in-34">Neu in 3.4</a> ·
-  <a href="#-screenshots">Screenshots</a> ·
-  <a href="#-module">Module</a> ·
-  <a href="#-installation">Installation</a> ·
-  <a href="#-dokumentation">Dokumentation</a>
+  <a href="#überblick">Überblick</a> ·
+  <a href="#ansichten">Ansichten</a> ·
+  <a href="#module">Module</a> ·
+  <a href="#installation">Installation</a> ·
+  <a href="#dokumentation">Dokumentation</a>
 </p>
 
 ---
 
 ## Überblick
 
-Prismateams ist ein webbasiertes Team-Portal mit einheitlicher Designsprache, modularem Aufbau und starker Mobile-Unterstützung. Module lassen sich gezielt aktivieren – von Chat und Dateien über Kalender und Inventar bis zu Events, Buchungen und Bewertung.
+Prismateams bündelt zentrale Werkzeuge für Teams, Vereine und Organisationen in einer einheitlichen Weboberfläche auf Basis von Flask und Bootstrap 5. Administratoren aktivieren nur die Module, die im Alltag benötigt werden, und steuern Zugriffsrechte rollenbasiert.
 
-> **Schulprojekt / Disclaimer**  
-> Portal und Dokumentation wurden teilweise mit Cursor und KI-Tools erstellt. Fehlerhafte Doku oder Bugs können vorkommen. Keine Haftung für Sicherheitslücken, Fehlverhalten oder Datenverlust – Nutzung auf eigene Gefahr.
-
----
-
-## Neu in 3.4
-
-Aktueller Stand **3.4.12** – Aufbau auf der 3.x-Oberfläche mit Datenschutz-, Sicherheits- und Modul-Erweiterungen.
-
-| Bereich | Highlights |
-|--------|------------|
-| **Datenschutz** | Cookie-Consent, Retention (Sessions/Shares/Papierkorb), Kontolöschung & Export |
-| **Sicherheit** | Passkeys, 2FA-E-Mail-Recovery, härtere Cookies, Rate-Limits, Staging-Config |
-| **Module** | File Converter, Meetings (MiroTalk), Excalidraw, Media Downloader, Protokolle |
-| **Inventar** | Lifecycle, Scan/Barcode, Sets, WebDAV, Cloud-Import |
-| **UX** | Pill-/Shell-Design (mod-shell), Link-Previews, Kanban-Cover |
-| **Betrieb** | Auto-Migrationen bis 3.4.6, modulgebundene Cleanup-Jobs, Redis/Limiter-Hinweise |
+> **Hinweis zum Projekt**  
+> Prismateams ist als Schul- und Praxisprojekt entstanden. Teile des Codes und der Dokumentation wurden mithilfe von KI-Werkzeugen erstellt. Nutzung, Betrieb und Absicherung erfolgen auf eigene Verantwortung.
 
 ---
 
-## Screenshots
+## Ansichten
+
+Das Portal unterstützt einen umschaltbaren **Light-**, **Dark-** und **OLED-Modus** sowie angepasste Layouts für Desktop und Mobilgeräte.
 
 <p align="center">
-  <img src="Pictures/Dsahbaord.png" alt="Dashboard Desktop" width="85%">
-  <br><em>Dashboard – Desktop</em>
-</p>
-
-<p align="center">
-  <img src="Pictures/Dashbaord%20Mobil.png" alt="Dashboard Mobile" width="280">
-  <br><em>Dashboard – Mobile</em>
+  <img src="Pictures/Dashboard_Light.png" alt="Dashboard im Light-Modus" width="90%"><br>
+  <em>Dashboard – Light-Modus</em>
 </p>
 
 <table>
+  <tr>
+    <td width="50%" align="center">
+      <img src="Pictures/Dashboard_Dark.png" alt="Dashboard im Dark-Modus"><br>
+      <em>Dashboard – Dark-Modus</em>
+    </td>
+    <td width="50%" align="center">
+      <img src="Pictures/Dashboard_OLED.png" alt="Dashboard im OLED-Modus"><br>
+      <em>Dashboard – OLED-Modus</em>
+    </td>
+  </tr>
   <tr>
     <td width="50%" align="center">
       <img src="Pictures/Kalender.png" alt="Kalender"><br>
@@ -71,75 +63,58 @@ Aktueller Stand **3.4.12** – Aufbau auf der 3.x-Oberfläche mit Datenschutz-, 
     </td>
     <td width="50%" align="center">
       <img src="Pictures/Dateien.png" alt="Dateien"><br>
-      <em>Dateien</em>
+      <em>Dateien & Freigaben</em>
     </td>
   </tr>
   <tr>
     <td width="50%" align="center">
-      <img src="Pictures/Invenatr.png" alt="Inventar"><br>
-      <em>Inventar</em>
+      <img src="Pictures/Inventar.png" alt="Inventar"><br>
+      <em>Inventar & Ausleihe</em>
     </td>
     <td width="50%" align="center">
-      <img src="Pictures/Kontakte.png" alt="Kontakte"><br>
-      <em>Kontakte</em>
-    </td>
-  </tr>
-  <tr>
-    <td width="50%" align="center">
-      <img src="Pictures/Zuagnsdaten.png" alt="Zugangsdaten"><br>
-      <em>Zugangsdaten</em>
-    </td>
-    <td width="50%" align="center">
-      <img src="Pictures/Einstellungen.png" alt="Einstellungen"><br>
-      <em>Einstellungen</em>
+      <img src="Pictures/Kanban_Board_Ansicht.png" alt="Kanban-Board"><br>
+      <em>Kanban-Boards</em>
     </td>
   </tr>
 </table>
 
-<p align="center">
-  <img src="Pictures/Anpassungen.png" alt="Darstellung anpassen" width="70%">
-  <br><em>Darstellung – Dark Mode, OLED, Farbverläufe, Layout</em>
-</p>
-
----
-
-## Features
-
-- **Mobile-First** – Sidebar Desktop, Bottom-Nav Mobile
-- **Modulare Architektur** – Module an/aus per Admin
-- **Echtzeit** – WebSocket / Socket.IO, optional Redis
-- **Push** – Web Push (VAPID), Service Worker
-- **API** – REST unter `/api/` für Apps und Integrationen
-- **Sicherheit** – Argon2, Fernet, 2FA, Rollen & Modulrechte
-- **Personalisierung** – Dark/OLED, Akzentfarben & Verläufe
-- **i18n** – u. a. Deutsch, Englisch, Portugiesisch, Spanisch, Russisch
-- **Optional** – Euro-Office, Media Downloader
-- **Setup** – Assistent; modularer Ubuntu-Installer (produktionstauglich)
-- **Updates** – Migrationsskripte unter `migrations/`
+<details>
+  <summary>Weitere Ansichten anzeigen (Board-Übersicht, Einstellungen, App-Launcher, Benachrichtigungen)</summary>
+  <br>
+  <table>
+    <tr>
+      <td width="50%" align="center">
+        <img src="Pictures/Kanban_Boards.png" alt="Kanban-Boards Übersicht"><br>
+        <em>Kanban-Boards – Übersicht</em>
+      </td>
+      <td width="50%" align="center">
+        <img src="Pictures/Einstellungen.png" alt="Einstellungen"><br>
+        <em>Einstellungen</em>
+      </td>
+    </tr>
+    <tr>
+      <td width="50%" align="center">
+        <img src="Pictures/App_Launcher.png" alt="App-Launcher"><br>
+        <em>Modul-Launcher</em>
+      </td>
+      <td width="50%" align="center">
+        <img src="Pictures/Benachrichtigungen.png" alt="Benachrichtigungen"><br>
+        <em>Benachrichtigungen</em>
+      </td>
+    </tr>
+  </table>
+</details>
 
 ---
 
 ## Module
 
-| Modul | Beschreibung |
-|-------|--------------|
-| **Dashboard** | Widgets, Schnellzugriff, personalisierbare Startseite |
-| **Chats** | Team-/Gruppen-/Direktchats, Pins, Medien, Push |
-| **Dateien** | Ordner, Versionen, Quotas, Freigaben, Euro-Office (opt.) |
-| **Kalender** | Multi-Kalender, Sync, iCal, Tages-/Monatsansicht |
-| **Veranstaltungen** | Termine, Zuweisungen, Bedarf, Scanner, PDF |
-| **E-Mail** | IMAP/SMTP, Rechte pro User, HTML & Anhänge |
-| **Kontakte** | Team-Kontakte mit Favoriten |
-| **Zugangsdaten** | Verschlüsselte Passwortverwaltung (Fernet) |
-| **Handbücher** | PDF-Anleitungen mit Ordnerstruktur |
-| **Inventar** | Produkte, QR, Checkout, Inventur, Event-Link |
-| **Wiki** | Markdown, Versionen, Tags, Suche |
-| **Buchungen** | Öffentliche Formulare, Freigabe, Nachrichten |
-| **Musik** | Wünsche, Playlists, öffentliche Wishlist |
-| **Shortlinks** | Kurzlinks fürs Team |
-| **Media Downloader** | Medien-Downloads (optional) |
-| **Bewertung** | Bewertungen, Ranking, Inspektionen |
-| **Einstellungen** | Profil, Theme, Module, Admin-Tools |
+| Bereich | Module |
+|---------|--------|
+| **Kommunikation & Planung** | Dashboard, Chats (Echtzeit & Gruppen), E-Mail (IMAP/SMTP), Kalender (iCal & Sync), Veranstaltungen, Dienstplan, Helferverwaltung |
+| **Aufgaben & Wissen** | Kanban-Boards, ToDos, Wiki (Markdown), Handbücher (PDF), Protokolle, Umfragen, Bewertung |
+| **Dateien & Werkzeuge** | Dateien (Ordner, Versionen, Freigaben, WebDAV), Dateikonverter, Excalidraw (Whiteboard), Kurzlinks, Musik, Media Downloader |
+| **Ressourcen & Sicherheit** | Inventar (QR-Scan, Ausleihe, DGUV, Sets), Zugangsdaten (Fernet-verschlüsselt), Kontakte, Buchungen & Raumbuchung, Einstellungen |
 
 ---
 
@@ -147,130 +122,94 @@ Aktueller Stand **3.4.12** – Aufbau auf der 3.x-Oberfläche mit Datenschutz-, 
 
 | Schicht | Technologie |
 |---------|-------------|
-| Backend | Python, Flask, SQLAlchemy |
-| Frontend | Bootstrap 5, Vanilla JS, CSS |
-| Datenbank | MySQL / MariaDB oder SQLite |
-| Echtzeit | Socket.IO, optional Redis |
-| Auth | Sessions, Argon2, optional 2FA / reCAPTCHA / Turnstile |
-| Deploy | Gunicorn, Nginx/Apache, Ubuntu-Skript oder Docker Compose |
-
-**Minimal:** Python 3.8+, 2 GB RAM, 10 GB Speicher  
-**Empfohlen:** Python 3.12–3.14 (Ubuntu 24.04 / 26.04), MySQL/MariaDB, 4 GB+ RAM, Redis bei Multi-Worker
+| Backend | Python 3.12+, Flask 3, SQLAlchemy |
+| Frontend | Bootstrap 5, Vanilla JS, CSS-Design-Tokens |
+| Datenbank | MariaDB / MySQL (Produktion) oder SQLite (Entwicklung) |
+| Echtzeit & Push | Flask-SocketIO, optional Redis, Web Push (VAPID) |
+| Sicherheit | Argon2, Fernet-Verschlüsselung, 2FA / Passkeys, Rate-Limiting |
+| Betrieb | Gunicorn, Nginx/Apache, Ubuntu-Installer oder Docker Compose |
 
 ---
 
 ## Installation
 
-### Ubuntu (empfohlen)
+### 1. Ubuntu-Server (empfohlen)
 
-Modularer Installer – **einsatzbereit** für Produktion (native: venv + systemd):
+Der modulare Installer richtet Python-Umgebung, Datenbank, Gunicorn-Service und Webserver für den Produktivbetrieb ein:
 
 ```bash
 sudo bash scripts/install_ubuntu.sh
 ```
 
-Details und Flags: [INSTALLATION_SCRIPT.md](INSTALLATION_SCRIPT.md)
+Anleitung und Parameter: [Installation/INSTALLATION_SCRIPT.md](Installation/INSTALLATION_SCRIPT.md)
 
-### Docker (OS-unabhängig)
+### 2. Docker Compose
 
-Compose-Stack (App + MySQL + Redis, optional Euro-Office / Excalidraw / MiroTalk):
+Für den Container-Betrieb mit App, MariaDB, Redis und optionalen Diensten:
 
 ```bash
-cp docs/env.docker.example .env
+cp docs/Installation/env.docker.example .env
 docker compose up -d --build
 ```
 
-Ubuntu reine Docker-Variante: `sudo bash scripts/install_ubuntu_docker.sh`  
-Doku: [INSTALLATION_DOCKER.md](INSTALLATION_DOCKER.md) · Alternative: [manuelle Installation](INSTALLATION.md)
+Anleitung: [Installation/INSTALLATION_DOCKER.md](Installation/INSTALLATION_DOCKER.md) · Ubuntu-Docker-Skript: `sudo bash scripts/install_ubuntu_docker.sh`
 
-### Entwicklung (Kurz)
+### 3. Lokale Entwicklung
 
 ```bash
 python -m venv .venv
 # Windows: .venv\Scripts\Activate.ps1
 # Linux/macOS: source .venv/bin/activate
 pip install -r requirements.txt
-cp docs/env.example .env
+cp docs/Installation/env.example .env
 python app.py
 ```
 
-Details:
-
-- [INSTALLATION_SCRIPT.md](INSTALLATION_SCRIPT.md) – Ubuntu-Installer native (empfohlen)
-- [INSTALLATION_DOCKER.md](INSTALLATION_DOCKER.md) – Docker Compose + Ubuntu-Docker-Installer
-- [INSTALLATION.md](INSTALLATION.md) – manuelle Installation
-- [WARTUNG.md](WARTUNG.md) – Updates, Migrationen, Backups
-- [ERROR_HANDLING.md](ERROR_HANDLING.md) – Fehlerbehebung
-- [env.example](env.example) – Konfigurationsbeispiel
-- [env.docker.example](env.docker.example) – Docker-`.env`-Vorlage
-
----
-
-## API
-
-REST unter `/api/` – Übersicht: **[API_Übersicht.md](API_Übersicht.md)**  
-Auth-Details: **[API_AUTH.md](API_AUTH.md)**
-
-Abgedeckt u. a.: Auth, Dashboard, Chat, Dateien, Kalender, E-Mail, Inventar, Wiki, Push, WebSocket.
-
----
-
-## Projektstruktur
-
-```
-Prismateams_web/
-├── app/
-│   ├── blueprints/          # Module (Dashboard, Chat, Files, …)
-│   ├── models/              # SQLAlchemy-Modelle
-│   ├── services/            # Business-Logic
-│   ├── static/              # CSS, JS, Logo, Assets
-│   ├── templates/           # Jinja2
-│   └── utils/               # Hilfen (i18n, PDF, Push, …)
-├── docs/                    # Doku & Screenshots (diese README)
-│   └── Pictures/
-├── migrations/              # DB-Migrationen
-├── scripts/                 # install_ubuntu.sh, install_ubuntu_docker.sh, Key-Generatoren
-├── docker/                  # Entrypoint für App-Container
-├── Dockerfile
-├── docker-compose.yml
-├── app.py                   # Dev-Einstieg
-├── wsgi.py                  # Produktion
-├── config.py
-└── requirements.txt
-```
+Alle Details zur manuellen Einrichtung: [Installation/INSTALLATION.md](Installation/INSTALLATION.md)
 
 ---
 
 ## Dokumentation
 
-| Dokument | Inhalt |
-|----------|--------|
-| [INSTALLATION_SCRIPT.md](INSTALLATION_SCRIPT.md) | Ubuntu-Installer native (empfohlen, einsatzbereit) |
-| [INSTALLATION_DOCKER.md](INSTALLATION_DOCKER.md) | Docker Compose + Ubuntu reine Docker-Variante |
-| [INSTALLATION.md](INSTALLATION.md) | Manuelle Installation |
-| [WEBDAV.md](WEBDAV.md) | Windows-Explorer-Zugriff (WebDAV) |
-| [WARTUNG.md](WARTUNG.md) | Updates & Backups |
-| [CHANGELOG.md](CHANGELOG.md) | Versionshistorie |
-| [DSGVO.md](DSGVO.md) | Datenschutz: AVV-Inventar, Fristen, Betroffenenrechte |
-| [ERROR_HANDLING.md](ERROR_HANDLING.md) | Troubleshooting |
-| [API_Übersicht.md](API_Übersicht.md) | API-Endpunkte |
-| [API_AUTH.md](API_AUTH.md) | API-Login, 2FA, Tokens |
-| [GitHub Wiki](https://github.com/iAmCriptic/Prismateams_web/wiki) | Erweiterte Modul-Doku |
+Die Dokumentation ist in vier Bereiche unterteilt:
+
+| Bereich | Dokumente |
+|---------|-----------|
+| **Allgemein** | [DSGVO.md](Allgemein/DSGVO.md) (Datenschutz & Fristen) · [SECURITY.md](Allgemein/SECURITY.md) (Sicherheitsarchitektur) · [STYLEGUIDE.md](Allgemein/STYLEGUIDE.md) (UI-Vorgaben) · [LICENSE.md](Allgemein/LICENSE.md) |
+| **Installation** | [INSTALLATION_SCRIPT.md](Installation/INSTALLATION_SCRIPT.md) · [INSTALLATION_DOCKER.md](Installation/INSTALLATION_DOCKER.md) · [INSTALLATION.md](Installation/INSTALLATION.md) · [env.example](Installation/env.example) · [env.docker.example](Installation/env.docker.example) |
+| **Wartung** | [WARTUNG.md](Wartung/WARTUNG.md) (Updates, Migrationen, Backups) · [ERROR_HANDLING.md](Wartung/ERROR_HANDLING.md) (Fehlerbehebung) · [QA_MODULE_AUDIT.md](Wartung/QA_MODULE_AUDIT.md) |
+| **Sonstiges** | [API_Übersicht.md](Sonstiges/API_%C3%9Cbersicht.md) · [API_AUTH.md](Sonstiges/API_AUTH.md) · [WEBDAV.md](Sonstiges/WEBDAV.md) |
+
+Weitere Hinweise: [AGENTS.md](../AGENTS.md) (Entwicklungsrichtlinien) · [windows/README.md](../windows/README.md) (Windows-Client) · [GitHub Wiki](https://github.com/iAmCriptic/Prismateams_web/wiki)
 
 ---
 
-## Lizenz & Support
+## Projektstruktur
 
-Lizenz: **Non-Commercial Share-Alike** – siehe [../LICENSE](../LICENSE).  
-Interne/kommerzielle Nutzung im eigenen Betrieb ok; Verkauf/Weitervertrieb als Produkt/Service nicht. Änderungen müssen öffentlich unter gleicher Lizenz bleiben.
-
-**Hilfe:** Doku prüfen → [Wiki](https://github.com/iAmCriptic/Prismateams_web/wiki) → Logs → [Issue](https://github.com/iAmCriptic/Prismateams_web/issues)
-
-Beiträge willkommen (PR oder Issue).
+```text
+Prismateams_web/
+├── app/                 # Blueprints, Models, Services, Templates, Static Assets
+├── docker/              # Container-Entrypoint und Nginx-Konfiguration
+├── docs/                # Dokumentation & Screenshots
+│   ├── Allgemein/       # DSGVO, Sicherheit, Styleguide, Lizenz
+│   ├── Installation/    # Setup-Anleitungen und .env-Vorlagen
+│   ├── Pictures/        # Screenshots für die Dokumentation
+│   ├── Sonstiges/       # API-Dokumentation und WebDAV
+│   └── Wartung/         # Wartung, Fehlerbehebung, QA-Audit
+├── migrations/          # Datenbank-Migrationsskripte
+├── scripts/             # Installer, Secret-Generatoren und QA-Skripte
+├── tests/               # Pytest-Testsuite
+├── windows/             # Optionaler Windows-Desktop-Client
+├── app.py               # Einstiegspunkt (Entwicklung)
+├── wsgi.py              # Einstiegspunkt (Produktion)
+└── config.py            # Zentrale Konfiguration
+```
 
 ---
 
-<p align="center">
-  <img src="../app/static/img/logo.png" alt="" width="48"><br>
-  <sub>Prismateams 3.4.12 – Team-Zusammenarbeit, modular & modern</sub>
-</p>
+## Lizenz & Beiträge
+
+Veröffentlicht unter der **Non-Commercial Share-Alike License** ([LICENSE](../LICENSE)).  
+Die interne Nutzung im eigenen Betrieb oder Verein ist erlaubt; ein kommerzieller Weiterverkauf als Produkt oder gehosteter Dienst ist ausgeschlossen. Anpassungen müssen unter derselben Lizenz veröffentlicht werden.
+
+Beiträge sind über Pull Requests und Issues willkommen.

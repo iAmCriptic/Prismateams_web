@@ -3,10 +3,10 @@
 ## Frontend & UI Styling Directive
 
 > **Verbindliche Vorgabe:**
-> Beachte bei allen Anpassungen an HTML, CSS, Templates oder UI-Komponenten ausnahmslos die Vorgaben in `STYLEGUIDE.md`. Führe keine neuen Farben oder uneinheitlichen Bootstrap-Muster ein, die nicht im Styleguide definiert sind.
+> Beachte bei allen Anpassungen an HTML, CSS, Templates oder UI-Komponenten ausnahmslos die Vorgaben in `docs/Allgemein/STYLEGUIDE.md`. Führe keine neuen Farben oder uneinheitlichen Bootstrap-Muster ein, die nicht im Styleguide definiert sind.
 
 ### Wichtigste Grundsätze für alle Änderungen am Frontend:
-1. **Styleguide als Referenz:** Vor Arbeiten an `app/templates/`, `app/static/css/` oder JS-UI-Komponenten immer die [STYLEGUIDE.md](STYLEGUIDE.md) als Referenz hinzuziehen.
+1. **Styleguide als Referenz:** Vor Arbeiten an `app/templates/`, `app/static/css/` oder JS-UI-Komponenten immer die [STYLEGUIDE.md](docs/Allgemein/STYLEGUIDE.md) als Referenz hinzuziehen.
 2. **Nie Light- oder Dark-Mode hardcoden:** Niemals statische Farben wie `#fff`, `#000` oder `#1a1a1a` vorgeben. Verwende immer CSS-Tokens (`var(--bs-body-bg)`, `var(--bs-body-color)`, `var(--portal-bg)` etc.), damit Light, Dark und OLED stets frei umschaltbar bleiben.
 3. **Sprachen nie hardcoden (i18n):** Keine UI-Texte, Beschriftungen oder Platzhalter als Klartext im HTML/JS schreiben. Immer `{{ _('...') }}` in Jinja bzw. `data-i18n-*` verwenden (außer bei frei editierbaren Inhalten wie E-Mail-Vorlagen).
 4. **Navbar-Suche & nahtlose Sidebar:** Jedes Modul besitzt oben eine Suchleiste in der Navbar (`{% block navbar_search %}`) und auf der linken Seite eine `.mod-sidebar`, die nahtlos ins Portaldesign übergeht.

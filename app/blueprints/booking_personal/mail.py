@@ -226,3 +226,18 @@ def send_booking_personal_mail(event, entry, recipient_email, subject, body_text
         )
 
     _send_flask_message_via_smtp(msg, smtp_cfg)
+
+    try:
+        from app.blueprints.email.imap_client import sync_sent_message_to_mail_module
+        sync_sent_message_to_mail_module(
+            msg,
+            subject=subject,
+            sender=sender,
+            recipients=[recipient_email],
+            body_text=body_text,
+            body_html=html_content,
+            mailbox=(mailbox if (mailbox and mailbox.is_active) else None),
+        )
+    except Exception as sync_error:
+        import logging
+        logging.warning(f"Booking personal mail sent but mail module sync failed: {sync_error}")

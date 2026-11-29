@@ -1,3 +1,10 @@
+<p align="center">
+  <a href="../README.md">Übersicht</a> ·
+  <a href="API_%C3%9Cbersicht.md">API-Übersicht</a> ·
+  <a href="API_AUTH.md">API-Auth</a> ·
+  <a href="../Installation/INSTALLATION.md">Installation</a>
+</p>
+
 # WebDAV / Explorer-Zugriff
 
 Prismateams stellt die Dateien-Ablage unter **`/webdav`** als WebDAV-Endpunkt bereit. Windows Explorer, macOS Finder und Linux-Dateimanager können die URL als Netzlaufwerk einbinden.

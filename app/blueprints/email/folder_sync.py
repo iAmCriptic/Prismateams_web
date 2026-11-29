@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timezone
 import email as email_module
 import hashlib
 import logging
@@ -493,11 +493,16 @@ def upsert_folder_emails(mail_conn, folder_name, mailbox_id, fetched: FolderFetc
                 message_id = f"<sha1-{digest}@local>"
             
             received_at = datetime.utcnow()
-            try:
-                from email.utils import parsedate_to_datetime
-                received_at = parsedate_to_datetime(date_str)
-            except:
-                pass
+            if date_str:
+                try:
+                    from email.utils import parsedate_to_datetime
+                    parsed_dt = parsedate_to_datetime(date_str)
+                    if parsed_dt is not None:
+                        if parsed_dt.tzinfo is not None:
+                            parsed_dt = parsed_dt.astimezone(timezone.utc).replace(tzinfo=None)
+                        received_at = parsed_dt
+                except Exception:
+                    pass
             
             # Bestimme is_read Status für Updates:
             # 1. E-Mails im "Sent"-Ordner sind immer als gelesen markiert
@@ -811,28 +816,6 @@ def upsert_folder_emails(mail_conn, folder_name, mailbox_id, fetched: FolderFetc
             if text_max_length > 0 and body_text and len(body_text) > text_max_length:
                 body_text = body_text[:text_max_length]
 
-            # Booking-Thread: Antworten auf Buchungsmails nicht in der normalen Inbox zeigen
-            try:
-                from app.utils.booking_messages import try_route_inbound_email
-                routed = try_route_inbound_email(
-                    email_msg,
-                    message_id=message_id,
-                    sender=sender,
-                    subject=subject,
-                    recipients=recipients or '',
-                    body_text=body_text or '',
-                    body_html=body_html or '',
-                )
-                if routed:
-                    stats['skipped_emails'] += 1
-                    logging.info(
-                        f"Email {message_id} routed to booking thread, skipped inbox "
-                        f"(folder={folder_name})"
-                    )
-                    continue
-            except Exception as booking_route_error:
-                logging.error(f"Booking email routing failed: {booking_route_error}")
-            
             # Bestimme is_read Status:
             # 1. E-Mails im "Sent"-Ordner sind immer als gelesen markiert (man hat sie selbst versendet)
             # 2. Andere Ordner: basierend auf IMAP FLAGS (\Seen)
@@ -841,6 +824,28 @@ def upsert_folder_emails(mail_conn, folder_name, mailbox_id, fetched: FolderFetc
                 is_read_status = True
             else:
                 is_read_status = is_read_imap
+
+            # Booking-Thread: Antworten auf Buchungsmails zusätzlich im Buchungs-Thread speichern,
+            # aber weiterhin im Mail-Modul synchronisieren.
+            if not is_sent_folder_flag:
+                try:
+                    from app.utils.booking_messages import try_route_inbound_email
+                    routed = try_route_inbound_email(
+                        email_msg,
+                        message_id=message_id,
+                        sender=sender,
+                        subject=subject,
+                        recipients=recipients or '',
+                        body_text=body_text or '',
+                        body_html=body_html or '',
+                    )
+                    if routed:
+                        logging.info(
+                            f"Email {message_id} routed to booking thread and kept for mail sync "
+                            f"(folder={folder_name})"
+                        )
+                except Exception as booking_route_error:
+                    logging.error(f"Booking email routing failed: {booking_route_error}")
             
             email_entry = EmailMessage(
                 message_id=message_id,

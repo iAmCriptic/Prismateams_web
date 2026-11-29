@@ -104,7 +104,7 @@ def main():
     compose_cmd = check_docker()
 
     env_path = os.path.join(PROJECT_ROOT, ".env")
-    example_path = os.path.join(PROJECT_ROOT, "docs", "env.docker.example")
+    example_path = os.path.join(PROJECT_ROOT, "docs", "Installation", "env.docker.example")
 
     existing_values, lines = read_env_file(env_path)
     if not lines and os.path.exists(example_path):

@@ -1,19 +1,19 @@
 <p align="center">
-  <img src="../app/static/img/logo.png" alt="Prismateams Logo" width="96">
+  <img src="../../app/static/img/logo.png" alt="Prismateams Logo" width="96">
 </p>
 
 <h1 align="center">Prismateams – Docker-Installation</h1>
 
 <p align="center">
-  <strong>Dokumentation · Version 3.4.12</strong><br>
+  <strong>Dokumentation · Version 3.5.4</strong><br>
   OS-unabhängiger Compose-Stack und Ubuntu-Installer (reine Docker-Variante)
 </p>
 
 <p align="center">
-  <a href="README.md">Übersicht</a> ·
+  <a href="../README.md">Übersicht</a> ·
   <a href="INSTALLATION_SCRIPT.md">Ubuntu native</a> ·
   <a href="INSTALLATION.md">Manuell</a> ·
-  <a href="WARTUNG.md">Wartung</a>
+  <a href="../Wartung/WARTUNG.md">Wartung</a>
 </p>
 
 ---
@@ -177,8 +177,8 @@ docker compose --profile onlyoffice --profile excalidraw --profile mirotalk up -
 
 | Pfad | Zweck |
 |------|--------|
-| [`Dockerfile`](../Dockerfile) | App-Image |
-| [`docker-compose.yml`](../docker-compose.yml) | Stack + Profiles |
-| [`docker/entrypoint.sh`](../docker/entrypoint.sh) | DB-Wait, Schema-Init, Gunicorn |
-| [`docs/env.docker.example`](env.docker.example) | `.env`-Vorlage |
-| [`scripts/install_ubuntu_docker.sh`](../scripts/install_ubuntu_docker.sh) | Ubuntu Docker-Installer |
+| [`Dockerfile`](../../Dockerfile) | App-Image |
+| [`docker-compose.yml`](../../docker-compose.yml) | Stack + Profiles |
+| [`docker/entrypoint.sh`](../../docker/entrypoint.sh) | DB-Wait, Schema-Init, Gunicorn |
+| [`docs/Installation/env.docker.example`](env.docker.example) | `.env`-Vorlage |
+| [`scripts/install_ubuntu_docker.sh`](../../scripts/install_ubuntu_docker.sh) | Ubuntu Docker-Installer |

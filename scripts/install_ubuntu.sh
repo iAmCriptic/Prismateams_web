@@ -8,7 +8,7 @@
 #   sudo bash scripts/install_ubuntu.sh [OPTIONEN]
 #
 # Siehe: sudo bash scripts/install_ubuntu.sh --help
-# Doku:  docs/INSTALLATION_SCRIPT.md
+# Doku:  docs/Installation/INSTALLATION_SCRIPT.md
 ###############################################################################
 
 set -o pipefail

@@ -92,8 +92,8 @@ step_env() {
         log_info "Übernehme .env aus $ENV_FILE"
         cp "$ENV_FILE" .env
     elif [ ! -f .env ]; then
-        if [ -f docs/env.example ]; then
-            cp docs/env.example .env
+        if [ -f docs/Installation/env.example ]; then
+            cp docs/Installation/env.example .env
         else
             touch .env
         fi
@@ -247,7 +247,7 @@ step_env() {
     if is_yes "$INSTALL_MEDIA_DOWNLOADER"; then
         FFMPEG_PATH="${FFMPEG_PATH:-$(command -v ffmpeg 2>/dev/null || echo /usr/bin/ffmpeg)}"
         set_env_var "FFMPEG_PATH" "$FFMPEG_PATH" .env
-        log_info "Media Downloader: Browser-Download + FFmpeg-Konvertierung (siehe docs/INSTALLATION.md)"
+        log_info "Media Downloader: Browser-Download + FFmpeg-Konvertierung (siehe docs/Installation/INSTALLATION.md)"
     fi
 
     # Haupt-E-Mail wird im Browser-Setup bzw. in den Admin-Einstellungen konfiguriert

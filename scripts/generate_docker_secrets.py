@@ -99,7 +99,7 @@ def main():
     args = parser.parse_args()
 
     env_path = os.path.abspath(args.env_file)
-    example_path = os.path.join(PROJECT_ROOT, "docs", "env.docker.example")
+    example_path = os.path.join(PROJECT_ROOT, "docs", "Installation", "env.docker.example")
 
     existing_values, lines = read_env_file(env_path)
     if not lines and os.path.exists(example_path):

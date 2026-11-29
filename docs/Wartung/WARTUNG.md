@@ -1,24 +1,24 @@
 ﻿<p align="center">
-  <img src="../app/static/img/logo.png" alt="Prismateams Logo" width="96">
+  <img src="../../app/static/img/logo.png" alt="Prismateams Logo" width="96">
 </p>
 
 <h1 align="center">Prismateams – Wartung</h1>
 
 <p align="center">
-  <strong>Dokumentation · Version 3.4.12</strong><br>
-  <img src="https://img.shields.io/badge/version-3.4.12-7c3aed?style=flat-square" alt="Version 3.4.12">
+  <strong>Dokumentation · Version 3.5.4</strong><br>
+  <img src="https://img.shields.io/badge/Version-3.5.4-2563eb?style=flat-square" alt="Version 3.5.4">
 </p>
 
 <p align="center">
-  <a href="README.md">Übersicht</a> ·
-  <a href="INSTALLATION.md">Installation</a> ·
-  <a href="INSTALLATION_SCRIPT.md">Ubuntu-Skript</a> ·
+  <a href="../README.md">Übersicht</a> ·
+  <a href="../Installation/INSTALLATION.md">Installation</a> ·
+  <a href="../Installation/INSTALLATION_SCRIPT.md">Ubuntu-Skript</a> ·
   <a href="ERROR_HANDLING.md">Fehlerbehebung</a>
 </p>
 
 ---
 
-Laufender Betrieb von **Prismateams 3.4.12**: Logs, Neustart, Updates, Migrationen, Backups und Performance.
+Laufender Betrieb von **Prismateams 3.5.4**: Logs, Neustart, Updates, Migrationen, Backups und Performance.
 
 Bei Fehlern: [ERROR_HANDLING.md](ERROR_HANDLING.md)
 
@@ -52,7 +52,7 @@ sudo docker logs -f mirotalksfu
 ### Datenschutz in Logs
 
 - App-Logs maskieren E-Mail-Adressen über `app.utils.log_privacy.mask_email` (z. B. `j***@e***.com`).
-- Log-Level: `LOG_LEVEL=INFO` (Produktion) bzw. `WARNING` für weniger Detail; siehe `docs/env.example`.
+- Log-Level: `LOG_LEVEL=INFO` (Produktion) bzw. `WARNING` für weniger Detail; siehe `docs/Installation/env.example`.
 - journald-Retention begrenzen, z. B. in `/etc/systemd/journald.conf`:
   - `SystemMaxUse=500M` und/oder `MaxRetentionSec=30day`
   - danach `sudo systemctl restart systemd-journald`
@@ -421,7 +421,7 @@ sudo docker stats excalidraw-room
 
 **Empfohlene Systemanforderungen für Excalidraw:**
 - Mindestens 2 GB RAM
-- WebSocket-Support in Nginx (siehe [INSTALLATION.md – Schritt 11](INSTALLATION.md#schritt-11-nginx-konfigurieren))
+- WebSocket-Support in Nginx (siehe [INSTALLATION.md – Schritt 11](../Installation/INSTALLATION.md#schritt-11-nginx-konfigurieren))
 
 ## Session-Cookies (HTTP vs HTTPS)
 
@@ -454,6 +454,6 @@ Nach nachträglichem SSL (Certbot): Flag auf `True` setzen und Service neu start
 ---
 
 <p align="center">
-  <img src="../app/static/img/logo.png" alt="" width="40"><br>
-  <sub>Prismateams 3.4.12</sub>
+  <img src="../../app/static/img/logo.png" alt="" width="40"><br>
+  <sub>Prismateams 3.5.4</sub>
 </p>

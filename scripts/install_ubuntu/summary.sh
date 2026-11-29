@@ -180,7 +180,7 @@ print_summary() {
     echo "================"
     echo "1. Haupt-E-Mail direkt im Browser-Setup (oder später unter Einstellungen -> E-Mail-Modul) einrichten"
     if ! is_yes "${SETUP_WEBSERVER:-n}"; then
-        echo "2. Webserver manuell einrichten (docs/INSTALLATION.md)"
+        echo "2. Webserver manuell einrichten (docs/Installation/INSTALLATION.md)"
     else
         echo "2. Domain erreichbar prüfen"
     fi

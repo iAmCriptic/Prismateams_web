@@ -1,19 +1,19 @@
 ﻿<p align="center">
-  <img src="../app/static/img/logo.png" alt="Prismateams Logo" width="96">
+  <img src="../../app/static/img/logo.png" alt="Prismateams Logo" width="96">
 </p>
 
 <h1 align="center">Prismateams – API-Authentifizierung</h1>
 
 <p align="center">
-  <strong>Dokumentation · Version 3.4.12</strong><br>
-  <img src="https://img.shields.io/badge/version-3.4.12-7c3aed?style=flat-square" alt="Version 3.4.12">
+  <strong>Dokumentation · Version 3.5.4</strong><br>
+  <img src="https://img.shields.io/badge/Version-3.5.4-2563eb?style=flat-square" alt="Version 3.5.4">
 </p>
 
 <p align="center">
-  <a href="README.md">Übersicht</a> ·
+  <a href="../README.md">Übersicht</a> ·
   <a href="API_Übersicht.md">API-Endpunkte</a> ·
-  <a href="INSTALLATION.md">Installation</a> ·
-  <a href="ERROR_HANDLING.md">Fehlerbehebung</a>
+  <a href="../Installation/INSTALLATION.md">Installation</a> ·
+  <a href="../Wartung/ERROR_HANDLING.md">Fehlerbehebung</a>
 </p>
 
 ---
@@ -131,6 +131,6 @@ Mehr Endpunkte: **[API_Übersicht.md](API_Übersicht.md)**
 ---
 
 <p align="center">
-  <img src="../app/static/img/logo.png" alt="" width="40"><br>
-  <sub>Prismateams 3.4.12</sub>
+  <img src="../../app/static/img/logo.png" alt="" width="40"><br>
+  <sub>Prismateams 3.5.4</sub>
 </p>

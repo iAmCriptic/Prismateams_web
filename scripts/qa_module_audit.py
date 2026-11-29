@@ -423,7 +423,7 @@ def main():
     report = run_audit()
     md = render_markdown(report)
 
-    out_dir = os.path.join(ROOT, "docs")
+    out_dir = os.path.join(ROOT, "docs", "Wartung")
     os.makedirs(out_dir, exist_ok=True)
     md_path = os.path.join(out_dir, "QA_MODULE_AUDIT.md")
     json_path = os.path.join(out_dir, "QA_MODULE_AUDIT.json")

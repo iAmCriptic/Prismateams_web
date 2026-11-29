@@ -44,10 +44,10 @@ step_env() {
     cd "$INSTALL_DIR" || return 1
 
     if [ ! -f .env ]; then
-        if [ -f docs/env.docker.example ]; then
-            cp docs/env.docker.example .env
-        elif [ -f docs/env.example ]; then
-            cp docs/env.example .env
+        if [ -f docs/Installation/env.docker.example ]; then
+            cp docs/Installation/env.docker.example .env
+        elif [ -f docs/Installation/env.example ]; then
+            cp docs/Installation/env.example .env
         else
             touch .env
         fi

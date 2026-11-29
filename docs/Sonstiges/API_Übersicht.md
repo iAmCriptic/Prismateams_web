@@ -1,19 +1,19 @@
 ﻿<p align="center">
-  <img src="../app/static/img/logo.png" alt="Prismateams Logo" width="96">
+  <img src="../../app/static/img/logo.png" alt="Prismateams Logo" width="96">
 </p>
 
 <h1 align="center">Prismateams – API-Übersicht</h1>
 
 <p align="center">
-  <strong>Dokumentation · Version 3.4.12</strong><br>
-  <img src="https://img.shields.io/badge/version-3.4.12-7c3aed?style=flat-square" alt="Version 3.4.12">
+  <strong>Dokumentation · Version 3.5.4</strong><br>
+  <img src="https://img.shields.io/badge/Version-3.5.4-2563eb?style=flat-square" alt="Version 3.5.4">
 </p>
 
 <p align="center">
-  <a href="README.md">Übersicht</a> ·
+  <a href="../README.md">Übersicht</a> ·
   <a href="API_AUTH.md">Authentifizierung</a> ·
-  <a href="INSTALLATION.md">Installation</a> ·
-  <a href="WARTUNG.md">Wartung</a>
+  <a href="../Installation/INSTALLATION.md">Installation</a> ·
+  <a href="../Wartung/WARTUNG.md">Wartung</a>
 </p>
 
 ---
@@ -135,7 +135,7 @@ Live-Liste (eingeloggt): `GET /api/endpoints`
 
 ## WebSocket / Socket.IO
 
-Echtzeit über `/socket.io/`. Bei mehreren Gunicorn-Workern: Redis (`REDIS_ENABLED=True`). Nginx-Upgrade siehe [INSTALLATION.md](INSTALLATION.md).
+Echtzeit über `/socket.io/`. Bei mehreren Gunicorn-Workern: Redis (`REDIS_ENABLED=True`). Nginx-Upgrade siehe [INSTALLATION.md](../Installation/INSTALLATION.md).
 
 ## Fehler
 
@@ -166,6 +166,6 @@ curl -s https://portal.example.com/api/users/me \
 ---
 
 <p align="center">
-  <img src="../app/static/img/logo.png" alt="" width="40"><br>
-  <sub>Prismateams 3.4.12</sub>
+  <img src="../../app/static/img/logo.png" alt="" width="40"><br>
+  <sub>Prismateams 3.5.4</sub>
 </p>

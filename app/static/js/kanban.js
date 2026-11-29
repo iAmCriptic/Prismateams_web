@@ -650,12 +650,16 @@
     var selectEl = qs('#kanbanMoveBoardTarget');
     if (idInput) idInput.value = boardId;
     if (nameEl) nameEl.textContent = title;
+    var modalEl = qs('#kanbanMoveBoardModal');
+    if (window.InventoryPillSelect && modalEl) {
+      window.InventoryPillSelect.enhanceMarked(modalEl);
+    }
     if (selectEl) {
       var val = vis === 'team' && teamId ? ('team:' + teamId) : vis;
       selectEl.value = val;
       selectEl.dispatchEvent(new Event('change', { bubbles: true }));
+      if (window.InventoryPillSelect) window.InventoryPillSelect.sync(selectEl);
     }
-    var modalEl = qs('#kanbanMoveBoardModal');
     if (modalEl && window.bootstrap && window.bootstrap.Modal) {
       window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
     }

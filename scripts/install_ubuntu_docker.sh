@@ -9,7 +9,7 @@
 # Verwendung:
 #   sudo bash scripts/install_ubuntu_docker.sh [OPTIONEN]
 #
-# Doku: docs/INSTALLATION_DOCKER.md
+# Doku: docs/Installation/INSTALLATION_DOCKER.md
 ###############################################################################
 
 set -o pipefail

@@ -1,21 +1,21 @@
 <p align="center">
-  <img src="../app/static/img/logo.png" alt="Prismateams Logo" width="96">
+  <img src="../../app/static/img/logo.png" alt="Prismateams Logo" width="96">
 </p>
 
-<h1 align="center">Prismateams – Installation</h1>
+<h1 align="center">Prismateams – Manuelle Installation</h1>
 
 <p align="center">
-  <strong>Dokumentation · Version 3.4.12</strong><br>
-  <img src="https://img.shields.io/badge/version-3.4.12-7c3aed?style=flat-square" alt="Version 3.4.12">
-  <img src="https://img.shields.io/badge/Python-3.8%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python">
+  <strong>Dokumentation · Version 3.5.4</strong><br>
+  <img src="https://img.shields.io/badge/Version-3.5.4-2563eb?style=flat-square" alt="Version 3.5.4">
+  <img src="https://img.shields.io/badge/Python-3.12%2B-3776AB?style=flat-square&logo=python&logoColor=white" alt="Python 3.12+">
 </p>
 
 <p align="center">
-  <a href="README.md">Übersicht</a> ·
+  <a href="../README.md">Übersicht</a> ·
   <a href="INSTALLATION_SCRIPT.md">Ubuntu-Skript</a> ·
   <a href="INSTALLATION_DOCKER.md">Docker</a> ·
-  <a href="WARTUNG.md">Wartung</a> ·
-  <a href="ERROR_HANDLING.md">Fehlerbehebung</a>
+  <a href="../Wartung/WARTUNG.md">Wartung</a> ·
+  <a href="../Wartung/ERROR_HANDLING.md">Fehlerbehebung</a>
 </p>
 
 ---
@@ -52,9 +52,9 @@ CLI, Module und Beispiele: **[INSTALLATION_SCRIPT.md](INSTALLATION_SCRIPT.md)**
 
 ## Produktionsinstallation (Ubuntu Server) – Manuelle Methode
 
-Schritt-für-Schritt-Installation von **Prismateams 3.4.12** auf Ubuntu Server (Alternative zum Skript), inkl. optionaler Integrationen (Excalidraw, Euro-Office).
+Schritt-für-Schritt-Installation von **Prismateams 3.5.4** auf Ubuntu Server (Alternative zum Skript), inkl. optionaler Integrationen (Excalidraw, Euro-Office).
 
-**⚠️ Wichtiger Hinweis zu optionalen Features:**
+> **Hinweis zu optionalen Features**
 - **Euro-Office** und **Excalidraw** sind **OPTIONAL** und nicht zwingend erforderlich
 - **Media Downloader** ist **OPTIONAL** (benötigt FFmpeg, kein Docker)
 - **Dateikonverter** ist **OPTIONAL** (Audio/Bilder/PDF ohne Extra-Tools; Dokumente benötigen LibreOffice)
@@ -393,7 +393,7 @@ Diese sechs Werte schreibt das Installationsskript bei `--mirotalk` automatisch 
 ```bash
 # .env erstellen
 cd /var/www/teamportal
-sudo cp docs/env.example .env
+sudo cp docs/Installation/env.example .env
 
 # Generiere Verschlüsselungsschlüssel
 sudo -u www-data bash -c "source venv/bin/activate && python scripts/generate_encryption_keys.py"
@@ -405,7 +405,7 @@ sudo -u www-data bash -c "source venv/bin/activate && python scripts/generate_va
 sudo nano .env
 ```
 
-`docs/env.example` ist bewusst minimal gehalten. Tragen Sie mindestens folgende Werte ein:
+`docs/Installation/env.example` ist bewusst minimal gehalten. Tragen Sie mindestens folgende Werte ein:
 
 ```env
 SECRET_KEY=GeneriereSicherenSchlüsselMit32ZeichenOderMehr
@@ -584,7 +584,7 @@ sudo systemctl status teamportal
 
 **Ohne Redis:** `--workers 1` belassen — SocketIO (Chat, Live-Updates) braucht Redis für mehrere Prozesse.
 
-**Mehr Worker (2–4):** Redis muss laufen (`REDIS_ENABLED=True`). Siehe [WARTUNG.md – Performance](WARTUNG.md#performance-optimierung).
+**Mehr Worker (2–4):** Redis muss laufen (`REDIS_ENABLED=True`). Siehe [WARTUNG.md – Performance](../Wartung/WARTUNG.md#performance-optimierung).
 
 ```bash
 # Logs
@@ -854,7 +854,7 @@ server {
     }
 
     # WebDAV (Windows Explorer / Netzlaufwerk) — MUSS VOR / kommen!
-    # Details: docs/WEBDAV.md
+    # Details: docs/Sonstiges/WEBDAV.md
     location /webdav {
         proxy_pass http://teamportal_backend;
         proxy_set_header Host $host;
@@ -990,10 +990,10 @@ sudo ufw status
 - [ ] Datenbank-Passwort ist sicher
 - [ ] SSL/HTTPS ist aktiviert
 - [ ] Firewall ist konfiguriert
-- [ ] Regelmäßige Backups sind eingerichtet ([WARTUNG.md](WARTUNG.md))
-- [ ] Datenschutz: AVV-Inventar und Rechtstexte geprüft ([DSGVO.md](DSGVO.md))
+- [ ] Regelmäßige Backups sind eingerichtet ([WARTUNG.md](../Wartung/WARTUNG.md))
+- [ ] Datenschutz: AVV-Inventar und Rechtstexte geprüft ([DSGVO.md](../Allgemein/DSGVO.md))
 - [ ] `SESSION_COOKIE_SECURE=True` bei HTTPS (Admin → System → Session-Cookies prüfen)
-- [ ] Freitext/Art. 9: Richtlinie bekannt ([DSGVO.md](DSGVO.md#besondere-kategorien-und-freitext-art-9--minderjährige))
+- [ ] Freitext/Art. 9: Richtlinie bekannt ([DSGVO.md](../Allgemein/DSGVO.md#besondere-kategorien-und-freitext-art-9--minderjährige))
 - [ ] Standard-Ports sind geschützt
 - [ ] Nur notwendige Services laufen
 - [ ] System-Updates sind aktuell
@@ -1003,34 +1003,6 @@ sudo ufw status
 - [ ] `TOTP_ENCRYPTION_KEY` / Encryption-Keys gesetzt ([env.example](env.example))
 - [ ] `.env`-Datei hat korrekte Berechtigungen (nicht öffentlich lesbar)
 - [ ] Docker-Container laufen mit `--restart=always` (falls installiert)
-
-## Bewertungsmodul
-
-Das Bewertungsmodul (`module_assessment`) unterstützt mehrere **Bewertungslisten** parallel (z. B. Stände nach Typ „Essen“ / „Aktivität“ oder eine separate Liste für Maskottchen).
-
-### Konzepte
-
-- **Stand-Typen:** Jeder Stand hat genau einen Typ (Essen, Aktivität, …), verwaltbar unter *Bewertung → Stand-Typen*.
-- **Bewertungslisten:** Eigene Kriterien und Jury-Rangliste pro Liste. Modus *Stände* filtert nach Stand-Typen; Modus *Eigene Ziele* für frei definierbare Einträge (z. B. Maskottchen).
-- **Portal-Zugriff:** Benutzer mit freigeschaltetem Modul `module_assessment` haben im Bewertungsmodul Administrator-Rechte. Zusätzliche Assessment-Accounts (Benutzername-Login) eignen sich für Jury-Rollen ohne Portal-Konto.
-- **Migration:** Beim App-Start werden bestehende Daten einer Default-Liste „Hauptbewertung“ zugeordnet. Vor Updates auf Produktivsystemen Backup anlegen.
-
-### Darstellung und Branding
-
-- Das Bewertungsmodul nutzt **dieselbe Oberfläche wie das Portal** (Sidebar, Karten, Akzentfarbe). Logo und Portalname kommen aus den globalen Portal-Einstellungen; ein separates Modul-Logo gibt es nicht mehr.
-- **Portal-Benutzer** (`module_assessment`): Dark Mode, OLED und Akzentfarbe unter *Einstellungen → Darstellung* im Profil – gelten auch im Bewertungsmodul.
-- **Jury-Accounts** (reiner Assessment-Login, isolierte Sidebar): Dark Mode und OLED unter *Bewertung → Einstellungen → Darstellung*; Akzentfarbe folgt dem Portal-Standard.
-- Der frühere Theme-Schalter in der Bewertungs-Sidebar und die API `/assessment/api/theme` entfallen.
-
-### Excel-Import
-
-- Beispiel-Dateien liegen unter `app/static/assessment/` (`beispiel_staende.xlsx`, `beispiel_kriterien.xlsx`, `beispiel_benutzer.xlsx`, `beispiel_bewertungsziele.xlsx`) und können in der Verwaltung heruntergeladen werden.
-- **Stände / Benutzer:** global unter *Stände* bzw. *Benutzer*.
-- **Kriterien:** pro Bewertungsliste unter *Kriterien* oder direkt auf der Seite *Bewertungslisten* (Listen-Auswahl).
-- **Bewertungsziele:** nur für Custom-Listen, auf *Bewertungslisten* oder unter *Bewertungsziele* der jeweiligen Liste.
-- Abhängigkeit: `openpyxl` (wie für Excel-Erstellung im Dateien-Modul).
-
-Der frühere **Lageplan-Editor** und die **Besucherbewertung / Besucherrangliste** wurden entfernt. Die Rangliste basiert nur noch auf Jury-Bewertungen.
 
 ## Weitere Informationen
 
@@ -1044,13 +1016,13 @@ Der frühere **Lageplan-Editor** und die **Besucherbewertung / Besucherrangliste
 
 Bei Problemen:
 
-1. [ERROR_HANDLING.md](ERROR_HANDLING.md) durchgehen
-2. [WARTUNG.md](WARTUNG.md) für Logs und Updates
+1. [ERROR_HANDLING.md](../Wartung/ERROR_HANDLING.md) durchgehen
+2. [WARTUNG.md](../Wartung/WARTUNG.md) für Logs und Updates
 3. GitHub Issues durchsuchen oder neues Issue erstellen
 
 ---
 
 <p align="center">
-  <img src="../app/static/img/logo.png" alt="" width="40"><br>
-  <sub>Prismateams 3.4.12</sub>
+  <img src="../../app/static/img/logo.png" alt="" width="40"><br>
+  <sub>Prismateams 3.5.4</sub>
 </p>
