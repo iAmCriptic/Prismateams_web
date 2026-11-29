@@ -48,7 +48,7 @@ Mako==1.4.3
 Markdown==3.9
 markdown-it-py==4.0.0
 markdown2==2.5.4
-pymdown-extensions==12.3
+pymdown-extensions==13.1.2
 MarkupSafe==3.0.3
 mdurl==0.1.2
 mistune==3.4.0
