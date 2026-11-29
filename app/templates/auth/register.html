@@ -7,7 +7,7 @@
 {% block content %}
 {% set gp = google_prefill or none %}
 {% set register_subtitle = _('auth.register.subtitle_google') if gp else _('auth.register.subtitle') %}
-{% call auth_shell(_('auth.register.title'), register_subtitle, body_class='auth-register', brand_icon='bi-person-plus')
+{% call auth_shell(_('auth.register.title'), register_subtitle, body_class='auth-register', show_legal=true, brand_icon='bi-person-plus')
 %}
 {% if google_login_ready|default(false) and not gp %}
 <a href="{{ url_for('auth.google_register_start') }}" class="btn btn-outline-primary auth-google-btn w-100 mb-2"
@@ -275,7 +275,7 @@
         if (!isAllowedImage(file)) {
             pictureInput.value = '';
             restoreDefaultPreview();
-            showPictureError({{ _('auth.register.picture_error_type') | tojson }});
+            showPictureError({{ _('auth.register.picture_error_type') | tojson }});
             return;
         }
     if (file.size > maxSize) {

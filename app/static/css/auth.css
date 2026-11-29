@@ -625,14 +625,14 @@ body:has(.auth-container) .pwa-install-prompt {
 }
 
 .auth-legal-links--corner {
-    position: absolute;
+    position: fixed;
     right: clamp(1rem, 2.5vw, 1.75rem);
     bottom: clamp(0.85rem, 2vh, 1.35rem);
     left: auto;
     margin: 0;
     text-align: right;
     white-space: nowrap;
-    z-index: 2;
+    z-index: 20;
 }
 
 .auth-split-form .auth-legal-links a {
@@ -641,18 +641,20 @@ body:has(.auth-container) .pwa-install-prompt {
 }
 
 .auth-legal-links a {
-    color: rgba(108, 117, 125, 0.95);
+    color: var(--auth-muted, rgba(26, 26, 26, 0.72));
+    font-weight: 500;
     text-decoration: none;
 }
 
 .auth-legal-links a:hover,
 .auth-legal-links a:focus {
-    color: #6c757d;
+    color: var(--auth-text, #1a1a1a);
     text-decoration: underline;
 }
 
 .auth-legal-sep {
-    color: rgba(108, 117, 125, 0.7);
+    color: var(--auth-muted, rgba(26, 26, 26, 0.55));
+    opacity: 0.7;
     margin: 0 0.45rem;
     user-select: none;
 }
@@ -761,6 +763,10 @@ body:has(.auth-container) .pwa-install-prompt {
         min-height: 100vh !important;
         min-height: 100dvh !important;
         overflow: visible;
+    }
+
+    .auth-container.auth-legal {
+        padding: 1.25rem 1.25rem 3.5rem !important;
     }
 }
 
@@ -1257,8 +1263,11 @@ body:has(.auth-container) .pwa-install-prompt {
 /* ——— Mobile: form-first, compact logo header ——— */
 @media (max-width: 767.98px) {
     html:has(.auth-split-container),
+    html:has(.auth-legal),
     body:has(.auth-split-container),
-    body:has(.auth-split-container) main {
+    body:has(.auth-legal),
+    body:has(.auth-split-container) main,
+    body:has(.auth-legal) main {
         margin: 0 !important;
         padding: 0 !important;
         border: none !important;
@@ -1274,17 +1283,30 @@ body:has(.auth-container) .pwa-install-prompt {
         min-height: 100dvh !important;
     }
 
-    body:has(.auth-split-container) main {
+    body:has(.auth-split-container) main,
+    body:has(.auth-legal) main {
         height: auto !important;
         overflow: visible !important;
     }
 
-    body:has(.auth-split-container) main > .container-fluid {
+    body:has(.auth-split-container) main > .container-fluid,
+    body:has(.auth-legal) main > .container-fluid {
         padding: 0 !important;
         margin: 0 !important;
         max-width: none !important;
         width: 100% !important;
         height: auto !important;
+        background: transparent !important;
+    }
+
+    .auth-container.auth-legal {
+        min-height: 100vh;
+        min-height: 100dvh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 1rem 1rem max(3.5rem, calc(1rem + env(safe-area-inset-bottom))) !important;
         background: transparent !important;
     }
 
@@ -1362,14 +1384,6 @@ body:has(.auth-container) .pwa-install-prompt {
         text-align: center;
         white-space: normal;
         max-width: none;
-    }
-
-    .auth-legal-links--corner a {
-        color: rgba(255, 255, 255, 0.88) !important;
-    }
-
-    .auth-legal-links--corner .auth-legal-sep {
-        color: rgba(255, 255, 255, 0.55);
     }
 
     .auth-card .auth-panel--glass,

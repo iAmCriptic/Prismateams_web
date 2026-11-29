@@ -4963,7 +4963,7 @@
   document.getElementById('kanbanTransferForm')?.addEventListener('submit', async (e) => {
     e.preventDefault();
     if (!transferCtx) return;
-    const { kind, action, id } = transferCtx;
+    const { kind, action, id, fromTemplate } = transferCtx;
     const titleVal = (document.getElementById('kanbanTransferTitleInput')?.value || '').trim();
     const targetBoardId = Number(document.getElementById('kanbanTransferBoardSelect')?.value || 0);
     const targetListId = Number(document.getElementById('kanbanTransferListSelect')?.value || 0);
@@ -4974,11 +4974,17 @@
 
     try {
       if (kind === 'card' && action === 'copy') {
-        await api(`/kanban/api/cards/${id}/copy`, {
+        const res = await api(`/kanban/api/cards/${id}/copy`, {
           method: 'POST',
           body: { target_list_id: targetListId, title: titleVal || undefined },
         });
         if (targetBoardId === Number(boardId)) await refreshBoard();
+        if (fromTemplate && targetBoardId === Number(boardId) && res && res.card && res.card.id) {
+          getModal('kanbanTransferModal')?.hide();
+          notify(i18n.transferSuccess || 'Erfolgreich durchgeführt', 'success');
+          await openCard(res.card.id);
+          return;
+        }
       } else if (kind === 'card' && action === 'move') {
         await api(`/kanban/api/cards/${id}/move`, {
           method: 'POST',
