@@ -416,6 +416,48 @@ def ensure_critical_columns(db) -> None:
                 except Exception as aau_err:
                     logger.warning("Konnte team_invite_codes.account_active_until nicht ergänzen: %s", aau_err)
 
+        if "protocols" in table_names:
+            proto_cols = {c["name"] for c in inspector.get_columns("protocols")}
+            if "public_agenda_token" not in proto_cols:
+                try:
+                    with db.engine.begin() as conn:
+                        conn.execute(text("ALTER TABLE protocols ADD COLUMN public_agenda_token VARCHAR(64) NULL"))
+                        try:
+                            conn.execute(
+                                text("CREATE UNIQUE INDEX ix_protocols_public_agenda_token ON protocols (public_agenda_token)")
+                            )
+                        except Exception:
+                            pass
+                except Exception as proto_err:
+                    logger.warning("Konnte protocols.public_agenda_token nicht ergänzen: %s", proto_err)
+            if "public_agenda_enabled" not in proto_cols:
+                try:
+                    with db.engine.begin() as conn:
+                        conn.execute(text(f"ALTER TABLE protocols ADD COLUMN public_agenda_enabled {bool_false}"))
+                except Exception as proto_err:
+                    logger.warning("Konnte protocols.public_agenda_enabled nicht ergänzen: %s", proto_err)
+            if "folder_id" not in proto_cols:
+                try:
+                    with db.engine.begin() as conn:
+                        conn.execute(text("ALTER TABLE protocols ADD COLUMN folder_id INTEGER NULL"))
+                except Exception as proto_err:
+                    logger.warning("Konnte protocols.folder_id nicht ergänzen: %s", proto_err)
+            if "calendar_event_id" not in proto_cols:
+                try:
+                    with db.engine.begin() as conn:
+                        conn.execute(text("ALTER TABLE protocols ADD COLUMN calendar_event_id INTEGER NULL"))
+                except Exception as proto_err:
+                    logger.warning("Konnte protocols.calendar_event_id nicht ergänzen: %s", proto_err)
+
+        if "protocol_agenda_items" in table_names:
+            pai_cols = {c["name"] for c in inspector.get_columns("protocol_agenda_items")}
+            if "added_by_name" not in pai_cols:
+                try:
+                    with db.engine.begin() as conn:
+                        conn.execute(text("ALTER TABLE protocol_agenda_items ADD COLUMN added_by_name VARCHAR(120) NULL"))
+                except Exception as pai_err:
+                    logger.warning("Konnte protocol_agenda_items.added_by_name nicht ergänzen: %s", pai_err)
+
         if "booking_personal_events" in table_names:
             bpe_cols = {c["name"] for c in inspector.get_columns("booking_personal_events")}
             if "apply_token" not in bpe_cols:
@@ -655,6 +697,13 @@ def ensure_critical_columns(db) -> None:
                     logger.info("[OK] kanban_lists.default_custom_field_ids ergänzt")
                 except Exception as err:
                     logger.warning("Konnte kanban_lists.default_custom_field_ids nicht ergänzen: %s", err)
+            if "new_cards_position" not in kl_cols:
+                try:
+                    with db.engine.begin() as conn:
+                        conn.execute(text("ALTER TABLE kanban_lists ADD COLUMN new_cards_position VARCHAR(10) NOT NULL DEFAULT 'bottom'"))
+                    logger.info("[OK] kanban_lists.new_cards_position ergänzt")
+                except Exception as err:
+                    logger.warning("Konnte kanban_lists.new_cards_position nicht ergänzen: %s", err)
 
         if inspector.has_table("kanban_cards"):
             kc_cols = {col["name"] for col in inspector.get_columns("kanban_cards")}

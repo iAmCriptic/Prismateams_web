@@ -2231,7 +2231,27 @@
       "close_btn": "Fechar",
       "choose_template_warn": "Por favor, escolha um modelo",
       "move_failed": "Falha ao mover",
-      "rename_failed": "Erro ao renomear"
+      "rename_failed": "Erro ao renomear",
+      "no_filter_results": "Nenhum quadro correspondente para este filtro.",
+      "filter": {
+        "button_title": "Filtrar e ordenar",
+        "active": "Filtro ativo",
+        "title": "Filtro e ordenação",
+        "reset": "Redefinir",
+        "vis_all": "Todas as áreas",
+        "team_all": "Todas as equipes",
+        "boards_label": "Quadros",
+        "boards_all": "Todos os quadros",
+        "boards_mine": "Criados por mim",
+        "boards_unread": "Atividades não lidas",
+        "sort_by": "Ordenar por",
+        "sort_updated_desc": "Atualizados recentemente",
+        "sort_updated_asc": "Atualização mais antiga",
+        "sort_title_asc": "Título (A–Z)",
+        "sort_title_desc": "Título (Z–A)",
+        "sort_newest": "Mais recentes primeiro",
+        "sort_oldest": "Mais antigos primeiro"
+      }
     },
     "closed": {
       "delete_confirm": "Excluir quadro?",
@@ -2252,7 +2272,20 @@
       "col_options": "Opções",
       "users_loading": "Carregando usuários do portal…",
       "delete_link_confirm": "Excluir link de compartilhamento?",
-      "remove_user_confirm": "Remover acesso de \"{name}\" neste quadro?"
+      "remove_user_confirm": "Remover acesso de \"{name}\" neste quadro?",
+      "scope": "Escopo",
+      "scope_search_ph": "Pesquisar quadro, lista ou cartão…",
+      "scope_board": "Quadro inteiro",
+      "scope_list": "Lista",
+      "scope_card": "Cartão",
+      "col_scope": "Item compartilhado",
+      "share_list": "Compartilhar lista",
+      "share_card": "Compartilhar cartão"
+    },
+    "list": {
+      "new_cards_pos_header": "Inserir novos cartões",
+      "new_cards_top": "No topo",
+      "new_cards_bottom": "Embaixo"
     },
     "transfer": {
       "title": "Copy / Move",
@@ -2281,12 +2314,14 @@
     },
     "status": {
       "draft": "Rascunho",
-      "finalized": "Concluída"
+      "finalized": "Concluída",
+      "upcoming": "Upcoming"
     },
     "steps": {
       "meta": "Dados",
       "agenda": "Pauta",
-      "content": "Conteúdo"
+      "content": "Conteúdo",
+      "plan": "Planning"
     },
     "index": {
       "search_placeholder": "Pesquisar por título, nome ou data (ex. 05.09.2026)…",
@@ -2314,7 +2349,12 @@
         "created": "Criado",
         "asc": "Ascendente",
         "desc": "Descendente",
-        "apply": "Aplicar"
+        "apply": "Aplicar",
+        "date_desc": "Meeting date (newest first)",
+        "date_asc": "Meeting date (oldest first)",
+        "title_asc": "Title (A–Z)",
+        "title_desc": "Title (Z–A)",
+        "updated_desc": "Last updated"
       },
       "filter": {
         "heading": "Filtro",
@@ -2340,7 +2380,8 @@
       "submit": "Continuar para a pauta",
       "continue": "Continuar",
       "chip_placeholder": "Escreva um nome e prima Enter…",
-      "chip_hint": "Enter para adicionar como pill, × para remover."
+      "chip_hint": "Enter para adicionar como pill, × para remover.",
+      "submit_upcoming": "Save as upcoming meeting"
     },
     "meta": {
       "edit_title": "Editar ata"
@@ -2383,7 +2424,9 @@
       "finalized": "Ata concluída.",
       "deleted": "Ata eliminada.",
       "finalized_readonly": "Atas concluídas não podem ser editadas.",
-      "pdf_only_finalized": "O PDF só está disponível após a conclusão."
+      "pdf_only_finalized": "O PDF só está disponível após a conclusão.",
+      "meeting_started": "Meeting started — protocol is now in draft mode.",
+      "planned": "Meeting saved as upcoming."
     },
     "editor": {
       "table": "Tabela",
@@ -2394,6 +2437,75 @@
       "size_normal": "Normal",
       "size_large": "Grande",
       "size_huge": "Enorme"
+    },
+    "progress": {
+      "aria_label": "Protocol progress",
+      "heading": "Progress"
+    },
+    "upcoming": {
+      "start_meeting": "Start meeting",
+      "banner_title": "Upcoming meeting",
+      "banner_hint": "Authorized users can add agenda items in advance. Start the meeting when you are ready to take minutes.",
+      "add_top": "Add agenda item",
+      "add_top_modal_title": "Add agenda item",
+      "not_upcoming": "Quick-adding items is only available for upcoming meetings.",
+      "title_required": "Please enter a title for the agenda item.",
+      "top_added": "Agenda item added.",
+      "save_planning": "Save planning"
+    },
+    "public": {
+      "share_btn": "Public link",
+      "modal_title": "Public link for agenda items",
+      "modal_hint": "Share this link so non-members can submit new agenda items without logging in.",
+      "enable_label": "Enable public link",
+      "url_label": "Shareable link",
+      "copy": "Copy",
+      "copied": "Link copied to clipboard.",
+      "page_title": "Submit agenda item",
+      "closed": "Submissions for this meeting are currently closed.",
+      "title_label": "New agenda item",
+      "name_label": "Your name (optional)",
+      "name_placeholder": "e.g. Jane Doe",
+      "submit": "Submit item",
+      "current_tops": "Current agenda items",
+      "empty_tops": "No agenda items yet.",
+      "title_required": "Please enter a title for the agenda item.",
+      "added": "Thank you! Your agenda item has been added."
+    },
+    "plan": {
+      "title": "Plan meeting",
+      "save_as_plan": "Save as upcoming",
+      "edit_agenda": "Edit agenda"
+    },
+    "rail": {
+      "add_top": "Add item",
+      "insert_after": "After current",
+      "insert_end": "At the end"
+    },
+    "view_toggle": {
+      "label": "Switch view",
+      "list": "List view",
+      "grid": "Grid view"
+    },
+    "folders": {
+      "create": "New folder",
+      "edit": "Edit folder",
+      "name_placeholder": "Folder name…",
+      "color": "Folder color",
+      "delete_confirm": "Delete folder? Protocols will be kept.",
+      "invalid": "Please enter a folder name and team.",
+      "created": "Folder created.",
+      "updated": "Folder updated.",
+      "deleted": "Folder deleted.",
+      "moved": "Protocol moved.",
+      "move_to": "Move to folder",
+      "remove_from_folder": "Remove from folder",
+      "move_target_label": "Target space / folder",
+      "move_submit": "Move"
+    },
+    "templates": {
+      "status_present": "Present",
+      "plan_submit": "Plan protocol"
     }
   },
   "contacts": {

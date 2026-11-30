@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% block title %}{{ board.title }} – Kanban{% endblock %}
+{% set effective_title = share_title if (is_share and share_scope in ('list', 'card') and share_title) else board.title %}
+{% block title %}{{ effective_title }} – Kanban{% endblock %}
 
 {% block extra_css %}
 <link rel="stylesheet" href="{{ url_for('static', filename='css/comments.css') }}">
@@ -32,6 +33,9 @@
      data-can-manage="{{ '1' if can_manage else '0' }}"
      data-share-token="{{ share_token or '' }}"
      data-is-share="{{ '1' if is_share else '0' }}"
+     data-share-scope="{{ share_scope|default('board') }}"
+     data-shared-list-id="{{ shared_list_id or '' }}"
+     data-shared-card-id="{{ shared_card_id or '' }}"
      data-sse-url="{{ kanban_sse_url or '' }}"
      data-bg-image-url="{{ background_image_url or '' }}"
      style="--kanban-bg: {{ background_css }};{% if background_image_url %} --kanban-bg-image: url('{{ background_image_url }}');{% endif %}">
@@ -41,12 +45,13 @@
       {% if not is_share %}
       <a href="{{ url_for('kanban.index') }}" class="mod-back-link"><i class="bi bi-arrow-left" aria-hidden="true"></i> {{ _('layout.nav.back') }}</a>
       {% endif %}
-      <h1 class="kanban-board-title">{{ board.title }}</h1>
+      <h1 class="kanban-board-title">{{ effective_title }}</h1>
       {% if is_share %}
       <span class="kanban-vis-chip">{{ _('kanban.share.mode_edit') if can_edit else _('kanban.share.mode_view') }}</span>
       {% else %}
       <span class="kanban-vis-chip">{{ _('kanban.index.vis_' + board.visibility) }}</span>
       {% endif %}
+      {% if not (is_share and share_scope in ('list', 'card')) %}
       <button type="button"
               class="btn mod-pill-btn mod-pill-btn--icon d-lg-none ms-auto kanban-topbar-toggle-btn"
               id="kanbanTopbarToggleBtn"
@@ -57,7 +62,9 @@
         <i class="bi bi-chevron-down kanban-topbar-toggle-icon" aria-hidden="true"></i>
         <span class="kanban-topbar-toggle-dot d-none" id="kanbanTopbarToggleDot" aria-hidden="true"></span>
       </button>
+      {% endif %}
     </div>
+    {% if not (is_share and share_scope in ('list', 'card')) %}
     <div class="kanban-board-topbar__right" id="kanbanBoardTopbarActions">
       <div class="dropdown d-inline-block">
         <div class="kanban-board-members" id="kanbanBoardMembers" role="button" data-bs-toggle="dropdown" aria-expanded="false" title="{{ _('kanban.board.members_hint') }}" tabindex="0"></div>
@@ -174,6 +181,7 @@
       </button>
       {% endif %}
     </div>
+    {% endif %}
   </header>
 
   <div class="kanban-mobile-search-bar px-3 py-2 d-none d-lg-none" id="kanbanMobileSearchWrap">
@@ -240,6 +248,11 @@
           </div>
         </div>
         <div class="d-flex align-items-center gap-1 flex-shrink-0">
+          {% if can_manage and not is_share %}
+          <button type="button" class="btn mod-pill-btn mod-pill-btn--ghost" id="cardShareBtn" title="{{ _('kanban.share.share_card') }}" aria-label="{{ _('kanban.share.share_card') }}">
+            <i class="bi bi-share"></i>
+          </button>
+          {% endif %}
           {% if can_edit %}
           <div class="dropdown">
             <button type="button" class="btn mod-pill-btn mod-pill-btn--ghost" id="cardMoreMenuBtn" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-label="{{ _('common.more_actions') }}">
@@ -663,6 +676,20 @@
 
           <div class="tab-pane fade" id="kanbanSharePaneLinks" role="tabpanel" aria-labelledby="kanbanShareTabLinksBtn">
             <form id="kanbanShareForm" class="kanban-share-create row g-2 align-items-end mb-3">
+              <div class="col-md-4">
+                <label class="form-label small mb-1" for="kanbanShareScopeSearch">{{ _('kanban.share.scope') }}</label>
+                <div class="dropdown kanban-share-scope-picker" id="kanbanShareScopePicker">
+                  <input type="hidden" id="kanbanShareScope" name="scope" value="board">
+                  <input type="text"
+                         class="form-control mod-pill-input"
+                         id="kanbanShareScopeSearch"
+                         value="{{ _('kanban.share.scope_board') }}"
+                         placeholder="{{ _('kanban.share.scope_search_ph') }}"
+                         autocomplete="off"
+                         aria-expanded="false">
+                  <div class="dropdown-menu mod-dropdown-menu w-100 kanban-share-scope-menu" id="kanbanShareScopeMenu"></div>
+                </div>
+              </div>
               <div class="col-md-3">
                 <label class="form-label small mb-1" for="kanbanShareMode">{{ _('kanban.share.mode') }}</label>
                 <select class="form-select mod-pill-input" id="kanbanShareMode" name="mode" data-mod-pill-select>
@@ -670,11 +697,11 @@
                   <option value="edit">{{ _('kanban.share.mode_edit') }}</option>
                 </select>
               </div>
-              <div class="col-md-5">
+              <div class="col-md-3">
                 <label class="form-label small mb-1" for="kanbanSharePassword">{{ _('kanban.share.password') }}</label>
                 <input class="form-control mod-pill-input" id="kanbanSharePassword" name="password" type="text" placeholder="{{ _('kanban.share.password_optional') }}" autocomplete="new-password">
               </div>
-              <div class="col-md-4">
+              <div class="col-md-2">
                 <button type="submit" class="btn btn-accent mod-pill-btn w-100">{{ _('kanban.share.create') }}</button>
               </div>
             </form>
@@ -682,6 +709,7 @@
               <table class="table table-sm align-middle mb-0 kanban-share-table">
                 <thead>
                   <tr>
+                    <th>{{ _('kanban.share.col_scope') }}</th>
                     <th>{{ _('kanban.share.col_created_by') }}</th>
                     <th>{{ _('kanban.share.col_link') }}</th>
                     <th>{{ _('kanban.share.col_password') }}</th>
@@ -690,7 +718,7 @@
                   </tr>
                 </thead>
                 <tbody id="kanbanShareList">
-                  <tr><td colspan="5" class="text-muted small">{{ _('kanban.share.empty') }}</td></tr>
+                  <tr><td colspan="6" class="text-muted small">{{ _('kanban.share.empty') }}</td></tr>
                 </tbody>
               </table>
             </div>
@@ -1060,11 +1088,20 @@
     deleteAttachmentConfirm: {{ _('kanban.card.delete_attachment_confirm') | tojson }},
     deletePollConfirm: {{ _('kanban.card.delete_poll_confirm') | tojson }},
     deleteShareLinkConfirm: {{ _('kanban.share.delete_link_confirm') | tojson }},
-    removeShareUserConfirm: {{ _('kanban.share.remove_user_confirm') | tojson }}
+    removeShareUserConfirm: {{ _('kanban.share.remove_user_confirm') | tojson }},
+    shareScopeBoard: {{ _('kanban.share.scope_board') | tojson }},
+    shareScopeList: {{ _('kanban.share.scope_list') | tojson }},
+    shareScopeCard: {{ _('kanban.share.scope_card') | tojson }},
+    shareScopeNoResults: {{ _('kanban.board.no_search_results') | tojson }},
+    shareList: {{ _('kanban.share.share_list') | tojson }},
+    shareCard: {{ _('kanban.share.share_card') | tojson }},
+    newCardsPosHeader: {{ _('kanban.list.new_cards_pos_header') | tojson }},
+    newCardsTop: {{ _('kanban.list.new_cards_top') | tojson }},
+    newCardsBottom: {{ _('kanban.list.new_cards_bottom') | tojson }}
   };
   window.KANBAN_BACKGROUNDS = {{ backgrounds | tojson }};
 
-  window.kanbanOpenShareModal = function(tab) {
+  window.kanbanOpenShareModal = function(tab, opts) {
     tab = tab || 'users';
     try {
       var dropdownToggle = document.getElementById('kanbanBoardMembers');
@@ -1102,7 +1139,7 @@
         }
       }
       if (typeof window.kanbanInternalOpenShare === 'function') {
-        window.kanbanInternalOpenShare(tab);
+        window.kanbanInternalOpenShare(tab, opts);
       }
     }, 50);
   };

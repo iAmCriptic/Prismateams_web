@@ -3,8 +3,9 @@ from datetime import timedelta
 from dotenv import load_dotenv
 
 # About-Seite (Release / Build)
-ABOUT_RELEASE_VERSION = 'V3.5.4'
-ABOUT_BUILD_NUMBER = 'B354.26112026.01'
+ABOUT_RELEASE_VERSION = 'V3.5.6'
+ABOUT_BUILD_NUMBER = 'B356.30112026.01'
+WHATS_NEW_KEY = '3.5'
 
 load_dotenv()
 
@@ -13,6 +14,7 @@ class Config:
 
     ABOUT_RELEASE_VERSION = ABOUT_RELEASE_VERSION
     ABOUT_BUILD_NUMBER = ABOUT_BUILD_NUMBER
+    WHATS_NEW_KEY = WHATS_NEW_KEY
 
     # Kein Dev-Fallback hier (S14) — nur DevelopmentConfig/TestingConfig setzen Default.
     SECRET_KEY = os.environ.get('SECRET_KEY')

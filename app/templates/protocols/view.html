@@ -39,15 +39,35 @@
         <div class="protocols-workspace-toolbar-end">
             {% if protocol.is_finalized %}
             <span class="protocols-status-chip protocols-status-chip--done">{{ _('protocols.status.finalized') }}</span>
+            {% elif protocol.is_upcoming %}
+            <span class="protocols-status-chip protocols-status-chip--upcoming">{{ _('protocols.status.upcoming') }}</span>
             {% else %}
             <span class="protocols-status-chip protocols-status-chip--draft">{{ _('protocols.status.draft') }}</span>
             {% endif %}
             <span class="protocols-status-chip protocols-status-chip--scope d-none d-md-inline-flex">{{ visibility_label }}</span>
+            {% if can_add_top|default(false) %}
+            <button type="button"
+                    class="btn mod-pill-btn"
+                    data-quick-add-top
+                    data-action-url="{{ url_for('protocols.quick_add_agenda_item', protocol_id=protocol.id) }}"
+                    data-protocol-title="{{ protocol.title }}"
+                    data-bs-toggle="modal"
+                    data-bs-target="#protocolsQuickAddTopModal">
+                <i class="bi bi-plus-lg"></i>
+                <span class="d-none d-sm-inline">{{ _('protocols.upcoming.add_top') }}</span>
+            </button>
+            {% endif %}
             {% if can_edit %}
             <a href="{{ url_for('protocols.edit_meta', protocol_id=protocol.id) }}" class="btn mod-pill-btn">
                 <i class="bi bi-pencil"></i>
                 <span class="d-none d-sm-inline">{{ _('protocols.index.edit') }}</span>
             </a>
+            {% if protocol.is_upcoming %}
+            <a href="{{ url_for('protocols.start_meeting', protocol_id=protocol.id) }}" class="btn btn-accent rounded-pill mod-pill-btn">
+                <i class="bi bi-play-fill"></i>
+                <span class="d-none d-sm-inline">{{ _('protocols.upcoming.start_meeting') }}</span>
+            </a>
+            {% else %}
             <form method="POST" action="{{ url_for('protocols.finalize', protocol_id=protocol.id) }}" class="d-inline">
                 <button type="submit" class="btn btn-accent rounded-pill mod-pill-btn"
                         data-pt-confirm="{{ _('protocols.actions.finalize_confirm') }}"
@@ -58,6 +78,7 @@
                     <span class="d-none d-sm-inline">{{ _('protocols.actions.finalize') }}</span>
                 </button>
             </form>
+            {% endif %}
             {% endif %}
             {% if protocol.is_finalized %}
             <a href="{{ url_for('protocols.pdf', protocol_id=protocol.id) }}" class="btn btn-accent rounded-pill mod-pill-btn">
@@ -181,4 +202,13 @@
         </div>
     </div>
 </div>
+{% if can_add_top|default(false) %}
+{% include 'protocols/_quick_add_top_modal.html' %}
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+{% if can_add_top|default(false) %}
+<script src="{{ url_for('static', filename='js/protocols.js') }}?v={{ config.ABOUT_BUILD_NUMBER }}&t=20261130_03"></script>
+{% endif %}
 {% endblock %}

@@ -1,0 +1,120 @@
+{# Global Filter & Sort Popover (uses portal's .mod-pill-select dropdowns) #}
+{% macro mod_filter_menu(
+    button_id='modFilterDropdownBtn',
+    title='',
+    button_title='',
+    active_label='',
+    reset_label='',
+    is_active=false,
+    reset_url=none,
+    reset_id=none,
+    indicator_id=none,
+    form_action=none,
+    form_method='GET',
+    form_class='',
+    hidden_fields=none,
+    fields=none,
+    sort_field=none,
+    extra_class=''
+) %}
+<div class="dropdown d-inline-block mod-filter-dropdown {{ extra_class }}">
+    <button type="button"
+            id="{{ button_id }}"
+            class="btn mod-pill-btn mod-pill-btn--outline mod-pill-btn--icon position-relative mod-filter-btn{% if is_active %} is-active{% endif %}"
+            data-bs-toggle="dropdown"
+            data-bs-auto-close="outside"
+            data-bs-popper-config='{"strategy":"fixed"}'
+            aria-expanded="false"
+            title="{{ button_title or title }}"
+            aria-label="{{ button_title or title }}">
+        <i class="bi bi-funnel" aria-hidden="true"></i>
+        {% if indicator_id %}
+        <span id="{{ indicator_id }}" class="position-absolute top-0 start-100 translate-middle rounded-circle mod-filter-indicator{% if not is_active %} d-none{% endif %}">
+            {% if active_label %}<span class="visually-hidden">{{ active_label }}</span>{% endif %}
+        </span>
+        {% elif is_active %}
+        <span class="position-absolute top-0 start-100 translate-middle rounded-circle mod-filter-indicator">
+            {% if active_label %}<span class="visually-hidden">{{ active_label }}</span>{% endif %}
+        </span>
+        {% endif %}
+    </button>
+    <div class="dropdown-menu dropdown-menu-end mod-dropdown-menu mod-filter-menu">
+        <div class="mod-filter-menu__header">
+            <span class="mod-filter-menu__title">
+                <span class="mod-filter-menu__title-icon" aria-hidden="true">
+                    <i class="bi bi-funnel"></i>
+                </span>
+                <span>{{ title }}</span>
+            </span>
+            {% if reset_url %}
+            <a href="{{ reset_url }}" class="mod-filter-reset">
+                <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
+                <span>{{ reset_label }}</span>
+            </a>
+            {% elif reset_id %}
+            <button type="button" id="{{ reset_id }}" class="mod-filter-reset">
+                <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
+                <span>{{ reset_label }}</span>
+            </button>
+            {% endif %}
+        </div>
+        {% if form_action %}
+        <form method="{{ form_method }}" action="{{ form_action }}" class="{{ form_class }}">
+            {% if hidden_fields %}
+                {% for h_name, h_val in hidden_fields %}
+                    {% if h_val is not none and h_val != '' %}
+                    <input type="hidden" name="{{ h_name }}" value="{{ h_val }}">
+                    {% endif %}
+                {% endfor %}
+            {% endif %}
+        {% endif %}
+            {% if fields or (caller is defined and caller) %}
+            <div class="mod-filter-menu__body">
+                {% if fields %}
+                    {% for field in fields %}
+                    <div class="mod-filter-field">
+                        <label class="mod-filter-field__label" for="{{ field.id }}">
+                            {% if field.icon %}<i class="bi {{ field.icon }}" aria-hidden="true"></i>{% endif %}
+                            <span>{{ field.label }}</span>
+                        </label>
+                        <select id="{{ field.id }}"
+                                {% if field.name %}name="{{ field.name }}"{% endif %}
+                                class="form-select form-select-sm mod-pill-input {{ field.class|default('') }}"
+                                {% if field.data_attrs %}
+                                    {% for k, v in field.data_attrs.items() %}data-{{ k }}="{{ v }}" {% endfor %}
+                                {% endif %}
+                                {% if field.attrs %}{{ field.attrs|safe }}{% endif %}
+                                data-mod-pill-select>
+                            {% for opt in field.options %}
+                            <option value="{{ opt.value }}" {% if opt.selected %}selected{% endif %}>{{ opt.label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    {% endfor %}
+                {% endif %}
+                {% if caller is defined and caller %}{{ caller() }}{% endif %}
+            </div>
+            {% endif %}
+            {% if sort_field %}
+            <div class="mod-filter-menu__sort{% if not fields and not (caller is defined and caller) %} border-top-0{% endif %}">
+                <label class="mod-filter-field__label" for="{{ sort_field.id }}">
+                    <i class="bi bi-arrow-down-up" aria-hidden="true"></i>
+                    <span>{{ sort_field.label }}</span>
+                </label>
+                <select id="{{ sort_field.id }}"
+                        {% if sort_field.name %}name="{{ sort_field.name }}"{% endif %}
+                        class="form-select form-select-sm mod-pill-input {{ sort_field.class|default('') }}"
+                        {% if sort_field.attrs %}{{ sort_field.attrs|safe }}{% endif %}
+                        data-mod-pill-select>
+                    {% for opt in sort_field.options %}
+                    <option value="{{ opt.value }}" {% if opt.selected %}selected{% endif %}>{{ opt.label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            {% endif %}
+        {% if form_action %}
+        </form>
+        {% endif %}
+    </div>
+</div>
+{% endmacro %}

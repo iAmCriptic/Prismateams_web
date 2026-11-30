@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+
+{% block title %}{{ protocol.title }} — {{ _('protocols.public.page_title') }}{% endblock %}
+
+{% block content %}
+<div class="protocols-public-wrap">
+    <div class="protocols-public-card">
+        <div class="protocols-public-header">
+            <div class="protocols-public-icon" aria-hidden="true">
+                <i class="bi bi-journal-richtext"></i>
+            </div>
+            <div class="min-width-0">
+                <div class="protocols-public-kicker">{{ _('protocols.public.page_title') }}</div>
+                <h1 class="h4 mb-1">{{ protocol.title }}</h1>
+                <div class="text-muted small">
+                    {{ protocol.meeting_date.strftime('%d.%m.%Y') if protocol.meeting_date else '—' }}
+                    {% if protocol.start_time %} · {{ protocol.start_time.strftime('%H:%M') }}{% endif %}
+                </div>
+            </div>
+        </div>
+
+        {% if not is_open %}
+        <div class="protocols-public-closed">
+            <i class="bi bi-lock" aria-hidden="true"></i>
+            <p class="mb-0">{{ _('protocols.public.closed') }}</p>
+        </div>
+        {% else %}
+        <form method="POST" action="{{ url_for('protocols.public_agenda', token=protocol.public_agenda_token) }}" class="protocols-public-form">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div>
+                <label for="publicTopTitle" class="form-label">{{ _('protocols.public.title_label') }} <span class="text-danger">*</span></label>
+                <input type="text" class="form-control mod-pill-input" id="publicTopTitle" name="title" maxlength="500" placeholder="{{ _('protocols.agenda.item_placeholder') }}" required>
+            </div>
+            <div>
+                <label for="publicTopName" class="form-label">{{ _('protocols.public.name_label') }}</label>
+                <input type="text" class="form-control mod-pill-input" id="publicTopName" name="submitter_name" maxlength="120" placeholder="{{ _('protocols.public.name_placeholder') }}">
+            </div>
+            <button type="submit" class="btn btn-accent rounded-pill mod-pill-btn w-100">
+                <i class="bi bi-plus-lg"></i>
+                <span>{{ _('protocols.public.submit') }}</span>
+            </button>
+        </form>
+
+        <div class="protocols-public-list-wrap">
+            <h2 class="h6 mb-2">{{ _('protocols.public.current_tops') }}</h2>
+            {% if agenda_items %}
+            <ol class="protocols-public-list mb-0">
+                {% for it in agenda_items %}
+                <li class="protocols-public-list-item">
+                    <span class="protocols-public-list-title">{{ it.title }}</span>
+                    {% if it.added_by_name %}
+                    <span class="protocols-public-list-by text-muted small">{{ it.added_by_name }}</span>
+                    {% endif %}
+                </li>
+                {% endfor %}
+            </ol>
+            {% else %}
+            <p class="text-muted small mb-0">{{ _('protocols.public.empty_tops') }}</p>
+            {% endif %}
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

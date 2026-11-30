@@ -3,7 +3,7 @@
 {% block title %}{{ _('protocols.agenda.title') }} — {{ protocol.title }}{% endblock %}
 
 {% block content %}
-{% from 'protocols/_workspace_chrome.html' import protocols_chrome_nav, protocols_chrome_brand, protocols_steps, protocols_index_url with context %}
+{% from 'protocols/_workspace_chrome.html' import protocols_chrome_nav, protocols_chrome_brand, protocols_progress_rail, protocols_index_url with context %}
 {% set index_url = protocols_index_url() %}
 
 <div class="protocols-workspace">
@@ -16,19 +16,61 @@
             {{ protocols_chrome_brand('bi-list-ol', _('protocols.agenda.title'), protocol.title) }}
         </div>
         <div class="protocols-workspace-toolbar-end">
-            {{ protocols_steps('agenda', protocol.id) }}
+            {% if protocol.is_upcoming %}
+            <button type="submit" form="protocolsAgendaForm" name="action" value="save_close" class="btn mod-pill-btn">
+                <i class="bi bi-check2"></i>
+                <span>{{ _('protocols.upcoming.save_planning') }}</span>
+            </button>
+            <button type="submit" form="protocolsAgendaForm" name="action" value="start_meeting" class="btn btn-accent rounded-pill mod-pill-btn">
+                <i class="bi bi-play-fill"></i>
+                {{ _('protocols.upcoming.start_meeting') }}
+            </button>
+            {% else %}
             <button type="submit" form="protocolsAgendaForm" name="action" value="save" class="btn mod-pill-btn">
                 <i class="bi bi-save"></i>
                 <span class="d-none d-sm-inline">{{ _('protocols.actions.save_draft') }}</span>
             </button>
             <button type="submit" form="protocolsAgendaForm" name="action" value="continue" class="btn btn-accent rounded-pill mod-pill-btn">
-                <i class="bi bi-arrow-right"></i>
+                <i class="bi bi-play-fill"></i>
                 {{ _('protocols.agenda.continue') }}
             </button>
+            {% endif %}
         </div>
     </header>
 
-    <div class="protocols-workspace-body protocols-workspace-body--scroll">
+    <div class="protocols-workspace-shell">
+        {{ protocols_progress_rail('agenda', protocol) }}
+        <div class="protocols-workspace-body protocols-workspace-body--scroll">
+        {% if protocol.is_upcoming %}
+        <div class="protocols-form protocols-form--wide mb-3">
+            <section class="protocols-form-card mb-0" data-plan-public-card
+                     data-toggle-url="{{ url_for('protocols.toggle_public_agenda', protocol_id=protocol.id) }}">
+                <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+                    <div>
+                        <h2 class="h6 mb-1 d-flex align-items-center gap-2">
+                            <i class="bi bi-link-45deg" aria-hidden="true"></i>
+                            <span>{{ _('protocols.public.modal_title') }}</span>
+                        </h2>
+                        <p class="text-muted small mb-0">{{ _('protocols.public.modal_hint') }}</p>
+                    </div>
+                    <div class="form-check form-switch mb-0">
+                        <input class="form-check-input" type="checkbox" role="switch" id="planPublicAgendaSwitch" {% if protocol.public_agenda_enabled %}checked{% endif %}>
+                        <label class="form-check-label fw-medium" for="planPublicAgendaSwitch">{{ _('protocols.public.enable_label') }}</label>
+                    </div>
+                </div>
+                <div id="planPublicAgendaLinkWrap" {% if not protocol.public_agenda_enabled or not public_url %}hidden{% endif %}>
+                    <div class="input-group mt-2">
+                        <input type="text" class="form-control mod-pill-input" id="planPublicAgendaUrl" value="{{ public_url|default('') }}" readonly>
+                        <button type="button" class="btn mod-pill-btn" id="planPublicAgendaCopyBtn">
+                            <i class="bi bi-clipboard"></i>
+                            <span>{{ _('protocols.public.copy') }}</span>
+                        </button>
+                    </div>
+                    <div class="small text-success mt-1" id="planPublicAgendaCopied" hidden>{{ _('protocols.public.copied') }}</div>
+                </div>
+            </section>
+        </div>
+        {% endif %}
         <form method="POST" class="protocols-form protocols-form--wide" id="protocolsAgendaForm" action="{{ url_for('protocols.edit_agenda', protocol_id=protocol.id) }}">
             <section class="protocols-form-card">
                 <p class="text-muted small mb-3">{{ _('protocols.agenda.hint') }}</p>
@@ -54,6 +96,7 @@
                 </button>
             </section>
         </form>
+        </div>
     </div>
 </div>
 
@@ -68,5 +111,5 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{{ url_for('static', filename='js/protocols.js') }}"></script>
+<script src="{{ url_for('static', filename='js/protocols.js') }}?v={{ config.ABOUT_BUILD_NUMBER }}&t=20261130_03"></script>
 {% endblock %}

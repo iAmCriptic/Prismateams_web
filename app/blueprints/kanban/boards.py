@@ -520,6 +520,10 @@ def api_list(list_id):
             lst.position = int(data['position'])
         except (TypeError, ValueError):
             pass
+    if 'new_cards_position' in data:
+        pos_pref = str(data.get('new_cards_position') or 'bottom').strip().lower()
+        if pos_pref in ('bottom', 'top'):
+            lst.new_cards_position = pos_pref
     if 'default_custom_field_ids' in data:
         raw_ids = data.get('default_custom_field_ids') or []
         if not isinstance(raw_ids, list):

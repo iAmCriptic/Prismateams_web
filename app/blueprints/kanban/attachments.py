@@ -705,20 +705,29 @@ def preview_attachment(attachment_id):
 
 def _get_share_attachment(token: str, attachment_id: int):
     share = get_share_by_token(token)
-    if not share or share.resource_type != 'kanban_board' or share_is_expired(share):
+    if not share or share.resource_type not in ('kanban_board', 'kanban_list', 'kanban_card') or share_is_expired(share):
         return None, (jsonify({'error': 'Forbidden'}), 403)
     if share.password_hash and not _share_guest_ok(token):
         return None, (jsonify({'error': 'Forbidden'}), 403)
     try:
-        share_board_id = int(share.resource_id)
+        res_id = int(share.resource_id)
     except (TypeError, ValueError):
         return None, (jsonify({'error': 'Forbidden'}), 403)
-    board = db.session.get(KanbanBoard, share_board_id)
-    if not board or board.closed_at:
-        return None, (jsonify({'error': 'Not found'}), 404)
     att = db.session.get(KanbanAttachment, attachment_id)
-    if not att or not att.card or not att.card.list or att.card.list.board_id != share_board_id:
+    if not att or not att.card or not att.card.list or not att.card.list.board:
         return None, (jsonify({'error': 'Not found'}), 404)
+    board = att.card.list.board
+    if board.closed_at:
+        return None, (jsonify({'error': 'Not found'}), 404)
+    if share.resource_type == 'kanban_board':
+        if board.id != res_id:
+            return None, (jsonify({'error': 'Not found'}), 404)
+    elif share.resource_type == 'kanban_list':
+        if att.card.archived_at or att.card.list.archived_at or att.card.list_id != res_id:
+            return None, (jsonify({'error': 'Not found'}), 404)
+    elif share.resource_type == 'kanban_card':
+        if att.card.archived_at or att.card.list.archived_at or att.card_id != res_id:
+            return None, (jsonify({'error': 'Not found'}), 404)
     return att, None
 
 

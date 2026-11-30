@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/mod_filter_menu.html" import mod_filter_menu %}
 
 {% block title %}{{ _('protocols.nav.title') }}{% endblock %}
 
@@ -6,9 +7,9 @@
 <form method="GET" action="{{ url_for('protocols.index') }}" class="mod-search mod-search--icon" role="search">
     {% if section_filter and section_filter != 'all' %}<input type="hidden" name="view" value="{{ section_filter }}">{% endif %}
     {% if filter_team_id %}<input type="hidden" name="team_id" value="{{ filter_team_id }}">{% endif %}
+    {% if active_folder_id %}<input type="hidden" name="folder_id" value="{{ active_folder_id }}">{% endif %}
     {% if status_filter %}<input type="hidden" name="status" value="{{ status_filter }}">{% endif %}
-    <input type="hidden" name="sort" value="{{ sort_by|default('date') }}">
-    <input type="hidden" name="dir" value="{{ sort_dir|default('desc') }}">
+    <input type="hidden" name="sort" value="{{ sort_key|default('date_desc') }}">
     <i class="bi bi-search mod-search-icon" aria-hidden="true"></i>
     <input type="search"
            name="q"
@@ -20,7 +21,7 @@
            spellcheck="false"
            enterkeyhint="search">
     {% if search_query %}
-    <a href="{{ url_for('protocols.index', view=section_filter if section_filter and section_filter != 'all' else none, team_id=filter_team_id or none, status=status_filter or none, sort=sort_by|default('date'), dir=sort_dir|default('desc')) }}"
+    <a href="{{ url_for('protocols.index', view=section_filter if section_filter and section_filter != 'all' else none, team_id=filter_team_id or none, folder_id=active_folder_id or none, status=status_filter or none, sort=sort_key|default('date_desc')) }}"
        class="btn mod-search-clear"
        aria-label="{{ _('common.cancel') }}">
         <i class="bi bi-x-lg"></i>
@@ -32,13 +33,79 @@
 {% block content %}
 {% from 'protocols/_sidebar.html' import protocols_sidebar_chrome, protocols_create_url with context %}
 {% set create_url = protocols_create_url() %}
-{% if active_nav == 'public' %}
+{% if active_folder %}
+{% set heading_label = active_folder.name %}
+{% elif active_nav == 'public' %}
 {% set heading_label = _('visibility.nav.public') %}
 {% elif active_nav and active_nav.startswith('team-') %}
 {% set heading_label = _('visibility.nav.team') %}
 {% else %}
 {% set heading_label = _('protocols.nav.all') %}
 {% endif %}
+
+{% macro protocols_view_toggle(suffix='', extra_class='') %}
+<div class="mod-view-toggle {{ extra_class }}" data-protocols-view-toggle data-view="list" role="group" aria-label="{{ _('protocols.view_toggle.label') }}">
+    <span class="mod-view-toggle__indicator" aria-hidden="true"></span>
+    <button type="button" class="mod-view-toggle__btn active is-active" data-view-mode="list" id="protocolsListViewBtn{{ suffix }}" title="{{ _('protocols.view_toggle.list') }}">
+        <i class="bi bi-list"></i>
+    </button>
+    <button type="button" class="mod-view-toggle__btn" data-view-mode="grid" id="protocolsGridViewBtn{{ suffix }}" title="{{ _('protocols.view_toggle.grid') }}">
+        <i class="bi bi-grid-3x3-gap"></i>
+    </button>
+</div>
+{% endmacro %}
+
+{% macro protocols_filter_dropdown(suffix='') %}
+{% set reset_url = url_for('protocols.index', view=section_filter if section_filter and section_filter != 'all' else none, team_id=filter_team_id or none, folder_id=active_folder_id or none, q=search_query or none) %}
+{% set proto_filter_fields = [
+    {
+        'id': 'protocolsFilterStatus' ~ suffix,
+        'name': 'status',
+        'label': _('protocols.index.filter.status'),
+        'icon': 'bi-funnel',
+        'attrs': 'onchange="this.form.submit()"',
+        'options': [
+            {'value': '', 'label': _('protocols.index.filter.all'), 'selected': not status_filter},
+            {'value': 'upcoming', 'label': _('protocols.status.upcoming'), 'selected': status_filter == 'upcoming'},
+            {'value': 'draft', 'label': _('protocols.status.draft'), 'selected': status_filter == 'draft'},
+            {'value': 'finalized', 'label': _('protocols.status.finalized'), 'selected': status_filter == 'finalized'},
+        ],
+    },
+] %}
+{% set proto_sort_field = {
+    'id': 'protocolsSortSelect' ~ suffix,
+    'name': 'sort',
+    'label': _('protocols.index.sort.heading'),
+    'icon': 'bi-sort-down',
+    'attrs': 'onchange="this.form.submit()"',
+    'options': [
+        {'value': 'date_desc', 'label': _('protocols.index.sort.date_desc'), 'selected': sort_key|default('date_desc') == 'date_desc'},
+        {'value': 'date_asc', 'label': _('protocols.index.sort.date_asc'), 'selected': sort_key|default('date_desc') == 'date_asc'},
+        {'value': 'title_asc', 'label': _('protocols.index.sort.title_asc'), 'selected': sort_key|default('date_desc') == 'title_asc'},
+        {'value': 'title_desc', 'label': _('protocols.index.sort.title_desc'), 'selected': sort_key|default('date_desc') == 'title_desc'},
+        {'value': 'updated_desc', 'label': _('protocols.index.sort.updated_desc'), 'selected': sort_key|default('date_desc') == 'updated_desc'},
+    ],
+} %}
+{{ mod_filter_menu(
+    button_id='protocolsFilterBtn' ~ suffix,
+    title=_('protocols.index.filter.heading'),
+    button_title=_('protocols.index.filter.heading'),
+    active_label=_('protocols.index.filter.heading'),
+    reset_label=_('protocols.index.filter.reset'),
+    is_active=has_active_filter|default(false),
+    reset_url=reset_url,
+    form_action=url_for('protocols.index'),
+    form_method='GET',
+    hidden_fields=[
+        ('view', section_filter if section_filter and section_filter != 'all' else none),
+        ('team_id', filter_team_id or none),
+        ('folder_id', active_folder_id or none),
+        ('q', search_query or none),
+    ],
+    fields=proto_filter_fields,
+    sort_field=proto_sort_field,
+) }}
+{% endmacro %}
 
 <div class="protocols-shell mod-shell--nav">
     <aside class="mod-sidebar d-none d-lg-flex flex-column">
@@ -74,17 +141,21 @@
                         <span>{{ heading_label }}</span>
                     </h1>
                 </div>
-                <a href="{{ create_url }}" class="btn mod-new-btn btn-sm flex-shrink-0">
-                    <i class="bi bi-plus-lg"></i> {{ _('protocols.nav.new') }}
-                </a>
+                <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                    {{ protocols_view_toggle('Mobile') }}
+                    {{ protocols_filter_dropdown('Mobile') }}
+                    <a href="{{ create_url }}" class="btn mod-new-btn btn-sm flex-shrink-0">
+                        <i class="bi bi-plus-lg"></i> {{ _('protocols.nav.new') }}
+                    </a>
+                </div>
             </div>
             <div class="mt-2">
                 <form method="GET" action="{{ url_for('protocols.index') }}" class="mod-search mod-search--icon" role="search">
                     {% if section_filter and section_filter != 'all' %}<input type="hidden" name="view" value="{{ section_filter }}">{% endif %}
                     {% if filter_team_id %}<input type="hidden" name="team_id" value="{{ filter_team_id }}">{% endif %}
+                    {% if active_folder_id %}<input type="hidden" name="folder_id" value="{{ active_folder_id }}">{% endif %}
                     {% if status_filter %}<input type="hidden" name="status" value="{{ status_filter }}">{% endif %}
-                    <input type="hidden" name="sort" value="{{ sort_by|default('date') }}">
-                    <input type="hidden" name="dir" value="{{ sort_dir|default('desc') }}">
+                    <input type="hidden" name="sort" value="{{ sort_key|default('date_desc') }}">
                     <i class="bi bi-search mod-search-icon" aria-hidden="true"></i>
                     <input type="search" name="q" value="{{ search_query|default('') }}" class="form-control mod-search-input" placeholder="{{ _('protocols.index.search_placeholder') }}" autocomplete="off">
                 </form>
@@ -95,7 +166,95 @@
             <div class="col min-width-0">
                 <h1 class="h4 mb-0 text-truncate">{{ heading_label }}</h1>
             </div>
+            <div class="col-auto d-flex align-items-center gap-2">
+                {{ protocols_view_toggle() }}
+                {{ protocols_filter_dropdown() }}
+            </div>
         </div>
+
+        {% macro protocol_dropdown_items(p, p_can_edit, open_url) %}
+        <li>
+            <a class="dropdown-item" href="{{ open_url }}">
+                <i class="bi bi-eye me-2"></i>{{ _('protocols.index.open') }}
+            </a>
+        </li>
+        {% if p.is_upcoming %}
+        <li>
+            <button type="button"
+                    class="dropdown-item"
+                    data-quick-add-top
+                    data-action-url="{{ url_for('protocols.quick_add_agenda_item', protocol_id=p.id) }}"
+                    data-protocol-title="{{ p.title }}"
+                    data-bs-toggle="modal"
+                    data-bs-target="#protocolsQuickAddTopModal">
+                <i class="bi bi-plus-circle me-2"></i>{{ _('protocols.upcoming.add_top') }}
+            </button>
+        </li>
+        {% if p_can_edit %}
+        <li>
+            <button type="button"
+                    class="dropdown-item"
+                    data-public-agenda-btn
+                    data-toggle-url="{{ url_for('protocols.toggle_public_agenda', protocol_id=p.id) }}"
+                    data-enabled="{{ '1' if p.public_agenda_enabled else '0' }}"
+                    data-public-url="{{ url_for('protocols.public_agenda', token=p.public_agenda_token, _external=True) if p.public_agenda_token else '' }}"
+                    data-bs-toggle="modal"
+                    data-bs-target="#protocolsPublicAgendaModal">
+                <i class="bi bi-link-45deg me-2"></i>{{ _('protocols.public.share_btn') }}
+            </button>
+        </li>
+        <li>
+            <a class="dropdown-item" href="{{ url_for('protocols.start_meeting', protocol_id=p.id) }}">
+                <i class="bi bi-play-fill me-2"></i>{{ _('protocols.upcoming.start_meeting') }}
+            </a>
+        </li>
+        {% endif %}
+        {% endif %}
+        {% if not p.is_finalized and p_can_edit %}
+        <li>
+            <a class="dropdown-item" href="{{ url_for('protocols.edit_meta', protocol_id=p.id) }}">
+                <i class="bi bi-pencil me-2"></i>{{ _('protocols.index.edit') }}
+            </a>
+        </li>
+        {% elif p.is_finalized %}
+        <li>
+            <a class="dropdown-item" href="{{ url_for('protocols.pdf', protocol_id=p.id) }}">
+                <i class="bi bi-filetype-pdf me-2"></i>{{ _('protocols.index.pdf') }}
+            </a>
+        </li>
+        {% endif %}
+        {% if p_can_edit %}
+        {% if protocol_folders|default([]) or visibility_teams|default([]) or ('public' in allowed_visibilities|default([])) %}
+        <li>
+            <button type="button"
+                    class="dropdown-item"
+                    data-move-protocol-btn
+                    data-move-url="{{ url_for('protocols.move_folder', protocol_id=p.id) }}"
+                    data-protocol-title="{{ p.title }}"
+                    data-current-target="{{ 'folder:' ~ p.folder_id if p.folder_id else ('scope:team:' ~ p.team_id if p.visibility == 'team' and p.team_id else 'scope:public') }}"
+                    data-bs-toggle="modal"
+                    data-bs-target="#protocolsMoveModal">
+                <i class="bi bi-folder-symlink me-2"></i>{{ _('protocols.folders.move_to') }}
+            </button>
+        </li>
+        {% endif %}
+        <li>
+            <form method="POST" action="{{ url_for('protocols.save_as_template', protocol_id=p.id) }}" class="d-inline">
+                <button type="submit" class="dropdown-item">
+                    <i class="bi bi-file-earmark-ruled me-2"></i>{{ _('protocols.templates.save_as_template') }}
+                </button>
+            </form>
+        </li>
+        <li><hr class="dropdown-divider"></li>
+        <li>
+            <form method="POST" action="{{ url_for('protocols.delete', protocol_id=p.id) }}" class="d-inline">
+                <button type="submit" class="dropdown-item text-danger" data-confirm-delete="{{ _('protocols.index.delete_confirm') }}">
+                    <i class="bi bi-trash me-2"></i>{{ _('common.delete') }}
+                </button>
+            </form>
+        </li>
+        {% endif %}
+        {% endmacro %}
 
         {% if protocols %}
         <div id="protocolsViewStage"
@@ -105,8 +264,8 @@
              data-lazy-has-more="{{ '1' if list_has_more|default(false) else '0' }}"
              data-lazy-param="page"
              data-lazy-items="[data-lazy-item]"
-             data-lazy-targets="#protocolsListBody">
-        <div class="mod-list-table-wrap">
+             data-lazy-targets="#protocolsListBody,#gridView">
+        <div id="protocolsListView" class="mod-list-table-wrap">
             <table class="table mod-list-table align-middle mb-0">
                 <thead>
                     <tr>
@@ -119,8 +278,15 @@
                 </thead>
                 <tbody id="protocolsListBody">
                     {% for p in protocols %}
-                    {% set open_url = url_for('protocols.view', protocol_id=p.id) if p.is_finalized else url_for('protocols.edit_meta', protocol_id=p.id) %}
-                    <tr class="mod-list-row" data-lazy-item>
+                    {% set p_can_edit = can_edit_map.get(p.id, true) if can_edit_map is defined else true %}
+                    {% if p.is_finalized or (p.is_upcoming and not p_can_edit) %}
+                    {% set open_url = url_for('protocols.view', protocol_id=p.id) %}
+                    {% elif p.is_upcoming %}
+                    {% set open_url = url_for('protocols.edit_agenda', protocol_id=p.id) %}
+                    {% else %}
+                    {% set open_url = url_for('protocols.edit_meta', protocol_id=p.id) %}
+                    {% endif %}
+                    <tr class="mod-list-row" data-lazy-item {% if p_can_edit %}draggable="true" data-protocol-id="{{ p.id }}" data-move-url="{{ url_for('protocols.move_folder', protocol_id=p.id) }}"{% endif %}>
                         <td>
                             <a class="mod-list-name text-decoration-none d-inline-flex align-items-center gap-2 min-width-0" href="{{ open_url }}">
                                 <i class="bi bi-journal-richtext flex-shrink-0 text-muted"></i>
@@ -134,6 +300,8 @@
                         <td>
                             {% if p.is_finalized %}
                             <span class="protocols-status-chip protocols-status-chip--done">{{ _('protocols.status.finalized') }}</span>
+                            {% elif p.is_upcoming %}
+                            <span class="protocols-status-chip protocols-status-chip--upcoming">{{ _('protocols.status.upcoming') }}</span>
                             {% else %}
                             <span class="protocols-status-chip protocols-status-chip--draft">{{ _('protocols.status.draft') }}</span>
                             {% endif %}
@@ -144,6 +312,18 @@
                         <td class="text-end">
                             <div class="mod-list-actions">
                                 <div class="mod-list-hover-actions">
+                                    {% if p.is_upcoming %}
+                                    <button type="button"
+                                            class="btn btn-sm"
+                                            title="{{ _('protocols.upcoming.add_top') }}"
+                                            data-quick-add-top
+                                            data-action-url="{{ url_for('protocols.quick_add_agenda_item', protocol_id=p.id) }}"
+                                            data-protocol-title="{{ p.title }}"
+                                            data-bs-toggle="modal"
+                                            data-bs-target="#protocolsQuickAddTopModal">
+                                        <i class="bi bi-plus-lg"></i>
+                                    </button>
+                                    {% endif %}
                                     <a class="btn btn-sm" href="{{ open_url }}" title="{{ _('protocols.index.open') }}">
                                         <i class="bi bi-eye"></i>
                                     </a>
@@ -151,7 +331,7 @@
                                     <a class="btn btn-sm" href="{{ url_for('protocols.pdf', protocol_id=p.id) }}" title="{{ _('protocols.index.pdf') }}">
                                         <i class="bi bi-filetype-pdf"></i>
                                     </a>
-                                    {% else %}
+                                    {% elif p_can_edit %}
                                     <a class="btn btn-sm" href="{{ url_for('protocols.edit_agenda', protocol_id=p.id) }}" title="{{ _('protocols.index.edit') }}">
                                         <i class="bi bi-pencil"></i>
                                     </a>
@@ -162,39 +342,7 @@
                                         <i class="bi bi-three-dots-vertical"></i>
                                     </button>
                                     <ul class="dropdown-menu dropdown-menu-end mod-dropdown-menu">
-                                        <li>
-                                            <a class="dropdown-item" href="{{ open_url }}">
-                                                <i class="bi bi-eye me-2"></i>{{ _('protocols.index.open') }}
-                                            </a>
-                                        </li>
-                                        {% if not p.is_finalized %}
-                                        <li>
-                                            <a class="dropdown-item" href="{{ url_for('protocols.edit_meta', protocol_id=p.id) }}">
-                                                <i class="bi bi-pencil me-2"></i>{{ _('protocols.index.edit') }}
-                                            </a>
-                                        </li>
-                                        {% else %}
-                                        <li>
-                                            <a class="dropdown-item" href="{{ url_for('protocols.pdf', protocol_id=p.id) }}">
-                                                <i class="bi bi-filetype-pdf me-2"></i>{{ _('protocols.index.pdf') }}
-                                            </a>
-                                        </li>
-                                        {% endif %}
-                                        <li>
-                                            <form method="POST" action="{{ url_for('protocols.save_as_template', protocol_id=p.id) }}" class="d-inline">
-                                                <button type="submit" class="dropdown-item">
-                                                    <i class="bi bi-file-earmark-ruled me-2"></i>{{ _('protocols.templates.save_as_template') }}
-                                                </button>
-                                            </form>
-                                        </li>
-                                        <li><hr class="dropdown-divider"></li>
-                                        <li>
-                                            <form method="POST" action="{{ url_for('protocols.delete', protocol_id=p.id) }}" class="d-inline">
-                                                <button type="submit" class="dropdown-item text-danger" data-confirm-delete="{{ _('protocols.index.delete_confirm') }}">
-                                                    <i class="bi bi-trash me-2"></i>{{ _('common.delete') }}
-                                                </button>
-                                            </form>
-                                        </li>
+                                        {{ protocol_dropdown_items(p, p_can_edit, open_url) }}
                                     </ul>
                                 </div>
                             </div>
@@ -203,6 +351,105 @@
                     {% endfor %}
                 </tbody>
             </table>
+        </div>
+
+        <div id="gridView" class="row g-3" hidden>
+            {% for p in protocols %}
+            {% set p_can_edit = can_edit_map.get(p.id, true) if can_edit_map is defined else true %}
+            {% if p.is_finalized or (p.is_upcoming and not p_can_edit) %}
+            {% set open_url = url_for('protocols.view', protocol_id=p.id) %}
+            {% elif p.is_upcoming %}
+            {% set open_url = url_for('protocols.edit_agenda', protocol_id=p.id) %}
+            {% else %}
+            {% set open_url = url_for('protocols.edit_meta', protocol_id=p.id) %}
+            {% endif %}
+            <div class="col-12 col-md-6 col-lg-4" data-lazy-item {% if p_can_edit %}draggable="true" data-protocol-id="{{ p.id }}" data-move-url="{{ url_for('protocols.move_folder', protocol_id=p.id) }}"{% endif %}>
+                <div class="card h-100 file-item protocols-grid-card">
+                    <div class="card-body d-flex flex-column">
+                        <a href="{{ open_url }}" class="mod-grid-preview protocols-grid-preview mb-3 text-decoration-none">
+                            {% if p.agenda_items %}
+                            <div class="protocols-grid-tops">
+                                {% for top in p.agenda_items[:3] %}
+                                <div class="protocols-grid-top-line">
+                                    <span class="protocols-grid-top-num">{{ loop.index }}.</span>
+                                    <span class="text-truncate">{{ top.title }}</span>
+                                </div>
+                                {% endfor %}
+                                {% if p.agenda_items|length > 3 %}
+                                <span class="protocols-grid-top-more">+{{ p.agenda_items|length - 3 }}</span>
+                                {% endif %}
+                            </div>
+                            {% else %}
+                            <i class="bi bi-journal-richtext protocols-grid-empty-icon" aria-hidden="true"></i>
+                            {% endif %}
+                        </a>
+                        <div class="d-flex justify-content-between align-items-start gap-2 mb-2">
+                            <div class="flex-grow-1 min-width-0">
+                                <h6 class="mb-1 mod-item-name" title="{{ p.title }}">
+                                    <a href="{{ open_url }}" class="text-decoration-none text-body">{{ p.title }}</a>
+                                </h6>
+                                <div class="text-muted small">
+                                    {{ p.meeting_date.strftime('%d.%m.%Y') if p.meeting_date else '—' }}
+                                    {% if p.start_time %} · {{ p.start_time.strftime('%H:%M') }}{% endif %}
+                                </div>
+                            </div>
+                            <div class="d-flex align-items-start gap-1 flex-shrink-0">
+                                <div class="mod-grid-hover-actions">
+                                    {% if p.is_upcoming %}
+                                    <button type="button"
+                                            class="btn btn-sm btn-link"
+                                            title="{{ _('protocols.upcoming.add_top') }}"
+                                            data-quick-add-top
+                                            data-action-url="{{ url_for('protocols.quick_add_agenda_item', protocol_id=p.id) }}"
+                                            data-protocol-title="{{ p.title }}"
+                                            data-bs-toggle="modal"
+                                            data-bs-target="#protocolsQuickAddTopModal">
+                                        <i class="bi bi-plus-lg"></i>
+                                    </button>
+                                    {% endif %}
+                                    <a class="btn btn-sm btn-link" href="{{ open_url }}" title="{{ _('protocols.index.open') }}">
+                                        <i class="bi bi-eye"></i>
+                                    </a>
+                                    {% if p.is_finalized %}
+                                    <a class="btn btn-sm btn-link" href="{{ url_for('protocols.pdf', protocol_id=p.id) }}" title="{{ _('protocols.index.pdf') }}">
+                                        <i class="bi bi-filetype-pdf"></i>
+                                    </a>
+                                    {% elif p_can_edit %}
+                                    <a class="btn btn-sm btn-link" href="{{ url_for('protocols.edit_agenda', protocol_id=p.id) }}" title="{{ _('protocols.index.edit') }}">
+                                        <i class="bi bi-pencil"></i>
+                                    </a>
+                                    {% endif %}
+                                </div>
+                                <div class="dropdown">
+                                    <button class="btn btn-sm btn-link" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" aria-label="{{ _('common.actions') }}">
+                                        <i class="bi bi-three-dots-vertical"></i>
+                                    </button>
+                                    <ul class="dropdown-menu dropdown-menu-end mod-dropdown-menu">
+                                        {{ protocol_dropdown_items(p, p_can_edit, open_url) }}
+                                    </ul>
+                                </div>
+                            </div>
+                        </div>
+                        <div class="d-flex flex-wrap align-items-center gap-1 mt-auto">
+                            {% if p.is_finalized %}
+                            <span class="protocols-status-chip protocols-status-chip--done">{{ _('protocols.status.finalized') }}</span>
+                            {% elif p.is_upcoming %}
+                            <span class="protocols-status-chip protocols-status-chip--upcoming">{{ _('protocols.status.upcoming') }}</span>
+                            {% else %}
+                            <span class="protocols-status-chip protocols-status-chip--draft">{{ _('protocols.status.draft') }}</span>
+                            {% endif %}
+                            <span class="protocols-status-chip protocols-status-chip--scope">{{ visibility_label(p) }}</span>
+                            {% if p.folder %}
+                            <span class="protocols-status-chip protocols-status-chip--scope">
+                                <span class="protocols-folder-dot" style="background: {{ p.folder.color }};"></span>
+                                {{ p.folder.name }}
+                            </span>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+            </div>
+            {% endfor %}
         </div>
         {% include 'partials/mod_lazy_more.html' %}
         </div>
@@ -215,11 +462,16 @@
         {% endif %}
     </div>
 </div>
+
+{% include 'protocols/_quick_add_top_modal.html' %}
+{% include 'protocols/_public_agenda_modal.html' %}
+{% include 'protocols/_move_folder_modal.html' %}
 {% endblock %}
 
 {% block extra_js %}
 <script src="{{ url_for('static', filename='js/lazy-load-more.js') }}"></script>
 <script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}"></script>
+<script src="{{ url_for('static', filename='js/protocols.js') }}?v={{ config.ABOUT_BUILD_NUMBER }}&t=20261130_06"></script>
 <script>
 (function () {
     document.querySelectorAll('[data-protocols-dismiss-offcanvas]').forEach(function (el) {

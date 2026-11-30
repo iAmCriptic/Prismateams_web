@@ -26,7 +26,7 @@ from app.utils.kanban_access import is_effective_board_member
 from app.blueprints.kanban._bp import CUSTOM_FIELD_TYPES, kanban_bp
 from app.blueprints.kanban.helpers import (
     _actor_user_id,
-    _can_edit_board_ctx,
+    _can_edit_card_ctx,
     _card_board_summary_load_options,
     _cleanup_unreferenced_kanban_files,
     _collect_card_file_paths,
@@ -61,12 +61,18 @@ def api_create_card(list_id):
     title = (data.get('title') or '').strip()
     if not title:
         return jsonify({'error': 'Title required'}), 400
-    max_pos = db.session.query(db.func.max(KanbanCard.position)).filter_by(list_id=lst.id).scalar() or 0
+    pos_pref = (lst.new_cards_position or 'bottom').strip().lower()
+    if pos_pref == 'top':
+        KanbanCard.query.filter_by(list_id=lst.id).update({KanbanCard.position: KanbanCard.position + 1})
+        card_pos = 0
+    else:
+        max_pos = db.session.query(db.func.max(KanbanCard.position)).filter_by(list_id=lst.id).scalar()
+        card_pos = (max_pos + 1) if max_pos is not None else 0
     card = KanbanCard(
         list_id=lst.id,
         title=title,
         description=(data.get('description') or '').strip() or None,
-        position=max_pos + 1,
+        position=card_pos,
         created_by=_actor_user_id(board),
     )
     db.session.add(card)
@@ -102,7 +108,7 @@ def api_card(card_id):
     if request.method == 'GET':
         return jsonify(_serialize_card_detail(card, share_token=_share_token_from_request()))
 
-    if not _can_edit_board_ctx(board):
+    if not _can_edit_card_ctx(card):
         return jsonify({'error': 'Forbidden'}), 403
 
     if request.method == 'DELETE':

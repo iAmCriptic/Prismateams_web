@@ -7494,7 +7494,20 @@
       "col_options": "Optionen",
       "users_loading": "Lade Portalsnutzer…",
       "delete_link_confirm": "Freigabelink löschen?",
-      "remove_user_confirm": "Freigabe für \"{name}\" auf diesem Board entfernen?"
+      "remove_user_confirm": "Freigabe für \"{name}\" auf diesem Board entfernen?",
+      "scope": "Freigabebereich",
+      "scope_search_ph": "Board, Liste oder Karte suchen…",
+      "scope_board": "Gesamtes Board",
+      "scope_list": "Liste",
+      "scope_card": "Karte",
+      "col_scope": "Freigabe / Bereich",
+      "share_list": "Liste freigeben",
+      "share_card": "Karte freigeben"
+    },
+    "list": {
+      "new_cards_pos_header": "Neue Karten einfügen",
+      "new_cards_top": "Ganz oben",
+      "new_cards_bottom": "Ganz unten"
     },
     "index": {
       "title": "Kanban Boards",
@@ -7539,7 +7552,27 @@
       "close_btn": "Schließen",
       "choose_template_warn": "Bitte eine Vorlage wählen",
       "move_failed": "Verschieben fehlgeschlagen",
-      "rename_failed": "Fehler beim Umbenennen"
+      "rename_failed": "Fehler beim Umbenennen",
+      "no_filter_results": "Keine passenden Boards für diesen Filter.",
+      "filter": {
+        "button_title": "Filtern & Sortieren",
+        "active": "Filter aktiv",
+        "title": "Filter & Sortierung",
+        "reset": "Zurücksetzen",
+        "vis_all": "Alle Bereiche",
+        "team_all": "Alle Teams",
+        "boards_label": "Boards",
+        "boards_all": "Alle Boards",
+        "boards_mine": "Von mir erstellt",
+        "boards_unread": "Ungelesene Aktivitäten",
+        "sort_by": "Sortierung",
+        "sort_updated_desc": "Zuletzt aktualisiert",
+        "sort_updated_asc": "Älteste Aktualisierung",
+        "sort_title_asc": "Titel (A–Z)",
+        "sort_title_desc": "Titel (Z–A)",
+        "sort_newest": "Neueste zuerst",
+        "sort_oldest": "Älteste zuerst"
+      }
     },
     "board": {
       "add_list": "Liste hinzufügen",
@@ -8056,12 +8089,14 @@
     },
     "status": {
       "draft": "Entwurf",
-      "finalized": "Abgeschlossen"
+      "finalized": "Abgeschlossen",
+      "upcoming": "Bevorstehend"
     },
     "steps": {
       "meta": "Angaben",
       "agenda": "Tagesordnung",
-      "content": "Inhalt"
+      "content": "Inhalt",
+      "plan": "Planung"
     },
     "index": {
       "search_placeholder": "Suchen nach Titel, Name oder Datum (z. B. 05.09.2026)…",
@@ -8089,7 +8124,12 @@
         "created": "Erstellt",
         "asc": "Aufsteigend",
         "desc": "Absteigend",
-        "apply": "Anwenden"
+        "apply": "Anwenden",
+        "date_desc": "Sitzungsdatum (neueste zuerst)",
+        "date_asc": "Sitzungsdatum (älteste zuerst)",
+        "title_asc": "Titel (A–Z)",
+        "title_desc": "Titel (Z–A)",
+        "updated_desc": "Zuletzt geändert"
       },
       "filter": {
         "heading": "Filter",
@@ -8115,7 +8155,8 @@
       "submit": "Weiter zu Tagesordnung",
       "continue": "Weiter",
       "chip_placeholder": "Name eingeben und Enter drücken…",
-      "chip_hint": "Mit Enter als Pille hinzufügen, mit × wieder entfernen."
+      "chip_hint": "Mit Enter als Pille hinzufügen, mit × wieder entfernen.",
+      "submit_upcoming": "Als bevorstehendes Meeting anlegen"
     },
     "meta": {
       "edit_title": "Protokoll bearbeiten"
@@ -8158,7 +8199,9 @@
       "finalized": "Protokoll abgeschlossen.",
       "deleted": "Protokoll gelöscht.",
       "finalized_readonly": "Abgeschlossene Protokolle können nicht mehr bearbeitet werden.",
-      "pdf_only_finalized": "PDF ist erst nach Abschluss verfügbar."
+      "pdf_only_finalized": "PDF ist erst nach Abschluss verfügbar.",
+      "meeting_started": "Meeting gestartet — Protokoll befindet sich jetzt im Entwurfsmodus.",
+      "planned": "Meeting als bevorstehend geplant."
     },
     "editor": {
       "table": "Tabelle",
@@ -8210,7 +8253,73 @@
         "created": "Vorlage angelegt.",
         "deleted": "Vorlage gelöscht.",
         "saved_from_protocol": "Als Vorlage gespeichert. Sie können sie jetzt noch anpassen."
-      }
+      },
+      "plan_submit": "Protokoll planen"
+    },
+    "progress": {
+      "aria_label": "Protokoll-Fortschritt",
+      "heading": "Fortschritt"
+    },
+    "upcoming": {
+      "start_meeting": "Meeting starten",
+      "banner_title": "Bevorstehendes Meeting",
+      "banner_hint": "Berechtigte Nutzer können vorab TOPs hinzufügen. Starten Sie das Meeting, sobald Sie mit dem Ausfüllen beginnen.",
+      "add_top": "TOP hinzufügen",
+      "add_top_modal_title": "Tagesordnungspunkt hinzufügen",
+      "not_upcoming": "TOPs können nur bei bevorstehenden Meetings schnell hinzugefügt werden.",
+      "title_required": "Bitte geben Sie einen Titel für den TOP ein.",
+      "top_added": "Tagesordnungspunkt hinzugefügt.",
+      "save_planning": "Planung speichern"
+    },
+    "public": {
+      "share_btn": "Öffentlicher Link",
+      "modal_title": "Öffentlicher Link für TOPs",
+      "modal_hint": "Mit diesem Link können auch Nicht-Mitglieder ohne Login neue Tagesordnungspunkte für dieses Meeting einreichen.",
+      "enable_label": "Öffentlichen Link aktivieren",
+      "url_label": "Link zum Teilen",
+      "copy": "Kopieren",
+      "copied": "Link in die Zwischenablage kopiert.",
+      "page_title": "Tagesordnungspunkt einreichen",
+      "closed": "Die Einreichung von Tagesordnungspunkten für dieses Meeting ist derzeit geschlossen.",
+      "title_label": "Neuer Tagesordnungspunkt (TOP)",
+      "name_label": "Ihr Name (optional)",
+      "name_placeholder": "z. B. Max Mustermann",
+      "submit": "TOP einreichen",
+      "current_tops": "Bisherige Tagesordnungspunkte",
+      "empty_tops": "Noch keine Tagesordnungspunkte eingetragen.",
+      "title_required": "Bitte geben Sie einen Titel für den Tagesordnungspunkt ein.",
+      "added": "Vielen Dank! Ihr Tagesordnungspunkt wurde hinzugefügt."
+    },
+    "plan": {
+      "title": "Meeting planen",
+      "save_as_plan": "Als bevorstehend planen",
+      "edit_agenda": "Tagesordnung bearbeiten"
+    },
+    "rail": {
+      "add_top": "TOP hinzufügen",
+      "insert_after": "Nach diesem TOP",
+      "insert_end": "Am Schluss"
+    },
+    "view_toggle": {
+      "label": "Ansicht wechseln",
+      "list": "Listenansicht",
+      "grid": "Kachelansicht"
+    },
+    "folders": {
+      "create": "Neuer Ordner",
+      "edit": "Ordner bearbeiten",
+      "name_placeholder": "Ordnername…",
+      "color": "Ordnerfarbe",
+      "delete_confirm": "Ordner wirklich löschen? Protokolle bleiben erhalten.",
+      "invalid": "Bitte Ordnername und Team angeben.",
+      "created": "Ordner erstellt.",
+      "updated": "Ordner aktualisiert.",
+      "deleted": "Ordner gelöscht.",
+      "moved": "Protokoll verschoben.",
+      "move_to": "In Ordner verschieben",
+      "remove_from_folder": "Aus Ordner entfernen",
+      "move_target_label": "Ziel-Bereich / Ordner",
+      "move_submit": "Verschieben"
     }
   },
   "meetings": {

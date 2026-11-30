@@ -1,0 +1,120 @@
+{% extends "base.html" %}
+
+{% block title %}{{ _('protocols.upcoming.start_meeting') }} — {{ protocol.title }}{% endblock %}
+
+{% block content %}
+{% from 'protocols/_workspace_chrome.html' import protocols_chrome_nav, protocols_chrome_brand, protocols_progress_rail, protocols_index_url with context %}
+{% set index_url = protocols_index_url() %}
+
+<div class="protocols-workspace">
+    <header class="mod-toolbar protocols-workspace-toolbar">
+        <div class="protocols-workspace-toolbar-start">
+            {{ protocols_chrome_nav(
+                back_url=url_for('protocols.edit_agenda', protocol_id=protocol.id),
+                close_url=index_url,
+                back_label=_('protocols.steps.agenda')
+            ) }}
+            {{ protocols_chrome_brand('bi-play-circle', _('protocols.upcoming.start_meeting'), protocol.title) }}
+        </div>
+        <div class="protocols-workspace-toolbar-end">
+            <button type="submit" form="protocolsStartUpcomingForm" class="btn btn-accent rounded-pill mod-pill-btn">
+                <i class="bi bi-play-fill"></i>
+                <span>{{ _('protocols.upcoming.start_meeting') }}</span>
+            </button>
+        </div>
+    </header>
+
+    <div class="protocols-workspace-shell">
+        {{ protocols_progress_rail('agenda', protocol) }}
+        <div class="protocols-workspace-body protocols-workspace-body--scroll">
+            <form method="POST"
+                  class="protocols-form protocols-form--wide d-grid gap-3"
+                  id="protocolsStartUpcomingForm"
+                  action="{{ url_for('protocols.start_meeting', protocol_id=protocol.id) }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="member_count" value="{{ attendance_members|length }}">
+
+                <section class="protocols-form-card mb-0" data-attendance-checklist>
+                    <div class="d-flex flex-wrap justify-content-between align-items-start gap-2 mb-3">
+                        <div>
+                            <h2 class="h6 mb-1">{{ _('protocols.templates.attendance_heading') }}</h2>
+                            <p class="text-muted small mb-0">{{ _('protocols.templates.attendance_hint') }}</p>
+                        </div>
+                        {% if attendance_members %}
+                        <div class="d-flex flex-wrap gap-2">
+                            <button type="button" class="btn btn-sm mod-pill-btn" data-attendance-all="present">
+                                <i class="bi bi-check2-all"></i> {{ _('protocols.templates.mark_all_present') }}
+                            </button>
+                            <button type="button" class="btn btn-sm mod-pill-btn" data-attendance-all="absent">
+                                <i class="bi bi-x-lg"></i> {{ _('protocols.templates.mark_all_absent') }}
+                            </button>
+                        </div>
+                        {% endif %}
+                    </div>
+
+                    {% if attendance_members %}
+                    <ul class="protocols-attendance-list list-unstyled mb-3">
+                        {% for m in attendance_members %}
+                        <li class="protocols-attendance-row {% if m.status == 'present' %}is-present{% endif %}" data-attendance-row>
+                            <input type="hidden" name="member_name_{{ loop.index0 }}" value="{{ m.name }}">
+                            <input type="hidden" name="member_status_{{ loop.index0 }}" value="{{ m.status }}" data-member-status>
+                            <span class="protocols-attendance-name fw-medium">{{ m.name }}</span>
+                            <div class="protocols-attendance-status-pills" role="group" aria-label="{{ m.name }}">
+                                <button type="button"
+                                        class="protocols-attendance-pill {% if m.status == 'present' %}is-selected{% endif %}"
+                                        data-status-choice="present">
+                                    {{ _('protocols.templates.status_present') }}
+                                </button>
+                                <button type="button"
+                                        class="protocols-attendance-pill {% if m.status == 'excused' %}is-selected{% endif %}"
+                                        data-status-choice="excused">
+                                    {{ _('protocols.templates.status_excused') }}
+                                </button>
+                                <button type="button"
+                                        class="protocols-attendance-pill {% if m.status == 'absent' %}is-selected{% endif %}"
+                                        data-status-choice="absent">
+                                    {{ _('protocols.templates.status_absent') }}
+                                </button>
+                            </div>
+                        </li>
+                        {% endfor %}
+                    </ul>
+                    {% endif %}
+
+                    <div class="protocols-form-field">
+                        <label class="form-label" for="extraParticipantsChipInput">{{ _('protocols.templates.extra_participants_label') }}</label>
+                        <div class="protocols-chip-field" data-chip-field>
+                            <div class="protocols-chip-list" data-chip-list></div>
+                            <input type="text" class="protocols-chip-input" id="extraParticipantsChipInput" data-chip-input autocomplete="off" placeholder="{{ _('protocols.create.chip_placeholder') }}">
+                            <input type="hidden" name="extra_participants_text" data-chip-value value="">
+                        </div>
+                        <div class="form-text">{{ _('protocols.create.chip_hint') }}</div>
+                    </div>
+                </section>
+
+                <section class="protocols-form-card mb-0">
+                    <h2 class="h6 mb-2">{{ _('protocols.public.current_tops') }}</h2>
+                    {% if protocol.agenda_items %}
+                    <ol class="protocols-plan-top-list mb-0">
+                        {% for it in protocol.agenda_items %}
+                        <li class="protocols-plan-top-item">
+                            <span>{{ it.title }}</span>
+                            {% if it.added_by_name %}
+                            <span class="text-muted small ms-2">({{ it.added_by_name }})</span>
+                            {% endif %}
+                        </li>
+                        {% endfor %}
+                    </ol>
+                    {% else %}
+                    <p class="text-muted small mb-0">{{ _('protocols.public.empty_tops') }}</p>
+                    {% endif %}
+                </section>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script src="{{ url_for('static', filename='js/protocols.js') }}?v={{ config.ABOUT_BUILD_NUMBER }}&t=20261130_04"></script>
+{% endblock %}

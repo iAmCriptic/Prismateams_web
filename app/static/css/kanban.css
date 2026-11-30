@@ -24,6 +24,7 @@
   flex: 0 0 auto;
   display: flex;
   align-items: center;
+  gap: 0.5rem;
   margin-left: auto;
 }
 
@@ -3202,6 +3203,15 @@ body:has(.kanban-board-page) {
   min-width: 14rem;
   max-width: calc(100vw - 2rem);
   padding: 0.75rem !important;
+}
+
+.kanban-share-scope-picker {
+  position: relative;
+}
+
+.kanban-share-scope-menu {
+  max-height: 15rem;
+  overflow-y: auto;
 }
 
 /* Wheel Date/Time Picker styles moved to portal-wide mod-forms.css (.mod-wheel-picker* / .kanban-wheel-picker*) */

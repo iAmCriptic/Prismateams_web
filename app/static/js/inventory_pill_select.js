@@ -298,6 +298,22 @@
         window.addEventListener('scroll', onViewportChange, { passive: true, capture: true });
         document.addEventListener('hide.bs.dropdown', () => closeAll());
         document.addEventListener('hide.bs.modal', () => closeAll());
+        document.addEventListener('shown.bs.dropdown', (event) => {
+            const container = event.target && event.target.closest ? event.target.closest('.dropdown') : null;
+            enhanceMarked(container || document);
+        });
+        document.addEventListener('lazy-more:loaded', (event) => {
+            enhanceMarked(event.target || document);
+        });
+    }
+
+    function autoInitMarked() {
+        enhanceMarked(document);
+    }
+    if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', autoInitMarked);
+    } else {
+        autoInitMarked();
     }
 
     global.InventoryPillSelect = {

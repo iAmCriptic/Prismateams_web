@@ -41,29 +41,191 @@
 </div>
 {% endmacro %}
 
-{% macro protocols_steps(active, protocol_id=none) %}
+{% macro protocols_progress_rail(active, protocol=none, items=none, active_item=none) %}
 {# active: 'meta' | 'agenda' | 'content' #}
-<div class="protocols-steps protocols-steps--toolbar d-none d-md-inline-flex" role="navigation" aria-label="{{ _('protocols.nav.title') }}">
-    {% if protocol_id and active != 'meta' %}
-    <a class="protocols-step {% if active == 'meta' %}is-active{% endif %}"
-       href="{{ url_for('protocols.edit_meta', protocol_id=protocol_id) }}">1. {{ _('protocols.steps.meta') }}</a>
-    {% else %}
-    <span class="protocols-step {% if active == 'meta' %}is-active{% endif %}">1. {{ _('protocols.steps.meta') }}</span>
-    {% endif %}
+{% set _items = items if items is not none else (protocol.agenda_items if protocol and protocol.id else []) %}
+{% set _has_proto = protocol and protocol.id %}
+{% set _ns = namespace(active_idx=-1, done_count=0, total_steps=2 + (_items|length if _items else 1)) %}
+{% if active == 'agenda' %}
+    {% set _ns.done_count = 1 %}
+{% elif active == 'content' and active_item %}
+    {% for it in _items %}
+        {% if it.id == active_item.id %}
+            {% set _ns.active_idx = loop.index0 %}
+            {% set _ns.done_count = 2 + loop.index0 %}
+        {% endif %}
+    {% endfor %}
+{% endif %}
+{% set _progress_pct = ((_ns.done_count + 1) * 100 / _ns.total_steps)|round|int if _ns.total_steps > 0 else 0 %}
 
-    {% if protocol_id and active != 'agenda' %}
-    <a class="protocols-step {% if active == 'agenda' %}is-active{% endif %}"
-       href="{{ url_for('protocols.edit_agenda', protocol_id=protocol_id) }}">2. {{ _('protocols.steps.agenda') }}</a>
-    {% else %}
-    <span class="protocols-step {% if active == 'agenda' %}is-active{% endif %}">2. {{ _('protocols.steps.agenda') }}</span>
-    {% endif %}
+{% macro _rail_items() %}
+<ol class="protocols-progress-list list-unstyled mb-0" data-progress-list>
+    {% set meta_state = 'is-active' if active == 'meta' else 'is-done' %}
+    <li class="protocols-progress-step {{ meta_state }}">
+        {% if _has_proto and active != 'meta' %}
+        <a href="{{ url_for('protocols.edit_meta', protocol_id=protocol.id) }}" class="protocols-progress-link">
+            <span class="protocols-progress-dot" aria-hidden="true">
+                {% if meta_state == 'is-done' %}<i class="bi bi-check-lg"></i>{% else %}1{% endif %}
+            </span>
+            <span class="protocols-progress-label">{{ _('protocols.steps.meta') }}</span>
+        </a>
+        {% else %}
+        <span class="protocols-progress-link" {% if active == 'meta' %}aria-current="step"{% endif %}>
+            <span class="protocols-progress-dot" aria-hidden="true">
+                {% if meta_state == 'is-done' %}<i class="bi bi-check-lg"></i>{% else %}1{% endif %}
+            </span>
+            <span class="protocols-progress-label">{{ _('protocols.steps.meta') }}</span>
+        </span>
+        {% endif %}
+    </li>
 
-    {% if protocol_id and active == 'content' %}
-    <span class="protocols-step is-active">3. {{ _('protocols.steps.content') }}</span>
-    {% elif protocol_id and active == 'agenda' %}
-    <span class="protocols-step">3. {{ _('protocols.steps.content') }}</span>
+    {% set agenda_state = 'is-active' if active == 'agenda' else ('is-done' if active == 'content' else 'is-upcoming') %}
+    <li class="protocols-progress-step {{ agenda_state }}">
+        {% if _has_proto and active != 'agenda' %}
+        <a href="{{ url_for('protocols.edit_agenda', protocol_id=protocol.id) }}" class="protocols-progress-link">
+            <span class="protocols-progress-dot" aria-hidden="true">
+                {% if agenda_state == 'is-done' %}<i class="bi bi-check-lg"></i>{% else %}2{% endif %}
+            </span>
+            <span class="protocols-progress-label">{{ _('protocols.steps.agenda') }}</span>
+        </a>
+        {% else %}
+        <span class="protocols-progress-link" {% if active == 'agenda' %}aria-current="step"{% endif %}>
+            <span class="protocols-progress-dot" aria-hidden="true">
+                {% if agenda_state == 'is-done' %}<i class="bi bi-check-lg"></i>{% else %}2{% endif %}
+            </span>
+            <span class="protocols-progress-label">{{ _('protocols.steps.agenda') }}</span>
+        </span>
+        {% endif %}
+    </li>
+
+    {% if _items %}
+    <li class="protocols-progress-section-label">{{ _('protocols.steps.content') }}</li>
+    {% for it in _items %}
+        {% if active == 'content' and _ns.active_idx >= 0 %}
+            {% if loop.index0 < _ns.active_idx %}
+                {% set top_state = 'is-done' %}
+            {% elif loop.index0 == _ns.active_idx %}
+                {% set top_state = 'is-active' %}
+            {% else %}
+                {% set top_state = 'is-upcoming' %}
+            {% endif %}
+        {% else %}
+            {% set top_state = 'is-upcoming' %}
+        {% endif %}
+        <li class="protocols-progress-step protocols-progress-step--top {{ top_state }}" data-top-item-id="{{ it.id }}">
+            {% if _has_proto and (not active_item or it.id != active_item.id) %}
+            <a href="{{ url_for('protocols.edit_item', protocol_id=protocol.id, item_id=it.id) }}" class="protocols-progress-link" title="{{ it.title }}">
+                <span class="protocols-progress-dot" aria-hidden="true">
+                    {% if top_state == 'is-done' %}<i class="bi bi-check-lg"></i>{% else %}{{ loop.index }}{% endif %}
+                </span>
+                <span class="protocols-progress-label">{{ it.title }}</span>
+            </a>
+            {% else %}
+            <span class="protocols-progress-link" aria-current="step" title="{{ it.title }}">
+                <span class="protocols-progress-dot" aria-hidden="true">{{ loop.index }}</span>
+                <span class="protocols-progress-label">{{ it.title }}</span>
+            </span>
+            {% endif %}
+        </li>
+    {% endfor %}
     {% else %}
-    <span class="protocols-step">3. {{ _('protocols.steps.content') }}</span>
+    <li class="protocols-progress-step is-upcoming">
+        <span class="protocols-progress-link">
+            <span class="protocols-progress-dot" aria-hidden="true">3</span>
+            <span class="protocols-progress-label">{{ _('protocols.steps.content') }}</span>
+        </span>
+    </li>
     {% endif %}
+</ol>
+{% endmacro %}
+
+{% macro _rail_quick_add() %}
+{% if _has_proto and not protocol.is_finalized %}
+<div class="protocols-rail-add"
+     data-rail-add-top
+     data-insert-url="{{ url_for('protocols.insert_agenda_item', protocol_id=protocol.id) }}"
+     data-active-item-id="{{ active_item.id if active == 'content' and active_item else '' }}">
+    <button type="button" class="btn btn-sm mod-pill-btn w-100 protocols-rail-add-trigger" data-rail-add-toggle aria-expanded="false">
+        <i class="bi bi-plus-lg"></i>
+        <span>{{ _('protocols.rail.add_top') }}</span>
+    </button>
+    <div class="protocols-rail-add-box" data-rail-add-box hidden>
+        <input type="text"
+               class="form-control form-control-sm mod-pill-input"
+               data-rail-add-input
+               maxlength="500"
+               placeholder="{{ _('protocols.agenda.item_placeholder') }}">
+        <div class="protocols-rail-add-actions">
+            {% if active == 'content' and active_item %}
+            <button type="button" class="btn btn-sm mod-pill-btn flex-grow-1" data-rail-insert="after">
+                <i class="bi bi-arrow-return-right"></i>
+                <span>{{ _('protocols.rail.insert_after') }}</span>
+            </button>
+            {% endif %}
+            <button type="button" class="btn btn-sm btn-accent rounded-pill mod-pill-btn flex-grow-1" data-rail-insert="end">
+                <i class="bi bi-plus-lg"></i>
+                <span>{{ _('protocols.rail.insert_end') }}</span>
+            </button>
+        </div>
+    </div>
+</div>
+{% endif %}
+{% endmacro %}
+
+<aside class="protocols-progress-rail d-none d-lg-flex flex-column" aria-label="{{ _('protocols.progress.aria_label') }}">
+    <div class="protocols-progress-rail-header">
+        <span class="protocols-progress-rail-title">{{ _('protocols.progress.heading') }}</span>
+        <span class="protocols-progress-rail-pct">{{ _progress_pct }}%</span>
+    </div>
+    <div class="protocols-progress-track" role="progressbar" aria-valuenow="{{ _progress_pct }}" aria-valuemin="0" aria-valuemax="100">
+        <div class="protocols-progress-track-fill" style="width: {{ _progress_pct }}%;"></div>
+    </div>
+    <nav class="protocols-progress-rail-nav">
+        {{ _rail_items() }}
+    </nav>
+    {{ _rail_quick_add() }}
+</aside>
+
+<div class="protocols-progress-mobile d-lg-none" data-protocols-progress-mobile>
+    <button type="button"
+            class="protocols-progress-mobile-trigger"
+            data-protocols-progress-toggle
+            aria-expanded="false"
+            aria-controls="protocolsMobileProgressList">
+        <span class="protocols-progress-mobile-summary min-width-0">
+            <span class="protocols-progress-mobile-badge">
+                {% if active == 'meta' %}
+                    1
+                {% elif active == 'agenda' %}
+                    2
+                {% elif active == 'content' and active_item and _ns.active_idx >= 0 %}
+                    TOP {{ _ns.active_idx + 1 }}/{{ _items|length }}
+                {% else %}
+                    3
+                {% endif %}
+            </span>
+            <span class="protocols-progress-mobile-title text-truncate">
+                {% if active == 'meta' %}
+                    {{ _('protocols.steps.meta') }}
+                {% elif active == 'agenda' %}
+                    {{ _('protocols.steps.agenda') }}
+                {% elif active == 'content' and active_item %}
+                    {{ active_item.title }}
+                {% else %}
+                    {{ _('protocols.steps.content') }}
+                {% endif %}
+            </span>
+        </span>
+        <span class="protocols-progress-mobile-chevron" aria-hidden="true">
+            <i class="bi bi-chevron-down"></i>
+        </span>
+    </button>
+    <div class="protocols-progress-track protocols-progress-track--mobile" aria-hidden="true">
+        <div class="protocols-progress-track-fill" style="width: {{ _progress_pct }}%;"></div>
+    </div>
+    <nav class="protocols-progress-mobile-drawer" id="protocolsMobileProgressList" hidden>
+        {{ _rail_items() }}
+        {{ _rail_quick_add() }}
+    </nav>
 </div>
 {% endmacro %}

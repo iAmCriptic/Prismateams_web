@@ -140,3 +140,94 @@ def test_kanban_team_section_does_not_leak_sql_into_search_input(client, kanban_
         html = resp.get_data(as_text=True)
         assert 'SELECT kanban_boards' not in html
         assert 'Team Sprint Board' in html
+
+
+def test_kanban_index_filter_and_sort(client, kanban_search_data):
+    from datetime import datetime, timedelta
+    from app.models.kanban import KanbanActivity
+    from app.models.team import Team, TeamMember
+
+    user = kanban_search_data['user']
+    board_alpha = kanban_search_data['board_alpha']
+    board_beta = kanban_search_data['board_beta']
+
+    other_user = User(
+        email='other_kanban@example.com',
+        first_name='Other',
+        last_name='User',
+        is_active=True,
+        is_admin=False,
+        has_full_access=True,
+        is_email_confirmed=True,
+    )
+    other_user.set_password('Password123!@#')
+    db.session.add(other_user)
+    db.session.flush()
+
+    team = Team(name='Design Team')
+    db.session.add(team)
+    db.session.flush()
+    db.session.add(TeamMember(team_id=team.id, user_id=user.id))
+
+    public_board = KanbanBoard(
+        title='Zeta Public Board',
+        created_by=other_user.id,
+        visibility='public',
+        created_at=datetime.utcnow() - timedelta(days=5),
+        updated_at=datetime.utcnow() - timedelta(days=5),
+    )
+    team_board = KanbanBoard(
+        title='Gamma Team Board',
+        created_by=user.id,
+        visibility='team',
+        team_id=team.id,
+    )
+    db.session.add_all([public_board, team_board])
+    db.session.flush()
+
+    db.session.add(KanbanActivity(
+        board_id=board_beta.id,
+        user_id=other_user.id,
+        action='comment_added',
+    ))
+    db.session.commit()
+
+    _login(client, user.email)
+
+    # Filter button rendered next to view toggle (only Boards filter + Sort)
+    resp = client.get('/kanban/')
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert 'id="kanbanIndexFilterBtn"' in html
+    assert 'id="kanbanFilterBoard"' in html
+    assert 'id="kanbanSortSelect"' in html
+    assert 'id="kanbanFilterVis"' not in html
+    assert 'id="kanbanFilterTeam"' not in html
+
+    # Filter by board_filter=mine
+    resp = client.get('/kanban/?board_filter=mine')
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert 'Alpha Roadmap Board' in html
+    assert 'Gamma Team Board' in html
+    assert 'Zeta Public Board' not in html
+
+    # Filter by board_filter=unread
+    resp = client.get('/kanban/?board_filter=unread')
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert 'Beta Testing Board' in html
+    assert 'Alpha Roadmap Board' not in html
+    assert 'Zeta Public Board' not in html
+
+    # Sort by title_desc in private section
+    resp = client.get('/kanban/?section=private&sort=title_desc')
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert html.index('Beta Testing Board') < html.index('Alpha Roadmap Board')
+
+    # Sort by title_asc in private section
+    resp = client.get('/kanban/?section=private&sort=title_asc')
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert html.index('Alpha Roadmap Board') < html.index('Beta Testing Board')

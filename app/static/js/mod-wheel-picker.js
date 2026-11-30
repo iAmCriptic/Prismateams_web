@@ -382,16 +382,19 @@
             return existingWrap._pillDtApi;
         }
 
-        const dateOnly = opts.dateOnly !== undefined
+        const timeOnly = opts.timeOnly !== undefined
+            ? Boolean(opts.timeOnly)
+            : (inputEl.dataset.timeOnly === 'true' || inputEl.dataset.timeOnly === '1');
+        const dateOnly = !timeOnly && (opts.dateOnly !== undefined
             ? Boolean(opts.dateOnly)
-            : (inputEl.dataset.dateOnly === 'true' || inputEl.dataset.dateOnly === '1');
-        const placeholder = opts.placeholder || inputEl.getAttribute('placeholder') || inputEl.dataset.placeholder || (dateOnly ? 'Datum wählen' : 'Datum & Uhrzeit wählen');
+            : (inputEl.dataset.dateOnly === 'true' || inputEl.dataset.dateOnly === '1'));
+        const placeholder = opts.placeholder || inputEl.getAttribute('placeholder') || inputEl.dataset.placeholder || (timeOnly ? 'Uhrzeit wählen' : (dateOnly ? 'Datum wählen' : 'Datum & Uhrzeit wählen'));
         const clearLabel = opts.clearLabel || inputEl.dataset.clearLabel || 'Löschen';
-        const defaultUseTime = dateOnly
+        const defaultUseTime = timeOnly || (dateOnly
             ? false
             : (opts.defaultUseTime !== undefined
                 ? Boolean(opts.defaultUseTime)
-                : (inputEl.dataset.defaultTime !== 'false'));
+                : (inputEl.dataset.defaultTime !== 'false')));
 
         // Convert native input into hidden value carrier
         inputEl.type = 'hidden';
@@ -419,7 +422,7 @@
         clearBtn.hidden = !inputEl.value;
 
         const calIcon = document.createElement('i');
-        calIcon.className = 'bi bi-calendar3 opacity-75';
+        calIcon.className = timeOnly ? 'bi bi-clock opacity-75' : 'bi bi-calendar3 opacity-75';
         calIcon.setAttribute('aria-hidden', 'true');
 
         actionsSpan.appendChild(clearBtn);
@@ -465,11 +468,11 @@
             const rect = trigger.getBoundingClientRect();
             const panelW = Math.min(330, window.innerWidth - 24);
             const panelH = panel.offsetHeight || 280;
-            let left = rect.right - panelW;
-            if (left < 12) left = Math.max(12, rect.left);
+            let left = rect.left;
             if (left + panelW > window.innerWidth - 12) {
                 left = Math.max(12, window.innerWidth - panelW - 12);
             }
+            if (left < 12) left = 12;
             let top = rect.bottom + 6;
             if (top + panelH > window.innerHeight - 12 && rect.top - panelH - 6 >= 12) {
                 top = rect.top - panelH - 6;
@@ -491,6 +494,7 @@
             if (!picker) {
                 picker = createWheelDateTimePicker(wheelRoot, {
                     initialValue: inputEl.value,
+                    timeOnly,
                     dateOnly,
                     defaultUseTime,
                     showFooter: true,

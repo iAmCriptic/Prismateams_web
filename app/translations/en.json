@@ -7494,7 +7494,20 @@
       "col_options": "Options",
       "users_loading": "Loading portal users…",
       "delete_link_confirm": "Delete share link?",
-      "remove_user_confirm": "Remove access for \"{name}\" on this board?"
+      "remove_user_confirm": "Remove access for \"{name}\" on this board?",
+      "scope": "Share scope",
+      "scope_search_ph": "Search board, list or card…",
+      "scope_board": "Entire board",
+      "scope_list": "List",
+      "scope_card": "Card",
+      "col_scope": "Shared item",
+      "share_list": "Share list",
+      "share_card": "Share card"
+    },
+    "list": {
+      "new_cards_pos_header": "Insert new cards",
+      "new_cards_top": "At the top",
+      "new_cards_bottom": "At the bottom"
     },
     "index": {
       "title": "Kanban Boards",
@@ -7539,7 +7552,27 @@
       "close_btn": "Close",
       "choose_template_warn": "Please choose a template",
       "move_failed": "Move failed",
-      "rename_failed": "Failed to rename"
+      "rename_failed": "Failed to rename",
+      "no_filter_results": "No matching boards for this filter.",
+      "filter": {
+        "button_title": "Filter & Sort",
+        "active": "Filter active",
+        "title": "Filter & Sort",
+        "reset": "Reset",
+        "vis_all": "All areas",
+        "team_all": "All teams",
+        "boards_label": "Boards",
+        "boards_all": "All boards",
+        "boards_mine": "Created by me",
+        "boards_unread": "Unread activity",
+        "sort_by": "Sort by",
+        "sort_updated_desc": "Recently updated",
+        "sort_updated_asc": "Oldest update",
+        "sort_title_asc": "Title (A–Z)",
+        "sort_title_desc": "Title (Z–A)",
+        "sort_newest": "Newest first",
+        "sort_oldest": "Oldest first"
+      }
     },
     "board": {
       "add_list": "Add list",
@@ -8056,12 +8089,14 @@
     },
     "status": {
       "draft": "Draft",
-      "finalized": "Finalized"
+      "finalized": "Finalized",
+      "upcoming": "Upcoming"
     },
     "steps": {
       "meta": "Details",
       "agenda": "Agenda",
-      "content": "Content"
+      "content": "Content",
+      "plan": "Planning"
     },
     "index": {
       "search_placeholder": "Search by title, name or date (e.g. 05.09.2026)…",
@@ -8089,7 +8124,12 @@
         "created": "Created",
         "asc": "Ascending",
         "desc": "Descending",
-        "apply": "Apply"
+        "apply": "Apply",
+        "date_desc": "Meeting date (newest first)",
+        "date_asc": "Meeting date (oldest first)",
+        "title_asc": "Title (A–Z)",
+        "title_desc": "Title (Z–A)",
+        "updated_desc": "Last updated"
       },
       "filter": {
         "heading": "Filter",
@@ -8115,7 +8155,8 @@
       "submit": "Continue to agenda",
       "continue": "Continue",
       "chip_placeholder": "Type a name and press Enter…",
-      "chip_hint": "Press Enter to add a pill, × to remove."
+      "chip_hint": "Press Enter to add a pill, × to remove.",
+      "submit_upcoming": "Save as upcoming meeting"
     },
     "meta": {
       "edit_title": "Edit protocol"
@@ -8158,7 +8199,9 @@
       "finalized": "Protocol finalized.",
       "deleted": "Protocol deleted.",
       "finalized_readonly": "Finalized protocols cannot be edited.",
-      "pdf_only_finalized": "PDF is only available after finalization."
+      "pdf_only_finalized": "PDF is only available after finalization.",
+      "meeting_started": "Meeting started — protocol is now in draft mode.",
+      "planned": "Meeting saved as upcoming."
     },
     "editor": {
       "table": "Table",
@@ -8210,7 +8253,73 @@
         "created": "Template created.",
         "deleted": "Template deleted.",
         "saved_from_protocol": "Saved as template. You can review and adjust it now."
-      }
+      },
+      "plan_submit": "Plan protocol"
+    },
+    "progress": {
+      "aria_label": "Protocol progress",
+      "heading": "Progress"
+    },
+    "upcoming": {
+      "start_meeting": "Start meeting",
+      "banner_title": "Upcoming meeting",
+      "banner_hint": "Authorized users can add agenda items in advance. Start the meeting when you are ready to take minutes.",
+      "add_top": "Add agenda item",
+      "add_top_modal_title": "Add agenda item",
+      "not_upcoming": "Quick-adding items is only available for upcoming meetings.",
+      "title_required": "Please enter a title for the agenda item.",
+      "top_added": "Agenda item added.",
+      "save_planning": "Save planning"
+    },
+    "public": {
+      "share_btn": "Public link",
+      "modal_title": "Public link for agenda items",
+      "modal_hint": "Share this link so non-members can submit new agenda items without logging in.",
+      "enable_label": "Enable public link",
+      "url_label": "Shareable link",
+      "copy": "Copy",
+      "copied": "Link copied to clipboard.",
+      "page_title": "Submit agenda item",
+      "closed": "Submissions for this meeting are currently closed.",
+      "title_label": "New agenda item",
+      "name_label": "Your name (optional)",
+      "name_placeholder": "e.g. Jane Doe",
+      "submit": "Submit item",
+      "current_tops": "Current agenda items",
+      "empty_tops": "No agenda items yet.",
+      "title_required": "Please enter a title for the agenda item.",
+      "added": "Thank you! Your agenda item has been added."
+    },
+    "plan": {
+      "title": "Plan meeting",
+      "save_as_plan": "Save as upcoming",
+      "edit_agenda": "Edit agenda"
+    },
+    "rail": {
+      "add_top": "Add item",
+      "insert_after": "After current",
+      "insert_end": "At the end"
+    },
+    "view_toggle": {
+      "label": "Switch view",
+      "list": "List view",
+      "grid": "Grid view"
+    },
+    "folders": {
+      "create": "New folder",
+      "edit": "Edit folder",
+      "name_placeholder": "Folder name…",
+      "color": "Folder color",
+      "delete_confirm": "Delete folder? Protocols will be kept.",
+      "invalid": "Please enter a folder name and team.",
+      "created": "Folder created.",
+      "updated": "Folder updated.",
+      "deleted": "Folder deleted.",
+      "moved": "Protocol moved.",
+      "move_to": "Move to folder",
+      "remove_from_folder": "Remove from folder",
+      "move_target_label": "Target space / folder",
+      "move_submit": "Move"
     }
   },
   "meetings": {
