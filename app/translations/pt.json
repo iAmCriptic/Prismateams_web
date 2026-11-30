@@ -1307,6 +1307,10 @@
       "inventory": {
         "dguv_toggle": "Inspeções DGUV vencidas",
         "dguv_help": "Lembrete diário com a quantidade de inspeções DGUV vencidas"
+      },
+      "whats_new": {
+        "title": "Desativar completamente o ecrã Novidades",
+        "help": "Oculta permanentemente o diálogo automático de Novidades ao iniciar após atualizações. Continua acessível manualmente através do botão no painel."
       }
     },
     "profile": {
@@ -2280,7 +2284,8 @@
       "scope_card": "Cartão",
       "col_scope": "Item compartilhado",
       "share_list": "Compartilhar lista",
-      "share_card": "Compartilhar cartão"
+      "share_card": "Compartilhar cartão",
+      "public_board_active": "O quadro está compartilhado externamente por link"
     },
     "list": {
       "new_cards_pos_header": "Inserir novos cartões",

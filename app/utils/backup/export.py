@@ -363,6 +363,7 @@ def export_users() -> List[Dict]:
             'dashboard_config': getattr(u, 'dashboard_config', None),
             'show_update_notifications': getattr(u, 'show_update_notifications', True),
             'whats_new_seen_version': getattr(u, 'whats_new_seen_version', None),
+            'disable_whats_new_screen': getattr(u, 'disable_whats_new_screen', False),
             'portal_onboarding_completed': getattr(u, 'portal_onboarding_completed', False),
             'created_at': u.created_at.isoformat() if u.created_at else None,
             'last_login': u.last_login.isoformat() if u.last_login else None

@@ -264,11 +264,13 @@ def notifications():
         # Hole oder erstelle Benachrichtigungseinstellungen
         settings = get_or_create_notification_settings(current_user.id)
         
-        # Master-Schalter
+        # Master-Schalter & What's New-Screen
         if 'master_notifications_enabled' in request.form:
             current_user.notifications_enabled = True
         elif 'has_master_switch' in request.form:
             current_user.notifications_enabled = False
+        if 'has_master_switch' in request.form:
+            current_user.disable_whats_new_screen = 'disable_whats_new_screen' in request.form
 
         # In-App / Portal Kanäle
         settings.chat_portal_enabled = 'chat_portal_enabled' in request.form

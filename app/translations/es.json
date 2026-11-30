@@ -1345,7 +1345,11 @@
         "dguv_toggle": "Inspecciones DGUV pendientes",
         "dguv_help": "Recordatorio diario con el número de inspecciones DGUV pendientes"
       },
-      "lead_short": "Push, módulos y recordatorios."
+      "lead_short": "Push, módulos y recordatorios.",
+      "whats_new": {
+        "title": "Desactivar por completo la pantalla de Novedades",
+        "help": "Oculta permanentemente el diálogo automático de Novedades al iniciar tras actualizaciones. Seguirá disponible manualmente desde el botón del panel."
+      }
     },
     "security": {
       "page_title": "Seguridad - Ajustes",
@@ -7254,7 +7258,8 @@
       "scope_card": "Tarjeta",
       "col_scope": "Elemento compartido",
       "share_list": "Compartir lista",
-      "share_card": "Compartir tarjeta"
+      "share_card": "Compartir tarjeta",
+      "public_board_active": "El tablero está compartido externamente mediante enlace"
     },
     "list": {
       "new_cards_pos_header": "Insertar tarjetas nuevas",

@@ -630,6 +630,7 @@ def _serialize_board_members(board: KanbanBoard) -> list[dict]:
     return [
         {
             **(_user_brief(user) or {}),
+            'email': user.email,
             'role': role,
             'role_label': role_labels.get(role, role),
             'is_owner': (user.id == board.created_by or role == 'owner'),
@@ -1183,6 +1184,11 @@ def _serialize_board(
         else:
             data['can_edit'] = _can_edit_board_ctx(board)
             data['can_manage'] = _can_manage_board_ctx(board)
+            from app.utils.public_share import get_shares_for_resource
+            data['has_public_board_share'] = any(
+                s.enabled and not share_is_expired(s)
+                for s in get_shares_for_resource('kanban_board', board.id)
+            )
         data['custom_fields'] = [_serialize_custom_field(f) for f in board.custom_fields]
         data['custom_field_categories'] = [
             {'id': c.id, 'name': c.name, 'position': c.position}

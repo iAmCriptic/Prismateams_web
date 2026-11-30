@@ -107,11 +107,12 @@
   function avatarHtml(user, title) {
     if (!user) return '';
     const name = title || user.name || '';
-    const url = user.avatar_url || user.profile_picture;
+    const initials = user.initials || '?';
+    const url = !isShare ? (user.avatar_url || user.profile_picture) : '';
     if (url) {
-      return `<img class="kanban-avatar kanban-avatar--img" src="${esc(url)}" alt="" title="${esc(name)}">`;
+      return `<img class="kanban-avatar kanban-avatar--img" src="${esc(url)}" alt="${esc(initials)}" title="${esc(name)}" onerror="var s=document.createElement('span');s.className='kanban-avatar';s.title=this.title;s.textContent=this.alt||'?';this.replaceWith(s);">`;
     }
-    return `<span class="kanban-avatar" title="${esc(name)}">${esc(user.initials || '?')}</span>`;
+    return `<span class="kanban-avatar" title="${esc(name)}">${esc(initials)}</span>`;
   }
 
   function isLightHexColor(hex) {
@@ -240,6 +241,9 @@
       if (extraCount > 0) {
         topbarHtml += `<span class="kanban-avatar kanban-avatar--more" title="+${extraCount} weitere Personen">+${extraCount}</span>`;
       }
+    }
+    if (board.has_public_board_share) {
+      topbarHtml += `<span class="kanban-avatar kanban-avatar--globe" title="${esc(i18n.publicBoardShareActive || 'Board ist extern freigegeben')}"><i class="bi bi-globe2" aria-hidden="true"></i></span>`;
     }
     el.innerHTML = topbarHtml;
 
@@ -1399,7 +1403,20 @@
     if (cardsEl) patchCards(cardsEl, list.cards || []);
   }
 
+  function renderSharedCardView() {
+    if (!board.shared_card) return;
+    listsEl.innerHTML = `<div class="kanban-shared-card-stage">
+      <div class="kanban-list-col kanban-shared-card-col">
+        <div class="kanban-list-col__cards">${cardHtml(board.shared_card)}</div>
+      </div>
+    </div>`;
+  }
+
   function patchBoard() {
+    if (shareScope === 'card' && board.shared_card) {
+      renderSharedCardView();
+      return true;
+    }
     const lists = board.lists || [];
     const sig = boardRenderSignature(lists);
     if (sig === lastBoardSig && listsEl.querySelector('.kanban-list-col')) {
@@ -1460,14 +1477,7 @@
     });
     destroySortables();
     if (shareScope === 'card' && board.shared_card) {
-      listsEl.innerHTML = `<div class="d-flex justify-content-center align-items-center w-100 py-5">
-        <button type="button" class="btn btn-accent mod-pill-btn" id="kanbanReopenSharedCardBtn">
-          <i class="bi bi-card-text me-2"></i>${esc(board.shared_card.title || i18n.shareScopeCard || 'Karte öffnen')}
-        </button>
-      </div>`;
-      document.getElementById('kanbanReopenSharedCardBtn')?.addEventListener('click', () => {
-        openCard(board.shared_card.id, board.shared_card);
-      });
+      renderSharedCardView();
       return;
     }
     listsEl.innerHTML = (board.lists || []).map(listHtml).join('') + addListColumnHtml();
@@ -1495,6 +1505,9 @@
   }
 
   function upsertCardLocal(card) {
+    if (shareScope === 'card' && board.shared_card && card.id === board.shared_card.id) {
+      board.shared_card = Object.assign({}, board.shared_card, card);
+    }
     let oldListId = null;
     let oldIndex = -1;
     for (const l of board.lists) {
@@ -2731,24 +2744,29 @@
 
     ensureCardModal()?.show();
 
-    try {
-      const act = await api(`/kanban/api/boards/${boardId}/activity?card_id=${cardId}`);
-      if (currentCardId === cardId) {
-        const actRoot = document.getElementById('kanbanCardActivity');
-        if (actRoot) {
-          actRoot.innerHTML = (act.activities || []).map((a) => `
-            <div class="kanban-activity-item">
-              <div><strong>${esc(a.user && a.user.name || '?')}</strong> ${esc(a.action_label || a.action || '')}</div>
-              ${a.detail ? `<div class="small kanban-activity-detail text-break" style="word-break: break-word; overflow-wrap: anywhere;">${esc(a.detail)}</div>` : ''}
-              <div class="kanban-activity-item__meta">${esc(a.created_at_display || formatDueDisplay(a.created_at) || '')}</div>
-            </div>`).join('') || '<p class="text-muted small">—</p>';
+    if (shareScope === 'board') {
+      try {
+        const act = await api(`/kanban/api/boards/${boardId}/activity?card_id=${cardId}`);
+        if (currentCardId === cardId) {
+          const actRoot = document.getElementById('kanbanCardActivity');
+          if (actRoot) {
+            actRoot.innerHTML = (act.activities || []).map((a) => `
+              <div class="kanban-activity-item">
+                <div><strong>${esc(a.user && a.user.name || '?')}</strong> ${esc(a.action_label || a.action || '')}</div>
+                ${a.detail ? `<div class="small kanban-activity-detail text-break" style="word-break: break-word; overflow-wrap: anywhere;">${esc(a.detail)}</div>` : ''}
+                <div class="kanban-activity-item__meta">${esc(a.created_at_display || formatDueDisplay(a.created_at) || '')}</div>
+              </div>`).join('') || '<p class="text-muted small">—</p>';
+          }
+        }
+      } catch (_) {
+        if (currentCardId === cardId) {
+          const actRoot = document.getElementById('kanbanCardActivity');
+          if (actRoot) actRoot.innerHTML = '';
         }
       }
-    } catch (_) {
-      if (currentCardId === cardId) {
-        const actRoot = document.getElementById('kanbanCardActivity');
-        if (actRoot) actRoot.innerHTML = '';
-      }
+    } else {
+      const actRoot = document.getElementById('kanbanCardActivity');
+      if (actRoot) actRoot.innerHTML = '';
     }
   }
 
@@ -3941,6 +3959,8 @@
   }
 
   function renderShareRows(shares) {
+    board.has_public_board_share = (shares || []).some((s) => (s.scope || 'board') === 'board' && s.enabled !== false);
+    renderBoardMembers();
     const list = document.getElementById('kanbanShareList');
     if (!list) return;
     if (!shares.length) {
@@ -4538,6 +4558,7 @@
   };
 
   async function refreshNotificationsBadge() {
+    if (isShare || shareScope !== 'board') return;
     try {
       const data = await api(`/kanban/api/boards/${boardId}/notifications/count`);
       updateNotificationsBadge(data.unread_count || 0);
@@ -4988,6 +5009,17 @@
   let lastBoardEtag = null;
 
   async function refreshBoard() {
+    if (shareScope === 'card' && sharedCardId) {
+      try {
+        const card = await api(`/kanban/api/cards/${sharedCardId}`);
+        if (card && card.id) {
+          board.shared_card = card;
+          renderBoard();
+        }
+      } catch (_) { }
+      return;
+    }
+    if (shareScope !== 'board') return;
     try {
       const headers = { 'X-Requested-With': 'XMLHttpRequest' };
       if (shareToken) headers['X-Share-Token'] = shareToken;
@@ -5014,7 +5046,7 @@
     }
     if (ignoreSSE) return;
     refreshBoard();
-    refreshNotificationsBadge();
+    if (shareScope === 'board') refreshNotificationsBadge();
     connectSSE();
     if (!sseLive) startPolling();
   });

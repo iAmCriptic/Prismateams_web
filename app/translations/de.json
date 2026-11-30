@@ -1524,7 +1524,11 @@
         "toast_app_installed_title": "App installiert",
         "toast_app_installed_message": "Die App wurde erfolgreich installiert!"
       },
-      "lead_short": "Push, Module und Erinnerungen."
+      "lead_short": "Push, Module und Erinnerungen.",
+      "whats_new": {
+        "title": "What's New-Screen komplett deaktivieren",
+        "help": "Blendet die automatische „Was ist neu“-Ansicht beim Start nach Updates dauerhaft aus. Über den Button auf dem Dashboard bleibt sie weiterhin manuell abrufbar."
+      }
     },
     "about": {
       "page_title": "Über PrismaTeams - Einstellungen",
@@ -7502,7 +7506,8 @@
       "scope_card": "Karte",
       "col_scope": "Freigabe / Bereich",
       "share_list": "Liste freigeben",
-      "share_card": "Karte freigeben"
+      "share_card": "Karte freigeben",
+      "public_board_active": "Board ist extern über einen Link freigegeben"
     },
     "list": {
       "new_cards_pos_header": "Neue Karten einfügen",

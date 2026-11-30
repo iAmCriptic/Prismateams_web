@@ -1095,6 +1095,7 @@
     shareScopeNoResults: {{ _('kanban.board.no_search_results') | tojson }},
     shareList: {{ _('kanban.share.share_list') | tojson }},
     shareCard: {{ _('kanban.share.share_card') | tojson }},
+    publicBoardShareActive: {{ _('kanban.share.public_board_active') | tojson }},
     newCardsPosHeader: {{ _('kanban.list.new_cards_pos_header') | tojson }},
     newCardsTop: {{ _('kanban.list.new_cards_top') | tojson }},
     newCardsBottom: {{ _('kanban.list.new_cards_bottom') | tojson }}
@@ -1200,5 +1201,5 @@
 <script src="{{ url_for('static', filename='js/pdf-embed.js') }}"></script>
 <script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
 <script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}"></script>
-<script src="{{ url_for('static', filename='js/kanban-board.js') }}?v={{ config.ABOUT_BUILD_NUMBER }}&t=20261129_10"></script>
+<script src="{{ url_for('static', filename='js/kanban-board.js') }}?v={{ config.ABOUT_BUILD_NUMBER }}&t=20261130_01"></script>
 {% endblock %}

@@ -114,6 +114,17 @@
             </div>
           </div>
         </div>
+        <div class="sp-row">
+          <div class="sp-row-label">
+            <label class="sp-row-label-text" for="disable_whats_new_screen">{{ _('settings.notifications.whats_new.title') }}</label>
+            <span class="sp-row-meta">{{ _('settings.notifications.whats_new.help') }}</span>
+          </div>
+          <div class="sp-row-control">
+            <div class="form-check form-switch mb-0">
+              <input class="form-check-input" type="checkbox" id="disable_whats_new_screen" name="disable_whats_new_screen" {% if current_user.disable_whats_new_screen %}checked{% endif %}>
+            </div>
+          </div>
+        </div>
       </div>
     </section>
 

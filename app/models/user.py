@@ -106,6 +106,8 @@ class User(UserMixin, db.Model):
 
     # What's New: zuletzt gesehene Versionsnummer (bei Release WHATS_NEW_VERSION bumpen → erneut anzeigen)
     whats_new_seen_version = db.Column(db.String(32), nullable=True)
+    # What's New: automatisches Anzeigen beim Dashboard-Start komplett deaktivieren
+    disable_whats_new_screen = db.Column(db.Boolean, default=False, nullable=False)
 
     # Portal-Onboarding: 3-Schritte-Tour nach erstem Login
     portal_onboarding_completed = db.Column(db.Boolean, default=False, nullable=False)

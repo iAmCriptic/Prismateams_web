@@ -1010,9 +1010,15 @@ def index():
 
     is_guest = getattr(current_user, 'is_guest', False)
     show_portal_onboarding = (not is_guest) and not getattr(current_user, 'portal_onboarding_completed', False)
+    disable_whats_new = bool(getattr(current_user, 'disable_whats_new_screen', False))
     whats_new_seen_key = _get_whats_new_seen_key()
     seen_version = getattr(current_user, 'whats_new_seen_version', None)
-    show_whats_new = (not is_guest) and (not show_portal_onboarding) and (seen_version != whats_new_seen_key)
+    show_whats_new = (
+        (not is_guest)
+        and (not show_portal_onboarding)
+        and (not disable_whats_new)
+        and (seen_version != whats_new_seen_key)
+    )
     if show_whats_new:
         try:
             current_user.whats_new_seen_version = whats_new_seen_key

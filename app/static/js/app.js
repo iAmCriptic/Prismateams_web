@@ -1151,8 +1151,8 @@ class ServerPushManager {
                 return;
             }
 
-            // Berechtigung bereits erteilt -> registrieren (nur wenn technisch möglich)
-            if (!status.subscribed && status.permission === 'granted' && isPushEnvironmentReady()) {
+            // Berechtigung bereits erteilt -> registrieren (nur wenn technisch möglich und im Portal eingeloggt)
+            if (!status.subscribed && status.permission === 'granted' && this.isPortalLayoutVisible() && isPushEnvironmentReady()) {
                 this.debouncedRegister();
             }
 

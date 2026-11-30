@@ -1379,7 +1379,11 @@
         "dguv_toggle": "Due DGUV inspections",
         "dguv_help": "Daily summary with the number of due DGUV inspections"
       },
-      "lead_short": "Push, modules and reminders."
+      "lead_short": "Push, modules and reminders.",
+      "whats_new": {
+        "title": "Completely disable What's New screen",
+        "help": "Permanently hides the automatic What's New dialog on startup after updates. You can still open it manually from the dashboard button."
+      }
     },
     "security": {
       "page_title": "Security - Settings",
@@ -7502,7 +7506,8 @@
       "scope_card": "Card",
       "col_scope": "Shared item",
       "share_list": "Share list",
-      "share_card": "Share card"
+      "share_card": "Share card",
+      "public_board_active": "Board is externally shared via link"
     },
     "list": {
       "new_cards_pos_header": "Insert new cards",
