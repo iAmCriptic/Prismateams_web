@@ -1,0 +1,30 @@
+<div class="modal fade" id="protocolsQuickAddTopModal" tabindex="-1" aria-labelledby="protocolsQuickAddTopModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form method="POST" id="protocolsQuickAddTopForm">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="modal-header">
+                    <h5 class="modal-title d-flex align-items-center gap-2" id="protocolsQuickAddTopModalLabel">
+                        <i class="bi bi-plus-circle" aria-hidden="true"></i>
+                        <span>{{ _('protocols.upcoming.add_top_modal_title') }}</span>
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('common.close') }}"></button>
+                </div>
+                <div class="modal-body d-grid gap-2">
+                    <div class="small text-muted ps-3" id="protocolsQuickAddProtocolTitle"></div>
+                    <div>
+                        <label for="protocolsQuickAddTopInput" class="form-label ps-3 mb-1">{{ _('protocols.item.title_label') }} <span class="text-danger">*</span></label>
+                        <input type="text" class="form-control mod-pill-input px-3" id="protocolsQuickAddTopInput" name="title" maxlength="500" placeholder="{{ _('protocols.agenda.item_placeholder') }}" required>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn mod-pill-btn" data-bs-dismiss="modal">{{ _('common.cancel') }}</button>
+                    <button type="submit" class="btn btn-accent rounded-pill mod-pill-btn">
+                        <i class="bi bi-plus-lg"></i>
+                        <span>{{ _('protocols.upcoming.add_top') }}</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>

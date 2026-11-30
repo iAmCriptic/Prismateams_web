@@ -17,9 +17,9 @@
             ) }}
         </div>
         <div class="protocols-workspace-toolbar-end">
-            <button type="submit" form="protocolsStartTemplateForm" name="action" value="draft" class="btn mod-pill-btn">
-                <i class="bi bi-list-ol"></i>
-                <span class="d-none d-sm-inline">{{ _('protocols.templates.start_edit_agenda') }}</span>
+            <button type="submit" form="protocolsStartTemplateForm" name="action" value="upcoming" class="btn mod-pill-btn">
+                <i class="bi bi-calendar-event"></i>
+                <span>{{ _('protocols.templates.plan_submit') }}</span>
             </button>
             <button type="submit" form="protocolsStartTemplateForm" name="action" value="start" class="btn btn-accent rounded-pill mod-pill-btn">
                 <i class="bi bi-play-fill"></i>
@@ -51,11 +51,29 @@
                     <div class="row g-3">
                         <div class="col-md-6">
                             <label for="meetingDate" class="form-label">{{ _('protocols.create.date_label') }}</label>
-                            <input type="date" class="form-control mod-pill-input" id="meetingDate" name="meeting_date" value="{{ form.meeting_date|default('') }}" required>
+                            <input type="text"
+                                   class="form-control mod-pill-input"
+                                   id="meetingDate"
+                                   name="meeting_date"
+                                   value="{{ form.meeting_date|default('') }}"
+                                   data-mod-pill-datetime
+                                   data-date-only="true"
+                                   data-placeholder="{{ _('protocols.create.date_label') }}"
+                                   data-clear-label="{{ _('common.delete') }}"
+                                   required>
                         </div>
                         <div class="col-md-6">
                             <label for="startTime" class="form-label">{{ _('protocols.create.start_time_label') }}</label>
-                            <input type="time" class="form-control mod-pill-input" id="startTime" name="start_time" value="{{ form.start_time|default('') }}" required>
+                            <input type="text"
+                                   class="form-control mod-pill-input"
+                                   id="startTime"
+                                   name="start_time"
+                                   value="{{ form.start_time|default('') }}"
+                                   data-mod-pill-datetime
+                                   data-time-only="true"
+                                   data-placeholder="{{ _('protocols.create.start_time_label') }}"
+                                   data-clear-label="{{ _('common.delete') }}"
+                                   required>
                         </div>
                     </div>
                     <div class="protocols-form-field">
@@ -169,5 +187,5 @@
 
 {% block extra_js %}
 <script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}"></script>
-<script src="{{ url_for('static', filename='js/protocols.js') }}"></script>
+<script src="{{ url_for('static', filename='js/protocols.js') }}?v={{ config.ABOUT_BUILD_NUMBER }}&t=20261130_03"></script>
 {% endblock %}

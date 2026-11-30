@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/mod_filter_menu.html" import mod_filter_menu %}
 
 {% block title %}Booking - {{ current_event.name if current_event else 'Übersicht' }}{% endblock %}
 
@@ -132,59 +133,45 @@
                     </button>
                 </div>
                 <!-- Filter & Sortierung Dropdown Icon Button -->
-                <div class="dropdown d-inline-block">
-                    <button type="button"
-                            id="bpFilterDropdownBtn"
-                            class="btn mod-pill-btn mod-pill-btn--outline mod-pill-btn--icon position-relative"
-                            data-bs-toggle="dropdown"
-                            data-bs-auto-close="outside"
-                            aria-expanded="false"
-                            title="{{ _('booking_personal.filter_button_title') }}">
-                        <i class="bi bi-funnel"></i>
-                        <span id="bpFilterIndicator" class="position-absolute top-0 start-100 translate-middle p-1 bg-primary border border-light rounded-circle d-none">
-                            <span class="visually-hidden">{{ _('booking_personal.filter_active') }}</span>
-                        </span>
-                    </button>
-                    <div class="dropdown-menu dropdown-menu-end mod-dropdown-menu p-3 shadow-lg border" style="min-width: 270px;">
-                        <div class="d-flex align-items-center justify-content-between mb-2">
-                            <span class="fw-semibold small"><i class="bi bi-funnel me-1 text-primary"></i>{{ _('booking_personal.filter_title') }}</span>
-                            <button type="button" class="btn btn-link btn-sm p-0 text-decoration-none text-muted" id="bpResetFiltersBtn" style="font-size: 0.75rem;">
-                                {{ _('booking_personal.filter_reset') }}
-                            </button>
-                        </div>
-                        <div style="max-height: 18rem; overflow-y: auto;">
-                            {% for df in dynamic_filters %}
-                            <div class="mb-2">
-                                <label class="form-label small text-muted mb-1" for="bpFilter_{{ df.field_key }}">{{ df.label }}</label>
-                                <select id="bpFilter_{{ df.field_key }}"
-                                        class="form-select form-select-sm mod-pill-input rounded-pill bg-body border bp-dynamic-filter"
-                                        data-field-key="{{ df.field_key }}"
-                                        data-mod-pill-select>
-                                    <option value="">Alle ({{ df.label }})</option>
-                                    {% for opt_val in df.options %}
-                                    <option value="{{ opt_val }}">{{ opt_val }}</option>
-                                    {% endfor %}
-                                </select>
-                            </div>
-                            {% endfor %}
-                        </div>
-                        <div class="{% if dynamic_filters %}pt-2 mt-2 border-top{% endif %}">
-                            <label class="form-label small text-muted mb-1" for="bpSortSelect">{{ _('booking_personal.sort_by') }}</label>
-                            <select id="bpSortSelect" class="form-select form-select-sm mod-pill-input rounded-pill bg-body border" data-mod-pill-select>
-                                <option value="">{{ _('booking_personal.sort_default') }}</option>
-                                {% for ds in dynamic_sorts %}
-                                    {% if ds.is_numeric %}
-                                    <option value="col:{{ ds.field_key }}:num_desc">{{ ds.label }} (höchste zuerst)</option>
-                                    <option value="col:{{ ds.field_key }}:num_asc">{{ ds.label }} (niedrigste zuerst)</option>
-                                    {% else %}
-                                    <option value="col:{{ ds.field_key }}:text_asc">{{ ds.label }} (A–Z)</option>
-                                    <option value="col:{{ ds.field_key }}:text_desc">{{ ds.label }} (Z–A)</option>
-                                    {% endif %}
-                                {% endfor %}
-                            </select>
-                        </div>
-                    </div>
-                </div>
+                {% set bp_filter_fields = [] %}
+                {% for df in dynamic_filters %}
+                    {% set df_opts = [{'value': '', 'label': 'Alle (' ~ df.label ~ ')', 'selected': true}] %}
+                    {% for opt_val in df.options %}
+                        {% set _unused = df_opts.append({'value': opt_val, 'label': opt_val, 'selected': false}) %}
+                    {% endfor %}
+                    {% set _unused = bp_filter_fields.append({
+                        'id': 'bpFilter_' ~ df.field_key,
+                        'label': df.label,
+                        'class': 'bp-dynamic-filter',
+                        'data_attrs': {'field-key': df.field_key},
+                        'options': df_opts
+                    }) %}
+                {% endfor %}
+                {% set bp_sort_opts = [{'value': '', 'label': _('booking_personal.sort_default'), 'selected': true}] %}
+                {% for ds in dynamic_sorts %}
+                    {% if ds.is_numeric %}
+                        {% set _unused = bp_sort_opts.append({'value': 'col:' ~ ds.field_key ~ ':num_desc', 'label': ds.label ~ ' (höchste zuerst)', 'selected': false}) %}
+                        {% set _unused = bp_sort_opts.append({'value': 'col:' ~ ds.field_key ~ ':num_asc', 'label': ds.label ~ ' (niedrigste zuerst)', 'selected': false}) %}
+                    {% else %}
+                        {% set _unused = bp_sort_opts.append({'value': 'col:' ~ ds.field_key ~ ':text_asc', 'label': ds.label ~ ' (A–Z)', 'selected': false}) %}
+                        {% set _unused = bp_sort_opts.append({'value': 'col:' ~ ds.field_key ~ ':text_desc', 'label': ds.label ~ ' (Z–A)', 'selected': false}) %}
+                    {% endif %}
+                {% endfor %}
+                {{ mod_filter_menu(
+                    button_id='bpFilterDropdownBtn',
+                    title=_('booking_personal.filter_title'),
+                    button_title=_('booking_personal.filter_button_title'),
+                    active_label=_('booking_personal.filter_active'),
+                    reset_label=_('booking_personal.filter_reset'),
+                    reset_id='bpResetFiltersBtn',
+                    indicator_id='bpFilterIndicator',
+                    fields=bp_filter_fields,
+                    sort_field={
+                        'id': 'bpSortSelect',
+                        'label': _('booking_personal.sort_by'),
+                        'options': bp_sort_opts
+                    }
+                ) }}
 
                 <!-- Export Dropdown Icon Button (CSV & XLSX & PDF) -->
                 <div class="dropdown d-none d-lg-inline-block">

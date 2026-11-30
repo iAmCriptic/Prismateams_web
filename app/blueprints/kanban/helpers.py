@@ -151,26 +151,69 @@ def _share_token_from_request() -> str | None:
     return token or None
 
 
-def _get_valid_share_for_board(board_id: int) -> PublicShare | None:
-    token = _share_token_from_request()
-    if not token:
+def _get_valid_share(token: str | None = None) -> PublicShare | None:
+    tok = (token or _share_token_from_request() or '').strip()
+    if not tok:
         return None
-    share = get_share_by_token(token)
-    if not share or share.resource_type != 'kanban_board':
-        return None
-    try:
-        if int(share.resource_id) != int(board_id):
-            return None
-    except (TypeError, ValueError):
+    share = get_share_by_token(tok)
+    if not share or share.resource_type not in ('kanban_board', 'kanban_list', 'kanban_card'):
         return None
     if share_is_expired(share):
         return None
-    if share.password_hash and not _share_guest_ok(token):
+    if share.password_hash and not _share_guest_ok(tok):
         return None
-    board = db.session.get(KanbanBoard, int(share.resource_id))
-    if not board or board.closed_at:
+    try:
+        res_id = int(share.resource_id)
+    except (TypeError, ValueError):
         return None
+    if share.resource_type == 'kanban_board':
+        board = db.session.get(KanbanBoard, res_id)
+        if not board or board.closed_at:
+            return None
+    elif share.resource_type == 'kanban_list':
+        lst = db.session.get(KanbanList, res_id)
+        if not lst or lst.archived_at or not lst.board or lst.board.closed_at:
+            return None
+    elif share.resource_type == 'kanban_card':
+        card = db.session.get(KanbanCard, res_id)
+        if not card or card.archived_at or not card.list or card.list.archived_at or not card.list.board or card.list.board.closed_at:
+            return None
     return share
+
+
+def _get_valid_share_for_board(board_id: int) -> PublicShare | None:
+    share = _get_valid_share()
+    if not share or share.resource_type != 'kanban_board':
+        return None
+    return share if int(share.resource_id) == int(board_id) else None
+
+
+def _get_valid_share_for_list(lst: KanbanList) -> PublicShare | None:
+    if not lst or lst.archived_at or not lst.board or lst.board.closed_at:
+        return None
+    share = _get_valid_share()
+    if not share:
+        return None
+    if share.resource_type == 'kanban_board' and int(share.resource_id) == int(lst.board_id):
+        return share
+    if share.resource_type == 'kanban_list' and int(share.resource_id) == int(lst.id):
+        return share
+    return None
+
+
+def _get_valid_share_for_card(card: KanbanCard) -> PublicShare | None:
+    if not card or card.archived_at or not card.list or card.list.archived_at or not card.list.board or card.list.board.closed_at:
+        return None
+    share = _get_valid_share()
+    if not share:
+        return None
+    if share.resource_type == 'kanban_board' and int(share.resource_id) == int(card.list.board_id):
+        return share
+    if share.resource_type == 'kanban_list' and int(share.resource_id) == int(card.list_id):
+        return share
+    if share.resource_type == 'kanban_card' and int(share.resource_id) == int(card.id):
+        return share
+    return None
 
 
 def _actor_user_id(board: KanbanBoard | None = None) -> int | None:
@@ -221,6 +264,20 @@ def _can_edit_board_ctx(board: KanbanBoard) -> bool:
     if current_user.is_authenticated and can_edit_board(current_user, board):
         return True
     share = _get_valid_share_for_board(board.id)
+    return bool(share and share.mode == 'edit')
+
+
+def _can_edit_list_ctx(lst: KanbanList) -> bool:
+    if current_user.is_authenticated and lst.board and can_edit_board(current_user, lst.board):
+        return True
+    share = _get_valid_share_for_list(lst)
+    return bool(share and share.mode == 'edit')
+
+
+def _can_edit_card_ctx(card: KanbanCard) -> bool:
+    if current_user.is_authenticated and card.list and card.list.board and can_edit_board(current_user, card.list.board):
+        return True
+    share = _get_valid_share_for_card(card)
     return bool(share and share.mode == 'edit')
 
 
@@ -573,6 +630,7 @@ def _serialize_board_members(board: KanbanBoard) -> list[dict]:
     return [
         {
             **(_user_brief(user) or {}),
+            'email': user.email,
             'role': role,
             'role_label': role_labels.get(role, role),
             'is_owner': (user.id == board.created_by or role == 'owner'),
@@ -1025,6 +1083,7 @@ def _serialize_list(
         'title': lst.title,
         'position': lst.position,
         'archived': bool(lst.archived_at),
+        'new_cards_position': (lst.new_cards_position or 'bottom'),
         'default_custom_field_ids': lst.get_default_custom_field_ids(),
         'card_count': len(cards),
         'cards': [
@@ -1039,28 +1098,36 @@ def _serialize_board(
     *,
     full: bool = False,
     share_token: str | None = None,
+    only_list_id: int | None = None,
+    only_card_id: int | None = None,
 ) -> dict:
     if full:
         board = _reload_with_options(KanbanBoard, board, *_board_full_load_options())
+    scoped_share = only_list_id is not None or only_card_id is not None
     data = {
         'id': board.id,
-        'public_id': board.public_id,
-        'title': board.title,
-        'description': board.description,
-        'cover_path': _board_cover_url(board),
-        'has_cover_image': bool(_board_cover_url(board)),
+        'public_id': None if scoped_share else board.public_id,
+        'title': '' if scoped_share else board.title,
+        'description': None if scoped_share else board.description,
+        'cover_path': None if scoped_share else _board_cover_url(board),
+        'has_cover_image': False if scoped_share else bool(_board_cover_url(board)),
         'background': board.background or 'teal',
         'background_css': _board_background_css(board),
         'visibility': board.visibility,
-        'team_id': board.team_id,
-        'team_name': board.team.name if board.team else None,
+        'team_id': None if scoped_share else board.team_id,
+        'team_name': None if scoped_share else (board.team.name if board.team else None),
         'closed': bool(board.closed_at),
         'created_at': board.created_at.isoformat() if board.created_at else None,
-        'member_count': len(get_board_member_roles(board)),
-        'url': url_for('kanban.board', board_id=board.public_id or board.id),
+        'member_count': 0 if scoped_share else len(get_board_member_roles(board)),
+        'url': None if scoped_share else url_for('kanban.board', board_id=board.public_id or board.id),
     }
     if full:
-        lists = [lst for lst in board.lists if not lst.archived_at]
+        if only_card_id is not None:
+            lists = []
+        elif only_list_id is not None:
+            lists = [lst for lst in board.lists if not lst.archived_at and lst.id == only_list_id]
+        else:
+            lists = [lst for lst in board.lists if not lst.archived_at]
         comment_counts = _kanban_comment_counts([
             card.id
             for lst in lists
@@ -1079,21 +1146,49 @@ def _serialize_board(
             {'id': lb.id, 'name': lb.name, 'color': lb.color, 'position': lb.position}
             for lb in sorted(board.labels, key=lambda x: x.position)
         ]
-        data['members'] = _serialize_board_members(board)
+        data['members'] = [] if (only_card_id is not None or only_list_id is not None) else _serialize_board_members(board)
         if share_token:
-            data['can_edit'] = True
             share = get_share_by_token(share_token)
-            data['can_edit'] = bool(
-                share
-                and share.resource_type == 'kanban_board'
-                and str(share.resource_id) == str(board.id)
-                and share.mode == 'edit'
-                and not share_is_expired(share)
-            )
+            share_ok = bool(share and not share_is_expired(share))
+            if only_card_id is not None:
+                data['share_scope'] = 'card'
+                data['shared_card_id'] = only_card_id
+                shared_card = db.session.get(KanbanCard, only_card_id)
+                data['title'] = shared_card.title if shared_card else ''
+                data['shared_card'] = _serialize_card_detail(shared_card, share_token=share_token) if shared_card else None
+                data['can_edit'] = bool(
+                    share_ok
+                    and share.resource_type == 'kanban_card'
+                    and str(share.resource_id) == str(only_card_id)
+                    and share.mode == 'edit'
+                )
+            elif only_list_id is not None:
+                data['share_scope'] = 'list'
+                data['shared_list_id'] = only_list_id
+                data['title'] = lists[0].title if lists else ''
+                data['can_edit'] = bool(
+                    share_ok
+                    and share.resource_type == 'kanban_list'
+                    and str(share.resource_id) == str(only_list_id)
+                    and share.mode == 'edit'
+                )
+            else:
+                data['share_scope'] = 'board'
+                data['can_edit'] = bool(
+                    share_ok
+                    and share.resource_type == 'kanban_board'
+                    and str(share.resource_id) == str(board.id)
+                    and share.mode == 'edit'
+                )
             data['can_manage'] = False
         else:
             data['can_edit'] = _can_edit_board_ctx(board)
             data['can_manage'] = _can_manage_board_ctx(board)
+            from app.utils.public_share import get_shares_for_resource
+            data['has_public_board_share'] = any(
+                s.enabled and not share_is_expired(s)
+                for s in get_shares_for_resource('kanban_board', board.id)
+            )
         data['custom_fields'] = [_serialize_custom_field(f) for f in board.custom_fields]
         data['custom_field_categories'] = [
             {'id': c.id, 'name': c.name, 'position': c.position}
@@ -1157,6 +1252,8 @@ def _require_card_view(card_id: int):
     card = KanbanCard.query.get(card_id)
     if not card or not card.list or not card.list.board:
         return None, (jsonify({'error': 'Not found'}), 404)
+    if _get_valid_share_for_card(card):
+        return card, None
     board, err = _require_board_view(card.list.board.id)
     if err:
         return None, err
@@ -1167,7 +1264,9 @@ def _require_card_edit(card_id: int):
     card, err = _require_card_view(card_id)
     if err:
         return None, err
-    if not _can_edit_board_ctx(card.list.board):
+    if not _can_edit_card_ctx(card):
+        if not current_user.is_authenticated:
+            return None, (jsonify({'error': 'Unauthorized'}), 401)
         return None, (jsonify({'error': 'Forbidden'}), 403)
     return card, None
 
@@ -1176,6 +1275,10 @@ def _require_list_edit(list_id: int):
     lst = db.session.get(KanbanList, list_id)
     if not lst or not lst.board:
         return None, (jsonify({'error': 'Not found'}), 404)
+    if _get_valid_share_for_list(lst):
+        if _can_edit_list_ctx(lst):
+            return lst, None
+        return None, (jsonify({'error': 'Forbidden'}), 403)
     board, err = _require_board_edit(lst.board.id)
     if err:
         return None, err

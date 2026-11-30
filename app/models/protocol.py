@@ -7,9 +7,29 @@ import re
 
 from app import db
 
+PROTOCOL_STATUS_UPCOMING = 'upcoming'
 PROTOCOL_STATUS_DRAFT = 'draft'
 PROTOCOL_STATUS_FINALIZED = 'finalized'
-PROTOCOL_STATUSES = (PROTOCOL_STATUS_DRAFT, PROTOCOL_STATUS_FINALIZED)
+PROTOCOL_STATUSES = (PROTOCOL_STATUS_UPCOMING, PROTOCOL_STATUS_DRAFT, PROTOCOL_STATUS_FINALIZED)
+
+
+class ProtocolFolder(db.Model):
+    """One-level folder for organizing protocols within a team."""
+
+    __tablename__ = 'protocol_folders'
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(120), nullable=False)
+    color = db.Column(db.String(16), nullable=False, default='#6c757d')
+    position = db.Column(db.Integer, nullable=False, default=0)
+    visibility = db.Column(db.String(20), nullable=False, default='team')
+    team_id = db.Column(db.Integer, db.ForeignKey('teams.id', ondelete='SET NULL'), nullable=True, index=True)
+    created_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    team = db.relationship('Team', backref='protocol_folders')
+    protocols = db.relationship('Protocol', back_populates='folder')
 
 
 class Protocol(db.Model):
@@ -26,6 +46,10 @@ class Protocol(db.Model):
     status = db.Column(db.String(20), nullable=False, default=PROTOCOL_STATUS_DRAFT, index=True)
     visibility = db.Column(db.String(20), nullable=False, default='public')
     team_id = db.Column(db.Integer, db.ForeignKey('teams.id', ondelete='SET NULL'), nullable=True, index=True)
+    folder_id = db.Column(db.Integer, db.ForeignKey('protocol_folders.id', ondelete='SET NULL'), nullable=True, index=True)
+    calendar_event_id = db.Column(db.Integer, db.ForeignKey('calendar_events.id', ondelete='SET NULL'), nullable=True, index=True)
+    public_agenda_token = db.Column(db.String(64), nullable=True, unique=True, index=True)
+    public_agenda_enabled = db.Column(db.Boolean, nullable=False, default=False)
     created_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
@@ -33,12 +57,17 @@ class Protocol(db.Model):
 
     creator = db.relationship('User', backref='created_protocols')
     team = db.relationship('Team', backref='protocols')
+    folder = db.relationship('ProtocolFolder', back_populates='protocols')
     agenda_items = db.relationship(
         'ProtocolAgendaItem',
         back_populates='protocol',
         cascade='all, delete-orphan',
         order_by='ProtocolAgendaItem.position',
     )
+
+    @property
+    def is_upcoming(self) -> bool:
+        return self.status == PROTOCOL_STATUS_UPCOMING
 
     @property
     def is_draft(self) -> bool:
@@ -78,6 +107,7 @@ class ProtocolAgendaItem(db.Model):
     position = db.Column(db.Integer, nullable=False, default=0)
     title = db.Column(db.String(500), nullable=False, default='')
     content_html = db.Column(db.Text, nullable=True)
+    added_by_name = db.Column(db.String(120), nullable=True)
 
     protocol = db.relationship('Protocol', back_populates='agenda_items')
 
@@ -88,6 +118,7 @@ class ProtocolAgendaItem(db.Model):
             'position': self.position,
             'title': self.title,
             'content_html': self.content_html or '',
+            'added_by_name': self.added_by_name or '',
         }
 
 

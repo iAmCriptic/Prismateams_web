@@ -149,7 +149,7 @@ def test_start_protocol_from_template_with_attendance(app, client):
     assert protocol.excused_text == 'Bob'
     assert protocol.absent_text == 'Charlie'
     assert [it.title for it in protocol.agenda_items] == ['TOP 1: Rückblick', 'TOP 2: Planung']
-    assert f'/protocols/{protocol.id}/item/{protocol.agenda_items[0].id}' in res_post.headers['Location']
+    assert f'/protocols/{protocol.id}/meta' in res_post.headers['Location']
 
 
 def test_save_existing_protocol_as_template(app, client):

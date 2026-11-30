@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import datetime, time as dt_time, timedelta
 import re
+import secrets
 
 from flask import (
     Blueprint,
@@ -22,8 +23,10 @@ from app import db
 from app.models.protocol import (
     PROTOCOL_STATUS_DRAFT,
     PROTOCOL_STATUS_FINALIZED,
+    PROTOCOL_STATUS_UPCOMING,
     Protocol,
     ProtocolAgendaItem,
+    ProtocolFolder,
     ProtocolTemplate,
     ProtocolTemplateAgendaItem,
 )
@@ -45,13 +48,64 @@ from app.utils.module_visibility import (
 protocols_bp = Blueprint('protocols', __name__, url_prefix='/protocols')
 
 
+_SAFE_DATA_IMAGE_RE = re.compile(
+    r'^data:image/(png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+/=\s]+$',
+    re.IGNORECASE,
+)
+
+
+def _protocol_img_attr_filter(tag: str, name: str, value: str) -> bool:
+    if name in ('alt', 'title', 'loading', 'class', 'id'):
+        return True
+    if name in ('width', 'height'):
+        return bool(re.fullmatch(r'\d+(?:px|%)?', (value or '').strip()))
+    if name == 'src':
+        val = (value or '').strip()
+        if val.startswith(('http://', 'https://', '/')):
+            return True
+        return bool(_SAFE_DATA_IMAGE_RE.match(val))
+    return False
+
+
+def _protocol_a_attr_filter(tag: str, name: str, value: str) -> bool:
+    if name in ('title', 'target', 'rel', 'class', 'id'):
+        return True
+    if name == 'href':
+        val = (value or '').strip().lower()
+        return val.startswith(('http://', 'https://', 'mailto:', '/', '#'))
+    return False
+
+
 def sanitize_protocol_html(html: str) -> str:
-    """Sanitize Protocol-Editor-HTML (Stored-XSS-Schutz)."""
+    """Sanitize Protocol-Editor-HTML (Stored-XSS-Schutz inkl. sicherer Inline-Bilder)."""
     if not html:
         return ''
     try:
-        from app.utils.markdown import _sanitize_markdown_html
-        return _sanitize_markdown_html(html)
+        import bleach
+
+        allowed_tags = {
+            'a', 'abbr', 'acronym', 'b', 'blockquote', 'br', 'code', 'dd', 'del', 'div',
+            'dl', 'dt', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'i', 'img', 'kbd',
+            'li', 'mark', 'ol', 'p', 'pre', 's', 'span', 'strong', 'sub', 'sup', 'table',
+            'tbody', 'td', 'th', 'thead', 'tr', 'u', 'ul', 'col', 'colgroup',
+        }
+        allowed_attributes = {
+            '*': ['class', 'id'],
+            'a': _protocol_a_attr_filter,
+            'img': _protocol_img_attr_filter,
+            'table': ['width'],
+            'col': ['width', 'span'],
+            'colgroup': ['span'],
+            'th': ['colspan', 'rowspan', 'width', 'align'],
+            'td': ['colspan', 'rowspan', 'width', 'align'],
+        }
+        return bleach.clean(
+            html,
+            tags=allowed_tags,
+            attributes=allowed_attributes,
+            protocols=['http', 'https', 'mailto', 'data'],
+            strip=True,
+        )
     except Exception:
         from markupsafe import escape
         return str(escape(html))
@@ -78,7 +132,63 @@ def _form_kwargs(protocol=None):
 
 def _sidebar_context():
     section, filter_team_id = parse_section_args('protocols', current_user)
-    return visibility_nav_context('protocols', current_user, section, filter_team_id)
+    ctx = visibility_nav_context('protocols', current_user, section, filter_team_id)
+    folders = (
+        accessible_query(current_user, ProtocolFolder, 'protocols')
+        .order_by(ProtocolFolder.position.asc(), ProtocolFolder.name.asc())
+        .all()
+    )
+    folders_by_team = {}
+    public_folders = []
+    for f in folders:
+        if f.visibility == 'public':
+            public_folders.append(f)
+        elif f.team_id:
+            folders_by_team.setdefault(f.team_id, []).append(f)
+    ctx['protocol_folders'] = folders
+    ctx['folders_by_team'] = folders_by_team
+    ctx['folders_by_scope'] = {'public': public_folders, 'teams': folders_by_team}
+    return ctx
+
+
+def _sync_protocol_calendar_event(protocol: Protocol):
+    """Create or update a CalendarEvent in the events calendar for this protocol."""
+    try:
+        from app.models.calendar import CalendarEvent
+        from app.utils.multi_calendars import target_calendar_id_for_module_events
+
+        if not protocol.meeting_date:
+            return
+        start_dt = datetime.combine(protocol.meeting_date, protocol.start_time or dt_time(9, 0))
+        end_dt = (
+            datetime.combine(protocol.meeting_date, protocol.end_time)
+            if protocol.end_time
+            else start_dt + timedelta(hours=1)
+        )
+        if end_dt <= start_dt:
+            end_dt = start_dt + timedelta(hours=1)
+
+        title = f'Meeting: {protocol.title}'[:200]
+        cal_event = db.session.get(CalendarEvent, protocol.calendar_event_id) if protocol.calendar_event_id else None
+        if cal_event is None:
+            cal_id = target_calendar_id_for_module_events()
+            cal_event = CalendarEvent(
+                title=title,
+                start_time=start_dt,
+                end_time=end_dt,
+                created_by=protocol.created_by,
+                calendar_id=cal_id,
+            )
+            db.session.add(cal_event)
+            db.session.flush()
+            protocol.calendar_event_id = cal_event.id
+        else:
+            cal_event.title = title
+            cal_event.start_time = start_dt
+            cal_event.end_time = end_dt
+    except Exception:
+        # Never block protocol workflows if calendar sync is unavailable
+        pass
 
 
 def _get_protocol(protocol_id: int, require_edit: bool = False, allow_finalized_edit: bool = False):
@@ -308,18 +418,43 @@ def index():
 
     search_query = (request.args.get('q') or '').strip()
     status_filter = (request.args.get('status') or '').strip().lower()
-    if status_filter not in ('', 'draft', 'finalized'):
+    if status_filter not in ('', 'upcoming', 'draft', 'finalized'):
         status_filter = ''
-    sort_by = (request.args.get('sort') or 'date').strip().lower()
-    if sort_by not in ('date', 'title', 'updated', 'created'):
-        sort_by = 'date'
-    sort_dir = (request.args.get('dir') or 'desc').strip().lower()
-    if sort_dir not in ('asc', 'desc'):
-        sort_dir = 'desc'
+
+    raw_sort = (request.args.get('sort') or 'date_desc').strip().lower()
+    raw_dir = (request.args.get('dir') or '').strip().lower()
+    combined_sort_map = {
+        'date_desc': ('date', 'desc'),
+        'date_asc': ('date', 'asc'),
+        'title_asc': ('title', 'asc'),
+        'title_desc': ('title', 'desc'),
+        'updated_desc': ('updated', 'desc'),
+        'created_desc': ('created', 'desc'),
+    }
+    if raw_sort in combined_sort_map:
+        sort_by, sort_dir = combined_sort_map[raw_sort]
+        sort_key = raw_sort
+    else:
+        sort_by = raw_sort if raw_sort in ('date', 'title', 'updated', 'created') else 'date'
+        sort_dir = raw_dir if raw_dir in ('asc', 'desc') else 'desc'
+        sort_key = f'{sort_by}_{sort_dir}'
 
     section, filter_team_id = parse_section_args('protocols', current_user)
+    ctx = _sidebar_context()
+
+    active_folder = None
+    active_folder_id = None
+    raw_folder = (request.args.get('folder_id') or '').strip()
+    if raw_folder.isdigit():
+        fid = int(raw_folder)
+        active_folder = next((f for f in ctx['protocol_folders'] if f.id == fid), None)
+        if active_folder:
+            active_folder_id = active_folder.id
+
     query = accessible_query(current_user, Protocol, 'protocols')
-    if section in ('team', 'public'):
+    if active_folder:
+        query = query.filter(Protocol.folder_id == active_folder.id)
+    elif section in ('team', 'public'):
         query = apply_section_filter(query, Protocol, section, filter_team_id)
 
     if status_filter:
@@ -336,26 +471,164 @@ def index():
     }
     sort_col = sort_map[sort_by]
     order_expr = sort_col.asc() if sort_dir == 'asc' else sort_col.desc()
-    # Stable secondary sort
     if sort_by == 'date':
         query = query.order_by(order_expr, Protocol.start_time.desc() if sort_dir == 'desc' else Protocol.start_time.asc())
     else:
         query = query.order_by(order_expr, Protocol.meeting_date.desc())
 
     protocols, pagination = paginate_list(query)
-    ctx = _sidebar_context()
+    can_edit_map = {p.id: can_edit_item(current_user, p, 'protocols') for p in protocols}
     return render_template(
         'protocols/index.html',
         protocols=protocols,
+        can_edit_map=can_edit_map,
         search_query=search_query,
         status_filter=status_filter,
         sort_by=sort_by,
         sort_dir=sort_dir,
+        sort_key=sort_key,
+        active_folder_id=active_folder_id,
+        active_folder=active_folder,
+        has_active_filter=bool(status_filter or sort_key != 'date_desc'),
         visibility_label=_visibility_label,
         list_page=pagination.page,
         list_has_more=pagination.has_next,
         **ctx,
     )
+
+
+@protocols_bp.route('/folders/create', methods=['POST'])
+@login_required
+@check_module_access('module_protocols')
+def create_folder():
+    name = (request.form.get('name') or '').strip()[:120]
+    scope = (request.form.get('scope') or '').strip()
+    raw_team_id = (request.form.get('team_id') or '').strip()
+    color = (request.form.get('color') or '#6c757d').strip()[:16]
+    if not re.fullmatch(r'#[0-9a-fA-F]{3,8}', color):
+        color = '#6c757d'
+    if not name:
+        flash(translate('protocols.folders.invalid'), 'danger')
+        return redirect(request.referrer or url_for('protocols.index'))
+
+    ctx = _sidebar_context()
+    allowed_vis = set(ctx.get('allowed_visibilities') or [])
+    allowed_team_ids = {t.id for t in (ctx.get('visibility_teams') or [])}
+
+    if scope == 'public':
+        if 'public' not in allowed_vis:
+            return _denied()
+        vis = 'public'
+        team_id = None
+        max_pos = db.session.query(db.func.max(ProtocolFolder.position)).filter_by(visibility='public').scalar()
+    else:
+        if scope.startswith('team:') and scope[5:].isdigit():
+            raw_team_id = scope[5:]
+        if not raw_team_id.isdigit():
+            flash(translate('protocols.folders.invalid'), 'danger')
+            return redirect(request.referrer or url_for('protocols.index'))
+        team_id = int(raw_team_id)
+        if 'team' not in allowed_vis or team_id not in allowed_team_ids:
+            return _denied()
+        vis = 'team'
+        max_pos = db.session.query(db.func.max(ProtocolFolder.position)).filter_by(team_id=team_id).scalar()
+
+    folder = ProtocolFolder(
+        name=name,
+        color=color,
+        position=(max_pos + 1) if max_pos is not None else 0,
+        visibility=vis,
+        team_id=team_id,
+        created_by=current_user.id,
+    )
+    db.session.add(folder)
+    db.session.commit()
+    flash(translate('protocols.folders.created'), 'success')
+    if vis == 'public':
+        return redirect(url_for('protocols.index', view='public', folder_id=folder.id))
+    return redirect(url_for('protocols.index', view='team', team_id=team_id, folder_id=folder.id))
+
+
+@protocols_bp.route('/folders/<int:folder_id>/update', methods=['POST'])
+@login_required
+@check_module_access('module_protocols')
+def update_folder(folder_id):
+    folder = ProtocolFolder.query.get_or_404(folder_id)
+    if not can_edit_item(current_user, folder, 'protocols'):
+        return _denied()
+    name = (request.form.get('name') or '').strip()[:120]
+    if name:
+        folder.name = name
+    color = (request.form.get('color') or '').strip()[:16]
+    if re.fullmatch(r'#[0-9a-fA-F]{3,8}', color):
+        folder.color = color
+    db.session.commit()
+    flash(translate('protocols.folders.updated'), 'success')
+    return redirect(request.referrer or url_for('protocols.index', view='team', team_id=folder.team_id, folder_id=folder.id))
+
+
+@protocols_bp.route('/folders/<int:folder_id>/delete', methods=['POST'])
+@login_required
+@check_module_access('module_protocols')
+def delete_folder(folder_id):
+    folder = ProtocolFolder.query.get_or_404(folder_id)
+    if not can_edit_item(current_user, folder, 'protocols'):
+        return _denied()
+    team_id = folder.team_id
+    Protocol.query.filter_by(folder_id=folder.id).update({'folder_id': None})
+    db.session.delete(folder)
+    db.session.commit()
+    flash(translate('protocols.folders.deleted'), 'success')
+    return redirect(url_for('protocols.index', view='team', team_id=team_id) if team_id else url_for('protocols.index'))
+
+
+@protocols_bp.route('/<int:protocol_id>/move-folder', methods=['POST'])
+@login_required
+@check_module_access('module_protocols')
+def move_folder(protocol_id):
+    protocol, denied = _get_protocol(protocol_id, require_edit=True, allow_finalized_edit=True)
+    is_ajax = request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+    if denied:
+        return (jsonify({'ok': False, 'error': 'denied'}), 403) if is_ajax else denied
+
+    data = request.get_json(silent=True) if request.is_json else request.form
+    target = str((data or {}).get('target') or '').strip()
+    raw_fid = str((data or {}).get('folder_id') or '').strip()
+    scope = str((data or {}).get('scope') or '').strip()
+    if target.startswith('folder:') and target[7:].isdigit():
+        raw_fid = target[7:]
+    elif target.startswith('scope:'):
+        scope = target[6:]
+        raw_fid = ''
+
+    if raw_fid.isdigit():
+        folder = ProtocolFolder.query.get_or_404(int(raw_fid))
+        if not can_view_item(current_user, folder, 'protocols'):
+            return (jsonify({'ok': False, 'error': 'denied'}), 403) if is_ajax else _denied()
+        if folder.visibility == 'public':
+            protocol.visibility = 'public'
+            protocol.team_id = None
+        elif folder.team_id:
+            protocol.visibility = 'team'
+            protocol.team_id = folder.team_id
+        protocol.folder_id = folder.id
+    else:
+        protocol.folder_id = None
+        if scope == 'public':
+            protocol.visibility = 'public'
+            protocol.team_id = None
+        elif scope.startswith('team:') and scope[5:].isdigit():
+            team_id = int(scope[5:])
+            ctx = _sidebar_context()
+            if team_id in {t.id for t in (ctx.get('visibility_teams') or [])}:
+                protocol.visibility = 'team'
+                protocol.team_id = team_id
+
+    db.session.commit()
+    if is_ajax:
+        return jsonify({'ok': True})
+    flash(translate('protocols.folders.moved'), 'success')
+    return redirect(request.referrer or url_for('protocols.index'))
 
 
 @protocols_bp.route('/create', methods=['GET', 'POST'])
@@ -394,6 +667,9 @@ def create():
             flash(translate('protocols.create.title_required'), 'danger')
             return render_template('protocols/create.html', form=form_data, templates=templates, **form_kwargs)
 
+        submit_mode = (request.form.get('submit_mode') or 'draft').strip().lower()
+        initial_status = PROTOCOL_STATUS_UPCOMING if submit_mode == 'upcoming' else PROTOCOL_STATUS_DRAFT
+
         protocol = Protocol(
             title=title[:255],
             meeting_date=meeting_date,
@@ -401,11 +677,18 @@ def create():
             participants_text=(form_data['participants_text'] or '').strip() or None,
             excused_text=(form_data['excused_text'] or '').strip() or None,
             absent_text=(form_data['absent_text'] or '').strip() or None,
-            status=PROTOCOL_STATUS_DRAFT,
+            status=initial_status,
             created_by=current_user.id,
         )
         apply_visibility_from_form(protocol, 'protocols', current_user)
+        raw_fid = (request.form.get('folder_id') or request.args.get('folder_id') or '').strip()
+        if raw_fid.isdigit() and protocol.visibility == 'team' and protocol.team_id:
+            folder = ProtocolFolder.query.filter_by(id=int(raw_fid), team_id=protocol.team_id).first()
+            if folder:
+                protocol.folder_id = folder.id
         db.session.add(protocol)
+        db.session.flush()
+        _sync_protocol_calendar_event(protocol)
         db.session.commit()
         flash(translate('protocols.flash.created'), 'success')
         return redirect(url_for('protocols.edit_agenda', protocol_id=protocol.id))
@@ -428,6 +711,7 @@ def edit_meta(protocol_id):
             flash(translate('protocols.create.title_required'), 'danger')
         else:
             _apply_meta_from_form(protocol)
+            _sync_protocol_calendar_event(protocol)
             db.session.commit()
             flash(translate('protocols.flash.saved'), 'success')
             return redirect(url_for('protocols.edit_agenda', protocol_id=protocol.id))
@@ -459,9 +743,8 @@ def edit_agenda(protocol_id):
 
     if request.method == 'POST':
         _sync_agenda_from_form(protocol)
-        db.session.commit()
         action = (request.form.get('action') or 'save').strip()
-        if action == 'continue':
+        if action in ('continue', 'start_meeting'):
             items = (
                 ProtocolAgendaItem.query
                 .filter_by(protocol_id=protocol.id)
@@ -469,16 +752,30 @@ def edit_agenda(protocol_id):
                 .all()
             )
             if not items:
+                db.session.commit()
                 flash(translate('protocols.agenda.min_one'), 'warning')
                 return redirect(url_for('protocols.edit_agenda', protocol_id=protocol.id))
+            db.session.commit()
+            if action == 'start_meeting' and protocol.is_upcoming:
+                return redirect(url_for('protocols.start_meeting', protocol_id=protocol.id))
             flash(translate('protocols.flash.saved'), 'success')
             return redirect(url_for('protocols.edit_item', protocol_id=protocol.id, item_id=items[0].id))
+        db.session.commit()
+        if action == 'save_close':
+            flash(translate('protocols.flash.saved'), 'success')
+            return redirect(url_for('protocols.index'))
         flash(translate('protocols.flash.saved'), 'success')
         return redirect(url_for('protocols.edit_agenda', protocol_id=protocol.id))
 
+    public_url = (
+        url_for('protocols.public_agenda', token=protocol.public_agenda_token, _external=True)
+        if protocol.public_agenda_token
+        else ''
+    )
     return render_template(
         'protocols/agenda.html',
         protocol=protocol,
+        public_url=public_url,
         **_sidebar_context(),
     )
 
@@ -563,14 +860,263 @@ def view(protocol_id):
     protocol, denied = _get_protocol(protocol_id)
     if denied:
         return denied
-    can_edit = can_edit_item(current_user, protocol, 'protocols') and protocol.is_draft
+    can_edit = can_edit_item(current_user, protocol, 'protocols') and not protocol.is_finalized
+    can_add_top = protocol.is_upcoming and can_view_item(current_user, protocol, 'protocols')
     return render_template(
         'protocols/view.html',
         protocol=protocol,
         can_edit=can_edit,
+        can_add_top=can_add_top,
         visibility_label=_visibility_label(protocol),
         sanitize_protocol_html=sanitize_protocol_html,
         **_sidebar_context(),
+    )
+
+
+def _append_agenda_item(protocol: Protocol, title: str, added_by_name: str | None = None) -> ProtocolAgendaItem:
+    """Append a new agenda item at the end of a protocol's agenda."""
+    next_pos = (max(it.position for it in protocol.agenda_items) + 1) if protocol.agenda_items else 0
+    item = ProtocolAgendaItem(
+        protocol_id=protocol.id,
+        position=next_pos,
+        title=title.strip()[:500],
+        added_by_name=(added_by_name or '').strip()[:120] or None,
+    )
+    db.session.add(item)
+    db.session.commit()
+    return item
+
+
+@protocols_bp.route('/<int:protocol_id>/item/insert', methods=['POST'])
+@login_required
+@check_module_access('module_protocols')
+def insert_agenda_item(protocol_id):
+    protocol, denied = _get_protocol(protocol_id, require_edit=True)
+    if denied:
+        return jsonify({'ok': False, 'error': 'denied'}), 403
+
+    data = request.get_json(silent=True) if request.is_json else request.form
+    title = ((data or {}).get('title') or '').strip()
+    if not title:
+        return jsonify({'ok': False, 'error': 'title_required'}), 400
+
+    raw_after = (data or {}).get('after_item_id')
+    after_item = None
+    if raw_after not in (None, '', 0, '0'):
+        try:
+            after_id = int(raw_after)
+            after_item = ProtocolAgendaItem.query.filter_by(id=after_id, protocol_id=protocol.id).first()
+        except (TypeError, ValueError):
+            after_item = None
+
+    items = list(protocol.agenda_items)
+    if after_item is not None:
+        insert_pos = after_item.position + 1
+        for existing in items:
+            if existing.position >= insert_pos:
+                existing.position += 1
+    else:
+        insert_pos = (max(it.position for it in items) + 1) if items else 0
+
+    new_item = ProtocolAgendaItem(
+        protocol_id=protocol.id,
+        position=insert_pos,
+        title=title[:500],
+    )
+    db.session.add(new_item)
+    db.session.commit()
+    db.session.refresh(protocol)
+
+    return jsonify({
+        'ok': True,
+        'item': new_item.to_dict(),
+        'edit_url': url_for('protocols.edit_item', protocol_id=protocol.id, item_id=new_item.id),
+        'items': [
+            {
+                'id': it.id,
+                'title': it.title,
+                'position': it.position,
+                'edit_url': url_for('protocols.edit_item', protocol_id=protocol.id, item_id=it.id),
+            }
+            for it in protocol.agenda_items
+        ],
+    })
+
+
+def _protocol_attendance_rows(protocol: Protocol) -> list[dict]:
+    """Return deduplicated attendance rows with preselected status from protocol texts."""
+    seen = set()
+    rows = []
+    sources = (
+        (protocol.participants_text, 'present'),
+        (protocol.excused_text, 'excused'),
+        (protocol.absent_text, 'absent'),
+    )
+    for raw_text, status in sources:
+        for part in re.split(r'[\n,;]+', raw_text or ''):
+            name = part.strip()
+            if not name:
+                continue
+            key = name.lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            rows.append({'name': name, 'status': status})
+    return rows
+
+
+@protocols_bp.route('/<int:protocol_id>/start', methods=['GET', 'POST'])
+@login_required
+@check_module_access('module_protocols')
+def start_meeting(protocol_id):
+    protocol, denied = _get_protocol(protocol_id, require_edit=True)
+    if denied:
+        return denied
+
+    if request.method == 'GET':
+        if not protocol.is_upcoming:
+            if protocol.agenda_items:
+                return redirect(url_for('protocols.edit_item', protocol_id=protocol.id, item_id=protocol.agenda_items[0].id))
+            return redirect(url_for('protocols.edit_agenda', protocol_id=protocol.id))
+        return render_template(
+            'protocols/start_upcoming.html',
+            protocol=protocol,
+            attendance_members=_protocol_attendance_rows(protocol),
+            **_sidebar_context(),
+        )
+
+    if protocol.is_upcoming:
+        if 'member_count' in request.form:
+            present_names, excused_names, absent_names = [], [], []
+            try:
+                member_count = int(request.form.get('member_count', 0))
+            except (TypeError, ValueError):
+                member_count = 0
+            for idx in range(member_count):
+                name = (request.form.get(f'member_name_{idx}') or '').strip()
+                if not name:
+                    continue
+                st = (request.form.get(f'member_status_{idx}') or 'absent').strip().lower()
+                if st == 'present':
+                    present_names.append(name)
+                elif st == 'excused':
+                    excused_names.append(name)
+                else:
+                    absent_names.append(name)
+            extra_participants = request.form.get('extra_participants_text', '')
+            protocol.participants_text = _combine_member_names(', '.join(present_names), extra_participants) or None
+            protocol.excused_text = _combine_member_names(', '.join(excused_names)) or None
+            protocol.absent_text = _combine_member_names(', '.join(absent_names)) or None
+        else:
+            if 'participants_text' in request.form:
+                protocol.participants_text = (request.form.get('participants_text') or '').strip() or None
+            if 'excused_text' in request.form:
+                protocol.excused_text = (request.form.get('excused_text') or '').strip() or None
+            if 'absent_text' in request.form:
+                protocol.absent_text = (request.form.get('absent_text') or '').strip() or None
+        now = portal_now_naive()
+        protocol.meeting_date = now.date()
+        protocol.start_time = now.time().replace(second=0, microsecond=0)
+        protocol.status = PROTOCOL_STATUS_DRAFT
+        protocol.public_agenda_enabled = False
+        _sync_protocol_calendar_event(protocol)
+        db.session.commit()
+        flash(translate('protocols.flash.meeting_started'), 'success')
+    if protocol.agenda_items:
+        return redirect(url_for('protocols.edit_item', protocol_id=protocol.id, item_id=protocol.agenda_items[0].id))
+    return redirect(url_for('protocols.edit_agenda', protocol_id=protocol.id))
+
+
+@protocols_bp.route('/<int:protocol_id>/agenda/quick-add', methods=['POST'])
+@login_required
+@check_module_access('module_protocols')
+def quick_add_agenda_item(protocol_id):
+    protocol, denied = _get_protocol(protocol_id, require_edit=False)
+    if denied:
+        if request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+            return jsonify({'ok': False, 'error': 'denied'}), 403
+        return denied
+
+    is_ajax = request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+    if not protocol.is_upcoming:
+        if is_ajax:
+            return jsonify({'ok': False, 'error': 'not_upcoming'}), 400
+        flash(translate('protocols.upcoming.not_upcoming'), 'warning')
+        return redirect(url_for('protocols.index'))
+
+    data = request.get_json(silent=True) if request.is_json else request.form
+    title = ((data or {}).get('title') or '').strip()
+    if not title:
+        if is_ajax:
+            return jsonify({'ok': False, 'error': 'title_required'}), 400
+        flash(translate('protocols.upcoming.title_required'), 'danger')
+        return redirect(request.referrer or url_for('protocols.index'))
+
+    full_name = (
+        getattr(current_user, 'full_name', None)
+        or f"{getattr(current_user, 'first_name', '') or ''} {getattr(current_user, 'last_name', '') or ''}".strip()
+        or getattr(current_user, 'email', '')
+    )
+    item = _append_agenda_item(protocol, title, full_name)
+    if is_ajax:
+        return jsonify({'ok': True, 'item': item.to_dict(), 'count': len(protocol.agenda_items)})
+    flash(translate('protocols.upcoming.top_added'), 'success')
+    return redirect(request.referrer or url_for('protocols.index'))
+
+
+@protocols_bp.route('/<int:protocol_id>/public-agenda', methods=['POST'])
+@login_required
+@check_module_access('module_protocols')
+def toggle_public_agenda(protocol_id):
+    protocol, denied = _get_protocol(protocol_id, require_edit=True)
+    is_ajax = request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+    if denied:
+        return (jsonify({'ok': False, 'error': 'denied'}), 403) if is_ajax else denied
+    if not protocol.is_upcoming:
+        if is_ajax:
+            return jsonify({'ok': False, 'error': 'not_upcoming'}), 400
+        flash(translate('protocols.upcoming.not_upcoming'), 'warning')
+        return redirect(url_for('protocols.index'))
+
+    if not protocol.public_agenda_token:
+        protocol.public_agenda_token = secrets.token_urlsafe(24)
+    data = request.get_json(silent=True) if request.is_json else None
+    if data and 'enabled' in data:
+        protocol.public_agenda_enabled = bool(data['enabled'])
+    else:
+        protocol.public_agenda_enabled = not bool(protocol.public_agenda_enabled)
+    db.session.commit()
+
+    public_url = url_for('protocols.public_agenda', token=protocol.public_agenda_token, _external=True)
+    if is_ajax:
+        return jsonify({'ok': True, 'enabled': protocol.public_agenda_enabled, 'url': public_url})
+    flash(translate('protocols.flash.saved'), 'success')
+    return redirect(request.referrer or url_for('protocols.edit_agenda', protocol_id=protocol.id))
+
+
+@protocols_bp.route('/public/<token>', methods=['GET', 'POST'])
+def public_agenda(token):
+    protocol = Protocol.query.filter_by(public_agenda_token=token).first_or_404()
+    is_open = protocol.is_upcoming and bool(protocol.public_agenda_enabled)
+
+    if request.method == 'POST':
+        if not is_open:
+            flash(translate('protocols.public.closed'), 'warning')
+            return redirect(url_for('protocols.public_agenda', token=token))
+        title = (request.form.get('title') or '').strip()
+        submitter_name = (request.form.get('submitter_name') or '').strip()
+        if not title:
+            flash(translate('protocols.public.title_required'), 'danger')
+            return redirect(url_for('protocols.public_agenda', token=token))
+        _append_agenda_item(protocol, title, submitter_name or None)
+        flash(translate('protocols.public.added'), 'success')
+        return redirect(url_for('protocols.public_agenda', token=token))
+
+    return render_template(
+        'protocols/public_agenda.html',
+        protocol=protocol,
+        is_open=is_open,
+        agenda_items=protocol.agenda_items,
     )
 
 
@@ -629,6 +1175,14 @@ def delete(protocol_id):
     protocol, denied = _get_protocol(protocol_id, require_edit=True, allow_finalized_edit=True)
     if denied:
         return denied
+    if protocol.calendar_event_id:
+        try:
+            from app.models.calendar import CalendarEvent
+            cal_event = db.session.get(CalendarEvent, protocol.calendar_event_id)
+            if cal_event is not None:
+                db.session.delete(cal_event)
+        except Exception:
+            pass
     db.session.delete(protocol)
     db.session.commit()
     flash(translate('protocols.flash.deleted'), 'success')
@@ -873,6 +1427,9 @@ def start_from_template(template_id):
         excused_text = _combine_member_names(', '.join(excused_names))
         absent_text = _combine_member_names(', '.join(absent_names))
 
+        action = (request.form.get('action') or 'start').strip()
+        initial_status = PROTOCOL_STATUS_UPCOMING if action == 'upcoming' else PROTOCOL_STATUS_DRAFT
+
         protocol = Protocol(
             title=title[:255],
             meeting_date=meeting_date,
@@ -880,10 +1437,15 @@ def start_from_template(template_id):
             participants_text=participants_text or None,
             excused_text=excused_text or None,
             absent_text=absent_text or None,
-            status=PROTOCOL_STATUS_DRAFT,
+            status=initial_status,
             created_by=current_user.id,
         )
         apply_visibility_from_form(protocol, 'protocols', current_user)
+        raw_fid = (request.form.get('folder_id') or request.args.get('folder_id') or '').strip()
+        if raw_fid.isdigit() and protocol.visibility == 'team' and protocol.team_id:
+            folder = ProtocolFolder.query.filter_by(id=int(raw_fid), team_id=protocol.team_id).first()
+            if folder:
+                protocol.folder_id = folder.id
         db.session.add(protocol)
         db.session.flush()
 
@@ -899,19 +1461,10 @@ def start_from_template(template_id):
             ))
             pos += 1
 
+        _sync_protocol_calendar_event(protocol)
         db.session.commit()
         flash(translate('protocols.flash.created'), 'success')
-        action = (request.form.get('action') or 'start').strip()
-        if action == 'start':
-            first_item = (
-                ProtocolAgendaItem.query
-                .filter_by(protocol_id=protocol.id)
-                .order_by(ProtocolAgendaItem.position)
-                .first()
-            )
-            if first_item:
-                return redirect(url_for('protocols.edit_item', protocol_id=protocol.id, item_id=first_item.id))
-        return redirect(url_for('protocols.edit_agenda', protocol_id=protocol.id))
+        return redirect(url_for('protocols.edit_meta', protocol_id=protocol.id))
 
     form_data = {
         'title': tpl.title,

@@ -1,0 +1,43 @@
+<div class="modal fade" id="protocolsMoveModal" tabindex="-1" aria-labelledby="protocolsMoveModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form method="POST" id="protocolsMoveForm">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="modal-header">
+                    <h5 class="modal-title d-flex align-items-center gap-2" id="protocolsMoveModalLabel">
+                        <i class="bi bi-folder-symlink" aria-hidden="true"></i>
+                        <span>{{ _('protocols.folders.move_to') }}</span>
+                    </h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('common.close') }}"></button>
+                </div>
+                <div class="modal-body d-grid gap-3">
+                    <div class="small text-muted ps-3" id="protocolsMoveProtocolTitle"></div>
+                    <div>
+                        <label for="protocolsMoveTargetSelect" class="form-label ps-3 mb-1">{{ _('protocols.folders.move_target_label') }}</label>
+                        <select id="protocolsMoveTargetSelect" name="target" class="form-select mod-pill-input" data-mod-pill-select required>
+                            {% if 'public' in allowed_visibilities|default([]) %}
+                            <option value="scope:public">{{ _('visibility.nav.public') }}</option>
+                            {% endif %}
+                            {% for f in folders_by_scope|default({})|attr('get')('public', []) %}
+                            <option value="folder:{{ f.id }}">{{ _('visibility.nav.public') }} / {{ f.name }}</option>
+                            {% endfor %}
+                            {% for t in visibility_teams|default([]) %}
+                            <option value="scope:team:{{ t.id }}">{{ t.name }}</option>
+                            {% for f in folders_by_scope|default({})|attr('get')('teams', {})|attr('get')(t.id, []) %}
+                            <option value="folder:{{ f.id }}">{{ t.name }} / {{ f.name }}</option>
+                            {% endfor %}
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn mod-pill-btn" data-bs-dismiss="modal">{{ _('common.cancel') }}</button>
+                    <button type="submit" class="btn btn-accent rounded-pill mod-pill-btn">
+                        <i class="bi bi-folder-symlink"></i>
+                        <span>{{ _('protocols.folders.move_submit') }}</span>
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>

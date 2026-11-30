@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from datetime import datetime
 from flask import abort, render_template, request, url_for
 from flask_login import current_user, login_required
+from sqlalchemy import func, select
 from sqlalchemy.orm import joinedload, selectinload
 from app import db
 from app.models.kanban import (
@@ -53,13 +55,44 @@ def index():
     teams = _user_kanban_teams(current_user)
     allowed = set(get_allowed_visibilities(current_user))
     search_query = (request.args.get('q') or '').strip()
+
+    board_filter = (request.args.get('board_filter') or '').strip().lower()
+    if board_filter not in ('mine', 'unread'):
+        board_filter = ''
+
+    sort_by = (request.args.get('sort') or 'updated_desc').strip().lower()
+    if sort_by not in ('updated_desc', 'updated_asc', 'title_asc', 'title_desc', 'newest', 'oldest'):
+        sort_by = 'updated_desc'
+
+    sort_orders = {
+        'updated_desc': KanbanBoard.updated_at.desc(),
+        'updated_asc': KanbanBoard.updated_at.asc(),
+        'title_asc': func.lower(KanbanBoard.title).asc(),
+        'title_desc': func.lower(KanbanBoard.title).desc(),
+        'newest': KanbanBoard.created_at.desc(),
+        'oldest': KanbanBoard.created_at.asc(),
+    }
+
+    has_active_filter = bool(board_filter or sort_by != 'updated_desc')
+
     base = (
         accessible_boards_query(current_user, include_closed=False)
         .options(joinedload(KanbanBoard.team), selectinload(KanbanBoard.members))
-        .order_by(KanbanBoard.updated_at.desc())
+        .order_by(sort_orders[sort_by])
     )
     if search_query:
         base = base.filter(KanbanBoard.title.ilike(f"%{search_query}%"))
+    if board_filter == 'mine':
+        base = base.filter(KanbanBoard.created_by == current_user.id)
+    elif board_filter == 'unread':
+        read_subq_filter = select(KanbanActivityRead.activity_id).filter_by(user_id=current_user.id)
+        unread_board_subq = (
+            select(KanbanActivity.board_id)
+            .filter(KanbanActivity.user_id != current_user.id)
+            .filter(KanbanActivity.id.not_in(read_subq_filter))
+            .distinct()
+        )
+        base = base.filter(KanbanBoard.id.in_(unread_board_subq))
 
     def vis_query(vis):
         return base.filter(KanbanBoard.visibility == vis)
@@ -80,11 +113,48 @@ def index():
         .limit(8)
         .all()
     )
+    recent_unread_ids = None
+    if board_filter == 'unread' and section in ('all', 'recent'):
+        recent_candidate_ids = [
+            v.board.id for v in recent_views
+            if v.board and not v.board.closed_at
+        ]
+        if recent_candidate_ids:
+            read_subq_recent = select(KanbanActivityRead.activity_id).filter_by(user_id=current_user.id)
+            recent_unread_ids = {
+                row[0] for row in db.session.query(KanbanActivity.board_id)
+                .filter(KanbanActivity.board_id.in_(recent_candidate_ids))
+                .filter(KanbanActivity.user_id != current_user.id)
+                .filter(KanbanActivity.id.not_in(read_subq_recent))
+                .distinct()
+                .all()
+            }
+        else:
+            recent_unread_ids = set()
+
     recent_boards = []
     if section in ('all', 'recent'):
         for v in recent_views:
-            if v.board and not v.board.closed_at and can_view_board(current_user, v.board):
-                recent_boards.append(v.board)
+            b = v.board
+            if not b or b.closed_at or not can_view_board(current_user, b):
+                continue
+            if search_query and search_query.lower() not in (b.title or '').lower():
+                continue
+            if board_filter == 'mine' and b.created_by != current_user.id:
+                continue
+            if board_filter == 'unread' and recent_unread_ids is not None and b.id not in recent_unread_ids:
+                continue
+            recent_boards.append(b)
+        if sort_by == 'updated_asc':
+            recent_boards.sort(key=lambda b: b.updated_at or datetime.min)
+        elif sort_by == 'title_asc':
+            recent_boards.sort(key=lambda b: (b.title or '').lower())
+        elif sort_by == 'title_desc':
+            recent_boards.sort(key=lambda b: (b.title or '').lower(), reverse=True)
+        elif sort_by == 'newest':
+            recent_boards.sort(key=lambda b: b.created_at or datetime.min, reverse=True)
+        elif sort_by == 'oldest':
+            recent_boards.sort(key=lambda b: b.created_at or datetime.min)
 
     private_boards = []
     public_boards = []
@@ -147,7 +217,14 @@ def index():
                         'boards': items,
                         'has_more': pag.has_next,
                         'page': pag.page,
-                        'lazy_url': url_for('kanban.index', section='team', team_id=team.id),
+                        'lazy_url': url_for(
+                            'kanban.index',
+                            section='team',
+                            team_id=team.id,
+                            board_filter=board_filter or None,
+                            sort=sort_by if sort_by != 'updated_desc' else None,
+                            q=search_query or None,
+                        ),
                     })
             items, pag = paginate_list(
                 vis_query(VISIBILITY_TEAM).filter(KanbanBoard.team_id.is_(None)),
@@ -178,7 +255,6 @@ def index():
     unread_counts_by_board = {}
     if all_board_ids and getattr(current_user, 'is_authenticated', False):
         try:
-            from sqlalchemy import func, select
             read_subq = select(KanbanActivityRead.activity_id).filter_by(user_id=current_user.id)
             counts = (
                 db.session.query(KanbanActivity.board_id, func.count(KanbanActivity.id))
@@ -211,6 +287,9 @@ def index():
         section_filter=section,
         filter_team_id=filter_team_id,
         search_query=search_query,
+        board_filter=board_filter,
+        sort_by=sort_by,
+        has_active_filter=has_active_filter,
         active_nav=active_nav,
         list_has_more=list_has_more,
         list_page=list_page,
@@ -270,5 +349,9 @@ def board(board_id):
         onlyoffice_enabled=is_onlyoffice_enabled(),
         share_token='',
         is_share=False,
+        share_scope='board',
+        shared_list_id=None,
+        shared_card_id=None,
+        share_title=None,
         kanban_sse_url=_kanban_sse_url(board_obj.id, is_share=False),
     )

@@ -96,6 +96,7 @@ class KanbanList(db.Model):
     position = db.Column(db.Integer, nullable=False, default=0)
     archived_at = db.Column(db.DateTime, nullable=True)
     default_custom_field_ids = db.Column(db.Text, nullable=True)
+    new_cards_position = db.Column(db.String(10), nullable=False, default='bottom')
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 

@@ -1,4 +1,4 @@
-from flask import Blueprint, render_template, redirect, url_for, session, request, jsonify
+from flask import Blueprint, render_template, redirect, url_for, session, request, jsonify, current_app
 from flask_login import login_required, current_user
 from app.models.calendar import CalendarEvent, Calendar
 from app.models.chat import ChatMember
@@ -32,7 +32,7 @@ from app.utils.navigation import (
     normalize_dashboard_module_order,
     DASHBOARD_MODULE_ORDER_KEY,
 )
-from config import ABOUT_RELEASE_VERSION
+from config import ABOUT_RELEASE_VERSION, WHATS_NEW_KEY
 from app.utils.multi_calendars import (
     events_query_for_calendars,
     list_sidebar_calendars,
@@ -49,9 +49,17 @@ logger = logging.getLogger(__name__)
 
 dashboard_bp = Blueprint('dashboard', __name__)
 
-# Bei jedem Release erhöhen, damit alle Nutzer What's New einmalig erneut sehen.
-# Führendes „v“ entfernen, Zusätze wie „DEVELOPMENT“ bleiben erhalten.
+# Anzeigeversion im "Was ist neu"-Modal (führendes „v“ entfernen, Zusätze bleiben erhalten).
 WHATS_NEW_VERSION = str(ABOUT_RELEASE_VERSION or '').strip().lstrip('vV') or '3.1.0'
+
+
+def _get_whats_new_seen_key() -> str:
+    """Gibt den aktiven Trigger-Key für 'Was ist neu' zurück (max. 32 Zeichen)."""
+    raw = current_app.config.get('WHATS_NEW_KEY', WHATS_NEW_KEY)
+    key = str(raw or '').strip()
+    if not key:
+        key = WHATS_NEW_VERSION
+    return key[:32]
 
 WIDGET_MODULE_MAP = {
     'termine': 'module_calendar',
@@ -1002,11 +1010,18 @@ def index():
 
     is_guest = getattr(current_user, 'is_guest', False)
     show_portal_onboarding = (not is_guest) and not getattr(current_user, 'portal_onboarding_completed', False)
+    disable_whats_new = bool(getattr(current_user, 'disable_whats_new_screen', False))
+    whats_new_seen_key = _get_whats_new_seen_key()
     seen_version = getattr(current_user, 'whats_new_seen_version', None)
-    show_whats_new = (not is_guest) and (not show_portal_onboarding) and (seen_version != WHATS_NEW_VERSION)
+    show_whats_new = (
+        (not is_guest)
+        and (not show_portal_onboarding)
+        and (not disable_whats_new)
+        and (seen_version != whats_new_seen_key)
+    )
     if show_whats_new:
         try:
-            current_user.whats_new_seen_version = WHATS_NEW_VERSION
+            current_user.whats_new_seen_version = whats_new_seen_key
             db.session.commit()
         except Exception as e:
             db.session.rollback()
@@ -1033,12 +1048,13 @@ def index():
 @dashboard_bp.route('/api/dashboard/whats-new/seen', methods=['POST'])
 @login_required
 def api_whats_new_seen():
-    """Markiert What's New für die aktuelle Release-Version als gesehen."""
+    """Markiert What's New für den aktuellen Trigger-Key als gesehen."""
+    whats_new_seen_key = _get_whats_new_seen_key()
     if getattr(current_user, 'is_guest', False):
-        return jsonify({'success': True, 'version': WHATS_NEW_VERSION, 'skipped': True})
-    current_user.whats_new_seen_version = WHATS_NEW_VERSION
+        return jsonify({'success': True, 'version': WHATS_NEW_VERSION, 'key': whats_new_seen_key, 'skipped': True})
+    current_user.whats_new_seen_version = whats_new_seen_key
     db.session.commit()
-    return jsonify({'success': True, 'version': WHATS_NEW_VERSION})
+    return jsonify({'success': True, 'version': WHATS_NEW_VERSION, 'key': whats_new_seen_key})
 
 
 @dashboard_bp.route('/api/dashboard/onboarding/complete', methods=['POST'])

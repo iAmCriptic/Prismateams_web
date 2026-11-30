@@ -4,7 +4,7 @@
 
 {% block content %}
 {% from 'protocols/_sidebar.html' import protocols_create_url with context %}
-{% from 'protocols/_workspace_chrome.html' import protocols_chrome_nav, protocols_chrome_brand, protocols_steps, protocols_index_url with context %}
+{% from 'protocols/_workspace_chrome.html' import protocols_chrome_nav, protocols_chrome_brand, protocols_progress_rail, protocols_index_url with context %}
 {% set editing = editing|default(false) %}
 {% set create_url = protocols_create_url() %}
 {% set index_url = protocols_index_url() %}
@@ -21,17 +21,22 @@
             ) }}
         </div>
         <div class="protocols-workspace-toolbar-end">
-            {% if editing %}
-            {{ protocols_steps('meta', protocol.id) }}
+            {% if not editing %}
+            <button type="submit" form="protocolsMetaForm" name="submit_mode" value="upcoming" class="btn mod-pill-btn">
+                <i class="bi bi-calendar-event"></i>
+                <span class="d-none d-sm-inline">{{ _('protocols.create.submit_upcoming') }}</span>
+            </button>
             {% endif %}
-            <button type="submit" form="protocolsMetaForm" class="btn btn-accent rounded-pill mod-pill-btn">
+            <button type="submit" form="protocolsMetaForm" name="submit_mode" value="draft" class="btn btn-accent rounded-pill mod-pill-btn">
                 <i class="bi bi-arrow-right"></i>
                 {{ _('protocols.create.submit') if not editing else _('protocols.create.continue') }}
             </button>
         </div>
     </header>
 
-    <div class="protocols-workspace-body protocols-workspace-body--scroll">
+    <div class="protocols-workspace-shell">
+        {{ protocols_progress_rail('meta', protocol if editing else none) }}
+        <div class="protocols-workspace-body protocols-workspace-body--scroll">
         {% if not editing and templates %}
         <div class="protocols-form protocols-form--wide mb-3">
             <section class="protocols-form-card">
@@ -72,11 +77,29 @@
                     <div class="row g-3">
                         <div class="col-md-6">
                             <label for="meetingDate" class="form-label">{{ _('protocols.create.date_label') }}</label>
-                            <input type="date" class="form-control mod-pill-input" id="meetingDate" name="meeting_date" value="{{ form.meeting_date|default('') }}" required>
+                            <input type="text"
+                                   class="form-control mod-pill-input"
+                                   id="meetingDate"
+                                   name="meeting_date"
+                                   value="{{ form.meeting_date|default('') }}"
+                                   data-mod-pill-datetime
+                                   data-date-only="true"
+                                   data-placeholder="{{ _('protocols.create.date_label') }}"
+                                   data-clear-label="{{ _('common.delete') }}"
+                                   required>
                         </div>
                         <div class="col-md-6">
                             <label for="startTime" class="form-label">{{ _('protocols.create.start_time_label') }}</label>
-                            <input type="time" class="form-control mod-pill-input" id="startTime" name="start_time" value="{{ form.start_time|default('') }}" required>
+                            <input type="text"
+                                   class="form-control mod-pill-input"
+                                   id="startTime"
+                                   name="start_time"
+                                   value="{{ form.start_time|default('') }}"
+                                   data-mod-pill-datetime
+                                   data-time-only="true"
+                                   data-placeholder="{{ _('protocols.create.start_time_label') }}"
+                                   data-clear-label="{{ _('common.delete') }}"
+                                   required>
                         </div>
                     </div>
 
@@ -116,11 +139,12 @@
                 </div>
             </section>
         </form>
+        </div>
     </div>
 </div>
 {% endblock %}
 
 {% block extra_js %}
 <script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}"></script>
-<script src="{{ url_for('static', filename='js/protocols.js') }}"></script>
+<script src="{{ url_for('static', filename='js/protocols.js') }}?v={{ config.ABOUT_BUILD_NUMBER }}&t=20261130_03"></script>
 {% endblock %}

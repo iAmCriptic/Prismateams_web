@@ -24,6 +24,7 @@ from app.models.kanban import (
     KanbanBoardMember,
     KanbanBoardTemplate,
     KanbanCard,
+    KanbanList,
 )
 from app.models.team import Team
 from app.models.user import User
@@ -781,14 +782,56 @@ def api_templates():
     return jsonify({'success': True, 'id': tmpl.id}), 201
 
 
-def _serialize_kanban_share(share: PublicShare) -> dict:
+def _serialize_kanban_share(share: PublicShare, *, list_map: dict[int, KanbanList] | None = None, card_map: dict[int, KanbanCard] | None = None) -> dict:
     data = serialize_share_link(share)
     creator = User.query.get(share.created_by) if share.created_by else None
     data['created_by'] = _user_brief(creator)
     data['created_at'] = share.created_at.isoformat() if share.created_at else None
     data['created_at_display'] = share.created_at.strftime('%d.%m.%Y %H:%M') if share.created_at else None
     data['mode_label'] = 'Bearbeiten' if share.mode == 'edit' else 'Nur ansehen'
+    if share.resource_type == 'kanban_list':
+        lst = list_map.get(share.resource_id) if list_map is not None else db.session.get(KanbanList, share.resource_id)
+        data['scope'] = 'list'
+        data['scope_id'] = share.resource_id
+        data['scope_title'] = lst.title if lst else ''
+    elif share.resource_type == 'kanban_card':
+        card = card_map.get(share.resource_id) if card_map is not None else db.session.get(KanbanCard, share.resource_id)
+        data['scope'] = 'card'
+        data['scope_id'] = share.resource_id
+        data['scope_title'] = card.title if card else ''
+    else:
+        data['scope'] = 'board'
+        data['scope_id'] = share.resource_id
+        data['scope_title'] = ''
     return data
+
+
+def _board_list_and_card_maps(board: KanbanBoard) -> tuple[dict[int, KanbanList], dict[int, KanbanCard]]:
+    lists = KanbanList.query.filter_by(board_id=board.id).all()
+    list_map = {lst.id: lst for lst in lists}
+    if lists:
+        cards = KanbanCard.query.filter(KanbanCard.list_id.in_(list(list_map.keys()))).all()
+    else:
+        cards = []
+    card_map = {c.id: c for c in cards}
+    return list_map, card_map
+
+
+def _find_board_share(board: KanbanBoard, share_id: int) -> PublicShare | None:
+    share = db.session.get(PublicShare, share_id)
+    if not share:
+        return None
+    if share.resource_type == 'kanban_board' and int(share.resource_id) == int(board.id):
+        return share
+    if share.resource_type == 'kanban_list':
+        lst = db.session.get(KanbanList, share.resource_id)
+        if lst and int(lst.board_id) == int(board.id):
+            return share
+    if share.resource_type == 'kanban_card':
+        card = db.session.get(KanbanCard, share.resource_id)
+        if card and card.list and int(card.list.board_id) == int(board.id):
+            return share
+    return None
 
 
 @kanban_bp.route('/api/boards/<int:board_id>/shares', methods=['GET', 'POST'])
@@ -801,12 +844,21 @@ def api_board_shares(board_id):
     if not can_manage_board(current_user, board):
         return jsonify({'error': 'Forbidden'}), 403
 
+    list_map, card_map = _board_list_and_card_maps(board)
+
     if request.method == 'GET':
-        shares = get_shares_for_resource('kanban_board', board.id)
+        filters = [
+            db.and_(PublicShare.resource_type == 'kanban_board', PublicShare.resource_id == board.id),
+        ]
+        if list_map:
+            filters.append(db.and_(PublicShare.resource_type == 'kanban_list', PublicShare.resource_id.in_(list(list_map.keys()))))
+        if card_map:
+            filters.append(db.and_(PublicShare.resource_type == 'kanban_card', PublicShare.resource_id.in_(list(card_map.keys()))))
+        shares = PublicShare.query.filter(db.or_(*filters)).order_by(PublicShare.id.asc()).all()
         pw_map = session.get('kanban_share_passwords') or {}
         out = []
         for s in shares:
-            row = _serialize_kanban_share(s)
+            row = _serialize_kanban_share(s, list_map=list_map, card_map=card_map)
             known = pw_map.get(str(s.id))
             if known and s.password_hash:
                 row['password'] = known
@@ -817,6 +869,38 @@ def api_board_shares(board_id):
     mode = (data.get('mode') or 'view').strip().lower()
     if mode not in ('view', 'edit'):
         mode = 'view'
+
+    raw_scope = str(data.get('scope') or 'board').strip().lower()
+    raw_scope_id = data.get('scope_id')
+    if ':' in raw_scope:
+        scope_kind, _, scope_id_part = raw_scope.partition(':')
+        raw_scope = scope_kind.strip()
+        if raw_scope_id is None:
+            raw_scope_id = scope_id_part.strip()
+
+    resource_type = 'kanban_board'
+    resource_id = board.id
+    if raw_scope == 'list':
+        try:
+            lid = int(raw_scope_id if raw_scope_id is not None else data.get('list_id'))
+        except (TypeError, ValueError):
+            return jsonify({'error': 'Invalid list'}), 400
+        lst = list_map.get(lid)
+        if not lst or lst.archived_at:
+            return jsonify({'error': 'List not found'}), 404
+        resource_type = 'kanban_list'
+        resource_id = lst.id
+    elif raw_scope == 'card':
+        try:
+            cid = int(raw_scope_id if raw_scope_id is not None else data.get('card_id'))
+        except (TypeError, ValueError):
+            return jsonify({'error': 'Invalid card'}), 400
+        card = card_map.get(cid)
+        if not card or card.archived_at or not card.list or card.list.archived_at:
+            return jsonify({'error': 'Card not found'}), 404
+        resource_type = 'kanban_card'
+        resource_id = card.id
+
     password = (data.get('password') or '').strip() or None
     expires_at = None
     if data.get('expires_at'):
@@ -825,8 +909,8 @@ def api_board_shares(board_id):
         except ValueError:
             pass
     share = PublicShare(
-        resource_type='kanban_board',
-        resource_id=board.id,
+        resource_type=resource_type,
+        resource_id=resource_id,
         mode=mode,
         token=generate_unique_share_token(),
         enabled=True,
@@ -837,7 +921,7 @@ def api_board_shares(board_id):
     )
     db.session.add(share)
     db.session.commit()
-    payload = _serialize_kanban_share(share)
+    payload = _serialize_kanban_share(share, list_map=list_map, card_map=card_map)
     if password:
         payload['password'] = password
         pw_map = session.get('kanban_share_passwords') or {}
@@ -857,11 +941,9 @@ def api_board_share_detail(board_id, share_id):
     if not can_manage_board(current_user, board):
         return jsonify({'error': 'Forbidden'}), 403
 
-    share = PublicShare.query.filter_by(
-        id=share_id,
-        resource_type='kanban_board',
-        resource_id=board.id,
-    ).first_or_404()
+    share = _find_board_share(board, share_id)
+    if not share:
+        return jsonify({'error': 'Not found'}), 404
 
     if request.method == 'DELETE':
         pw_map = session.get('kanban_share_passwords') or {}
@@ -918,11 +1000,36 @@ def api_board_share_detail(board_id, share_id):
 @kanban_bp.route('/share/<token>', methods=['GET', 'POST'])
 def public_share(token):
     share = get_share_by_token(token)
-    if not share or share.resource_type != 'kanban_board' or share_is_expired(share):
+    if not share or share.resource_type not in ('kanban_board', 'kanban_list', 'kanban_card') or share_is_expired(share):
         return render_template('kanban/share_unavailable.html'), 404
-    board = KanbanBoard.query.get(share.resource_id)
-    if not board or board.closed_at:
-        return render_template('kanban/share_unavailable.html'), 404
+
+    share_scope = 'board'
+    shared_list_id = None
+    shared_card_id = None
+    share_title = None
+    board = None
+
+    if share.resource_type == 'kanban_board':
+        board = db.session.get(KanbanBoard, share.resource_id)
+        if not board or board.closed_at:
+            return render_template('kanban/share_unavailable.html'), 404
+        share_title = board.title
+    elif share.resource_type == 'kanban_list':
+        lst = db.session.get(KanbanList, share.resource_id)
+        if not lst or lst.archived_at or not lst.board or lst.board.closed_at:
+            return render_template('kanban/share_unavailable.html'), 404
+        board = lst.board
+        share_scope = 'list'
+        shared_list_id = lst.id
+        share_title = lst.title
+    elif share.resource_type == 'kanban_card':
+        card = db.session.get(KanbanCard, share.resource_id)
+        if not card or card.archived_at or not card.list or card.list.archived_at or not card.list.board or card.list.board.closed_at:
+            return render_template('kanban/share_unavailable.html'), 404
+        board = card.list.board
+        share_scope = 'card'
+        shared_card_id = card.id
+        share_title = card.title
 
     if share.password_hash and not _share_guest_ok(token):
         if request.method == 'POST':
@@ -931,16 +1038,23 @@ def public_share(token):
                 session[f'share_auth_{token}'] = True
                 return redirect(url_for('kanban.public_share', token=token))
             flash(translate('kanban.share.wrong_password'), 'danger')
-        return render_template('kanban/share_auth.html', token=token, board=board)
+        return render_template('kanban/share_auth.html', token=token, board=board, share_title=share_title)
 
     session['kanban_share_token'] = token
     session.modified = True
     can_edit_share = share.mode == 'edit'
-    cover_url = _board_cover_url(board)
+    cover_url = _board_cover_url(board) if share_scope == 'board' else None
+    board_json = _serialize_board(
+        board,
+        full=True,
+        share_token=token,
+        only_list_id=shared_list_id,
+        only_card_id=shared_card_id,
+    )
     return render_template(
         'kanban/board.html',
         board=board,
-        board_json=_serialize_board(board, full=True, share_token=token),
+        board_json=board_json,
         can_edit=can_edit_share,
         can_manage=False,
         background_css=_board_background_css(board),
@@ -949,5 +1063,9 @@ def public_share(token):
         onlyoffice_enabled=False,
         share_token=token,
         is_share=True,
+        share_scope=share_scope,
+        shared_list_id=shared_list_id,
+        shared_card_id=shared_card_id,
+        share_title=share_title,
         kanban_sse_url='',
     )

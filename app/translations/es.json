@@ -1345,7 +1345,11 @@
         "dguv_toggle": "Inspecciones DGUV pendientes",
         "dguv_help": "Recordatorio diario con el número de inspecciones DGUV pendientes"
       },
-      "lead_short": "Push, módulos y recordatorios."
+      "lead_short": "Push, módulos y recordatorios.",
+      "whats_new": {
+        "title": "Desactivar por completo la pantalla de Novedades",
+        "help": "Oculta permanentemente el diálogo automático de Novedades al iniciar tras actualizaciones. Seguirá disponible manualmente desde el botón del panel."
+      }
     },
     "security": {
       "page_title": "Seguridad - Ajustes",
@@ -7246,7 +7250,21 @@
       "col_options": "Opciones",
       "users_loading": "Cargando usuarios del portal…",
       "delete_link_confirm": "¿Eliminar enlace compartido?",
-      "remove_user_confirm": "¿Quitar acceso a \"{name}\" en este tablero?"
+      "remove_user_confirm": "¿Quitar acceso a \"{name}\" en este tablero?",
+      "scope": "Alcance",
+      "scope_search_ph": "Buscar tablero, lista o tarjeta…",
+      "scope_board": "Todo el tablero",
+      "scope_list": "Lista",
+      "scope_card": "Tarjeta",
+      "col_scope": "Elemento compartido",
+      "share_list": "Compartir lista",
+      "share_card": "Compartir tarjeta",
+      "public_board_active": "El tablero está compartido externamente mediante enlace"
+    },
+    "list": {
+      "new_cards_pos_header": "Insertar tarjetas nuevas",
+      "new_cards_top": "Arriba del todo",
+      "new_cards_bottom": "Abajo del todo"
     },
     "index": {
       "title": "Kanban Boards",
@@ -7291,7 +7309,27 @@
       "close_btn": "Cerrar",
       "choose_template_warn": "Por favor, elige una plantilla",
       "move_failed": "Error al mover",
-      "rename_failed": "Error al renombrar"
+      "rename_failed": "Error al renombrar",
+      "no_filter_results": "No hay tableros que coincidan con este filtro.",
+      "filter": {
+        "button_title": "Filtrar y ordenar",
+        "active": "Filtro activo",
+        "title": "Filtro y orden",
+        "reset": "Restablecer",
+        "vis_all": "Todas las áreas",
+        "team_all": "Todos los equipos",
+        "boards_label": "Tableros",
+        "boards_all": "Todos los tableros",
+        "boards_mine": "Creados por mí",
+        "boards_unread": "Actividad sin leer",
+        "sort_by": "Ordenar por",
+        "sort_updated_desc": "Actualizados recientemente",
+        "sort_updated_asc": "Actualización más antigua",
+        "sort_title_asc": "Título (A–Z)",
+        "sort_title_desc": "Título (Z–A)",
+        "sort_newest": "Más recientes primero",
+        "sort_oldest": "Más antiguos primero"
+      }
     },
     "board": {
       "add_list": "Añadir lista",
@@ -7808,12 +7846,14 @@
     },
     "status": {
       "draft": "Borrador",
-      "finalized": "Finalizada"
+      "finalized": "Finalizada",
+      "upcoming": "Upcoming"
     },
     "steps": {
       "meta": "Datos",
       "agenda": "Orden del día",
-      "content": "Contenido"
+      "content": "Contenido",
+      "plan": "Planning"
     },
     "index": {
       "search_placeholder": "Buscar por título, nombre o fecha (p. ej. 05.09.2026)…",
@@ -7841,7 +7881,12 @@
         "created": "Creado",
         "asc": "Ascendente",
         "desc": "Descendente",
-        "apply": "Aplicar"
+        "apply": "Aplicar",
+        "date_desc": "Meeting date (newest first)",
+        "date_asc": "Meeting date (oldest first)",
+        "title_asc": "Title (A–Z)",
+        "title_desc": "Title (Z–A)",
+        "updated_desc": "Last updated"
       },
       "filter": {
         "heading": "Filtro",
@@ -7867,7 +7912,8 @@
       "submit": "Continuar al orden del día",
       "continue": "Continuar",
       "chip_placeholder": "Escriba un nombre y pulse Enter…",
-      "chip_hint": "Enter para añadir como pastilla, × para quitar."
+      "chip_hint": "Enter para añadir como pastilla, × para quitar.",
+      "submit_upcoming": "Save as upcoming meeting"
     },
     "meta": {
       "edit_title": "Editar acta"
@@ -7910,7 +7956,9 @@
       "finalized": "Acta finalizada.",
       "deleted": "Acta eliminada.",
       "finalized_readonly": "Las actas finalizadas no se pueden editar.",
-      "pdf_only_finalized": "El PDF solo está disponible tras finalizar."
+      "pdf_only_finalized": "El PDF solo está disponible tras finalizar.",
+      "meeting_started": "Meeting started — protocol is now in draft mode.",
+      "planned": "Meeting saved as upcoming."
     },
     "editor": {
       "table": "Tabla",
@@ -7921,6 +7969,75 @@
       "size_normal": "Normal",
       "size_large": "Grande",
       "size_huge": "Muy grande"
+    },
+    "progress": {
+      "aria_label": "Protocol progress",
+      "heading": "Progress"
+    },
+    "upcoming": {
+      "start_meeting": "Start meeting",
+      "banner_title": "Upcoming meeting",
+      "banner_hint": "Authorized users can add agenda items in advance. Start the meeting when you are ready to take minutes.",
+      "add_top": "Add agenda item",
+      "add_top_modal_title": "Add agenda item",
+      "not_upcoming": "Quick-adding items is only available for upcoming meetings.",
+      "title_required": "Please enter a title for the agenda item.",
+      "top_added": "Agenda item added.",
+      "save_planning": "Save planning"
+    },
+    "public": {
+      "share_btn": "Public link",
+      "modal_title": "Public link for agenda items",
+      "modal_hint": "Share this link so non-members can submit new agenda items without logging in.",
+      "enable_label": "Enable public link",
+      "url_label": "Shareable link",
+      "copy": "Copy",
+      "copied": "Link copied to clipboard.",
+      "page_title": "Submit agenda item",
+      "closed": "Submissions for this meeting are currently closed.",
+      "title_label": "New agenda item",
+      "name_label": "Your name (optional)",
+      "name_placeholder": "e.g. Jane Doe",
+      "submit": "Submit item",
+      "current_tops": "Current agenda items",
+      "empty_tops": "No agenda items yet.",
+      "title_required": "Please enter a title for the agenda item.",
+      "added": "Thank you! Your agenda item has been added."
+    },
+    "plan": {
+      "title": "Plan meeting",
+      "save_as_plan": "Save as upcoming",
+      "edit_agenda": "Edit agenda"
+    },
+    "rail": {
+      "add_top": "Add item",
+      "insert_after": "After current",
+      "insert_end": "At the end"
+    },
+    "view_toggle": {
+      "label": "Switch view",
+      "list": "List view",
+      "grid": "Grid view"
+    },
+    "folders": {
+      "create": "New folder",
+      "edit": "Edit folder",
+      "name_placeholder": "Folder name…",
+      "color": "Folder color",
+      "delete_confirm": "Delete folder? Protocols will be kept.",
+      "invalid": "Please enter a folder name and team.",
+      "created": "Folder created.",
+      "updated": "Folder updated.",
+      "deleted": "Folder deleted.",
+      "moved": "Protocol moved.",
+      "move_to": "Move to folder",
+      "remove_from_folder": "Remove from folder",
+      "move_target_label": "Target space / folder",
+      "move_submit": "Move"
+    },
+    "templates": {
+      "status_present": "Present",
+      "plan_submit": "Plan protocol"
     }
   },
   "meetings": {

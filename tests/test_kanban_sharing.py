@@ -378,4 +378,128 @@ def test_admin_board_access_restricted_to_own_teams(client, app, kanban_users_an
     assert client.get(f'/sse/events/kanban/{team_board.id}').status_code == 403
 
 
+def test_external_card_and_list_sharing_isolation(client, app, kanban_users_and_boards):
+    from app.models.kanban import KanbanList, KanbanCard
+
+    user1, _user2, private_board, _team_board, _team = kanban_users_and_boards
+    with app.app_context():
+        lst1 = KanbanList(board_id=private_board.id, title='Publicized List', position=0)
+        lst2 = KanbanList(board_id=private_board.id, title='Secret List', position=1)
+        db.session.add_all([lst1, lst2])
+        db.session.flush()
+        card1 = KanbanCard(list_id=lst1.id, title='Shared Card Alpha', position=0, created_by=user1.id)
+        card2 = KanbanCard(list_id=lst1.id, title='Sibling Secret Card', position=1, created_by=user1.id)
+        card3 = KanbanCard(list_id=lst2.id, title='Other List Secret Card', position=0, created_by=user1.id)
+        db.session.add_all([card1, card2, card3])
+        db.session.commit()
+        lst1_id, lst2_id = lst1.id, lst2.id
+        card1_id, card2_id, card3_id = card1.id, card2.id, card3.id
+
+    _login(client, user1.email)
+
+    # Create a card share (edit mode) and a list share (view mode)
+    r_card = client.post(
+        f'/kanban/api/boards/{private_board.id}/shares',
+        json={'scope': f'card:{card1_id}', 'mode': 'edit'},
+    )
+    assert r_card.status_code == 201
+    card_share = r_card.get_json()['share']
+    assert card_share['scope'] == 'card'
+    assert card_share['scope_id'] == card1_id
+    assert card_share['scope_title'] == 'Shared Card Alpha'
+
+    r_list = client.post(
+        f'/kanban/api/boards/{private_board.id}/shares',
+        json={'scope': 'list', 'scope_id': lst1_id, 'mode': 'view'},
+    )
+    assert r_list.status_code == 201
+    list_share = r_list.get_json()['share']
+    assert list_share['scope'] == 'list'
+    assert list_share['scope_id'] == lst1_id
+    assert list_share['scope_title'] == 'Publicized List'
+
+    # Central overview lists both
+    r_all = client.get(f'/kanban/api/boards/{private_board.id}/shares')
+    assert r_all.status_code == 200
+    scopes = {(s['scope'], s['scope_id']) for s in r_all.get_json()['shares']}
+    assert ('card', card1_id) in scopes
+    assert ('list', lst1_id) in scopes
+
+    # Logout to act as anonymous guest
+    client.post('/logout', follow_redirects=True)
+
+    # 1. Guest opens Card Share
+    resp = client.get(card_share['share_url'])
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert 'Shared Card Alpha' in html
+    assert 'Sibling Secret Card' not in html
+    assert 'Secret List' not in html
+    assert 'Private Project Board' not in html
+
+    # Card guest CANNOT access board, other cards, or create cards in list
+    assert client.get(f'/kanban/api/boards/{private_board.id}').status_code in (401, 403, 404)
+    assert client.get(f'/kanban/api/cards/{card2_id}').status_code in (401, 403, 404)
+    assert client.get(f'/kanban/api/cards/{card3_id}').status_code in (401, 403, 404)
+    assert client.post(f'/kanban/api/lists/{lst1_id}/cards', json={'title': 'Intruder'}).status_code in (401, 403, 404)
+
+    # Card guest CAN view & edit ONLY card1
+    assert client.get(f'/kanban/api/cards/{card1_id}').status_code == 200
+    patch_card = client.patch(f'/kanban/api/cards/{card1_id}', json={'title': 'Shared Card Updated'})
+    assert patch_card.status_code == 200
+    assert patch_card.get_json()['card']['title'] == 'Shared Card Updated'
+
+    # 2. Guest opens List Share (view mode)
+    resp_list = client.get(list_share['share_url'])
+    assert resp_list.status_code == 200
+    html_list = resp_list.get_data(as_text=True)
+    assert 'Publicized List' in html_list
+    assert 'Shared Card Updated' in html_list
+    assert 'Sibling Secret Card' in html_list
+    assert 'Secret List' not in html_list
+    assert 'Other List Secret Card' not in html_list
+    assert 'Private Project Board' not in html_list
+
+    # List guest CANNOT access board or cards in other lists, and cannot edit in view mode
+    assert client.get(f'/kanban/api/boards/{private_board.id}').status_code in (401, 403, 404)
+    assert client.get(f'/kanban/api/cards/{card3_id}').status_code in (401, 403, 404)
+    assert client.post(f'/kanban/api/lists/{lst1_id}/cards', json={'title': 'Blocked'}).status_code == 403
+    assert client.get(f'/kanban/api/cards/{card2_id}').status_code == 200
+
+
+def test_list_new_cards_position_top_and_bottom(client, app, kanban_users_and_boards):
+    from app.models.kanban import KanbanList, KanbanCard
+
+    user1, _user2, private_board, _team_board, _team = kanban_users_and_boards
+    with app.app_context():
+        lst = KanbanList(board_id=private_board.id, title='Ordered List', position=0)
+        db.session.add(lst)
+        db.session.commit()
+        lst_id = lst.id
+
+    _login(client, user1.email)
+
+    # Default is bottom
+    r1 = client.post(f'/kanban/api/lists/{lst_id}/cards', json={'title': 'First'})
+    r2 = client.post(f'/kanban/api/lists/{lst_id}/cards', json={'title': 'Second'})
+    assert r1.status_code == 201 and r2.status_code == 201
+    assert r1.get_json()['card']['position'] < r2.get_json()['card']['position']
+
+    # Switch list preference to 'top'
+    r_pref = client.patch(f'/kanban/api/lists/{lst_id}', json={'new_cards_position': 'top'})
+    assert r_pref.status_code == 200
+    assert r_pref.get_json()['list']['new_cards_position'] == 'top'
+
+    # New card goes to position 0 (top)
+    r3 = client.post(f'/kanban/api/lists/{lst_id}/cards', json={'title': 'Newest Top'})
+    assert r3.status_code == 201
+    assert r3.get_json()['card']['position'] == 0
+
+    with app.app_context():
+        ordered_titles = [
+            c.title for c in KanbanCard.query.filter_by(list_id=lst_id).order_by(KanbanCard.position.asc()).all()
+        ]
+        assert ordered_titles == ['Newest Top', 'First', 'Second']
+
+
 

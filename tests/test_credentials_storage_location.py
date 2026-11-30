@@ -272,7 +272,10 @@ def test_credentials_filter_and_sort(app, client, cred_setup):
     html = resp.get_data(as_text=True)
     assert 'Zeta PIN' in html
     assert 'Alpha Portal' not in html
-    assert 'credentials-filter-indicator' in html
+    assert 'mod-filter-indicator' in html
+    assert 'mod-filter-menu' in html
+    assert 'data-mod-pill-select' in html
+    assert 'inventory_pill_select.js' in html
 
     # Filter by type=website
     resp = client.get('/credentials/?type=website')

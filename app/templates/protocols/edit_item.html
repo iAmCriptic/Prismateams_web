@@ -7,7 +7,7 @@
 {% endblock %}
 
 {% block content %}
-{% from 'protocols/_workspace_chrome.html' import protocols_chrome_nav, protocols_chrome_brand, protocols_steps, protocols_index_url with context %}
+{% from 'protocols/_workspace_chrome.html' import protocols_chrome_nav, protocols_chrome_brand, protocols_progress_rail, protocols_index_url with context %}
 {% set index_url = protocols_index_url() %}
 
 <div class="protocols-workspace protocols-workspace--editor">
@@ -25,15 +25,6 @@
             ) }}
         </div>
         <div class="protocols-workspace-toolbar-end">
-            {{ protocols_steps('content', protocol.id) }}
-            <nav class="protocols-item-nav protocols-item-nav--toolbar" aria-label="{{ _('protocols.item.nav_label') }}">
-                {% for it in items %}
-                <a class="protocols-item-nav-link {% if it.id == item.id %}is-active{% endif %}"
-                   href="{{ url_for('protocols.edit_item', protocol_id=protocol.id, item_id=it.id) }}">
-                    {{ loop.index }}
-                </a>
-                {% endfor %}
-            </nav>
             {% if prev_item %}
             <button type="submit" form="protocolsItemForm" name="action" value="prev" class="btn mod-pill-btn mod-pill-btn--icon" title="{{ _('layout.nav.back') }}">
                 <i class="bi bi-arrow-left"></i>
@@ -60,7 +51,9 @@
         </div>
     </header>
 
-    <div class="protocols-workspace-body protocols-workspace-body--editor">
+    <div class="protocols-workspace-shell">
+        {{ protocols_progress_rail('content', protocol, items, item) }}
+        <div class="protocols-workspace-body protocols-workspace-body--editor">
         <form method="POST" class="protocols-editor-form" id="protocolsItemForm"
               action="{{ url_for('protocols.edit_item', protocol_id=protocol.id, item_id=item.id) }}"
               data-autosave-url="{{ url_for('protocols.autosave_item', protocol_id=protocol.id, item_id=item.id) }}">
@@ -77,6 +70,7 @@
                 <input type="hidden" name="content_html" id="contentHtml" value="">
             </div>
         </form>
+        </div>
     </div>
 </div>
 {% endblock %}
@@ -98,5 +92,5 @@ window.PROTOCOLS_I18N = {
     size_huge: {{ _('protocols.editor.size_huge')|tojson }}
 };
 </script>
-<script src="{{ url_for('static', filename='js/protocols.js') }}?v={{ config.ABOUT_BUILD_NUMBER }}&t=20261125_01"></script>
+<script src="{{ url_for('static', filename='js/protocols.js') }}?v={{ config.ABOUT_BUILD_NUMBER }}&t=20261130_07"></script>
 {% endblock %}

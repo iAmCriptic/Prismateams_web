@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/mod_filter_menu.html" import mod_filter_menu %}
 {% block title %}{{ _('kanban.index.title') }}{% endblock %}
 
 {% block navbar_search %}
@@ -221,6 +222,56 @@
 {% endif %}
 {% endmacro %}
 
+{% macro kanban_filter_dropdown() %}
+{% set reset_url = url_for('kanban.index', section=section_filter if section_filter and section_filter != 'all' else none, team_id=filter_team_id if section_filter == 'team' and filter_team_id else none, q=search_query or none) %}
+{% set kb_filter_fields = [
+    {
+        'id': 'kanbanFilterBoard',
+        'name': 'board_filter',
+        'label': _('kanban.index.filter.boards_label'),
+        'icon': 'bi-funnel',
+        'attrs': 'onchange="this.form.submit()"',
+        'options': [
+            {'value': '', 'label': _('kanban.index.filter.boards_all'), 'selected': not board_filter},
+            {'value': 'mine', 'label': _('kanban.index.filter.boards_mine'), 'selected': board_filter == 'mine'},
+            {'value': 'unread', 'label': _('kanban.index.filter.boards_unread'), 'selected': board_filter == 'unread'},
+        ],
+    }
+] %}
+{% set kb_sort_field = {
+    'id': 'kanbanSortSelect',
+    'name': 'sort',
+    'label': _('kanban.index.filter.sort_by'),
+    'attrs': 'onchange="this.form.submit()"',
+    'options': [
+        {'value': 'updated_desc', 'label': _('kanban.index.filter.sort_updated_desc'), 'selected': sort_by|default('updated_desc') == 'updated_desc'},
+        {'value': 'updated_asc', 'label': _('kanban.index.filter.sort_updated_asc'), 'selected': sort_by|default('updated_desc') == 'updated_asc'},
+        {'value': 'title_asc', 'label': _('kanban.index.filter.sort_title_asc'), 'selected': sort_by|default('updated_desc') == 'title_asc'},
+        {'value': 'title_desc', 'label': _('kanban.index.filter.sort_title_desc'), 'selected': sort_by|default('updated_desc') == 'title_desc'},
+        {'value': 'newest', 'label': _('kanban.index.filter.sort_newest'), 'selected': sort_by|default('updated_desc') == 'newest'},
+        {'value': 'oldest', 'label': _('kanban.index.filter.sort_oldest'), 'selected': sort_by|default('updated_desc') == 'oldest'},
+    ],
+} %}
+{{ mod_filter_menu(
+    button_id='kanbanIndexFilterBtn',
+    title=_('kanban.index.filter.title'),
+    button_title=_('kanban.index.filter.button_title'),
+    active_label=_('kanban.index.filter.active'),
+    reset_label=_('kanban.index.filter.reset'),
+    is_active=has_active_filter|default(false),
+    reset_url=reset_url,
+    form_action=url_for('kanban.index'),
+    form_method='GET',
+    hidden_fields=[
+        ('section', section_filter if section_filter and section_filter != 'all' else none),
+        ('team_id', filter_team_id if section_filter == 'team' and filter_team_id else none),
+        ('q', search_query or none),
+    ],
+    fields=kb_filter_fields,
+    sort_field=kb_sort_field,
+) }}
+{% endmacro %}
+
 <div class="kanban-shell files-shell mod-shell--nav">
   {% include 'kanban/_sidebar.html' %}
 
@@ -249,7 +300,7 @@
           <i class="bi bi-x-lg"></i>
         </button>
       </div>
-      <div class="mod-toolbar-actions kanban-toolbar-actions ms-auto">
+      <div class="mod-toolbar-actions kanban-toolbar-actions ms-auto gap-2">
         <div class="mod-view-toggle" data-view="grid" role="group" aria-label="{{ _('kanban.index.list_view') }} / {{ _('kanban.index.grid_view') }}">
           <span class="mod-view-toggle__indicator" aria-hidden="true"></span>
           <button type="button" class="mod-view-toggle__btn" id="kanbanListViewBtn" title="{{ _('kanban.index.list_view') }}">
@@ -259,30 +310,32 @@
             <i class="bi bi-grid-3x3-gap"></i>
           </button>
         </div>
+        {{ kanban_filter_dropdown() }}
       </div>
     </div>
 
     {% set team_board_groups = team_board_groups|default([]) %}
+    {% set show_empty_drop = not has_active_filter and not search_query %}
     {% set all_empty = not recent_boards and not private_boards and not team_board_groups and not team_boards and not public_boards %}
     {% if all_empty %}
-    <p class="text-muted">{{ _('kanban.index.empty') }}</p>
+    <p class="text-muted">{{ _('kanban.index.no_filter_results') if (has_active_filter or search_query) else _('kanban.index.empty') }}</p>
     {% else %}
       {% if not section_filter or section_filter == 'all' %}
         {{ section(_('kanban.index.recent'), recent_boards, 'recent') }}
-        {{ section(_('kanban.index.private'), private_boards, 'private', has_more=private_has_more|default(false), lazy_url=url_for('kanban.index', section='private'), list_page=1, allow_empty_drop=('private' in allowed_visibilities), visibility='private') }}
+        {{ section(_('kanban.index.private'), private_boards, 'private', has_more=private_has_more|default(false), lazy_url=url_for('kanban.index', section='private', board_filter=board_filter or none, sort=sort_by if sort_by != 'updated_desc' else none, q=search_query or none), list_page=1, allow_empty_drop=(show_empty_drop and 'private' in allowed_visibilities), visibility='private') }}
         {% set rendered_team_ids = [] %}
         {% for group in team_board_groups %}
           {% if group.team %}{% set _ = rendered_team_ids.append(group.team.id) %}{% endif %}
           {{ section(group.team.name if group.team else _('kanban.index.team'), group.boards, 'team-' ~ (group.team.id if group.team else 'none'), has_more=group.has_more|default(false), lazy_url=group.lazy_url, list_page=group.page|default(1), visibility=('team' if group.team else none), team_id=(group.team.id if group.team else none)) }}
         {% endfor %}
-        {% if 'team' in allowed_visibilities %}
+        {% if show_empty_drop and 'team' in allowed_visibilities %}
           {% for t in teams %}
             {% if t.id not in rendered_team_ids %}
               {{ section(t.name, [], 'team-' ~ t.id, allow_empty_drop=true, visibility='team', team_id=t.id) }}
             {% endif %}
           {% endfor %}
         {% endif %}
-        {{ section(_('kanban.index.public'), public_boards, 'public', has_more=public_has_more|default(false), lazy_url=url_for('kanban.index', section='public'), list_page=1, allow_empty_drop=('public' in allowed_visibilities), visibility='public') }}
+        {{ section(_('kanban.index.public'), public_boards, 'public', has_more=public_has_more|default(false), lazy_url=url_for('kanban.index', section='public', board_filter=board_filter or none, sort=sort_by if sort_by != 'updated_desc' else none, q=search_query or none), list_page=1, allow_empty_drop=(show_empty_drop and 'public' in allowed_visibilities), visibility='public') }}
       {% elif section_filter == 'recent' %}
         {{ section(_('kanban.index.recent'), recent_boards, 'recent') }}
         {% if not recent_boards %}<p class="text-muted">{{ _('kanban.index.empty') }}</p>{% endif %}

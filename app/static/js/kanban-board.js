@@ -11,6 +11,9 @@
   const canManage = app.dataset.canManage === '1';
   const shareToken = (app.dataset.shareToken || board.share_token || '').trim();
   const isShare = app.dataset.isShare === '1' || Boolean(shareToken);
+  const shareScope = (app.dataset.shareScope || board.share_scope || 'board').trim();
+  const sharedListId = Number(app.dataset.sharedListId || board.shared_list_id || 0) || null;
+  const sharedCardId = Number(app.dataset.sharedCardId || board.shared_card_id || 0) || null;
   const boardId = board.id;
   const i18n = window.KANBAN_I18N || {};
 
@@ -104,11 +107,12 @@
   function avatarHtml(user, title) {
     if (!user) return '';
     const name = title || user.name || '';
-    const url = user.avatar_url || user.profile_picture;
+    const initials = user.initials || '?';
+    const url = !isShare ? (user.avatar_url || user.profile_picture) : '';
     if (url) {
-      return `<img class="kanban-avatar kanban-avatar--img" src="${esc(url)}" alt="" title="${esc(name)}">`;
+      return `<img class="kanban-avatar kanban-avatar--img" src="${esc(url)}" alt="${esc(initials)}" title="${esc(name)}" onerror="var s=document.createElement('span');s.className='kanban-avatar';s.title=this.title;s.textContent=this.alt||'?';this.replaceWith(s);">`;
     }
-    return `<span class="kanban-avatar" title="${esc(name)}">${esc(user.initials || '?')}</span>`;
+    return `<span class="kanban-avatar" title="${esc(name)}">${esc(initials)}</span>`;
   }
 
   function isLightHexColor(hex) {
@@ -237,6 +241,9 @@
       if (extraCount > 0) {
         topbarHtml += `<span class="kanban-avatar kanban-avatar--more" title="+${extraCount} weitere Personen">+${extraCount}</span>`;
       }
+    }
+    if (board.has_public_board_share) {
+      topbarHtml += `<span class="kanban-avatar kanban-avatar--globe" title="${esc(i18n.publicBoardShareActive || 'Board ist extern freigegeben')}"><i class="bi bi-globe2" aria-hidden="true"></i></span>`;
     }
     el.innerHTML = topbarHtml;
 
@@ -1034,7 +1041,7 @@
   function boardRenderSignature(lists) {
     return (lists || []).map((list) => {
       const cards = (list.cards || []).map(cardSignature).join('\x1e');
-      return `${list.id}\x1f${list.title || ''}\x1f${cards}`;
+      return `${list.id}\x1f${list.title || ''}\x1f${list.new_cards_position || 'bottom'}\x1f${cards}`;
     }).join('\x1d');
   }
 
@@ -1083,22 +1090,33 @@
   function listHtml(list) {
     const cards = (list.cards || []).map(cardHtml).join('');
     const isCollapsed = collapsedListIds.has(list.id);
+    const cardPosPref = (list.new_cards_position || 'bottom') === 'top' ? 'top' : 'bottom';
     const menu = canEdit
       ? `<div class="dropdown kanban-list-menu">
           <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--ghost" data-bs-toggle="dropdown" aria-label="Listenaktionen">
             <i class="bi bi-three-dots"></i>
           </button>
           <ul class="dropdown-menu dropdown-menu-end shadow">
+            ${shareScope === 'board' ? `
             <li><button type="button" class="dropdown-item" data-list-move-left="${list.id}"><i class="bi bi-arrow-left me-2"></i>${esc(i18n.moveListLeft || 'Nach links verschieben')}</button></li>
             <li><button type="button" class="dropdown-item" data-list-move-right="${list.id}"><i class="bi bi-arrow-right me-2"></i>${esc(i18n.moveListRight || 'Nach rechts verschieben')}</button></li>
+            ` : ''}
             <li><button type="button" class="dropdown-item" data-list-default-fields="${list.id}"><i class="bi bi-ui-checks-grid me-2"></i>${esc(i18n.listDefaultFields || 'Standard-Felder')}</button></li>
+            <li><hr class="dropdown-divider"></li>
+            <li><h6 class="dropdown-header">${esc(i18n.newCardsPosHeader || 'Neue Karten einfügen')}</h6></li>
+            <li><button type="button" class="dropdown-item${cardPosPref === 'top' ? ' active' : ''}" data-list-card-pos="${list.id}" data-pos="top" aria-current="${cardPosPref === 'top' ? 'true' : 'false'}"><i class="bi bi-${cardPosPref === 'top' ? 'check2' : 'arrow-bar-up'} me-2"></i>${esc(i18n.newCardsTop || 'Ganz oben')}</button></li>
+            <li><button type="button" class="dropdown-item${cardPosPref === 'bottom' ? ' active' : ''}" data-list-card-pos="${list.id}" data-pos="bottom" aria-current="${cardPosPref === 'bottom' ? 'true' : 'false'}"><i class="bi bi-${cardPosPref === 'bottom' ? 'check2' : 'arrow-bar-down'} me-2"></i>${esc(i18n.newCardsBottom || 'Ganz unten')}</button></li>
             ${!isShare ? `
+            <li><hr class="dropdown-divider"></li>
+            ${canManage ? `<li><button type="button" class="dropdown-item" data-list-share="${list.id}"><i class="bi bi-share me-2"></i>${esc(i18n.shareList || 'Liste freigeben')}</button></li>` : ''}
             <li><button type="button" class="dropdown-item" data-list-copy="${list.id}"><i class="bi bi-copy me-2"></i>${esc(i18n.copyList || 'Liste kopieren…')}</button></li>
             <li><button type="button" class="dropdown-item" data-list-move="${list.id}"><i class="bi bi-arrow-right-circle me-2"></i>${esc(i18n.moveList || 'Liste verschieben…')}</button></li>
             ` : ''}
+            ${shareScope === 'board' ? `
             <li><hr class="dropdown-divider"></li>
             <li><button type="button" class="dropdown-item" data-list-rename="${list.id}">${esc(i18n.rename || 'Umbenennen')}</button></li>
             <li><button type="button" class="dropdown-item text-danger" data-list-delete="${list.id}">${esc(i18n.delete || 'Löschen')}</button></li>
+            ` : ''}
           </ul>
         </div>`
       : '';
@@ -1144,7 +1162,7 @@
   }
 
   function addListColumnHtml() {
-    if (!canEdit) return '';
+    if (!canEdit || shareScope !== 'board') return '';
     return `<div class="kanban-add-list-wrap" id="kanbanAddListWrap">
       <button type="button" class="btn kanban-add-list-btn" id="kanbanShowAddList">
         <i class="bi bi-plus-lg me-1"></i>${esc(i18n.addList || 'Liste hinzufügen')}
@@ -1370,11 +1388,35 @@
     }
     const collapsedCountEl = col.querySelector('.kanban-list-col__collapsed-count');
     if (collapsedCountEl) collapsedCountEl.textContent = String((list.cards || []).length);
+    const posPref = (list.new_cards_position || 'bottom') === 'top' ? 'top' : 'bottom';
+    col.querySelectorAll('[data-list-card-pos]').forEach((btn) => {
+      const btnPos = btn.getAttribute('data-pos') === 'top' ? 'top' : 'bottom';
+      const isActive = btnPos === posPref;
+      btn.classList.toggle('active', isActive);
+      btn.setAttribute('aria-current', isActive ? 'true' : 'false');
+      const icon = btn.querySelector('i.bi');
+      if (icon) {
+        icon.className = `bi bi-${isActive ? 'check2' : (btnPos === 'top' ? 'arrow-bar-up' : 'arrow-bar-down')} me-2`;
+      }
+    });
     const cardsEl = col.querySelector(`[data-list-cards="${list.id}"]`);
     if (cardsEl) patchCards(cardsEl, list.cards || []);
   }
 
+  function renderSharedCardView() {
+    if (!board.shared_card) return;
+    listsEl.innerHTML = `<div class="kanban-shared-card-stage">
+      <div class="kanban-list-col kanban-shared-card-col">
+        <div class="kanban-list-col__cards">${cardHtml(board.shared_card)}</div>
+      </div>
+    </div>`;
+  }
+
   function patchBoard() {
+    if (shareScope === 'card' && board.shared_card) {
+      renderSharedCardView();
+      return true;
+    }
     const lists = board.lists || [];
     const sig = boardRenderSignature(lists);
     if (sig === lastBoardSig && listsEl.querySelector('.kanban-list-col')) {
@@ -1434,6 +1476,10 @@
       listScrolls[el.dataset.listCards] = el.scrollTop;
     });
     destroySortables();
+    if (shareScope === 'card' && board.shared_card) {
+      renderSharedCardView();
+      return;
+    }
     listsEl.innerHTML = (board.lists || []).map(listHtml).join('') + addListColumnHtml();
     lastBoardSig = boardRenderSignature(board.lists);
     bindListInteractions();
@@ -1459,6 +1505,9 @@
   }
 
   function upsertCardLocal(card) {
+    if (shareScope === 'card' && board.shared_card && card.id === board.shared_card.id) {
+      board.shared_card = Object.assign({}, board.shared_card, card);
+    }
     let oldListId = null;
     let oldIndex = -1;
     for (const l of board.lists) {
@@ -1556,7 +1605,11 @@
         const list = findList(listId);
         if (list) {
           list.cards = list.cards || [];
-          list.cards.push(data.card);
+          if ((list.new_cards_position || 'bottom') === 'top') {
+            list.cards.unshift(data.card);
+          } else {
+            list.cards.push(data.card);
+          }
         }
 
         const col = listsEl.querySelector(`.kanban-list-col[data-list-id="${listId}"]`);
@@ -1677,6 +1730,35 @@
     if (defaultFieldsBtn) {
       e.preventDefault();
       openListDefaultFieldsModal(Number(defaultFieldsBtn.getAttribute('data-list-default-fields')));
+      return;
+    }
+
+    const listCardPosBtn = e.target.closest('[data-list-card-pos]');
+    if (listCardPosBtn) {
+      e.preventDefault();
+      const targetListId = Number(listCardPosBtn.getAttribute('data-list-card-pos'));
+      const newPos = listCardPosBtn.getAttribute('data-pos') === 'top' ? 'top' : 'bottom';
+      const targetList = findList(targetListId);
+      if (targetList) {
+        api(`/kanban/api/lists/${targetListId}`, {
+          method: 'PATCH',
+          body: { new_cards_position: newPos },
+        }).then((r) => {
+          if (r.list) targetList.new_cards_position = r.list.new_cards_position || newPos;
+          else targetList.new_cards_position = newPos;
+          renderBoard();
+        }).catch((err) => {
+          notify(err.message || 'Fehler');
+        });
+      }
+      return;
+    }
+
+    const listShareBtn = e.target.closest('[data-list-share]');
+    if (listShareBtn) {
+      e.preventDefault();
+      const targetListId = Number(listShareBtn.getAttribute('data-list-share'));
+      openShareModal('links', { scope: 'list', scopeId: targetListId });
       return;
     }
 
@@ -1888,14 +1970,16 @@
     }
   });
 
-  async function openCard(cardId) {
+  async function openCard(cardId, preloadedCard) {
     currentCardId = cardId;
-    let card;
-    try {
-      card = await api(`/kanban/api/cards/${cardId}`);
-    } catch (err) {
-      notify(err.message || 'Karte konnte nicht geladen werden');
-      return;
+    let card = preloadedCard || null;
+    if (!card) {
+      try {
+        card = await api(`/kanban/api/cards/${cardId}`);
+      } catch (err) {
+        notify(err.message || 'Karte konnte nicht geladen werden');
+        return;
+      }
     }
     currentCardDetail = card;
     const tplBanner = document.getElementById('cardTemplateBanner');
@@ -1919,7 +2003,10 @@
     cfEditMode = false;
     const currentList = findList(card.list_id);
     if (listHidden) listHidden.value = String(card.list_id || '');
-    if (listBtn) listBtn.textContent = (currentList && currentList.title) || '—';
+    if (listBtn) {
+      listBtn.textContent = (currentList && currentList.title) || card.list_title || '—';
+      listBtn.disabled = shareScope !== 'board';
+    }
     if (listMenu) {
       listMenu.innerHTML = (board.lists || []).map((l) =>
         `<li><button type="button" class="dropdown-item${l.id === card.list_id ? ' active' : ''}" data-list-id="${l.id}">${esc(l.title)}</button></li>`
@@ -2657,24 +2744,29 @@
 
     ensureCardModal()?.show();
 
-    try {
-      const act = await api(`/kanban/api/boards/${boardId}/activity?card_id=${cardId}`);
-      if (currentCardId === cardId) {
-        const actRoot = document.getElementById('kanbanCardActivity');
-        if (actRoot) {
-          actRoot.innerHTML = (act.activities || []).map((a) => `
-            <div class="kanban-activity-item">
-              <div><strong>${esc(a.user && a.user.name || '?')}</strong> ${esc(a.action_label || a.action || '')}</div>
-              ${a.detail ? `<div class="small kanban-activity-detail text-break" style="word-break: break-word; overflow-wrap: anywhere;">${esc(a.detail)}</div>` : ''}
-              <div class="kanban-activity-item__meta">${esc(a.created_at_display || formatDueDisplay(a.created_at) || '')}</div>
-            </div>`).join('') || '<p class="text-muted small">—</p>';
+    if (shareScope === 'board') {
+      try {
+        const act = await api(`/kanban/api/boards/${boardId}/activity?card_id=${cardId}`);
+        if (currentCardId === cardId) {
+          const actRoot = document.getElementById('kanbanCardActivity');
+          if (actRoot) {
+            actRoot.innerHTML = (act.activities || []).map((a) => `
+              <div class="kanban-activity-item">
+                <div><strong>${esc(a.user && a.user.name || '?')}</strong> ${esc(a.action_label || a.action || '')}</div>
+                ${a.detail ? `<div class="small kanban-activity-detail text-break" style="word-break: break-word; overflow-wrap: anywhere;">${esc(a.detail)}</div>` : ''}
+                <div class="kanban-activity-item__meta">${esc(a.created_at_display || formatDueDisplay(a.created_at) || '')}</div>
+              </div>`).join('') || '<p class="text-muted small">—</p>';
+          }
+        }
+      } catch (_) {
+        if (currentCardId === cardId) {
+          const actRoot = document.getElementById('kanbanCardActivity');
+          if (actRoot) actRoot.innerHTML = '';
         }
       }
-    } catch (_) {
-      if (currentCardId === cardId) {
-        const actRoot = document.getElementById('kanbanCardActivity');
-        if (actRoot) actRoot.innerHTML = '';
-      }
+    } else {
+      const actRoot = document.getElementById('kanbanCardActivity');
+      if (actRoot) actRoot.innerHTML = '';
     }
   }
 
@@ -3481,14 +3573,162 @@
     }
   });
 
-  async function openShareModal(initialTab = 'users') {
+  let shareScopeOptions = [];
+  let selectedShareScopeLabel = i18n.shareScopeBoard || 'Gesamtes Board';
+
+  function buildShareScopeOptions() {
+    const opts = [{
+      value: 'board',
+      label: i18n.shareScopeBoard || 'Gesamtes Board',
+      icon: 'bi-kanban',
+      search: (i18n.shareScopeBoard || 'Gesamtes Board').toLowerCase(),
+    }];
+    (board.lists || []).forEach((lst) => {
+      if (lst.archived) return;
+      const label = `${i18n.shareScopeList || 'Liste'}: ${lst.title}`;
+      opts.push({
+        value: `list:${lst.id}`,
+        label,
+        icon: 'bi-list-ul',
+        search: label.toLowerCase(),
+      });
+    });
+    (board.lists || []).forEach((lst) => {
+      if (lst.archived) return;
+      (lst.cards || []).forEach((c) => {
+        if (c.archived) return;
+        const label = `${i18n.shareScopeCard || 'Karte'}: ${c.title} (${lst.title})`;
+        opts.push({
+          value: `card:${c.id}`,
+          label,
+          icon: 'bi-card-text',
+          search: label.toLowerCase(),
+        });
+      });
+    });
+    shareScopeOptions = opts;
+    return opts;
+  }
+
+  function setShareScopeSelection(value) {
+    const hidden = document.getElementById('kanbanShareScope');
+    const searchInput = document.getElementById('kanbanShareScopeSearch');
+    const opts = shareScopeOptions.length ? shareScopeOptions : buildShareScopeOptions();
+    const match = opts.find((o) => o.value === value) || opts[0];
+    selectedShareScopeLabel = match ? match.label : (i18n.shareScopeBoard || 'Gesamtes Board');
+    if (hidden) hidden.value = match ? match.value : 'board';
+    if (searchInput) searchInput.value = selectedShareScopeLabel;
+  }
+
+  function renderShareScopeMenu(filterQuery) {
+    const menu = document.getElementById('kanbanShareScopeMenu');
+    const hidden = document.getElementById('kanbanShareScope');
+    if (!menu) return;
+    const opts = shareScopeOptions.length ? shareScopeOptions : buildShareScopeOptions();
+    const q = (filterQuery || '').trim().toLowerCase();
+    const currentVal = (hidden && hidden.value) || 'board';
+    const filtered = q ? opts.filter((o) => o.search.includes(q)) : opts;
+    if (!filtered.length) {
+      menu.innerHTML = `<div class="px-3 py-2 small text-muted">${esc(i18n.shareScopeNoResults || 'Keine Treffer')}</div>`;
+      return;
+    }
+    menu.innerHTML = filtered.map((o) => {
+      const isAct = o.value === currentVal;
+      return `<button type="button" class="dropdown-item d-flex align-items-center gap-2${isAct ? ' active' : ''}" data-share-scope-opt="${esc(o.value)}">
+        <i class="bi ${esc(o.icon)} flex-shrink-0" aria-hidden="true"></i>
+        <span class="text-truncate">${esc(o.label)}</span>
+      </button>`;
+    }).join('');
+    menu.querySelectorAll('[data-share-scope-opt]').forEach((btn) => {
+      btn.addEventListener('mousedown', (ev) => {
+        ev.preventDefault();
+        const val = btn.getAttribute('data-share-scope-opt');
+        setShareScopeSelection(val);
+        closeShareScopeMenu();
+      });
+    });
+  }
+
+  function openShareScopeMenu(filterQuery) {
+    const menu = document.getElementById('kanbanShareScopeMenu');
+    const searchInput = document.getElementById('kanbanShareScopeSearch');
+    if (!menu) return;
+    buildShareScopeOptions();
+    renderShareScopeMenu(filterQuery);
+    menu.classList.add('show');
+    if (searchInput) searchInput.setAttribute('aria-expanded', 'true');
+  }
+
+  function closeShareScopeMenu(restoreLabel = true) {
+    const menu = document.getElementById('kanbanShareScopeMenu');
+    const searchInput = document.getElementById('kanbanShareScopeSearch');
+    if (menu) menu.classList.remove('show');
+    if (searchInput) {
+      searchInput.setAttribute('aria-expanded', 'false');
+      if (restoreLabel) searchInput.value = selectedShareScopeLabel;
+    }
+  }
+
+  (function initShareScopeSearch() {
+    const searchInput = document.getElementById('kanbanShareScopeSearch');
+    const picker = document.getElementById('kanbanShareScopePicker');
+    if (!searchInput || !picker) return;
+    searchInput.addEventListener('focus', () => {
+      openShareScopeMenu('');
+      try { searchInput.select(); } catch (_) {}
+    });
+    searchInput.addEventListener('click', () => {
+      openShareScopeMenu('');
+    });
+    searchInput.addEventListener('input', () => {
+      openShareScopeMenu(searchInput.value);
+    });
+    searchInput.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') {
+        closeShareScopeMenu(true);
+        searchInput.blur();
+        return;
+      }
+      if (ev.key === 'Enter') {
+        const menu = document.getElementById('kanbanShareScopeMenu');
+        if (menu && menu.classList.contains('show')) {
+          ev.preventDefault();
+          const first = menu.querySelector('[data-share-scope-opt]');
+          if (first) {
+            setShareScopeSelection(first.getAttribute('data-share-scope-opt'));
+            closeShareScopeMenu(true);
+          }
+        }
+      }
+    });
+    document.addEventListener('click', (ev) => {
+      if (!picker.contains(ev.target)) {
+        closeShareScopeMenu(true);
+      }
+    });
+  })();
+
+  function populateShareScopeSelect(selectedValue) {
+    buildShareScopeOptions();
+    const hidden = document.getElementById('kanbanShareScope');
+    const targetVal = selectedValue || (hidden && hidden.value) || 'board';
+    setShareScopeSelection(targetVal);
+    closeShareScopeMenu(true);
+  }
+
+  async function openShareModal(initialTab = 'users', opts = {}) {
     const modalEl = document.getElementById('kanbanShareModal');
     if (!modalEl) return;
 
     const shareList = document.getElementById('kanbanShareList');
     const portalList = document.getElementById('kanbanPortalUsersList');
-    if (shareList) shareList.innerHTML = '<tr><td colspan="5" class="text-muted small">Lade Freigabelinks…</td></tr>';
+    if (shareList) shareList.innerHTML = '<tr><td colspan="6" class="text-muted small">Lade Freigabelinks…</td></tr>';
     if (portalList) portalList.innerHTML = '<tr><td colspan="4" class="text-muted small">Lade Portalsnutzer…</td></tr>';
+
+    const targetScopeVal = (opts && opts.scope && opts.scope !== 'board' && opts.scopeId)
+      ? `${opts.scope}:${opts.scopeId}`
+      : 'board';
+    populateShareScopeSelect(targetScopeVal);
 
     if (initialTab === 'links') {
       const linksTabBtn = document.getElementById('kanbanShareTabLinksBtn');
@@ -3527,8 +3767,18 @@
   }
 
   document.getElementById('kanbanShareModal')?.addEventListener('show.bs.modal', () => {
+    populateShareScopeSelect();
     loadPortalUsersShare();
     loadPublicShares();
+  });
+
+  document.getElementById('cardShareBtn')?.addEventListener('click', () => {
+    if (!canManage || !currentCardId) return;
+    const targetCardId = currentCardId;
+    getModal('kanbanCardModal')?.hide();
+    setTimeout(() => {
+      openShareModal('links', { scope: 'card', scopeId: targetCardId });
+    }, 150);
   });
 
   async function loadPortalUsersShare() {
@@ -3681,7 +3931,7 @@
       const data = await api(`/kanban/api/boards/${boardId}/shares`);
       renderShareRows(data.shares || []);
     } catch (err) {
-      list.innerHTML = `<tr><td colspan="5" class="text-danger small">${esc(err.message || 'Freigaben konnten nicht geladen werden')}</td></tr>`;
+      list.innerHTML = `<tr><td colspan="6" class="text-danger small">${esc(err.message || 'Freigaben konnten nicht geladen werden')}</td></tr>`;
     }
   }
 
@@ -3691,11 +3941,30 @@
     return '';
   }
 
+  function shareScopeBadgeHtml(s) {
+    const scope = s.scope || 'board';
+    if (scope === 'list') {
+      return `<div class="d-flex flex-column gap-1">
+        <span class="badge rounded-pill text-bg-info align-self-start"><i class="bi bi-list-ul me-1"></i>${esc(i18n.shareScopeList || 'Liste')}</span>
+        ${s.scope_title ? `<span class="small fw-medium">${esc(s.scope_title)}</span>` : ''}
+      </div>`;
+    }
+    if (scope === 'card') {
+      return `<div class="d-flex flex-column gap-1">
+        <span class="badge rounded-pill text-bg-warning text-dark align-self-start"><i class="bi bi-card-text me-1"></i>${esc(i18n.shareScopeCard || 'Karte')}</span>
+        ${s.scope_title ? `<span class="small fw-medium">${esc(s.scope_title)}</span>` : ''}
+      </div>`;
+    }
+    return `<span class="badge rounded-pill text-bg-primary"><i class="bi bi-kanban me-1"></i>${esc(i18n.shareScopeBoard || 'Gesamtes Board')}</span>`;
+  }
+
   function renderShareRows(shares) {
+    board.has_public_board_share = (shares || []).some((s) => (s.scope || 'board') === 'board' && s.enabled !== false);
+    renderBoardMembers();
     const list = document.getElementById('kanbanShareList');
     if (!list) return;
     if (!shares.length) {
-      list.innerHTML = '<tr><td colspan="5" class="text-muted small">Noch keine Freigabelinks.</td></tr>';
+      list.innerHTML = '<tr><td colspan="6" class="text-muted small">Noch keine Freigabelinks.</td></tr>';
       return;
     }
     list.innerHTML = shares.map((s) => {
@@ -3708,6 +3977,7 @@
            </div>`
         : '<span class="text-muted">—</span>';
       return `<tr data-share-id="${s.id}">
+        <td>${shareScopeBadgeHtml(s)}</td>
         <td>
           <div class="d-flex align-items-center gap-2">
             ${avatarHtml(creator)}
@@ -3996,6 +4266,7 @@
         body: Object.fromEntries(fd.entries()),
       });
       e.target.reset();
+      setShareScopeSelection('board');
       openShareModal('links');
     } catch (err) {
       notify(err.message || 'Link konnte nicht erstellt werden');
@@ -4287,6 +4558,7 @@
   };
 
   async function refreshNotificationsBadge() {
+    if (isShare || shareScope !== 'board') return;
     try {
       const data = await api(`/kanban/api/boards/${boardId}/notifications/count`);
       updateNotificationsBadge(data.unread_count || 0);
@@ -4737,6 +5009,17 @@
   let lastBoardEtag = null;
 
   async function refreshBoard() {
+    if (shareScope === 'card' && sharedCardId) {
+      try {
+        const card = await api(`/kanban/api/cards/${sharedCardId}`);
+        if (card && card.id) {
+          board.shared_card = card;
+          renderBoard();
+        }
+      } catch (_) { }
+      return;
+    }
+    if (shareScope !== 'board') return;
     try {
       const headers = { 'X-Requested-With': 'XMLHttpRequest' };
       if (shareToken) headers['X-Share-Token'] = shareToken;
@@ -4763,7 +5046,7 @@
     }
     if (ignoreSSE) return;
     refreshBoard();
-    refreshNotificationsBadge();
+    if (shareScope === 'board') refreshNotificationsBadge();
     connectSSE();
     if (!sseLive) startPolling();
   });
@@ -5550,8 +5833,13 @@
   }
 
   window.InventoryPillSelect?.enhanceMarked();
-  renderBoardMembers();
+  if (shareScope === 'board') {
+    renderBoardMembers();
+    refreshNotificationsBadge();
+  }
   renderBoard();
-  refreshNotificationsBadge();
+  if (shareScope === 'card' && board.shared_card) {
+    openCard(board.shared_card.id, board.shared_card);
+  }
   connectSSE();
 })();

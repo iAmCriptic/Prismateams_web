@@ -192,6 +192,7 @@ def _apply_extended_user_fields(target: User, u_data: Dict) -> None:
         ('can_access_private', True),
         ('totp_enabled', False),
         ('show_update_notifications', True),
+        ('disable_whats_new_screen', False),
         ('portal_onboarding_completed', False),
     ):
         if hasattr(target, field) and field in u_data:
