@@ -40,7 +40,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       # "malformed HTTP Authorization header" = oft Whitespace/Quotes im Secret
       # oder Account-Passwort statt Personal Access Token (dckr_pat_…).
