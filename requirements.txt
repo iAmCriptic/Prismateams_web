@@ -57,7 +57,7 @@ ordered-set==4.1.0
 packaging==25.0
 parse_pip_search==0.0.1
 pillow==13.0.0
-pypdf==6.21.4
+pypdf==7.2.0
 img2pdf==0.6.3
 qrcode[pil]==8.0
 reportlab==4.2.5
