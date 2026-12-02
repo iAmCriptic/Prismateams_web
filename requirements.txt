@@ -68,7 +68,7 @@ Pygments==2.21.0
 PyJWT==2.15.1
 PyMySQL==1.1.2
 pyotp==2.9.0
-webauthn==3.0.0
+webauthn==3.0.1
 python-dateutil==2.9.0.post0
 python-dotenv==1.2.4
 python-docx==1.1.2
