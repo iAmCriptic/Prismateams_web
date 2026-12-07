@@ -17,11 +17,16 @@ from reportlab.lib.units import cm
 from reportlab.platypus import Image, Paragraph, Spacer, Table, TableStyle
 
 from app.models.key_management import HANDOVER_TYPE_RETURN, KeyHandover
-from app.utils.dguv_signing import sign_pdf_bytes
+from app.utils.dguv_signing import (
+    generate_org_certificate,
+    has_signing_certificate,
+    sign_pdf_bytes,
+)
 from app.utils.pdf_generator import (
     PDF_COLORS,
     build_standard_header,
     build_standard_pdf,
+    get_portal_name,
     pdf_paragraph_styles,
     standard_table_style,
 )
@@ -68,7 +73,7 @@ def build_key_handover_pdf_bytes(handover: KeyHandover) -> tuple[bytes, str]:
     dt_str = handover.handover_date.strftime('%d.%m.%Y %H:%M') if handover.handover_date else '—'
 
     story = []
-    story.extend(
+    story.append(
         build_standard_header(
             doc_title,
             subtitle=f'Protokoll-Nr.: {handover.protocol_number}  |  Datum: {dt_str}',
@@ -83,54 +88,54 @@ def build_key_handover_pdf_bytes(handover: KeyHandover) -> tuple[bytes, str]:
     story.append(Paragraph('1. Beteiligte Personen', ps['section']))
     person_rows = [
         [
-            Paragraph('<b>Empfänger / Rückgebender</b>', ps['small']),
+            Paragraph('<b>Empfänger / Rückgebender</b>', ps['body']),
             Paragraph(
                 f'{_esc(person.full_name if person else "—")} ({person_kind})'
                 + (f'<br/>Rolle / Organisation: {_esc(person.role_or_org)}' if person and person.role_or_org else ''),
-                ps['small'],
+                ps['body'],
             ),
         ],
         [
-            Paragraph('<b>Telefon (Erreichbarkeit)</b>', ps['small']),
+            Paragraph('<b>Telefon (Erreichbarkeit)</b>', ps['body']),
             Paragraph(
                 _esc(person.phone if person else '—')
                 + (f'  |  E-Mail: {_esc(person.email)}' if person and person.email else ''),
-                ps['small'],
+                ps['body'],
             ),
         ],
         [
-            Paragraph('<b>Aussteller / Verantwortlich</b>', ps['small']),
-            Paragraph(_esc(handover.issuer_name), ps['small']),
+            Paragraph('<b>Aussteller / Verantwortlich</b>', ps['body']),
+            Paragraph(_esc(handover.issuer_name), ps['body']),
         ],
     ]
     t_persons = Table(person_rows, colWidths=[4.8 * cm, usable - 4.8 * cm])
-    t_persons.setStyle(standard_table_style(has_header=False))
+    t_persons.setStyle(standard_table_style(header=False))
     story.append(t_persons)
     story.append(Spacer(1, 0.35 * cm))
 
     # 2. Schlüsseldetails (mit exakter Seriennummer)
     story.append(Paragraph('2. Dokumentierte Schlüssel (Seriennummern)', ps['section']))
     key_rows = [[
-        Paragraph('<b>Seriennummer</b>', ps['small']),
-        Paragraph('<b>Anhänger-Nr.</b>', ps['small']),
-        Paragraph('<b>Schließberechtigung / Funktion</b>', ps['small']),
-        Paragraph('<b>Hinweis / Zustand</b>', ps['small']),
+        Paragraph('<b>Seriennummer</b>', ps['body']),
+        Paragraph('<b>Anhänger-Nr.</b>', ps['body']),
+        Paragraph('<b>Schließberechtigung / Funktion</b>', ps['body']),
+        Paragraph('<b>Hinweis / Zustand</b>', ps['body']),
     ]]
     for item in handover.items:
         tag = item.key_item.tag_number if item.key_item and item.key_item.tag_number else '—'
         key_rows.append([
-            Paragraph(f'<b>{_esc(item.serial_number_snapshot)}</b>', ps['small']),
-            Paragraph(_esc(tag), ps['small']),
-            Paragraph(_esc(item.locking_authority_snapshot), ps['small']),
-            Paragraph(_esc(item.condition_note or '—'), ps['small']),
+            Paragraph(f'<b>{_esc(item.serial_number_snapshot)}</b>', ps['body']),
+            Paragraph(_esc(tag), ps['body']),
+            Paragraph(_esc(item.locking_authority_snapshot), ps['body']),
+            Paragraph(_esc(item.condition_note or '—'), ps['body']),
         ])
     t_keys = Table(key_rows, colWidths=[3.4 * cm, 2.6 * cm, usable - 9.4 * cm, 3.4 * cm])
-    t_keys.setStyle(standard_table_style(has_header=True))
+    t_keys.setStyle(standard_table_style(header=True))
     story.append(t_keys)
 
     if handover.notes:
         story.append(Spacer(1, 0.25 * cm))
-        story.append(Paragraph(f'<b>Bemerkungen:</b> {_esc(handover.notes)}', ps['small']))
+        story.append(Paragraph(f'<b>Bemerkungen:</b> {_esc(handover.notes)}', ps['body']))
 
     story.append(Spacer(1, 0.35 * cm))
 
@@ -142,7 +147,7 @@ def build_key_handover_pdf_bytes(handover: KeyHandover) -> tuple[bytes, str]:
         '• <b>Verlustmeldung:</b> Ein Verlust ist unverzüglich der zuständigen Stelle zu melden. '
         'Bei grober Fahrlässigkeit besteht eine mögliche Kostenbeteiligung bzw. Haftung (inkl. Schließanlagen-Folgekosten).'
     )
-    notice_tbl = Table([[Paragraph(notice_html, ps['small'])]], colWidths=[usable])
+    notice_tbl = Table([[Paragraph(notice_html, ps['body'])]], colWidths=[usable])
     notice_tbl.setStyle(TableStyle([
         ('BOX', (0, 0), (-1, -1), 0.75, PDF_COLORS['line']),
         ('BACKGROUND', (0, 0), (-1, -1), PDF_COLORS['zebra']),
@@ -158,8 +163,8 @@ def build_key_handover_pdf_bytes(handover: KeyHandover) -> tuple[bytes, str]:
     story.append(Paragraph('4. Digitale Unterschriften & FES-Signatur', ps['section']))
     sig_rows = [
         [
-            Paragraph(f'<b>Unterschrift Aussteller</b><br/>{_esc(handover.issuer_name)}', ps['small']),
-            Paragraph(f'<b>Unterschrift Empfänger</b><br/>{_esc(person.full_name if person else "—")}', ps['small']),
+            Paragraph(f'<b>Unterschrift Aussteller</b><br/>{_esc(handover.issuer_name)}', ps['body']),
+            Paragraph(f'<b>Unterschrift Empfänger</b><br/>{_esc(person.full_name if person else "—")}', ps['body']),
         ],
         [
             _signature_flowable(handover.issuer_signature_b64),
@@ -187,17 +192,27 @@ def build_key_handover_pdf_bytes(handover: KeyHandover) -> tuple[bytes, str]:
     )
 
     story = prepend_pdf_letterhead(story, A4, 1.8 * cm, 1.8 * cm, 'module_keys', top_margin=1.2 * cm)
-    raw_buf = build_standard_pdf(story, pagesize=A4, bottom_margin=3.2 * cm)
+    raw_buf = build_standard_pdf(story, pagesize=A4, bottomMargin=3.8 * cm)
+
+    if not has_signing_certificate():
+        generate_org_certificate()
+
+    try:
+        portal_name = (get_portal_name() or 'Prismateams').strip()
+    except Exception:
+        portal_name = 'Prismateams'
+    safe_portal_name = portal_name.replace('%', '%%')
 
     issuer_email = handover.issuer_user.email if handover.issuer_user else ''
     signed_bytes, cert_serial = sign_pdf_bytes(
         raw_buf.getvalue(),
         reason=f'{doc_title} {handover.protocol_number}',
-        location='Portal Schlüsselverwaltung',
+        location=portal_name,
         contact_info=issuer_email or handover.issuer_name,
         examiner_name=handover.issuer_name,
         examiner_email=issuer_email,
         field_name='Key_FES_Signature',
+        stamp_text=f'Verified by {safe_portal_name}\nTimestamp: %(ts)s',
     )
     return signed_bytes, cert_serial
 

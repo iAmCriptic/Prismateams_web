@@ -5,8 +5,8 @@
 (function (window) {
     'use strict';
 
-    const MATHJAX_CDN = 'https://cdn.jsdelivr.net/npm/mathjax@3/es5/tex-mml-chtml.js';
-    const MERMAID_CDN = 'https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js';
+    const MATHJAX_CDN = '/static/vendor/mathjax/tex-mml-chtml.js';
+    const MERMAID_CDN = '/static/vendor/mermaid/mermaid.min.js';
 
     let mathJaxLoading = null;
     let mermaidLoading = null;

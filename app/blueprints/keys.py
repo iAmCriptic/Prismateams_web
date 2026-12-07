@@ -252,7 +252,9 @@ def directory():
         like = f'%{q}%'
         query = query.outerjoin(KeyPerson, KeyItem.current_holder_id == KeyPerson.id).filter(
             or_(
+                KeyItem.locking_system_number.ilike(like),
                 KeyItem.serial_number.ilike(like),
+                KeyItem.type_number.ilike(like),
                 KeyItem.tag_number.ilike(like),
                 KeyItem.locking_authority.ilike(like),
                 KeyItem.vault_location.ilike(like),
@@ -332,30 +334,79 @@ def folder_delete(folder_id: int):
     return redirect(url_for('keys.directory', folder_id=parent_id))
 
 
+@keys_bp.route('/item/new', methods=['GET'])
+@login_required
+@check_module_access('module_keys')
+def item_new():
+    """Separate page for creating a new key."""
+    default_folder_id = request.args.get('folder_id', type=int)
+    ctx = _sidebar_context()
+    ctx.update({
+        'active_nav': 'directory',
+        'active_folder_id': default_folder_id,
+        'item': None,
+        'default_folder_id': default_folder_id,
+    })
+    return render_template('keys/item_form.html', **ctx)
+
+
+@keys_bp.route('/item/<int:item_id>/edit', methods=['GET'])
+@login_required
+@check_module_access('module_keys')
+def item_edit(item_id: int):
+    """Separate page for editing an existing key."""
+    item = KeyItem.query.get_or_404(item_id)
+    ctx = _sidebar_context()
+    ctx.update({
+        'active_nav': 'directory',
+        'active_folder_id': item.folder_id,
+        'item': item,
+        'default_folder_id': item.folder_id,
+    })
+    return render_template('keys/item_form.html', **ctx)
+
+
 @keys_bp.route('/item/save', methods=['POST'])
 @login_required
 @check_module_access('module_keys')
 def item_save():
     item_id = request.form.get('item_id', type=int)
+    locking_system_number = (request.form.get('locking_system_number') or '').strip() or None
     serial_number = (request.form.get('serial_number') or '').strip()
+    type_number = (request.form.get('type_number') or '').strip() or None
     tag_number = (request.form.get('tag_number') or '').strip() or None
     locking_authority = (request.form.get('locking_authority') or '').strip()
     description = (request.form.get('description') or '').strip() or None
     vault_location = (request.form.get('vault_location') or '').strip() or None
     folder_id = request.form.get('folder_id', type=int) or None
+    new_folder_name = (request.form.get('new_folder_name') or '').strip()
     status = (request.form.get('status') or KEY_STATUS_IN_VAULT).strip()
-    next_url = request.form.get('next') or url_for('keys.directory', folder_id=folder_id)
+
+    error_redirect = (
+        request.form.get('next')
+        or (url_for('keys.item_edit', item_id=item_id) if item_id else url_for('keys.item_new', folder_id=folder_id))
+    )
 
     if not serial_number or not locking_authority:
         flash(translate('keys.errors.key_serial_authority_required'), 'danger')
-        return redirect(next_url)
+        return redirect(error_redirect)
 
     dup_q = KeyItem.query.filter(db.func.lower(KeyItem.serial_number) == serial_number.lower())
     if item_id:
         dup_q = dup_q.filter(KeyItem.id != item_id)
     if dup_q.first():
         flash(translate('keys.errors.duplicate_serial'), 'danger')
-        return redirect(next_url)
+        return redirect(error_redirect)
+
+    if new_folder_name:
+        new_folder = KeyFolder(
+            name=new_folder_name[:120],
+            parent_id=folder_id,
+            created_by=current_user.id,
+        )
+        db.session.add(new_folder)
+        db.session.flush()
+        folder_id = new_folder.id
 
     if item_id:
         item = KeyItem.query.get_or_404(item_id)
@@ -363,18 +414,35 @@ def item_save():
         item = KeyItem(created_by=current_user.id, status=KEY_STATUS_IN_VAULT)
         db.session.add(item)
 
+    item.locking_system_number = locking_system_number[:120] if locking_system_number else None
     item.serial_number = serial_number[:120]
+    item.type_number = type_number[:80] if type_number else None
     item.tag_number = tag_number[:80] if tag_number else None
     item.locking_authority = locking_authority[:255]
     item.description = description
     item.vault_location = vault_location[:120] if vault_location else None
     item.folder_id = folder_id
-    if status in KEY_STATUSES and item.status != KEY_STATUS_ISSUED:
+    if item_id and status in KEY_STATUSES and item.status != KEY_STATUS_ISSUED:
         item.status = status
     db.session.commit()
 
     flash(translate('keys.flash.key_saved'), 'success')
     return redirect(url_for('keys.directory', folder_id=item.folder_id))
+
+
+@keys_bp.route('/item/<int:item_id>/delete', methods=['POST'])
+@login_required
+@check_module_access('module_keys')
+def item_delete(item_id: int):
+    item = KeyItem.query.get_or_404(item_id)
+    folder_id = item.folder_id
+    if item.status == KEY_STATUS_ISSUED:
+        flash(translate('keys.errors.cannot_delete_issued'), 'danger')
+        return redirect(url_for('keys.directory', folder_id=folder_id))
+    db.session.delete(item)
+    db.session.commit()
+    flash(translate('keys.flash.key_deleted'), 'success')
+    return redirect(url_for('keys.directory', folder_id=folder_id))
 
 
 @keys_bp.route('/item/<int:item_id>/status', methods=['POST'])

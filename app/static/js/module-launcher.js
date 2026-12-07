@@ -163,7 +163,7 @@
                 return;
             }
             const script = document.createElement('script');
-            script.src = 'https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js';
+            script.src = '/static/vendor/sortablejs/Sortable.min.js';
             script.async = true;
             script.dataset.sortablejs = '1';
             script.onload = () => resolve(window.Sortable);

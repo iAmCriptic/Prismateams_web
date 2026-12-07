@@ -289,3 +289,154 @@ def test_credentials_filter_and_sort(app, client, cred_setup):
     assert resp.status_code == 200
     html = resp.get_data(as_text=True)
     assert html.index('Zeta PIN') < html.index('Alpha Portal')
+
+
+def test_team_and_public_credentials_editable_by_other_users_with_access(app, client, cred_setup):
+    from app.blueprints.credentials import get_encryption_key
+    from app.utils.module_visibility import can_edit_item
+
+    team_id = cred_setup['team_id']
+
+    with app.app_context():
+        key = get_encryption_key()
+        member = User(
+            email='member@example.com',
+            first_name='Team',
+            last_name='Member',
+            is_admin=False,
+            is_active=True,
+            is_email_confirmed=True,
+            has_full_access=True,
+        )
+        member.set_password('TestPass123!')
+        outsider = User(
+            email='outsider@example.com',
+            first_name='Out',
+            last_name='Sider',
+            is_admin=False,
+            is_active=True,
+            is_email_confirmed=True,
+            has_full_access=True,
+        )
+        outsider.set_password('TestPass123!')
+        db.session.add_all([member, outsider])
+        db.session.flush()
+        db.session.add(TeamMember(team_id=team_id, user_id=member.id))
+
+        team_cred = Credential(
+            website_url='https://team.example.com',
+            website_name='Team App',
+            username='team_old',
+            visibility='team',
+            team_id=team_id,
+            created_by=cred_setup['user_id'],
+        )
+        team_cred.set_password('old-team-pw', key)
+
+        public_cred = Credential(
+            website_url='https://public.example.com',
+            website_name='Public App',
+            username='pub_old',
+            visibility='public',
+            created_by=cred_setup['user_id'],
+        )
+        public_cred.set_password('old-pub-pw', key)
+
+        private_cred = Credential(
+            website_url='https://private.example.com',
+            website_name='Private App',
+            username='priv_old',
+            visibility='private',
+            created_by=cred_setup['user_id'],
+        )
+        private_cred.set_password('old-priv-pw', key)
+
+        db.session.add_all([team_cred, public_cred, private_cred])
+        db.session.commit()
+
+        team_cred_id = team_cred.id
+        public_cred_id = public_cred.id
+        private_cred_id = private_cred.id
+
+        assert can_edit_item(member, team_cred, 'credentials') is True
+        assert can_edit_item(member, public_cred, 'credentials') is True
+        assert can_edit_item(member, private_cred, 'credentials') is False
+        assert can_edit_item(outsider, team_cred, 'credentials') is False
+        assert can_edit_item(outsider, public_cred, 'credentials') is True
+        assert can_edit_item(outsider, private_cred, 'credentials') is False
+
+    # Team member edits team credential (changes username and password)
+    _login(client, email='member@example.com')
+    resp = client.post(
+        f'/credentials/edit/{team_cred_id}',
+        data={
+            'website_name': 'Team App',
+            'website_url': 'https://team.example.com',
+            'username': 'team_new',
+            'password': 'new-team-pw',
+            'storage_location': f'scope:team:{team_id}',
+        },
+        follow_redirects=False,
+    )
+    assert resp.status_code == 302
+
+    with app.app_context():
+        updated_team = db.session.get(Credential, team_cred_id)
+        assert updated_team.username == 'team_new'
+        assert updated_team.get_password(key) == 'new-team-pw'
+
+    # Outsider cannot edit team or private credential, but can edit public credential
+    resp_logout = client.post('/logout', follow_redirects=True)
+    assert resp_logout.status_code == 200
+    _login(client, email='outsider@example.com')
+
+    resp = client.post(
+        f'/credentials/edit/{team_cred_id}',
+        data={
+            'website_name': 'Hacked',
+            'website_url': 'https://team.example.com',
+            'username': 'hacked',
+            'password': 'hacked-pw',
+            'storage_location': 'scope:public',
+        },
+        follow_redirects=False,
+    )
+    assert resp.status_code == 302
+    with app.app_context():
+        still_team = db.session.get(Credential, team_cred_id)
+        assert still_team.username == 'team_new'
+        assert still_team.get_password(key) == 'new-team-pw'
+
+    resp = client.post(
+        f'/credentials/edit/{private_cred_id}',
+        data={
+            'website_name': 'Hacked',
+            'website_url': 'https://private.example.com',
+            'username': 'hacked',
+            'password': 'hacked-pw',
+            'storage_location': 'scope:public',
+        },
+        follow_redirects=False,
+    )
+    assert resp.status_code == 302
+    with app.app_context():
+        still_priv = db.session.get(Credential, private_cred_id)
+        assert still_priv.username == 'priv_old'
+        assert still_priv.get_password(key) == 'old-priv-pw'
+
+    resp = client.post(
+        f'/credentials/edit/{public_cred_id}',
+        data={
+            'website_name': 'Public App',
+            'website_url': 'https://public.example.com',
+            'username': 'pub_new',
+            'password': 'new-pub-pw',
+            'storage_location': 'scope:public',
+        },
+        follow_redirects=False,
+    )
+    assert resp.status_code == 302
+    with app.app_context():
+        updated_pub = db.session.get(Credential, public_cred_id)
+        assert updated_pub.username == 'pub_new'
+        assert updated_pub.get_password(key) == 'new-pub-pw'

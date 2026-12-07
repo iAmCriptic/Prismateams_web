@@ -10,7 +10,7 @@
     'use strict';
 
     var PDFJS_VERSION = '3.11.174';
-    var PDFJS_BASE = 'https://cdn.jsdelivr.net/npm/pdfjs-dist@' + PDFJS_VERSION;
+    var PDFJS_BASE = '/static/vendor/pdfjs';
     var loadPromise = null;
     var DESKTOP_MQ = '(pointer: fine) and (min-width: 768px)';
 
@@ -31,7 +31,7 @@
         }
         loadPromise = new Promise(function (resolve, reject) {
             var script = document.createElement('script');
-            script.src = PDFJS_BASE + '/build/pdf.min.js';
+            script.src = PDFJS_BASE + '/pdf.min.js';
             script.async = true;
             script.onload = function () {
                 if (!global.pdfjsLib) {
@@ -39,7 +39,7 @@
                     return;
                 }
                 global.pdfjsLib.GlobalWorkerOptions.workerSrc =
-                    PDFJS_BASE + '/build/pdf.worker.min.js';
+                    PDFJS_BASE + '/pdf.worker.min.js';
                 resolve(global.pdfjsLib);
             };
             script.onerror = function () {

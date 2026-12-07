@@ -4,9 +4,7 @@
  */
 
 /** Pre-bundled browser build (esbuild). esm.sh chunks break with "Class extends value undefined". */
-const YTJS_VERSION = '18.0.0';
 const YTJS_LOCAL_URL = new URL('../vendor/youtubei.js/browser.js', import.meta.url).href;
-const YTJS_CDN_URL = `https://unpkg.com/youtubei.js@${YTJS_VERSION}/bundle/browser.js`;
 
 let youtubeJsModulePromise = null;
 
@@ -538,7 +536,6 @@ async function importYoutubeJs() {
         youtubeJsModulePromise = (async () => {
             const candidates = [
                 configuredYoutubeiUrl,
-                YTJS_CDN_URL,
                 YTJS_LOCAL_URL,
             ].filter(Boolean);
 

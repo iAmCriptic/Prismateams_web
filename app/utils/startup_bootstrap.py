@@ -764,6 +764,20 @@ def run_startup_database(app, *, run_schema_init, run_startup_migrations):
                 except Exception as e:
                     app.logger.warning("Konnte Benutzersprachen nicht aktualisieren: %s", e)
 
+                # Super-Admins haben laut Setup/Rollen-UI immer Vollzugriff (z. B. nach Schema-Nachzug)
+                try:
+                    super_admins = User.query.filter_by(
+                        is_super_admin=True,
+                        is_guest=False,
+                        has_full_access=False,
+                    ).all()
+                    if super_admins:
+                        for sa in super_admins:
+                            sa.has_full_access = True
+                        db.session.flush()
+                except Exception as e:
+                    app.logger.warning("Konnte Super-Admin-Vollzugriff nicht sicherstellen: %s", e)
+
                 main_chat = Chat.query.filter_by(is_main_chat=True).first()
                 if not main_chat:
                     main_chat = Chat(

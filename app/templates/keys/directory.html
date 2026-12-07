@@ -58,7 +58,7 @@
                 </button>
                 <h1 class="h3 mb-0">{{ active_folder.name if active_folder else _('keys.nav.directory') }}</h1>
             </div>
-            <div class="d-flex align-items-center gap-2 flex-wrap">
+            <div class="mod-toolbar-actions">
                 <form method="GET" action="{{ url_for('keys.directory') }}" class="d-inline-flex">
                     {% if active_folder_id %}<input type="hidden" name="folder_id" value="{{ active_folder_id }}">{% endif %}
                     {% if search_query %}<input type="hidden" name="q" value="{{ search_query }}">{% endif %}
@@ -80,15 +80,6 @@
                         <i class="bi bi-grid-3x3-gap"></i>
                     </button>
                 </div>
-
-                <button type="button"
-                        class="btn btn-sm btn-accent rounded-pill mod-pill-btn"
-                        data-bs-toggle="modal"
-                        data-bs-target="#keysItemModal"
-                        data-keys-new-item="1"
-                        data-default-folder-id="{{ active_folder_id or '' }}">
-                    <i class="bi bi-key me-1" aria-hidden="true"></i>{{ _('keys.nav.new_key') }}
-                </button>
             </div>
         </div>
 
@@ -110,68 +101,111 @@
         </div>
         {% endif %}
 
+        {% macro key_status_badge(k) %}
+            {% if k.status == 'in_vault' %}
+            <span class="badge text-bg-success">{{ _('keys.status.in_vault') }}</span>
+            {% elif k.status == 'issued' %}
+            <span class="badge text-bg-primary">{{ _('keys.status.issued') }}</span>
+            {% elif k.status == 'lost' %}
+            <span class="badge text-bg-danger">{{ _('keys.status.lost') }}</span>
+            {% else %}
+            <span class="badge text-bg-warning text-dark">{{ _('keys.status.defective') }}</span>
+            {% endif %}
+        {% endmacro %}
+
+        {% macro key_display_label(k) -%}
+            {%- if k.locking_system_number -%}{{ k.locking_system_number }} · {% endif -%}{{ k.serial_number }}{%- if k.type_number %} ({{ k.type_number }}){% endif -%}
+        {%- endmacro %}
+
+        {% macro key_dropdown_menu(k) %}
+        <ul class="dropdown-menu dropdown-menu-end mod-dropdown-menu">
+            <li>
+                <a class="dropdown-item" href="{{ url_for('keys.item_edit', item_id=k.id) }}">
+                    <i class="bi bi-pencil me-2" aria-hidden="true"></i>{{ _('common.edit') }}
+                </a>
+            </li>
+            {% if k.status == 'in_vault' %}
+            <li>
+                <a class="dropdown-item" href="{{ url_for('keys.handover_new', type='issue') }}">
+                    <i class="bi bi-pen me-2" aria-hidden="true"></i>{{ _('keys.nav.new_handover') }}
+                </a>
+            </li>
+            {% elif k.status == 'issued' and k.current_holder_id %}
+            <li>
+                <a class="dropdown-item" href="{{ url_for('keys.handover_new', type='return', person_id=k.current_holder_id) }}">
+                    <i class="bi bi-arrow-return-left me-2" aria-hidden="true"></i>{{ _('keys.actions.return_keys') }}
+                </a>
+            </li>
+            {% endif %}
+            {% if k.status != 'issued' %}
+            <li><hr class="dropdown-divider"></li>
+            <li>
+                <form method="POST" action="{{ url_for('keys.item_delete', item_id=k.id) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit"
+                            class="dropdown-item text-danger"
+                            data-confirm-delete="{{ _('keys.actions.delete_confirm') }}">
+                        <i class="bi bi-trash me-2" aria-hidden="true"></i>{{ _('common.delete') }}
+                    </button>
+                </form>
+            </li>
+            {% endif %}
+        </ul>
+        {% endmacro %}
+
         {% if keys_list %}
         <div id="keysListView" class="mod-list-table-wrap">
             <table class="table mod-list-table align-middle mb-0">
                 <thead>
                     <tr>
-                        <th>{{ _('keys.fields.serial_number') }}</th>
-                        <th>{{ _('keys.fields.locking_authority') }}</th>
-                        <th>{{ _('keys.fields.status') }}</th>
-                        <th>{{ _('keys.fields.current_holder') }}</th>
-                        <th>{{ _('keys.fields.folder') }}</th>
-                        <th class="text-end">{{ _('common.actions') }}</th>
+                        <th scope="col">{{ _('keys.fields.serial_number') }}</th>
+                        <th scope="col" class="d-none d-md-table-cell">{{ _('keys.fields.locking_authority') }}</th>
+                        <th scope="col">{{ _('keys.fields.status') }}</th>
+                        <th scope="col" class="d-none d-lg-table-cell">{{ _('keys.fields.current_holder') }}</th>
+                        <th scope="col" class="d-none d-md-table-cell">{{ _('keys.fields.folder') }}</th>
+                        <th scope="col" class="text-end">{{ _('common.actions') }}</th>
                     </tr>
                 </thead>
                 <tbody>
                     {% for k in keys_list %}
-                    <tr>
-                        <td>
-                            <span class="badge text-bg-secondary keys-serial-badge">{{ k.serial_number }}</span>
-                            {% if k.tag_number %}<div class="small text-body-secondary">#{{ k.tag_number }}</div>{% endif %}
+                    <tr class="mod-list-row">
+                        <td class="mod-list-name-cell">
+                            <a class="mod-list-name text-decoration-none mod-item-name" href="{{ url_for('keys.item_edit', item_id=k.id) }}">
+                                <i class="bi bi-building-lock flex-shrink-0 text-primary" aria-hidden="true"></i>
+                                <span class="mod-item-name-text text-truncate" title="{{ key_display_label(k) }}">{{ key_display_label(k) }}</span>
+                            </a>
+                            {% if k.tag_number %}<span class="small text-muted ms-2">#{{ k.tag_number }}</span>{% endif %}
                         </td>
-                        <td>
+                        <td class="d-none d-md-table-cell">
                             <div>{{ k.locking_authority }}</div>
-                            {% if k.vault_location %}<div class="small text-body-secondary">{{ k.vault_location }}</div>{% endif %}
+                            {% if k.vault_location %}<div class="small text-muted">{{ k.vault_location }}</div>{% endif %}
                         </td>
-                        <td>
-                            {% if k.status == 'in_vault' %}
-                            <span class="badge text-bg-success">{{ _('keys.status.in_vault') }}</span>
-                            {% elif k.status == 'issued' %}
-                            <span class="badge text-bg-primary">{{ _('keys.status.issued') }}</span>
-                            {% elif k.status == 'lost' %}
-                            <span class="badge text-bg-danger">{{ _('keys.status.lost') }}</span>
-                            {% else %}
-                            <span class="badge text-bg-warning text-dark">{{ _('keys.status.defective') }}</span>
-                            {% endif %}
-                        </td>
-                        <td>
+                        <td>{{ key_status_badge(k) }}</td>
+                        <td class="d-none d-lg-table-cell">
                             {% if k.current_holder %}
                             <a href="{{ url_for('keys.person_detail', person_id=k.current_holder.id) }}" class="text-decoration-none fw-medium">
                                 {{ k.current_holder.full_name }}
                             </a>
-                            <div class="small text-body-secondary">{{ k.current_holder.phone }}</div>
+                            <div class="small text-muted">{{ k.current_holder.phone }}</div>
                             {% else %}
-                            <span class="text-body-secondary small">—</span>
+                            <span class="text-muted small">—</span>
                             {% endif %}
                         </td>
-                        <td class="small text-body-secondary">{{ k.folder.full_path if k.folder else '—' }}</td>
+                        <td class="d-none d-md-table-cell small text-muted">{{ k.folder.full_path if k.folder else '—' }}</td>
                         <td class="text-end">
-                            <button type="button"
-                                    class="btn btn-sm btn-outline-secondary rounded-pill mod-pill-btn"
-                                    data-bs-toggle="modal"
-                                    data-bs-target="#keysItemModal"
-                                    data-keys-edit-item="1"
-                                    data-item-id="{{ k.id }}"
-                                    data-serial="{{ k.serial_number }}"
-                                    data-tag="{{ k.tag_number or '' }}"
-                                    data-authority="{{ k.locking_authority }}"
-                                    data-vault="{{ k.vault_location or '' }}"
-                                    data-folder-id="{{ k.folder_id or '' }}"
-                                    data-description="{{ k.description or '' }}"
-                                    data-status="{{ k.status }}">
-                                <i class="bi bi-pencil" aria-hidden="true"></i>
-                            </button>
+                            <div class="mod-list-actions">
+                                <div class="mod-list-hover-actions">
+                                    <a class="btn btn-sm btn-link" href="{{ url_for('keys.item_edit', item_id=k.id) }}" title="{{ _('common.edit') }}">
+                                        <i class="bi bi-pencil" aria-hidden="true"></i>
+                                    </a>
+                                </div>
+                                <div class="dropdown d-inline-block">
+                                    <button class="btn btn-sm btn-link" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-label="{{ _('common.actions') }}">
+                                        <i class="bi bi-three-dots-vertical" aria-hidden="true"></i>
+                                    </button>
+                                    {{ key_dropdown_menu(k) }}
+                                </div>
+                            </div>
                         </td>
                     </tr>
                     {% endfor %}
@@ -181,64 +215,52 @@
 
         <div id="gridView" class="row g-3 d-none">
             {% for k in keys_list %}
-            <div class="col-12 col-sm-6 col-xl-4">
-                <div class="keys-grid-card">
-                    <div>
-                        <div class="d-flex justify-content-between align-items-start gap-2 mb-1">
-                            <span class="badge text-bg-secondary keys-serial-badge">{{ k.serial_number }}</span>
-                            {% if k.status == 'in_vault' %}
-                            <span class="badge text-bg-success">{{ _('keys.status.in_vault') }}</span>
-                            {% elif k.status == 'issued' %}
-                            <span class="badge text-bg-primary">{{ _('keys.status.issued') }}</span>
-                            {% elif k.status == 'lost' %}
-                            <span class="badge text-bg-danger">{{ _('keys.status.lost') }}</span>
-                            {% else %}
-                            <span class="badge text-bg-warning text-dark">{{ _('keys.status.defective') }}</span>
-                            {% endif %}
+            <div class="col-12 col-md-6 col-lg-3">
+                <article class="card h-100 position-relative">
+                    <div class="card-body d-flex flex-column p-3">
+                        <a href="{{ url_for('keys.item_edit', item_id=k.id) }}" class="mod-grid-preview text-center mb-3 text-decoration-none">
+                            <i class="bi bi-building-lock text-primary" aria-hidden="true"></i>
+                        </a>
+                        <div class="d-flex justify-content-between align-items-start gap-1 mb-1">
+                            <div class="flex-grow-1 min-width-0">
+                                <h6 class="mb-0 mod-item-name" title="{{ key_display_label(k) }}">
+                                    <a href="{{ url_for('keys.item_edit', item_id=k.id) }}" class="text-decoration-none text-body mod-item-name-text">{{ key_display_label(k) }}</a>
+                                </h6>
+                            </div>
+                            <div class="d-flex align-items-start gap-1">
+                                <div class="mod-grid-hover-actions">
+                                    <a class="btn btn-sm btn-link" href="{{ url_for('keys.item_edit', item_id=k.id) }}" title="{{ _('common.edit') }}">
+                                        <i class="bi bi-pencil" aria-hidden="true"></i>
+                                    </a>
+                                </div>
+                                <div class="dropdown">
+                                    <button class="btn btn-sm btn-link" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-label="{{ _('common.actions') }}">
+                                        <i class="bi bi-three-dots-vertical" aria-hidden="true"></i>
+                                    </button>
+                                    {{ key_dropdown_menu(k) }}
+                                </div>
+                            </div>
                         </div>
-                        <div class="fw-semibold">{{ k.locking_authority }}</div>
+                        <div class="small text-muted text-truncate mb-2">{{ k.locking_authority }}</div>
                         {% if k.current_holder %}
-                        <div class="small mt-1">
+                        <div class="small mb-2 text-truncate">
                             <i class="bi bi-person me-1" aria-hidden="true"></i>
-                            <a href="{{ url_for('keys.person_detail', person_id=k.current_holder.id) }}">{{ k.current_holder.full_name }}</a>
-                            ({{ k.current_holder.phone }})
+                            <a href="{{ url_for('keys.person_detail', person_id=k.current_holder.id) }}" class="text-decoration-none">{{ k.current_holder.full_name }}</a>
                         </div>
                         {% endif %}
+                        <div class="small text-muted mt-auto pt-2 border-top d-flex justify-content-between align-items-center gap-2">
+                            <span class="text-truncate">{{ k.folder.name if k.folder else '—' }}</span>
+                            {{ key_status_badge(k) }}
+                        </div>
                     </div>
-                    <div class="d-flex justify-content-between align-items-center small text-body-secondary">
-                        <span>{{ k.folder.name if k.folder else '—' }}</span>
-                        <button type="button"
-                                class="btn btn-sm btn-outline-secondary rounded-pill mod-pill-btn"
-                                data-bs-toggle="modal"
-                                data-bs-target="#keysItemModal"
-                                data-keys-edit-item="1"
-                                data-item-id="{{ k.id }}"
-                                data-serial="{{ k.serial_number }}"
-                                data-tag="{{ k.tag_number or '' }}"
-                                data-authority="{{ k.locking_authority }}"
-                                data-vault="{{ k.vault_location or '' }}"
-                                data-folder-id="{{ k.folder_id or '' }}"
-                                data-description="{{ k.description or '' }}"
-                                data-status="{{ k.status }}">
-                            <i class="bi bi-pencil" aria-hidden="true"></i>
-                        </button>
-                    </div>
-                </div>
+                </article>
             </div>
             {% endfor %}
         </div>
         {% else %}
         <div class="mod-empty-state">
-            <i class="bi bi-key display-6 text-body-secondary mb-2" aria-hidden="true"></i>
-            <p class="mb-3">{{ _('keys.empty.directory') }}</p>
-            <button type="button"
-                    class="btn btn-accent rounded-pill mod-pill-btn"
-                    data-bs-toggle="modal"
-                    data-bs-target="#keysItemModal"
-                    data-keys-new-item="1"
-                    data-default-folder-id="{{ active_folder_id or '' }}">
-                <i class="bi bi-key me-1" aria-hidden="true"></i>{{ _('keys.nav.new_key') }}
-            </button>
+            <i class="bi bi-building-lock display-6 text-body-secondary mb-2" aria-hidden="true"></i>
+            <p class="mb-0">{{ _('keys.empty.directory') }}</p>
         </div>
         {% endif %}
     </main>

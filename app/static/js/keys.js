@@ -44,40 +44,7 @@
         } catch (e) {}
     }
 
-    // 3. Edit-Modal Prefill (Schlüssel & Ordner)
-    document.querySelectorAll('[data-keys-edit-item]').forEach(function (btn) {
-        btn.addEventListener('click', function () {
-            var modal = document.getElementById('keysItemModal');
-            if (!modal) return;
-            modal.querySelector('[name="item_id"]').value = btn.dataset.itemId || '';
-            modal.querySelector('[name="serial_number"]').value = btn.dataset.serial || '';
-            modal.querySelector('[name="tag_number"]').value = btn.dataset.tag || '';
-            modal.querySelector('[name="locking_authority"]').value = btn.dataset.authority || '';
-            modal.querySelector('[name="vault_location"]').value = btn.dataset.vault || '';
-            modal.querySelector('[name="folder_id"]').value = btn.dataset.folderId || '';
-            modal.querySelector('[name="description"]').value = btn.dataset.description || '';
-            var statusSel = modal.querySelector('[name="status"]');
-            if (statusSel && btn.dataset.status) {
-                statusSel.value = btn.dataset.status;
-            }
-        });
-    });
-
-    var newKeyModal = document.getElementById('keysItemModal');
-    if (newKeyModal) {
-        document.querySelectorAll('[data-keys-new-item]').forEach(function (btn) {
-            btn.addEventListener('click', function () {
-                newKeyModal.querySelector('form').reset();
-                newKeyModal.querySelector('[name="item_id"]').value = '';
-                var folderInput = newKeyModal.querySelector('[name="folder_id"]');
-                if (folderInput && btn.dataset.defaultFolderId) {
-                    folderInput.value = btn.dataset.defaultFolderId;
-                }
-            });
-        });
-    }
-
-    // 4. Dual Canvas Signature Pad (Finger / Stift / Maus via Pointer Events)
+    // 3. Dual Canvas Signature Pad (Finger / Stift / Maus via Pointer Events)
     function initSignaturePad(canvas) {
         var targetId = canvas.getAttribute('data-signature-target');
         var clearSelector = canvas.getAttribute('data-signature-clear');

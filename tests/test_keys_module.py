@@ -69,6 +69,7 @@ def test_keys_nested_folders_and_unique_serial(client, app):
     with app.app_context():
         _enable_keys_module()
         u = _create_user('keys1@example.com')
+        u_id = u.id
 
     _login(client, 'keys1@example.com')
 
@@ -120,7 +121,7 @@ def test_keys_nested_folders_and_unique_serial(client, app):
     assert dup_resp.status_code == 200
     with app.app_context():
         assert KeyItem.query.count() == 1
-        assert KeyItem.query.first().created_by == u.id
+        assert KeyItem.query.first().created_by == u_id
 
 
 def test_keys_handover_fes_pdf_and_partial_return(client, app):
@@ -181,6 +182,20 @@ def test_keys_handover_fes_pdf_and_partial_return(client, app):
     pdf_resp = client.get(f'/keys/handovers/{handover_id}/pdf')
     assert pdf_resp.status_code == 200
     assert pdf_resp.data.startswith(b'%PDF-')
+    assert b'Verified by' in pdf_resp.data
+
+    from pyhanko.pdf_utils.reader import PdfFileReader
+
+    pdf_reader = PdfFileReader(BytesIO(pdf_resp.data))
+    sig_fields = [
+        f.get_object()
+        for f in pdf_reader.root['/AcroForm']['/Fields']
+        if f.get_object().get('/T') == 'Key_FES_Signature'
+    ]
+    assert len(sig_fields) == 1
+    rect = [float(x) for x in sig_fields[0]['/Rect']]
+    # Stamp must stay above the standard footer line (~44 pt)
+    assert rect[1] >= 50
 
     # Partial return: return only k1
     ret_resp = client.post(
@@ -213,3 +228,102 @@ def test_keys_handover_fes_pdf_and_partial_return(client, app):
     assert inv_resp.status_code == 200
     with app.app_context():
         assert KeyItem.query.get(k2_id).last_inventory_at is not None
+
+
+def test_keys_module_in_navbar_and_dashboard_with_distinct_icon(app, client):
+    from app.utils.navigation import (
+        MOBILE_NAV_SLOT_KEYS,
+        NAV_LINK_REGISTRY,
+        get_dashboard_modules,
+        get_desktop_nav_modules,
+    )
+
+    assert 'keys' in MOBILE_NAV_SLOT_KEYS
+    assert NAV_LINK_REGISTRY['keys']['icon'] == 'bi-building-lock'
+    assert NAV_LINK_REGISTRY['keys']['icon'] != NAV_LINK_REGISTRY['credentials']['icon']
+
+    with app.test_request_context():
+        user = _create_user('keys_nav@example.com')
+        db.session.commit()
+        nav_modules = {m['key']: m for m in get_desktop_nav_modules(user)}
+        dash_modules = {m['key']: m for m in get_dashboard_modules(user)}
+
+        assert 'keys' in nav_modules
+        assert nav_modules['keys']['icon'] == 'bi-building-lock'
+        assert 'keys' in dash_modules
+        assert dash_modules['keys']['icon'] == 'bi-building-lock'
+
+    client.post('/login', data={'email': 'keys_nav@example.com', 'password': 'Secret123!@#'}, follow_redirects=True)
+    resp = client.get('/', follow_redirects=True)
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert 'href="/keys/"' in html
+    assert 'bi-building-lock' in html
+
+
+def test_keys_item_dedicated_page_new_fields_and_styleguide_directory(app, client):
+    with app.app_context():
+        _create_user('keys_form@example.com')
+        db.session.commit()
+
+    _login(client, 'keys_form@example.com')
+
+    # Dedicated create page has locking_system_number, serial_number, type_number, new_folder_name, no status select
+    new_resp = client.get('/keys/item/new')
+    assert new_resp.status_code == 200
+    new_html = new_resp.get_data(as_text=True)
+    assert 'name="locking_system_number"' in new_html
+    assert 'name="serial_number"' in new_html
+    assert 'name="type_number"' in new_html
+    assert 'name="new_folder_name"' in new_html
+    assert 'name="status"' not in new_html
+
+    # Save new key + inline folder creation -> defaults to in_vault
+    save_resp = client.post(
+        '/keys/item/save',
+        data={
+            'locking_system_number': 'KP200146',
+            'serial_number': '38',
+            'type_number': 'GHS',
+            'locking_authority': 'General',
+            'tag_number': 'T-038',
+            'vault_location': 'Tresor Fach 1',
+            'new_folder_name': 'Vereinsheim',
+            'description': 'Hauptschlüssel',
+        },
+        follow_redirects=False,
+    )
+    assert save_resp.status_code == 302
+
+    with app.app_context():
+        item = KeyItem.query.filter_by(serial_number='38').first()
+        assert item is not None
+        assert item.locking_system_number == 'KP200146'
+        assert item.type_number == 'GHS'
+        assert item.status == KEY_STATUS_IN_VAULT
+        assert item.folder is not None
+        assert item.folder.name == 'Vereinsheim'
+        item_id = item.id
+
+    # Edit page shows status select and prefilled fields
+    edit_resp = client.get(f'/keys/item/{item_id}/edit')
+    assert edit_resp.status_code == 200
+    edit_html = edit_resp.get_data(as_text=True)
+    assert 'KP200146' in edit_html
+    assert 'name="status"' in edit_html
+
+    # Directory follows styleguide: list/grid toggle, hover actions, 3-dot menu, no modal
+    dir_resp = client.get('/keys/directory')
+    assert dir_resp.status_code == 200
+    dir_html = dir_resp.get_data(as_text=True)
+    assert 'mod-view-toggle' in dir_html
+    assert 'mod-list-hover-actions' in dir_html
+    assert 'mod-grid-hover-actions' in dir_html
+    assert 'bi-three-dots-vertical' in dir_html
+    assert 'keysItemModal' not in dir_html
+
+    # Delete unissued key works
+    del_resp = client.post(f'/keys/item/{item_id}/delete', follow_redirects=False)
+    assert del_resp.status_code == 302
+    with app.app_context():
+        assert db.session.get(KeyItem, item_id) is None

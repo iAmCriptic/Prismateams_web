@@ -275,16 +275,19 @@ def sign_pdf_bytes(
     examiner_name: str = '',
     examiner_email: str = '',
     field_name: str = 'DGUV_FES_Signature',
+    stamp_text: str | None = None,
 ) -> tuple[bytes, str]:
     """
     Sign PDF with short-lived examiner leaf cert issued by org CA.
     Returns (signed_pdf_bytes, leaf_certificate_serial_hex).
     """
+    from dataclasses import replace
     from io import BytesIO
 
     from asn1crypto import x509 as asn1_x509
     from pyhanko.sign import signers
     from pyhanko.sign.fields import SigFieldSpec
+    from pyhanko.sign.signers import constants as signing_constants
     from pyhanko.sign.signers.pdf_signer import PdfSignatureMetadata, PdfSigner
     from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
 
@@ -318,17 +321,23 @@ def sign_pdf_bytes(
         reason=reason[:200] if reason else 'DGUV V3 Prüfprotokoll',
         location=location[:200] if location else '',
         contact_info=(examiner_email or contact_info or '')[:200],
-        name=f'Signed by {name_label}'[:200],
+        name=name_label[:200],
+    )
+    stamp_style = (
+        replace(signing_constants.DEFAULT_SIGNING_STAMP_STYLE, stamp_text=stamp_text)
+        if stamp_text
+        else None
     )
     writer = IncrementalPdfFileWriter(BytesIO(pdf_bytes))
     out = BytesIO()
     PdfSigner(
         meta,
         signer=signer,
+        stamp_style=stamp_style,
         new_field_spec=SigFieldSpec(
             sig_field_name=field_name,
             on_page=0,
-            box=(40, 28, 340, 88),
+            box=(40, 52, 340, 102),
         ),
     ).sign_pdf(writer, output=out)
     return out.getvalue(), serial

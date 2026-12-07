@@ -114,7 +114,9 @@ class KeyItem(db.Model):
     __tablename__ = 'key_items'
 
     id = db.Column(db.Integer, primary_key=True)
+    locking_system_number = db.Column(db.String(120), nullable=True, index=True)
     serial_number = db.Column(db.String(120), nullable=False, unique=True, index=True)
+    type_number = db.Column(db.String(80), nullable=True)
     tag_number = db.Column(db.String(80), nullable=True, index=True)
     locking_authority = db.Column(db.String(255), nullable=False)
     description = db.Column(db.Text, nullable=True)
