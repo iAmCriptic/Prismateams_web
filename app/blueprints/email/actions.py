@@ -70,6 +70,7 @@ from app.blueprints.email.mailbox import (
     _resolve_mailbox_folder,
     _resolve_request_mailbox,
     check_email_permission,
+    user_can_access_email_message,
 )
 from app.blueprints.email.sync import (
     sync_emails_from_folder,
@@ -255,6 +256,10 @@ def delete_email(email_id):
         return jsonify({'error': translate('email.errors.unauthorized')}), 403
 
     email = EmailMessage.query.get_or_404(email_id)
+    if not user_can_access_email_message(email, 'read'):
+        if _wants_json_response():
+            return jsonify({'success': False, 'error': translate('email.errors.unauthorized')}), 403
+        return jsonify({'error': translate('email.errors.unauthorized')}), 403
     original_folder = email.folder
 
     imap_warning = None
@@ -305,6 +310,10 @@ def move_email(email_id):
         return jsonify({'error': translate('email.errors.unauthorized')}), 403
 
     email = EmailMessage.query.get_or_404(email_id)
+    if not user_can_access_email_message(email, 'read'):
+        if _wants_json_response():
+            return jsonify({'success': False, 'error': translate('email.errors.unauthorized')}), 403
+        return jsonify({'error': translate('email.errors.unauthorized')}), 403
     payload = request.get_json(silent=True) or {}
     new_folder = (
         request.form.get('folder')
@@ -383,6 +392,8 @@ def set_email_read_state(email_id):
         return jsonify({'success': False, 'error': translate('email.errors.unauthorized')}), 403
 
     email = EmailMessage.query.get_or_404(email_id)
+    if not user_can_access_email_message(email, 'read'):
+        return jsonify({'success': False, 'error': translate('email.errors.unauthorized')}), 403
     payload = request.get_json(silent=True) or {}
     state = (payload.get('state') or request.form.get('state') or '').strip().lower()
     if state not in ('read', 'unread'):
@@ -427,6 +438,8 @@ def set_email_color_dot(email_id):
         return jsonify({'success': False, 'error': translate('email.errors.unauthorized')}), 403
 
     email = EmailMessage.query.get_or_404(email_id)
+    if not user_can_access_email_message(email, 'read'):
+        return jsonify({'success': False, 'error': translate('email.errors.unauthorized')}), 403
     payload = request.get_json(silent=True) or {}
     color = (payload.get('color') or request.form.get('color') or '').strip().lower()
 

@@ -68,6 +68,19 @@ def check_email_permission(permission_type='read'):
     return perm.can_read if permission_type == 'read' else perm.can_send
 
 
+def user_can_access_email_message(email_msg, permission: str = 'read') -> bool:
+    """Check mailbox access for a specific EmailMessage (IDOR protection)."""
+    if email_msg is None:
+        return False
+    if email_msg.mailbox_id is not None:
+        from app.utils.multi_mailboxes import is_email_multi_enabled, user_has_mailbox_access
+
+        if is_email_multi_enabled():
+            mb = email_msg.mailbox
+            return bool(mb and user_has_mailbox_access(current_user, mb, permission))
+    return True
+
+
 def generate_email_idempotency_key(user_id, subject, recipients, body_hash, timestamp_second):
     """
     Generiere einen eindeutigen Idempotenz-Key für eine E-Mail.

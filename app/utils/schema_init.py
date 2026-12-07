@@ -382,6 +382,7 @@ def ensure_critical_columns(db) -> None:
                 ("dguv_signature_confirmed_until", "TIMESTAMP NULL" if is_pg else "DATETIME NULL"),
                 ("account_active_until", "DATE NULL"),
                 ("auto_deactivated_at", "TIMESTAMP NULL" if is_pg else "DATETIME NULL"),
+                ("totp_last_used_step", "INTEGER NULL"),
             ]
             for col_name, ddl in user_column_defs:
                 if col_name not in user_cols:

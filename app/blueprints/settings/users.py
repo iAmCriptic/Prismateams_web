@@ -96,6 +96,7 @@ def admin_users():
         ('module_booking_personal', 'Booking'),
         ('module_helpers', 'Helferverwaltung'),
         ('module_todos', 'ToDos'),
+        ('module_keys', 'Schlüsselverwaltung'),
     ]
     
     # Get all users, excluding guest accounts (system accounts)
@@ -548,6 +549,7 @@ def create_user():
                 'module_booking_personal',
                 'module_helpers',
                 'module_todos',
+                'module_keys',
             ]
             
             selected_modules = request.form.getlist('allowed_modules')
@@ -882,6 +884,7 @@ def edit_guest_user(user_id):
             'module_booking_personal',
             'module_helpers',
             'module_todos',
+            'module_keys',
         ]
 
         existing_roles = UserModuleRole.query.filter_by(user_id=user.id).all()

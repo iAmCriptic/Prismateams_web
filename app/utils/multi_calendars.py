@@ -343,7 +343,7 @@ def can_view_calendar(user, calendar):
                 return False
         return True
     if ctype == 'imported':
-        return getattr(user, 'is_admin', False) or calendar.owner_id == getattr(user, 'id', None)
+        return calendar.owner_id == getattr(user, 'id', None)
     if ctype == 'personal':
         if not is_calendar_personal_enabled():
             return False
@@ -407,7 +407,7 @@ def can_manage_calendar(user, calendar):
     if calendar.calendar_type == 'events':
         return False
     if calendar.calendar_type == 'imported':
-        return getattr(user, 'is_admin', False) or calendar.owner_id == user.id
+        return calendar.owner_id == user.id
     if calendar.calendar_type == 'personal':
         return calendar.owner_id == user.id
     if calendar.calendar_type == 'team':
@@ -469,8 +469,6 @@ def can_edit_event(user, event):
             return False
         from app.utils.nextcloud_calendar_settings import is_nextcloud_calendar_active
         return is_nextcloud_calendar_active()
-    if getattr(user, 'is_admin', False):
-        return True
     if _is_module_managed_calendar_event(event):
         return False
     if not is_calendar_multi_enabled():
@@ -495,8 +493,6 @@ def can_delete_event(user, event):
             return False
         from app.utils.nextcloud_calendar_settings import is_nextcloud_calendar_active
         return is_nextcloud_calendar_active()
-    if getattr(user, 'is_admin', False):
-        return True
     if _is_module_managed_calendar_event(event):
         return False
     if not is_calendar_multi_enabled():

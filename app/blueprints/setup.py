@@ -525,7 +525,10 @@ def setup_step2():
                     **_setup_template_kwargs(2, admin_user=existing_admin, editing=editing),
                 )
             from app.utils.password_policy import validate_password
-            is_valid, _ = validate_password(password)
+            is_valid, _ = validate_password(
+                password,
+                user_inputs=[email.split('@')[0], first_name, last_name],
+            )
             if not is_valid:
                 flash(translate('setup.flash.password_too_short'), 'danger')
                 return render_template(
@@ -576,6 +579,7 @@ def setup_step2():
                 is_active=True,
                 is_admin=True,
                 is_super_admin=True,
+                has_full_access=True,
                 is_email_confirmed=True,
                 dark_mode=dark_mode,
                 accent_color=default_accent_color,

@@ -9,6 +9,7 @@ def _create_user(email: str, *, is_admin: bool = False) -> User:
         first_name='Test',
         last_name='User',
         is_admin=is_admin,
+        has_full_access=True,
         is_active=True,
         is_email_confirmed=True,
     )

@@ -1,0 +1,130 @@
+{% extends "base.html" %}
+{% from 'keys/_sidebar.html' import keys_sidebar_chrome with context %}
+
+{% block title %}{{ _('keys.nav.inventory') }} · {{ _('keys.nav.title') }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/keys.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="keys-shell mod-shell--nav">
+    {{ keys_sidebar_chrome(_('keys.nav.inventory')) }}
+
+    <main class="mod-main">
+        <div class="mod-toolbar mb-3">
+            <div class="d-flex align-items-center gap-2">
+                <button class="btn btn-outline-secondary d-lg-none rounded-pill mod-pill-btn"
+                        type="button"
+                        data-bs-toggle="offcanvas"
+                        data-bs-target="#keysMobileNav"
+                        aria-label="{{ _('keys.nav.title') }}">
+                    <i class="bi bi-list" aria-hidden="true"></i>
+                </button>
+                <h1 class="h3 mb-0">{{ _('keys.nav.inventory') }}</h1>
+            </div>
+        </div>
+
+        <h2 class="h5 mb-2">{{ _('keys.inventory.anomalies_heading') }} ({{ anomaly_keys|length }})</h2>
+        {% if anomaly_keys %}
+        <div class="mod-list-table-wrap mb-4">
+            <table class="table mod-list-table align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>{{ _('keys.fields.serial_number') }}</th>
+                        <th>{{ _('keys.fields.locking_authority') }}</th>
+                        <th>{{ _('keys.fields.status') }}</th>
+                        <th>{{ _('keys.fields.current_holder') }}</th>
+                        <th class="text-end">{{ _('common.actions') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for k in anomaly_keys %}
+                    <tr>
+                        <td><span class="badge text-bg-secondary keys-serial-badge">{{ k.serial_number }}</span></td>
+                        <td>{{ k.locking_authority }}</td>
+                        <td>
+                            {% if k.status == 'lost' %}
+                            <span class="badge text-bg-danger">{{ _('keys.status.lost') }}</span>
+                            {% else %}
+                            <span class="badge text-bg-warning text-dark">{{ _('keys.status.defective') }}</span>
+                            {% endif %}
+                        </td>
+                        <td>{{ k.current_holder.full_name if k.current_holder else '—' }}</td>
+                        <td class="text-end">
+                            <form method="POST" action="{{ url_for('keys.item_status', item_id=k.id) }}" class="d-inline">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="action" value="in_vault">
+                                <input type="hidden" name="next" value="{{ url_for('keys.inventory') }}">
+                                <button type="submit" class="btn btn-sm btn-outline-secondary rounded-pill mod-pill-btn">
+                                    {{ _('keys.actions.mark_in_vault') }}
+                                </button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="text-body-secondary mb-4">{{ _('keys.inventory.no_anomalies') }}</p>
+        {% endif %}
+
+        <h2 class="h5 mb-2">{{ _('keys.inventory.issued_check_heading') }} ({{ issued_keys|length }})</h2>
+        {% if issued_keys %}
+        <div class="mod-list-table-wrap">
+            <table class="table mod-list-table align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>{{ _('keys.fields.serial_number') }}</th>
+                        <th>{{ _('keys.fields.locking_authority') }}</th>
+                        <th>{{ _('keys.fields.current_holder') }}</th>
+                        <th>{{ _('keys.fields.last_inventory') }}</th>
+                        <th class="text-end">{{ _('common.actions') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for k in issued_keys %}
+                    <tr>
+                        <td><span class="badge text-bg-primary keys-serial-badge">{{ k.serial_number }}</span></td>
+                        <td>{{ k.locking_authority }}</td>
+                        <td>
+                            {% if k.current_holder %}
+                            <a href="{{ url_for('keys.person_detail', person_id=k.current_holder.id) }}">{{ k.current_holder.full_name }}</a>
+                            <div class="small text-body-secondary">{{ k.current_holder.phone }}</div>
+                            {% endif %}
+                        </td>
+                        <td>
+                            {% if k.last_inventory_at %}
+                            {{ k.last_inventory_at.strftime('%d.%m.%Y') }}
+                            {% else %}
+                            <span class="text-body-secondary">{{ _('keys.inventory.never_checked') }}</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-end">
+                            <form method="POST" action="{{ url_for('keys.item_status', item_id=k.id) }}" class="d-inline">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <input type="hidden" name="action" value="mark_inventory">
+                                <input type="hidden" name="next" value="{{ url_for('keys.inventory') }}">
+                                <button type="submit" class="btn btn-sm btn-outline-secondary rounded-pill mod-pill-btn">
+                                    <i class="bi bi-check2-circle me-1" aria-hidden="true"></i>{{ _('keys.actions.confirm_present') }}
+                                </button>
+                            </form>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="text-body-secondary">{{ _('keys.inventory.no_issued') }}</p>
+        {% endif %}
+    </main>
+</div>
+
+{% include 'keys/_modals.html' %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{{ url_for('static', filename='js/keys.js') }}"></script>
+{% endblock %}

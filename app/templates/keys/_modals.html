@@ -1,0 +1,153 @@
+{# Shared modals placed outside .mod-shell--nav per STYLEGUIDE.md #}
+
+<div class="modal fade" id="keysItemModal" tabindex="-1" aria-labelledby="keysItemModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form method="POST" action="{{ url_for('keys.item_save') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="item_id" value="">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="keysItemModalLabel">{{ _('keys.modal.key_title') }}</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('common.close') }}"></button>
+                </div>
+                <div class="modal-body d-grid gap-3">
+                    <div>
+                        <label class="form-label" for="keySerialInput">{{ _('keys.fields.serial_number') }} *</label>
+                        <input type="text" class="form-control mod-pill-input" id="keySerialInput" name="serial_number" placeholder="{{ _('keys.placeholders.serial_number') }}" required>
+                    </div>
+                    <div>
+                        <label class="form-label" for="keyAuthorityInput">{{ _('keys.fields.locking_authority') }} *</label>
+                        <input type="text" class="form-control mod-pill-input" id="keyAuthorityInput" name="locking_authority" placeholder="{{ _('keys.placeholders.locking_authority') }}" required>
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-sm-6">
+                            <label class="form-label" for="keyTagInput">{{ _('keys.fields.tag_number') }}</label>
+                            <input type="text" class="form-control mod-pill-input" id="keyTagInput" name="tag_number" placeholder="{{ _('keys.placeholders.tag_number') }}">
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label" for="keyVaultInput">{{ _('keys.fields.vault_location') }}</label>
+                            <input type="text" class="form-control mod-pill-input" id="keyVaultInput" name="vault_location" placeholder="{{ _('keys.placeholders.vault_location') }}">
+                        </div>
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-sm-7">
+                            <label class="form-label" for="keyFolderSelect">{{ _('keys.fields.folder') }}</label>
+                            <select class="form-select mod-pill-input" id="keyFolderSelect" name="folder_id">
+                                <option value="">{{ _('keys.fields.no_folder') }}</option>
+                                {% for f in all_folders %}
+                                <option value="{{ f.id }}">{{ f.full_path }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-sm-5">
+                            <label class="form-label" for="keyStatusSelect">{{ _('keys.fields.status') }}</label>
+                            <select class="form-select mod-pill-input" id="keyStatusSelect" name="status">
+                                <option value="in_vault">{{ _('keys.status.in_vault') }}</option>
+                                <option value="lost">{{ _('keys.status.lost') }}</option>
+                                <option value="defective">{{ _('keys.status.defective') }}</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="form-label" for="keyDescInput">{{ _('keys.fields.description') }}</label>
+                        <textarea class="form-control" id="keyDescInput" name="description" rows="2"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary rounded-pill mod-pill-btn" data-bs-dismiss="modal">{{ _('common.cancel') }}</button>
+                    <button type="submit" class="btn btn-accent rounded-pill mod-pill-btn">{{ _('common.save') }}</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="keysFolderModal" tabindex="-1" aria-labelledby="keysFolderModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form method="POST" action="{{ url_for('keys.folder_save') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="keysFolderModalLabel">{{ _('keys.modal.folder_title') }}</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('common.close') }}"></button>
+                </div>
+                <div class="modal-body d-grid gap-3">
+                    <div>
+                        <label class="form-label" for="folderNameInput">{{ _('keys.fields.folder_name') }} *</label>
+                        <input type="text" class="form-control mod-pill-input" id="folderNameInput" name="name" maxlength="120" required>
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-sm-8">
+                            <label class="form-label" for="folderParentSelect">{{ _('keys.fields.parent_folder') }}</label>
+                            <select class="form-select mod-pill-input" id="folderParentSelect" name="parent_id">
+                                <option value="">{{ _('keys.fields.root_folder') }}</option>
+                                {% for f in all_folders %}
+                                <option value="{{ f.id }}" {% if active_folder_id|default(none) == f.id %}selected{% endif %}>{{ f.full_path }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-sm-4">
+                            <label class="form-label" for="folderColorInput">{{ _('keys.fields.color') }}</label>
+                            <input type="color" class="form-control form-control-color w-100" id="folderColorInput" name="color" value="#6c757d">
+                        </div>
+                    </div>
+                    <div>
+                        <label class="form-label" for="folderDescInput">{{ _('keys.fields.description') }}</label>
+                        <textarea class="form-control" id="folderDescInput" name="description" rows="2"></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary rounded-pill mod-pill-btn" data-bs-dismiss="modal">{{ _('common.cancel') }}</button>
+                    <button type="submit" class="btn btn-accent rounded-pill mod-pill-btn">{{ _('common.save') }}</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+
+<div class="modal fade" id="keysPersonModal" tabindex="-1" aria-labelledby="keysPersonModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <form method="POST" action="{{ url_for('keys.person_save') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <div class="modal-header">
+                    <h5 class="modal-title" id="keysPersonModalLabel">{{ _('keys.modal.person_title') }}</h5>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('common.close') }}"></button>
+                </div>
+                <div class="modal-body d-grid gap-3">
+                    <div>
+                        <label class="form-label" for="personPortalUserSelect">{{ _('keys.fields.portal_user_optional') }}</label>
+                        <select class="form-select mod-pill-input" id="personPortalUserSelect" name="user_id">
+                            <option value="">{{ _('keys.fields.external_person_option') }}</option>
+                            {% for u in portal_users %}
+                            <option value="{{ u.id }}">{{ (u.first_name ~ ' ' ~ u.last_name)|trim or u.email }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div>
+                        <label class="form-label" for="personNameInput">{{ _('keys.fields.full_name') }} *</label>
+                        <input type="text" class="form-control mod-pill-input" id="personNameInput" name="full_name" required>
+                    </div>
+                    <div>
+                        <label class="form-label" for="personPhoneInput">{{ _('keys.fields.phone') }} *</label>
+                        <input type="tel" class="form-control mod-pill-input" id="personPhoneInput" name="phone" required>
+                    </div>
+                    <div class="row g-2">
+                        <div class="col-sm-6">
+                            <label class="form-label" for="personEmailInput">{{ _('keys.fields.email') }}</label>
+                            <input type="email" class="form-control mod-pill-input" id="personEmailInput" name="email">
+                        </div>
+                        <div class="col-sm-6">
+                            <label class="form-label" for="personRoleInput">{{ _('keys.fields.role_or_org') }}</label>
+                            <input type="text" class="form-control mod-pill-input" id="personRoleInput" name="role_or_org">
+                        </div>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-outline-secondary rounded-pill mod-pill-btn" data-bs-dismiss="modal">{{ _('common.cancel') }}</button>
+                    <button type="submit" class="btn btn-accent rounded-pill mod-pill-btn">{{ _('common.save') }}</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>

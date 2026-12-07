@@ -106,6 +106,7 @@ Jeder Installationsschritt ist ein eigenes Modul und meldet Status `ok` / `skipp
 - Excalidraw-Room (optional)
 - MiroTalk SFU (Meetings): Docker `mirotalk/sfu`; Hostname → `meet.${DOMAIN}` → `127.0.0.1:3010`; IP/LAN → `http://IP:3010`; UDP `40000–40100`
 - FFmpeg / Media Downloader
+- Firewall (UFW): nur Website-Ports (80/443, ggf. MiroTalk-Medien) und optional SSH (inkl. Port & `ufw limit` Brute-Force-Schutz)
 - `.env`: Modus `auto` | `manual` | `file` (`--env-file`); Small-Profil schreibt schlanke Pool-/Converter-Caps
 
 ## Media Downloader (Browser-Download + FFmpeg)
@@ -137,6 +138,10 @@ sudo bash scripts/install_ubuntu.sh --help
 | `--webserver nginx\|apache` | Webserver-Typ |
 | `--domain DOMAIN` | Domain/IP |
 | `--ssl` / `--letsencrypt-email` | Let's Encrypt |
+| `--firewall` / `--skip-firewall` | UFW-Firewall einrichten / überspringen |
+| `--allow-ssh` / `--no-ssh` | SSH in der Firewall freigeben (Standard) bzw. geschlossen lassen |
+| `--ssh-port PORT` | SSH-Port für UFW-Regel (Standard: `22`) |
+| `--no-ssh-limit` | `ufw allow` statt `ufw limit` für SSH verwenden |
 | `--skip-mysql` / `--skip-redis` | DB/Redis manuell |
 | `--db-name` `--db-user` `--db-pass` `--mysql-root-pass` | DB-Parameter |
 | `--skip-docker` | Docker, Euro-Office, Excalidraw, MiroTalk überspringen |
@@ -229,6 +234,25 @@ Wenn `DOMAIN` eine IPv4-Adresse ist (oder kein Hostname):
 7. **Hinweis:** Unter `http://IP` blockieren Chromium-Browser `getUserMedia` → produktive Calls brauchen später Domain + HTTPS
 
 Details: [INSTALLATION.md – Schritt 6d](INSTALLATION.md#schritt-6d-optionale-installation---mirotalk-sfu-meetings).
+
+## Firewall einrichten
+
+Um die Angriffsfläche des Servers so gering wie möglich zu halten, richtet der Installer auf Wunsch **UFW** nach dem Minimalprinzip ein:
+
+- **Eingehend standardmäßig blockieren:** `ufw default deny incoming` / `ufw default allow outgoing`
+- **Nur Website-Ports öffnen:** HTTP/HTTPS (`80/tcp`, `443/tcp` bzw. `Nginx Full` / `Apache Full`) sowie – falls MiroTalk aktiviert ist – die WebRTC-Medienports (`40000–40100/udp,tcp`).
+- **SSH optional:** Standardmäßig wird SSH (Port `22/tcp`, anpassbar über `--ssh-port`) mit Brute-Force-Schutz (`ufw limit`) freigegeben. Wer den Server ausschließlich per Provider-Konsole oder VPN administriert, kann SSH mit `--no-ssh` komplett geschlossen lassen.
+- **Interne Dienste bleiben zu:** MySQL (`3306`), Redis (`6379`), Gunicorn (`5000`), Euro-Office (`8080`) und Excalidraw (`8082`) lauschen nur lokal (`127.0.0.1`) und werden **nicht** in der Firewall geöffnet.
+
+Beispiele:
+
+```bash
+# Nur Website + SSH auf Port 2222 mit Rate-Limit
+sudo bash scripts/install_ubuntu.sh --webserver nginx --domain portal.example.com --ssh-port 2222
+
+# Nur Website-Ports öffnen (SSH bleibt in UFW geschlossen)
+sudo bash scripts/install_ubuntu.sh --webserver nginx --domain portal.example.com --no-ssh
+```
 
 ## Gunicorn-Worker
 

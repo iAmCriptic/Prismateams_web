@@ -169,9 +169,8 @@ def api_portal_files():
         query = query.filter(File.name.ilike(f'%{q}%'))
     candidates = query.order_by(File.updated_at.desc(), File.id.desc()).limit(200).all()
     results = []
-    is_admin = bool(getattr(current_user, 'is_admin', False))
     for f in candidates:
-        if not (is_admin or can_view_file(f, current_user)):
+        if not can_view_file(f, current_user):
             continue
         folder_name = f.folder.name if f.folder else None
         results.append({
@@ -205,7 +204,7 @@ def api_upload_attachment(card_id):
             except (TypeError, ValueError):
                 return jsonify({'error': 'Invalid portal_file_id'}), 400
             file_obj = File.query.filter_by(id=file_id, deleted_at=None).first_or_404()
-            if not (getattr(current_user, 'is_admin', False) or can_view_file(file_obj, current_user)):
+            if not can_view_file(file_obj, current_user):
                 return jsonify({'error': 'Forbidden'}), 403
             if getattr(file_obj, 'storage_backend', 'local') == 'nextcloud' and file_obj.folder:
                 try:

@@ -35,6 +35,7 @@ AVAILABLE_MODULES = [
     'module_booking_personal',
     'module_helpers',
     'module_todos',
+    'module_keys',
 ]
 
 DEFAULT_TIMEZONE = 'Europe/Berlin'

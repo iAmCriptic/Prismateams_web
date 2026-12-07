@@ -1030,7 +1030,7 @@ def private_add_entry():
 @check_module_access(MODULE_KEY)
 def private_delete_entry(entry_id):
     entry = DutyTimeEntry.query.get_or_404(entry_id)
-    if entry.user_id != current_user.id and not current_user.is_admin:
+    if entry.user_id != current_user.id:
         return _denied('duty_roster.private_index')
     db.session.delete(entry)
     db.session.commit()

@@ -29,6 +29,14 @@ Webserver:
   --ssl                      Let's Encrypt SSL (nur mit Webserver)
   --letsencrypt-email EMAIL  E-Mail für Let's Encrypt
 
+Firewall (UFW):
+  --firewall                 UFW-Firewall einrichten (Standard)
+  --skip-firewall            UFW-Einrichtung überspringen
+  --allow-ssh                SSH in der Firewall freigeben (Standard)
+  --no-ssh                   SSH nicht in der Firewall freigeben (nur Website)
+  --ssh-port PORT            SSH-Port für Firewall-Regel (Standard: 22)
+  --no-ssh-limit             Kein ufw-limit-Rate-Limiting für SSH (stattdessen allow)
+
 Datenbank / Redis:
   --skip-mysql               MySQL-Setup überspringen
   --skip-redis               Redis-Setup überspringen
@@ -128,6 +136,32 @@ parse_arguments() {
                 [ -n "${2:-}" ] || error_exit "--letsencrypt-email erfordert eine E-Mail"
                 LETSENCRYPT_EMAIL="$2"
                 shift 2
+                ;;
+            --firewall)
+                SETUP_FIREWALL="j"
+                shift
+                ;;
+            --skip-firewall)
+                SETUP_FIREWALL="n"
+                shift
+                ;;
+            --allow-ssh)
+                ALLOW_SSH="j"
+                shift
+                ;;
+            --no-ssh)
+                ALLOW_SSH="n"
+                shift
+                ;;
+            --ssh-port)
+                [ -n "${2:-}" ] || error_exit "--ssh-port erfordert einen Port"
+                SSH_PORT="$2"
+                ALLOW_SSH="${ALLOW_SSH:-j}"
+                shift 2
+                ;;
+            --no-ssh-limit)
+                SSH_LIMIT="n"
+                shift
                 ;;
             --skip-mysql)
                 SETUP_MYSQL="n"

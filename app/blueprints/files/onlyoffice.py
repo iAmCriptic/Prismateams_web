@@ -308,15 +308,13 @@ def api_files_presence():
             from app.utils.access_control import guest_has_folder_access
             if not guest_has_folder_access(current_user, folder):
                 return jsonify({'success': False, 'error': 'Kein Zugriff'}), 403
-        elif not can_view_folder(folder, current_user) and not getattr(current_user, 'is_admin', False):
+        elif not can_view_folder(folder, current_user):
             return jsonify({'success': False, 'error': 'Kein Zugriff'}), 403
         return jsonify({'success': True, 'presence': presence_for_folder(folder_id)})
 
     if _is_guest_user():
         return jsonify({'success': True, 'presence': {}})
     raw_presence = presence_for_folder(None)
-    if getattr(current_user, 'is_admin', False):
-        return jsonify({'success': True, 'presence': raw_presence})
     visible_presence = {}
     for fid_str, users in raw_presence.items():
         f_obj = File.query.get(int(fid_str))
@@ -375,7 +373,7 @@ def api_onlyoffice_presence():
         from app.utils.access_control import GUEST_EDIT_MODES, guest_has_file_access
         if not guest_has_file_access(current_user, file_obj, modes=GUEST_EDIT_MODES):
             return jsonify({'success': False, 'error': 'Kein Zugriff'}), 403
-    elif not can_view_file(file_obj, current_user) and not getattr(current_user, 'is_admin', False):
+    elif not can_view_file(file_obj, current_user):
         return jsonify({'success': False, 'error': 'Kein Zugriff'}), 403
     if session_key:
         existing = OnlyOfficeSession.query.filter_by(session_key=session_key).first()
@@ -453,7 +451,7 @@ def api_file_edit_lock():
             from app.utils.access_control import guest_has_file_access
             if not guest_has_file_access(current_user, file_obj):
                 return jsonify({'success': False, 'error': 'Kein Zugriff'}), 403
-        elif not can_view_file(file_obj, current_user) and not getattr(current_user, 'is_admin', False):
+        elif not can_view_file(file_obj, current_user):
             return jsonify({'success': False, 'error': 'Kein Zugriff'}), 403
         lock = file_edit_lock_util.get_active_lock(file_id)
         held_by_me = bool(lock and lock.locked_by == current_user.id)
@@ -482,7 +480,7 @@ def api_file_edit_lock():
         from app.utils.access_control import GUEST_EDIT_MODES, guest_has_file_access
         if not guest_has_file_access(current_user, file_obj, modes=GUEST_EDIT_MODES):
             return jsonify({'success': False, 'error': 'Kein Zugriff'}), 403
-    elif not can_edit_file(file_obj, current_user) and not getattr(current_user, 'is_admin', False):
+    elif not can_edit_file(file_obj, current_user):
         return jsonify({'success': False, 'error': 'Keine Bearbeitungsberechtigung'}), 403
 
     lock, blocker = file_edit_lock_util.acquire(
@@ -522,7 +520,7 @@ def edit_onlyoffice(file_id):
             flash('Sie haben keine Bearbeitungsrechte für diese Datei.', 'danger')
             return redirect(url_for('files.index'))
         guest_accessible_folder_ids = _get_guest_accessible_folder_ids()
-    elif not can_view_file(file, current_user) and not current_user.is_admin:
+    elif not can_view_file(file, current_user):
         flash('Sie haben keinen Zugriff auf diese Datei.', 'danger')
         return redirect(url_for('files.index'))
     
@@ -547,7 +545,7 @@ def edit_onlyoffice(file_id):
     from app.utils.file_occupancy import webdav_occupancy_for_file
 
     dav_block = webdav_occupancy_for_file(file.id)
-    user_can_edit = bool(current_user.is_admin or can_edit_file(file, current_user))
+    user_can_edit = bool(can_edit_file(file, current_user))
     nc_lock_block_msg = None
     if user_can_edit and not dav_block and getattr(file, 'storage_backend', 'local') == 'nextcloud':
         from app.utils.nextcloud_storage import acquire_nextcloud_lock

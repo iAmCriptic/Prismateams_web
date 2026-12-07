@@ -1,0 +1,261 @@
+{% extends "base.html" %}
+{% from 'keys/_sidebar.html' import keys_sidebar_chrome with context %}
+
+{% block title %}{{ _('keys.handover.return_title') if handover_type == 'return' else _('keys.handover.issue_title') }} · {{ _('keys.nav.title') }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/keys.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="keys-shell mod-shell--nav">
+    {{ keys_sidebar_chrome(_('keys.nav.new_handover')) }}
+
+    <main class="mod-main">
+        <div class="mb-2">
+            <a href="{{ url_for('keys.index') }}" class="mod-back-link">
+                <i class="bi bi-arrow-left" aria-hidden="true"></i>
+                <span>{{ _('layout.nav.back') }}</span>
+            </a>
+        </div>
+
+        <div class="mod-toolbar mb-3">
+            <div class="d-flex align-items-center gap-2">
+                <button class="btn btn-outline-secondary d-lg-none rounded-pill mod-pill-btn"
+                        type="button"
+                        data-bs-toggle="offcanvas"
+                        data-bs-target="#keysMobileNav"
+                        aria-label="{{ _('keys.nav.title') }}">
+                    <i class="bi bi-list" aria-hidden="true"></i>
+                </button>
+                <h1 class="h3 mb-0">
+                    {{ _('keys.handover.return_title') if handover_type == 'return' else _('keys.handover.issue_title') }}
+                </h1>
+            </div>
+            <div class="btn-group" role="group" aria-label="{{ _('keys.fields.handover_type') }}">
+                <a href="{{ url_for('keys.handover_new', type='issue', person_id=preselected_person_id or none) }}"
+                   class="btn btn-sm rounded-pill-start mod-pill-btn {% if handover_type == 'issue' %}btn-accent{% else %}btn-outline-secondary{% endif %}">
+                    {{ _('keys.handover.type_issue') }}
+                </a>
+                <a href="{{ url_for('keys.handover_new', type='return', person_id=preselected_person_id or none) }}"
+                   class="btn btn-sm rounded-pill-end mod-pill-btn {% if handover_type == 'return' %}btn-accent{% else %}btn-outline-secondary{% endif %}">
+                    {{ _('keys.handover.type_return') }}
+                </a>
+            </div>
+        </div>
+
+        <form method="POST" action="{{ url_for('keys.handover_new', type=handover_type) }}" id="keysHandoverForm" class="d-grid gap-4">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <input type="hidden" name="type" value="{{ handover_type }}">
+            <input type="hidden" name="recipient_signature" id="recipientSignatureInput" value="">
+            <input type="hidden" name="issuer_signature" id="issuerSignatureInput" value="">
+
+            <section class="card border">
+                <div class="card-body d-grid gap-3">
+                    <h2 class="h5 mb-0">{{ _('keys.handover.step_person') }}</h2>
+
+                    {% if handover_type == 'return' %}
+                    <input type="hidden" name="person_mode" value="existing">
+                    <div>
+                        <label class="form-label" for="returnPersonSelect">{{ _('keys.fields.person') }} *</label>
+                        <select class="form-select mod-pill-input" id="returnPersonSelect" name="person_id" required
+                                onchange="if(this.value) window.location.href='{{ url_for('keys.handover_new', type='return') }}&person_id=' + this.value;">
+                            <option value="">{{ _('keys.placeholders.select_person') }}</option>
+                            {% for p in persons %}
+                            {% if p.held_keys %}
+                            <option value="{{ p.id }}" {% if preselected_person_id == p.id %}selected{% endif %}>
+                                {{ p.full_name }} ({{ p.phone }}) — {{ p.held_keys|length }} {{ _('keys.fields.keys') }}
+                            </option>
+                            {% endif %}
+                            {% endfor %}
+                        </select>
+                    </div>
+                    {% else %}
+                    <div class="d-flex flex-wrap gap-3">
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="person_mode" id="modeExisting" value="existing" {% if persons %}checked{% endif %}>
+                            <label class="form-check-label" for="modeExisting">{{ _('keys.handover.person_existing') }}</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="person_mode" id="modePortal" value="portal" {% if not persons %}checked{% endif %}>
+                            <label class="form-check-label" for="modePortal">{{ _('keys.handover.person_portal') }}</label>
+                        </div>
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="person_mode" id="modeExternal" value="external">
+                            <label class="form-check-label" for="modeExternal">{{ _('keys.handover.person_external') }}</label>
+                        </div>
+                    </div>
+
+                    <div data-person-panel="existing" class="row g-2">
+                        <div class="col-12">
+                            <label class="form-label" for="existingPersonSelect">{{ _('keys.fields.person') }}</label>
+                            <select class="form-select mod-pill-input" id="existingPersonSelect" name="person_id">
+                                <option value="">{{ _('keys.placeholders.select_person') }}</option>
+                                {% for p in persons %}
+                                <option value="{{ p.id }}" {% if preselected_person_id == p.id %}selected{% endif %}>
+                                    {{ p.full_name }} · {{ p.phone }}{% if p.role_or_org %} ({{ p.role_or_org }}){% endif %}
+                                </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                    </div>
+
+                    <div data-person-panel="portal" class="row g-2 d-none">
+                        <div class="col-md-7">
+                            <label class="form-label" for="portalUserSelect">{{ _('keys.fields.portal_user') }}</label>
+                            <select class="form-select mod-pill-input" id="portalUserSelect" name="portal_user_id">
+                                <option value="">{{ _('keys.placeholders.select_portal_user') }}</option>
+                                {% for u in portal_users %}
+                                <option value="{{ u.id }}" data-phone="{{ u.phone or '' }}">
+                                    {{ (u.first_name ~ ' ' ~ u.last_name)|trim or u.email }} ({{ u.email }})
+                                </option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-5">
+                            <label class="form-label" for="portalPhoneInput">{{ _('keys.fields.phone') }} *</label>
+                            <input type="tel" class="form-control mod-pill-input" id="portalPhoneInput" name="portal_phone" placeholder="+49 ...">
+                        </div>
+                    </div>
+
+                    <div data-person-panel="external" class="row g-2 d-none">
+                        <div class="col-md-6">
+                            <label class="form-label" for="extNameInput">{{ _('keys.fields.full_name') }} *</label>
+                            <input type="text" class="form-control mod-pill-input" id="extNameInput" name="ext_name">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="extPhoneInput">{{ _('keys.fields.phone') }} *</label>
+                            <input type="tel" class="form-control mod-pill-input" id="extPhoneInput" name="ext_phone" placeholder="+49 ...">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="extEmailInput">{{ _('keys.fields.email') }}</label>
+                            <input type="email" class="form-control mod-pill-input" id="extEmailInput" name="ext_email">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="extRoleInput">{{ _('keys.fields.role_or_org') }}</label>
+                            <input type="text" class="form-control mod-pill-input" id="extRoleInput" name="ext_role">
+                        </div>
+                    </div>
+                    {% endif %}
+                </div>
+            </section>
+
+            <section class="card border">
+                <div class="card-body d-grid gap-3">
+                    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+                        <h2 class="h5 mb-0">{{ _('keys.handover.step_keys') }}</h2>
+                        <input type="search"
+                               id="keysHandoverKeySearch"
+                               class="form-control form-control-sm mod-pill-input w-auto"
+                               placeholder="{{ _('keys.search.filter_keys_placeholder') }}"
+                               aria-label="{{ _('keys.search.filter_keys_placeholder') }}">
+                    </div>
+
+                    {% if available_keys %}
+                    <div class="keys-key-select-list">
+                        {% for k in available_keys %}
+                        <label class="keys-key-select-item"
+                               data-key-option="1"
+                               data-key-search="{{ k.serial_number }} {{ k.tag_number or '' }} {{ k.locking_authority }} {{ k.folder.name if k.folder else '' }}">
+                            <input class="form-check-input mt-1"
+                                   type="checkbox"
+                                   name="key_ids"
+                                   value="{{ k.id }}"
+                                   {% if k.id in preselected_key_ids %}checked{% endif %}>
+                            <div class="flex-grow-1 min-width-0">
+                                <div class="d-flex flex-wrap align-items-center gap-2">
+                                    <span class="badge text-bg-primary keys-serial-badge">{{ k.serial_number }}</span>
+                                    {% if k.tag_number %}<span class="badge text-bg-secondary">#{{ k.tag_number }}</span>{% endif %}
+                                    <span class="fw-medium">{{ k.locking_authority }}</span>
+                                </div>
+                                {% if k.folder %}
+                                <div class="small text-body-secondary">{{ k.folder.full_path }}</div>
+                                {% endif %}
+                            </div>
+                        </label>
+                        {% endfor %}
+                    </div>
+                    {% else %}
+                    <p class="text-body-secondary mb-0">{{ _('keys.handover.no_keys_available') }}</p>
+                    {% endif %}
+
+                    <div>
+                        <label class="form-label" for="handoverNotesInput">{{ _('keys.fields.notes') }}</label>
+                        <textarea class="form-control" id="handoverNotesInput" name="notes" rows="2"></textarea>
+                    </div>
+                </div>
+            </section>
+
+            {% if handover_type == 'issue' %}
+            <section class="keys-notice-box">
+                <h2 class="h6 mb-2"><i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>{{ _('keys.handover.liability_heading') }}</h2>
+                <ul class="small mb-2 ps-3">
+                    <li>{{ _('keys.handover.liability_no_third_party') }}</li>
+                    <li>{{ _('keys.handover.liability_no_copy') }}</li>
+                    <li>{{ _('keys.handover.liability_report_loss') }}</li>
+                </ul>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" name="liability_accepted" id="liabilityAccepted" required>
+                    <label class="form-check-label fw-medium" for="liabilityAccepted">
+                        {{ _('keys.handover.liability_accept') }}
+                    </label>
+                </div>
+            </section>
+            {% endif %}
+
+            <section class="card border">
+                <div class="card-body d-grid gap-3">
+                    <h2 class="h5 mb-0">{{ _('keys.handover.step_signatures') }}</h2>
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <span class="fw-medium">{{ _('keys.handover.issuer_signature') }} ({{ issuer_display_name }}) *</span>
+                                <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill mod-pill-btn" data-clear-issuer-sig>
+                                    {{ _('keys.actions.clear_signature') }}
+                                </button>
+                            </div>
+                            <div class="keys-signature-wrap">
+                                <canvas class="keys-signature-canvas"
+                                        data-keys-signature="issuer"
+                                        data-signature-target="issuerSignatureInput"
+                                        data-signature-clear="[data-clear-issuer-sig]"
+                                        aria-label="{{ _('keys.handover.issuer_signature') }}"></canvas>
+                            </div>
+                        </div>
+                        <div class="col-md-6">
+                            <div class="d-flex justify-content-between align-items-center mb-1">
+                                <span class="fw-medium">{{ _('keys.handover.recipient_signature') }} *</span>
+                                <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill mod-pill-btn" data-clear-recipient-sig>
+                                    {{ _('keys.actions.clear_signature') }}
+                                </button>
+                            </div>
+                            <div class="keys-signature-wrap">
+                                <canvas class="keys-signature-canvas"
+                                        data-keys-signature="recipient"
+                                        data-signature-target="recipientSignatureInput"
+                                        data-signature-clear="[data-clear-recipient-sig]"
+                                        aria-label="{{ _('keys.handover.recipient_signature') }}"></canvas>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </section>
+
+            <div class="d-flex justify-content-end gap-2">
+                <a href="{{ url_for('keys.index') }}" class="btn btn-outline-secondary rounded-pill mod-pill-btn">
+                    {{ _('common.cancel') }}
+                </a>
+                <button type="submit" class="btn btn-accent rounded-pill mod-pill-btn">
+                    <i class="bi bi-file-earmark-check me-1" aria-hidden="true"></i>{{ _('keys.handover.submit_generate_pdf') }}
+                </button>
+            </div>
+        </form>
+    </main>
+</div>
+
+{% include 'keys/_modals.html' %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{{ url_for('static', filename='js/keys.js') }}"></script>
+{% endblock %}

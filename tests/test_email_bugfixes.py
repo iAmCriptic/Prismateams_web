@@ -96,6 +96,7 @@ def test_send_email_notification_ignores_read_sent_deleted_and_non_inbox(db_ctx)
         email='mailuser@example.com',
         is_active=True,
         is_admin=True,
+        has_full_access=True,
         is_email_confirmed=True,
         notifications_enabled=True,
         email_notifications=True,

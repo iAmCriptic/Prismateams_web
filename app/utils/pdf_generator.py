@@ -22,7 +22,11 @@ from app.utils.qr_code import (
     generate_set_qr_code,
 )
 from app.utils.lengths import format_length_from_meters, parse_length_to_meters
-from app.utils.color_mapping import get_color_for_length, initialize_color_mappings
+from app.utils.color_mapping import (
+    get_color_for_length,
+    get_color_sequence_for_length,
+    initialize_color_mappings,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -203,20 +207,53 @@ class DashedLine(Flowable):
         self.canv.restoreState()
 
 
+def _normalize_color_sequence(stripe_colors):
+    """Normalisiert eine einzelne Hex-Farbe oder Farbsequenz zu einer Liste von ReportLab-Colors."""
+    if isinstance(stripe_colors, (list, tuple)):
+        raw_list = list(stripe_colors)
+    elif stripe_colors:
+        raw_list = [stripe_colors]
+    else:
+        raw_list = []
+
+    parsed = []
+    for hex_val in raw_list:
+        try:
+            parsed.append(colors.HexColor(hex_val))
+        except Exception:
+            parsed.append(colors.HexColor('#888888'))
+    return parsed or [colors.HexColor('#888888')]
+
+
+def _draw_color_boxes_band(canvas, x, y, width, height, color_list, *, box_gap=1.6,
+                           border_color=None):
+    """Zeichnet 1..N klar getrennte Farbkästchen nebeneinander."""
+    n = len(color_list)
+    if n <= 0 or width <= 0 or height <= 0:
+        return
+    stroke_col = border_color or colors.HexColor('#D0D5DD')
+    total_gap = box_gap * (n - 1)
+    box_w = max(2.0, (width - total_gap) / n)
+    canvas.setStrokeColor(stroke_col)
+    canvas.setLineWidth(0.5)
+    for idx, col in enumerate(color_list):
+        bx = x + idx * (box_w + box_gap)
+        canvas.setFillColor(col)
+        canvas.rect(bx, y, box_w, height, fill=1, stroke=1)
+
+
 class CableLabelFlowable(Flowable):
     """
-    Kabel-Fahnenetikett: [FARBSTREIFEN][QR weiß/schwarz][TEXT weiß/schwarz][FARBSTREIFEN]
+    Kabel-Fahnenetikett: [FARBKÄSTCHEN][QR weiß/schwarz][TEXT weiß/schwarz][FARBKÄSTCHEN]
     Kann um ein Kabel gefaltet werden – eine Seite QR, andere Seite Text.
     """
-    def __init__(self, product, qr_bytes, stripe_color_hex, label_width, label_height, header_text=''):
+    def __init__(self, product, qr_bytes, stripe_colors, label_width, label_height, header_text=''):
         Flowable.__init__(self)
         self.product = product
         self.qr_bytes = qr_bytes
         self.header_text = (header_text or '').strip()[:24]
-        try:
-            self.stripe_color = colors.HexColor(stripe_color_hex)
-        except Exception:
-            self.stripe_color = colors.HexColor('#888888')
+        self.color_list = _normalize_color_sequence(stripe_colors)
+        self.stripe_color = self.color_list[0]
         self.width = label_width
         self.height = label_height
 
@@ -224,19 +261,19 @@ class CableLabelFlowable(Flowable):
         c = self.canv
         lw = self.width
         lh = self.height
-        sw = 1.2 * cm  # Streifenbreite
+        n_boxes = len(self.color_list)
+        sw = 1.45 * cm if n_boxes >= 3 else 1.2 * cm  # Streifenbereich für 1..4 Kästchen
+        pad = 0.08 * cm
 
-        # Linker Farbstreifen
-        c.setFillColor(self.stripe_color)
-        c.rect(0, 0, sw, lh, fill=1, stroke=0)
-
-        # Rechter Farbstreifen
-        c.setFillColor(self.stripe_color)
-        c.rect(lw - sw, 0, sw, lh, fill=1, stroke=0)
-
-        # Schwarzer Mittelteil
+        # Schwarzer Hintergrund (inkl. Zwischenräume zwischen Kästchen)
         c.setFillColor(colors.black)
-        c.rect(sw, 0, lw - 2 * sw, lh, fill=1, stroke=0)
+        c.rect(0, 0, lw, lh, fill=1, stroke=0)
+
+        # Linke & rechte Farbkästchen
+        box_area_w = sw - 2 * pad
+        box_h = lh - 2 * pad
+        _draw_color_boxes_band(c, pad, pad, box_area_w, box_h, self.color_list, box_gap=1.6)
+        _draw_color_boxes_band(c, lw - sw + pad, pad, box_area_w, box_h, self.color_list, box_gap=1.6)
 
         # QR-Code (weiß auf schwarz) – quadratisch, füllt fast die volle Höhe
         qr_margin = 3
@@ -261,17 +298,21 @@ class CableLabelFlowable(Flowable):
         c.setFont('Helvetica', 7)
         c.drawString(text_x, lh * 0.46, display_id)
 
-        # Länge mit farbigem Punkt
+        # Länge mit Farbkästchen-Indikatoren
         if self.product.length:
             length_str = _format_length(self.product.length)
-            dot_r = 3
-            dot_x = text_x + dot_r
-            dot_y = lh * 0.20 + dot_r
-            c.setFillColor(self.stripe_color)
-            c.circle(dot_x, dot_y, dot_r, fill=1, stroke=0)
+            dot_size = 5.5
+            dot_gap = 1.5
+            dot_y = lh * 0.19
+            c.setStrokeColor(colors.HexColor('#D0D5DD'))
+            c.setLineWidth(0.4)
+            for idx, col in enumerate(self.color_list):
+                c.setFillColor(col)
+                c.rect(text_x + idx * (dot_size + dot_gap), dot_y, dot_size, dot_size, fill=1, stroke=1)
+            text_offset = len(self.color_list) * (dot_size + dot_gap) + 3
             c.setFillColor(colors.white)
             c.setFont('Helvetica-Bold', 8)
-            c.drawString(text_x + dot_r * 2 + 4, lh * 0.17, length_str)
+            c.drawString(text_x + text_offset, lh * 0.17, length_str)
 
         # Gestrichelter Schnittrahmen
         c.setStrokeColor(colors.HexColor('#aaaaaa'))
@@ -283,18 +324,16 @@ class CableLabelFlowable(Flowable):
 
 class CableWrapLabelFlowable(Flowable):
     """
-    Kabel-Wickeletikett (kompakt, invertiert):
-    [FARBSTREIFEN][Länge & optionaler Kopftext & ID (1 Zeile) + weißer Code-128 Barcode auf Schwarz][FARBSTREIFEN]
+    Kabel-Wickeletikett (kompakt, invertiert, 2 Stück nebeneinander):
+    [FARBKÄSTCHEN][Länge & Kopftext & ID + weißer Code-128 Barcode auf Schwarz][FARBKÄSTCHEN]
     """
-    def __init__(self, product, barcode_value, stripe_color_hex, label_width, label_height, header_text=''):
+    def __init__(self, product, barcode_value, stripe_colors, label_width, label_height, header_text=''):
         Flowable.__init__(self)
         self.product = product
         self.barcode_value = barcode_value
         self.header_text = (header_text or '').strip()[:24]
-        try:
-            self.stripe_color = colors.HexColor(stripe_color_hex)
-        except Exception:
-            self.stripe_color = colors.HexColor('#888888')
+        self.color_list = _normalize_color_sequence(stripe_colors)
+        self.stripe_color = self.color_list[0]
         self.width = label_width
         self.height = label_height
 
@@ -304,47 +343,67 @@ class CableWrapLabelFlowable(Flowable):
         c = self.canv
         lw = self.width
         lh = self.height
-        sw = 0.65 * cm  # Seitlicher Farbstreifen
+        n_boxes = len(self.color_list)
+        outer_pad = 0.08 * cm
+        box_gap = 0.06 * cm
+        box_w = 0.48 * cm if n_boxes == 1 else 0.34 * cm
+        sw = outer_pad * 2 + n_boxes * box_w + max(0, n_boxes - 1) * box_gap
 
         # Schwarzer Hintergrund (invertiert)
         c.setFillColor(colors.black)
         c.rect(0, 0, lw, lh, fill=1, stroke=0)
 
-        # Linker & rechter Farbstreifen
-        c.setFillColor(self.stripe_color)
-        c.rect(0, 0, sw, lh, fill=1, stroke=0)
-        c.rect(lw - sw, 0, sw, lh, fill=1, stroke=0)
+        # Linke & rechte Farbkästchen
+        box_area_w = sw - 2 * outer_pad
+        box_y = 0.12 * cm
+        box_h = lh - 2 * box_y
+        _draw_color_boxes_band(c, outer_pad, box_y, box_area_w, box_h, self.color_list, box_gap=box_gap)
+        _draw_color_boxes_band(c, lw - sw + outer_pad, box_y, box_area_w, box_h, self.color_list, box_gap=box_gap)
 
         # Beschriftung oben in einer Zeile: Länge | mittiger Text | Produkt-ID / Inventar-Nr.
         pad_x = 0.15 * cm
         inner_left = sw + pad_x
         inner_right = lw - sw - pad_x
         inner_w = inner_right - inner_left
-        text_y = lh - 0.48 * cm
+        text_y = lh - 0.50 * cm
 
         c.setFillColor(colors.white)
         display_id = _get_product_display_id(self.product)
+        left_w = 0.0
+        right_w = 0.0
         if self.product.length:
             length_str = _format_length(self.product.length)
             c.setFont('Helvetica-Bold', 8.5)
             c.drawString(inner_left, text_y, length_str)
+            left_w = c.stringWidth(length_str, 'Helvetica-Bold', 8.5)
             c.setFont('Helvetica-Bold', 8)
             c.drawRightString(inner_right, text_y, display_id)
+            right_w = c.stringWidth(display_id, 'Helvetica-Bold', 8)
         elif self.header_text:
             c.setFont('Helvetica-Bold', 8)
             c.drawRightString(inner_right, text_y, display_id)
+            right_w = c.stringWidth(display_id, 'Helvetica-Bold', 8)
         else:
             c.setFont('Helvetica-Bold', 8.5)
             c.drawCentredString(lw / 2, text_y, display_id)
 
         if self.header_text:
             header_size = 7.5 if len(self.header_text) <= 14 else 6.5
-            c.setFont('Helvetica-Bold', header_size)
-            c.drawCentredString(lw / 2, text_y, self.header_text)
+            max_header_w = max(0.0, inner_w - left_w - right_w - 8)
+            header_to_draw = self.header_text
+            while header_to_draw and c.stringWidth(header_to_draw, 'Helvetica-Bold', header_size) > max_header_w:
+                if len(header_to_draw) <= 2:
+                    header_to_draw = ''
+                    break
+                header_to_draw = header_to_draw[:-2] + u'…'
+            if header_to_draw:
+                center_x = inner_left + left_w + (inner_w - left_w - right_w) / 2
+                c.setFont('Helvetica-Bold', header_size)
+                c.drawCentredString(center_x, text_y, header_to_draw)
 
         # Weißer 1D-Barcode (Code-128) auf schwarzem Grund
-        barcode_h = 1.25 * cm
-        barcode_w = min(inner_w, 6.0 * cm)
+        barcode_h = min(1.30 * cm, lh - 0.80 * cm)
+        barcode_w = min(inner_w, 5.8 * cm)
         drawing = createBarcodeDrawing(
             'Code128',
             value=self.barcode_value,
@@ -1174,17 +1233,21 @@ def _get_product_barcode_value(product):
     return f'PROD-{int(product.id)}'
 
 
-def _get_cable_stripe_hex(product):
-    """Ermittelt den Farbcode-Hexwert für eine Kabellänge (Fallback: Grau)."""
-    stripe_hex = '#888888'
-    if product.length:
+def _get_cable_colors(product):
+    """Ermittelt die Farbkästchen-Sequenz für eine Kabellänge (Fallback: Grau)."""
+    if getattr(product, 'length', None):
         try:
-            color = get_color_for_length(product.length)
-            if color:
-                stripe_hex = color
+            seq = get_color_sequence_for_length(product.length)
+            if seq:
+                return seq
         except Exception:
             pass
-    return stripe_hex
+    return ['#888888']
+
+
+def _get_cable_stripe_hex(product):
+    """Ermittelt den primären Farbcode-Hexwert für eine Kabellänge (Fallback: Grau)."""
+    return _get_cable_colors(product)[0]
 
 
 def _append_cable_label_grid(story, products, *, label_w, label_h, labels_per_row, gap, build_label):
@@ -1197,7 +1260,7 @@ def _append_cable_label_grid(story, products, *, label_w, label_h, labels_per_ro
     rows = []
     row_data = []
     for product in products:
-        row_data.append(build_label(product, _get_cable_stripe_hex(product)))
+        row_data.append(build_label(product, _get_cable_colors(product)))
         if len(row_data) == labels_per_row:
             rows.append(list(row_data))
             row_data = []
@@ -1281,8 +1344,8 @@ def generate_qr_code_sheet_pdf(products=None, output=None, label_type='cable', s
             ),
         )
     elif products and label_type == 'cable_wrap':
-        label_w = 8.6 * cm
-        label_h = 2.2 * cm
+        label_w = 9.0 * cm
+        label_h = 2.4 * cm
         header_text = _get_inventory_label_header_text()
         _append_cable_label_grid(
             story,
@@ -1291,10 +1354,10 @@ def generate_qr_code_sheet_pdf(products=None, output=None, label_type='cable', s
             label_h=label_h,
             labels_per_row=2,
             gap=0.3 * cm,
-            build_label=lambda p, stripe_hex: CableWrapLabelFlowable(
+            build_label=lambda p, stripe_colors: CableWrapLabelFlowable(
                 p,
                 _get_product_barcode_value(p),
-                stripe_hex,
+                stripe_colors,
                 label_w,
                 label_h,
                 header_text=header_text,

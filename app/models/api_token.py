@@ -91,22 +91,23 @@ class ApiToken(db.Model):
         db.session.commit()
 
     @staticmethod
-    def create_token(user_id, name=None, expires_in_days=None):
+    def create_token(user_id, name=None, expires_in_days=None, expires_in_seconds=None):
         """
         Erstellt einen neuen API-Token.
         Returns (ApiToken, raw_token) — Klartext nur einmal zurückgeben.
         """
         raw = ApiToken.generate_token()
+        expires_at = None
+        if expires_in_seconds:
+            expires_at = datetime.utcnow() + timedelta(seconds=expires_in_seconds)
+        elif expires_in_days:
+            expires_at = datetime.utcnow() + timedelta(days=expires_in_days)
         token = ApiToken(
             user_id=user_id,
             token=ApiToken.hash_token(raw),
             token_prefix=raw[: ApiToken.PREFIX_LEN],
             name=name,
-            expires_at=(
-                datetime.utcnow() + timedelta(days=expires_in_days)
-                if expires_in_days
-                else None
-            ),
+            expires_at=expires_at,
         )
         db.session.add(token)
         db.session.commit()

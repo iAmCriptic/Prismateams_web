@@ -666,8 +666,6 @@ def can_edit_folder(folder, user, private_enabled=None, team_enabled=None):
             return False
     if getattr(folder, 'is_personal_root', False) and folder.created_by != getattr(user, 'id', None):
         return False
-    if getattr(user, 'is_admin', False):
-        return True
     if private_enabled is None:
         private_enabled = is_private_folders_enabled()
     if team_enabled is None:
@@ -731,8 +729,6 @@ def can_edit_file(file_obj, user, private_enabled=None, team_enabled=None):
         from app.utils.nextcloud_settings import can_access_nextcloud_public
         if not can_access_nextcloud_public(user, write=True):
             return False
-    if getattr(user, 'is_admin', False):
-        return True
     if private_enabled is None:
         private_enabled = is_private_folders_enabled()
     if team_enabled is None:
@@ -779,11 +775,9 @@ def can_edit_file(file_obj, user, private_enabled=None, team_enabled=None):
 
 
 def can_manage_acl(resource, resource_type, user):
-    """Who may change internal ACL: owner, admin, or team member of a team space."""
+    """Who may change internal ACL: owner or team member of a team space."""
     if not resource or not user:
         return False
-    if getattr(user, 'is_admin', False):
-        return True
     if resource_type == 'file':
         if _file_owned_by(resource, user.id):
             return True
@@ -1004,7 +998,6 @@ def list_move_destinations(user, exclude_folder_id=None):
             folders = [
                 f for f in _folders_in_subtree(personal_root.id)
                 if can_view_folder(f, user, private_enabled=True)
-                or getattr(user, 'is_admin', False)
             ]
             by_parent = _build_folder_children_map(folders)
             spaces.append({
@@ -1025,7 +1018,6 @@ def list_move_destinations(user, exclude_folder_id=None):
                 folders = [
                     f for f in _folders_in_subtree(team_root.id)
                     if can_view_folder(f, user, team_enabled=True)
-                    or getattr(user, 'is_admin', False)
                 ]
                 by_parent = _build_folder_children_map(folders)
                 spaces.append({
@@ -1051,7 +1043,7 @@ def list_move_destinations(user, exclude_folder_id=None):
         )
         public_folders = [
             f for f in public_folders
-            if can_view_folder(f, user) or getattr(user, 'is_admin', False)
+            if can_view_folder(f, user)
         ]
         by_parent = _build_folder_children_map(public_folders)
         spaces.append({
@@ -1074,7 +1066,7 @@ def list_move_destinations(user, exclude_folder_id=None):
             )
             folders = [
                 f for f in _folders_in_subtree(nc_personal.id)
-                if can_view_folder(f, user, private_enabled=True) or getattr(user, 'is_admin', False)
+                if can_view_folder(f, user, private_enabled=True)
             ]
             by_parent = _build_folder_children_map(folders)
             spaces.append({
@@ -1100,7 +1092,7 @@ def list_move_destinations(user, exclude_folder_id=None):
                 )
                 folders = [
                     f for f in _folders_in_subtree(nc_team_root.id)
-                    if can_view_folder(f, user, team_enabled=True) or getattr(user, 'is_admin', False)
+                    if can_view_folder(f, user, team_enabled=True)
                 ]
                 by_parent = _build_folder_children_map(folders)
                 spaces.append({
@@ -1122,7 +1114,7 @@ def list_move_destinations(user, exclude_folder_id=None):
             )
             folders = [
                 f for f in _folders_in_subtree(nc_pub_root.id)
-                if can_view_folder(f, user) or getattr(user, 'is_admin', False)
+                if can_view_folder(f, user)
             ]
             by_parent = _build_folder_children_map(folders)
             spaces.append({

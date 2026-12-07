@@ -23,7 +23,6 @@ def can_overwrite_existing_file(existing_file, user_id):
     user = User.query.get(user_id)
     if (
         (is_private_folders_enabled() or is_team_folders_enabled())
-        and not (user and getattr(user, "is_admin", False))
         and not can_edit_file(existing_file, user)
     ):
         return False, "Keine Bearbeitungsberechtigung für diese Datei."

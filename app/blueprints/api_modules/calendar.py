@@ -4,8 +4,10 @@ from flask import jsonify, request
 from flask_login import current_user, login_required
 
 from app.models.calendar import CalendarEvent, EventParticipant
+from app.utils.access_control import has_module_access
 from app.utils.common import portal_now_naive
 from app.utils.multi_calendars import (
+    can_view_calendar,
     default_calendar_for_user,
     events_query_for_calendars,
     is_calendar_multi_enabled,
@@ -18,6 +20,8 @@ def register_calendar_routes(api_bp, require_api_auth):
     @api_bp.route("/events", methods=["GET"])
     @login_required
     def get_events():
+        if not has_module_access(current_user, "module_calendar"):
+            return jsonify({"error": "Keine Berechtigung"}), 403
         multi = is_calendar_multi_enabled()
         if multi:
             default = default_calendar_for_user(current_user)
@@ -50,7 +54,18 @@ def register_calendar_routes(api_bp, require_api_auth):
     @api_bp.route("/events/<int:event_id>", methods=["GET"])
     @login_required
     def get_event(event_id):
+        if not has_module_access(current_user, "module_calendar"):
+            return jsonify({"error": "Keine Berechtigung"}), 403
         event = CalendarEvent.query.get_or_404(event_id)
+        if is_calendar_multi_enabled() and event.calendar:
+            is_participant = (
+                EventParticipant.query.filter_by(
+                    event_id=event.id, user_id=current_user.id
+                ).first()
+                is not None
+            )
+            if not is_participant and not can_view_calendar(current_user, event.calendar):
+                return jsonify({"error": "Keine Berechtigung"}), 403
         participants = EventParticipant.query.filter_by(event_id=event_id).all()
         return jsonify({
             "id": event.id,
@@ -72,6 +87,8 @@ def register_calendar_routes(api_bp, require_api_auth):
     @api_bp.route("/calendar/upcoming-count", methods=["GET"])
     @require_api_auth
     def get_upcoming_events_count():
+        if not has_module_access(current_user, "module_calendar"):
+            return jsonify({"error": "Keine Berechtigung"}), 403
         try:
             now = portal_now_naive()
             week_from_now = now + timedelta(days=7)

@@ -767,7 +767,7 @@ def _serialize_attachment(att: KanbanAttachment, share_token: str | None = None)
                 from app.models.file import File
                 from app.utils.private_files import can_view_file
                 file_obj = File.query.filter_by(id=portal_file_id, deleted_at=None).first()
-                if file_obj and (getattr(current_user, 'is_admin', False) or can_view_file(file_obj, current_user)):
+                if file_obj and can_view_file(file_obj, current_user):
                     if getattr(file_obj, 'storage_backend', 'local') == 'nextcloud' and file_obj.folder:
                         try:
                             from app.utils.nextcloud_storage import sync_folder_children
@@ -775,7 +775,7 @@ def _serialize_attachment(att: KanbanAttachment, share_token: str | None = None)
                             file_obj = File.query.filter_by(id=portal_file_id, deleted_at=None).first()
                         except Exception:
                             pass
-                    if file_obj and (getattr(current_user, 'is_admin', False) or can_view_file(file_obj, current_user)):
+                    if file_obj and can_view_file(file_obj, current_user):
                         has_access = True
             if has_access and file_obj:
                 portal_file_access = True

@@ -581,6 +581,22 @@ bool AuthManager::VerifyStoredSession() {
     return false;
 }
 
+std::wstring AuthManager::RequestDesktopSsoCode() {
+    if (!m_isAuthenticated || m_authToken.empty()) {
+        return L"";
+    }
+    std::string response;
+    std::wstring setCookie;
+    DWORD statusCode = 0;
+    if (!SendHttpRequest(L"POST", L"/api/auth/desktop-sso-code", "{}", L"", response, setCookie, statusCode)) {
+        return L"";
+    }
+    if (statusCode == 200 && ExtractJsonBoolField(response, "success", false)) {
+        return Utf8ToUtf16(ExtractJsonStringField(response, "code"));
+    }
+    return L"";
+}
+
 WebDavCredentialsResult AuthManager::FetchWebDavCredentials() {
     WebDavCredentialsResult result;
     if (!m_isAuthenticated) {

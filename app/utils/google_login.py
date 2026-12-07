@@ -109,6 +109,8 @@ def exchange_google_login_code(code: str, state: str) -> dict:
         raise RuntimeError('Google-Benutzer-ID fehlt')
     if not email:
         raise RuntimeError('Google-E-Mail fehlt')
+    if not (profile.get('verified_email') is True or profile.get('email_verified') is True):
+        raise RuntimeError('Google-E-Mail ist nicht verifiziert')
 
     given = (profile.get('given_name') or '').strip()
     family = (profile.get('family_name') or '').strip()

@@ -225,6 +225,7 @@ def admin_roles_user_update(user_id):
             'module_booking_personal',
             'module_helpers',
             'module_todos',
+            'module_keys',
         ]
         
         # Aktualisiere Modul-Rollen
@@ -341,6 +342,7 @@ def admin_roles_default():
         ('module_booking_personal', 'Booking'),
         ('module_helpers', 'Helferverwaltung'),
         ('module_todos', 'ToDos'),
+        ('module_keys', 'Schlüsselverwaltung'),
     ]
     
     from app.utils.access_control import load_default_module_roles, _roles_flag_enabled

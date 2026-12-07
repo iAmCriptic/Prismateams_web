@@ -164,13 +164,32 @@ def register_app_routes(app):
 
         decoded_name = unquote(filename).replace('\\', '/')
         parts = [p for p in decoded_name.split('/') if p]
-        if any(p.startswith('.') for p in parts):
+        if not parts or any(p.startswith('.') for p in parts):
+            abort(404)
+
+        # Only booking_personal uploads are served via /uploads/; all other modules
+        # use dedicated access-controlled download routes.
+        if parts[0] != 'booking_personal':
             abort(404)
 
         safe_rel_path = '/'.join(parts)
         full_path = os.path.abspath(os.path.join(upload_folder, *parts))
         base_folder = os.path.abspath(upload_folder)
-        if not full_path.startswith(base_folder) or not os.path.isfile(full_path):
+        if os.path.commonpath([base_folder, full_path]) != base_folder or not os.path.isfile(full_path):
             abort(404)
+
+        from flask_login import current_user
+        from app.models.booking_personal import BookingPersonalEvent
+        from app.utils.access_control import has_module_access
+
+        rel_url = f'/uploads/{safe_rel_path}'
+        is_public_header = (
+            BookingPersonalEvent.query.filter_by(header_image_path=rel_url).first() is not None
+        )
+        if not is_public_header:
+            if not getattr(current_user, 'is_authenticated', False) or not has_module_access(
+                current_user, 'module_booking_personal'
+            ):
+                abort(403)
 
         return send_from_directory(upload_folder, safe_rel_path)

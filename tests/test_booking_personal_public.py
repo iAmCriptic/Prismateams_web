@@ -236,6 +236,22 @@ def test_public_custom_design_intro_and_multiselect(client, app):
 
 def test_uploaded_file_serving(client, app):
     import os
+    from app import db
+    from app.models.user import User
+
+    user = User(
+        email='bp_upload_viewer@example.com',
+        first_name='BP',
+        last_name='Viewer',
+        is_active=True,
+        is_email_confirmed=True,
+        has_full_access=True,
+    )
+    user.set_password('StrongPass#2026!')
+    db.session.add(user)
+    db.session.commit()
+    client.post('/login', data={'email': user.email, 'password': 'StrongPass#2026!'})
+
     upload_dir = os.path.join(app.config.get('UPLOAD_FOLDER', 'uploads'), 'booking_personal', 'test_event')
     os.makedirs(upload_dir, exist_ok=True)
     test_file = os.path.join(upload_dir, 'sample.jpg')

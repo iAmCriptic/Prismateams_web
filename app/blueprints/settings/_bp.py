@@ -89,6 +89,7 @@ def _guest_account_form_options():
         ('module_protocols', 'Protokollführung'),
         ('module_meetings', 'Meetings'),
         ('module_todos', 'ToDos'),
+        ('module_keys', 'Schlüsselverwaltung'),
     ]
     from app.utils.mirotalk import mirotalk_configured
     if not mirotalk_configured():

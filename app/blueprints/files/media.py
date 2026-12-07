@@ -154,7 +154,7 @@ def _can_serve_file_media(file):
     if _is_guest_user():
         from app.utils.access_control import guest_has_file_access
         return guest_has_file_access(current_user, file)
-    return bool(can_view_file(file, current_user) or current_user.is_admin)
+    return bool(can_view_file(file, current_user))
 
 
 @files_bp.route('/thumb/<int:file_id>')
@@ -263,7 +263,7 @@ def edit_file(file_id):
             flash('Sie haben keine Bearbeitungsrechte für diese Datei.', 'danger')
             return redirect(url_for('files.index'))
         guest_accessible_folder_ids = _get_guest_accessible_folder_ids()
-    elif not can_edit_file(file, current_user) and not current_user.is_admin:
+    elif not can_edit_file(file, current_user):
         flash('Sie haben keinen Zugriff auf diese Datei.', 'danger')
         return redirect(url_for('files.index'))
     
@@ -475,7 +475,7 @@ def preview_file(file_id):
         from app.utils.access_control import guest_has_file_access
         if not guest_has_file_access(current_user, file):
             return jsonify({'error': 'Kein Zugriff'}), 403
-    elif not can_view_file(file, current_user) and not getattr(current_user, 'is_admin', False):
+    elif not can_view_file(file, current_user):
         return jsonify({'error': 'Kein Zugriff'}), 403
     viewable_extensions = {'.txt', '.md', '.markdown', '.json', '.xml', '.csv', '.log'}
     file_ext = os.path.splitext(file.original_name)[1].lower()
@@ -515,7 +515,7 @@ def view_file(file_id):
             flash('Sie haben keinen Zugriff auf diese Datei.', 'danger')
             return redirect(url_for('files.index'))
         guest_accessible_folder_ids = _get_guest_accessible_folder_ids()
-    elif not can_view_file(file, current_user) and not current_user.is_admin:
+    elif not can_view_file(file, current_user):
         flash('Sie haben keinen Zugriff auf diese Datei.', 'danger')
         return redirect(url_for('files.index'))
     else:

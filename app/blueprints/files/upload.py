@@ -89,7 +89,6 @@ def upload_file():
         not is_guest
         and (private_enabled or team_enabled or (upload_parent and getattr(upload_parent, "storage_backend", "local") == "nextcloud"))
         and upload_parent
-        and not current_user.is_admin
         and not can_edit_folder(upload_parent, current_user)
     ):
         flash("Keine Berechtigung für diesen Ordner.", "danger")
@@ -153,7 +152,6 @@ def upload_conflicts():
             return jsonify({"success": False, "error": "Ordner nicht gefunden."}), 404
         if (
             (is_private_folders_enabled() or is_team_folders_enabled())
-            and not current_user.is_admin
             and not can_edit_folder(target, current_user)
         ):
             return jsonify({"success": False, "error": "Keine Berechtigung."}), 403

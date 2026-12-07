@@ -108,19 +108,19 @@ VALID_SHARE_MODES_CREATE = frozenset({'view', 'edit', 'dropbox'})
 
 
 def _can_manage_file_share(file_obj):
-    return bool(current_user.is_admin or can_edit_file(file_obj, current_user))
+    return bool(can_edit_file(file_obj, current_user))
 
 
 def _can_manage_folder_share(folder):
-    return bool(current_user.is_admin or can_edit_folder(folder, current_user))
+    return bool(can_edit_folder(folder, current_user))
 
 
 def _can_read_file_share_settings(file_obj):
-    return bool(current_user.is_admin or can_view_file(file_obj, current_user))
+    return bool(can_view_file(file_obj, current_user))
 
 
 def _can_read_folder_share_settings(folder):
-    return bool(current_user.is_admin or can_view_folder(folder, current_user))
+    return bool(can_view_folder(folder, current_user))
 
 
 @files_bp.route('/file/<int:file_id>/share', methods=['POST'])

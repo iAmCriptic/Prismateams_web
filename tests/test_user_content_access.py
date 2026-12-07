@@ -19,14 +19,14 @@ from app.utils.system_settings_cache import invalidate_system_settings_cache
 
 
 def test_user_bypasses_content_restrictions():
-    """Only admins and superadmins bypass content restrictions, not has_full_access."""
+    """Admins and superadmins do not bypass per-user content restrictions."""
     admin = User(email='admin@test.com', first_name='Admin', last_name='User', password_hash='h', is_admin=True)
     super_admin = User(email='super@test.com', first_name='Super', last_name='Admin', password_hash='h', is_super_admin=True)
     full_user = User(email='full@test.com', first_name='Full', last_name='User', password_hash='h', has_full_access=True, is_admin=False)
     normal_user = User(email='normal@test.com', first_name='Normal', last_name='User', password_hash='h', has_full_access=False, is_admin=False)
 
-    assert user_bypasses_content_restrictions(admin) is True
-    assert user_bypasses_content_restrictions(super_admin) is True
+    assert user_bypasses_content_restrictions(admin) is False
+    assert user_bypasses_content_restrictions(super_admin) is False
     assert user_bypasses_content_restrictions(full_user) is False
     assert user_bypasses_content_restrictions(normal_user) is False
 

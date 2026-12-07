@@ -418,7 +418,7 @@ def onlyoffice_forcesave(file_id):
         from app.utils.access_control import GUEST_EDIT_MODES, guest_has_file_access
         if not guest_has_file_access(current_user, file, modes=GUEST_EDIT_MODES):
             return jsonify({'success': False, 'error': 'Kein Zugriff'}), 403
-    elif not can_edit_file(file, current_user) and not current_user.is_admin:
+    elif not can_edit_file(file, current_user):
         return jsonify({'success': False, 'error': 'Kein Zugriff'}), 403
 
     payload = request.get_json(silent=True) or {}
@@ -463,7 +463,7 @@ def onlyoffice_save(file_id):
         from app.utils.access_control import GUEST_EDIT_MODES, guest_has_file_access
         if not guest_has_file_access(current_user, file, modes=GUEST_EDIT_MODES):
             return jsonify({'error': 'Access denied'}), 403
-    elif not can_edit_file(file, current_user) and not current_user.is_admin:
+    elif not can_edit_file(file, current_user):
         return jsonify({'error': 'Access denied'}), 403
     
     # Get file content from request

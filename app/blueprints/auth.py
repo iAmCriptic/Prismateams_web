@@ -65,12 +65,9 @@ def _google_register_template_kwargs(**extra):
 
 
 def _flash_existing_registration(existing_user):
-    """Zeigt passende Meldung wenn E-Mail schon registriert ist (Pending vs. aktiv)."""
-    if existing_user and not existing_user.is_active:
-        flash(translate('auth.flash.account_not_activated'), 'info')
-        return redirect(url_for('auth.login'))
-    flash(translate('auth.flash.email_already_registered'), 'danger')
-    return render_template('auth/register.html', **_google_register_template_kwargs())
+    """Einheitliche Meldung bei bereits registrierter E-Mail (vermeidet User-Enumeration)."""
+    flash(translate('auth.flash.register_pending_admin'), 'info')
+    return redirect(url_for('auth.login'))
 
 
 def _finish_registration(new_user, email_sent, is_whitelisted, *, google_verified=False, mailbox_verified=False):
@@ -103,10 +100,43 @@ def _finish_registration(new_user, email_sent, is_whitelisted, *, google_verifie
 def _clear_pending_2fa_login():
     """Entfernt zwischengespeicherte 2FA-Login-Daten."""
     session.pop('pending_2fa_user_id', None)
+    session.pop('pending_2fa_created_at', None)
     session.pop('pending_2fa_remember', None)
     session.pop('pending_2fa_next', None)
     session.pop('pending_2fa_recovery_sent_at', None)
     session.pop('pending_2fa_recover', None)
+
+
+_PENDING_2FA_TTL_SECONDS = 600
+
+
+def _set_pending_2fa_login(user_id, remember=False, next_page=None, recover=False):
+    import time
+    session['pending_2fa_user_id'] = user_id
+    session['pending_2fa_created_at'] = time.time()
+    session['pending_2fa_remember'] = remember
+    if next_page:
+        session['pending_2fa_next'] = next_page
+    else:
+        session.pop('pending_2fa_next', None)
+    if recover:
+        session['pending_2fa_recover'] = True
+
+
+def _get_valid_pending_2fa_user_id():
+    import time
+    pending_user_id = session.get('pending_2fa_user_id')
+    if not pending_user_id:
+        return None
+    created_at = session.get('pending_2fa_created_at')
+    try:
+        if created_at is None or (time.time() - float(created_at)) > _PENDING_2FA_TTL_SECONDS:
+            _clear_pending_2fa_login()
+            return None
+    except (TypeError, ValueError):
+        _clear_pending_2fa_login()
+        return None
+    return pending_user_id
 
 
 def _login_2fa_template_context(user, has_passkeys):
@@ -317,7 +347,9 @@ def register():
             return render_template('auth/register.html', **_google_register_template_kwargs())
 
         # Registrierung: mind. 12 Zeichen + Groß-/Kleinbuchstaben, Zahl, Sonderzeichen
-        is_valid, _ = validate_password(password)
+        is_valid, _ = validate_password(
+            password, user_inputs=[email.split('@')[0], first_name, last_name]
+        )
         if not is_valid:
             flash(translate('auth.flash.password_requirements'), 'danger')
             return render_template('auth/register.html', **_google_register_template_kwargs())
@@ -561,7 +593,9 @@ def coderegister(code=None):
             flash(translate('auth.flash.passwords_dont_match'), 'danger')
             return render_template('auth/coderegister.html', **_tpl(invite_code=form_code, invite_team=team, invite_valid=True))
 
-        is_valid, _ = validate_password(password)
+        is_valid, _ = validate_password(
+            password, user_inputs=[email.split('@')[0], first_name, last_name]
+        )
         if not is_valid:
             flash(translate('auth.flash.password_requirements'), 'danger')
             return render_template('auth/coderegister.html', **_tpl(invite_code=form_code, invite_team=team, invite_valid=True))
@@ -665,25 +699,35 @@ def coderegister(code=None):
 
 @auth_bp.route('/desktop-login', methods=['GET'])
 @auth_bp.route('/auth/desktop-login', methods=['GET'])
+@limiter.limit("10 per 15 minutes")
 def desktop_login():
-    """Desktop app SSO entry: consumes an API token and logs the web session in."""
-    raw_token = request.args.get('token', '').strip()
+    """Desktop app SSO entry: consumes a short-lived single-use exchange code."""
+    raw_code = request.args.get('code', '').strip()
     next_page = _sanitize_next_page(request.args.get('next')) or url_for('dashboard.index')
 
-    if not raw_token:
+    if not raw_code:
         return redirect(url_for('auth.login'))
 
     from app.models.api_token import ApiToken
-    token_row = ApiToken.find_by_raw_token(raw_token)
-    if not token_row or token_row.is_expired():
+    code_row = ApiToken.find_by_raw_token(raw_code)
+    if not code_row or code_row.name != '__desktop_sso_code__' or code_row.is_expired():
         return redirect(url_for('auth.login'))
 
-    user = token_row.user
-    if not user or not user.is_active:
+    user = code_row.user
+    db.session.delete(code_row)
+    db.session.commit()
+
+    if not user:
+        return redirect(url_for('auth.login'))
+    try:
+        _validate_user_for_login(user)
+    except ValueError:
         return redirect(url_for('auth.login'))
 
-    token_row.mark_as_used()
-    return _finalize_portal_login(user, remember=True, next_page=next_page)
+    resp = _finalize_portal_login(user, remember=True, next_page=next_page)
+    resp.headers['Referrer-Policy'] = 'no-referrer'
+    resp.headers['Cache-Control'] = 'no-store'
+    return resp
 
 
 @auth_bp.route('/login', methods=['GET', 'POST'])
@@ -731,10 +775,7 @@ def login():
             assessment_user = AssessmentUser.query.filter_by(username=login_input.lower()).first()
 
             if assessment_user and assessment_user.failed_login_until and datetime.utcnow() < assessment_user.failed_login_until:
-                remaining_seconds = int(
-                    (assessment_user.failed_login_until - datetime.utcnow()).total_seconds()
-                )
-                flash(translate('auth.flash.account_locked', seconds=remaining_seconds), 'danger')
+                flash('Ungültiger Benutzername oder Passwort.', 'danger')
                 return render_template('auth/login.html', **_auth_template_kwargs())
 
             if not assessment_user or not assessment_user.check_password(password):
@@ -776,10 +817,9 @@ def login():
             # Standard-Login für normale Accounts
             user = User.query.filter_by(email=email).first()
         
-        # Prüfe ob Account gesperrt ist (Rate Limiting)
+        # Prüfe ob Account gesperrt ist (Rate Limiting, ohne User-Enumeration)
         if user and user.failed_login_until and datetime.utcnow() < user.failed_login_until:
-            remaining_seconds = int((user.failed_login_until - datetime.utcnow()).total_seconds())
-            flash(translate('auth.flash.account_locked', seconds=remaining_seconds), 'danger')
+            flash(translate('auth.flash.invalid_credentials'), 'danger')
             return render_template('auth/login.html', **_auth_template_kwargs())
         
         # Prüfe Credentials
@@ -875,12 +915,7 @@ def login():
         
         # 2FA-Verifizierung in separatem Schritt
         if user.totp_enabled and user.totp_secret:
-            session['pending_2fa_user_id'] = user.id
-            session['pending_2fa_remember'] = remember
-            if next_page:
-                session['pending_2fa_next'] = next_page
-            else:
-                session.pop('pending_2fa_next', None)
+            _set_pending_2fa_login(user.id, remember=remember, next_page=next_page)
             flash(translate('auth.flash.enter_2fa_code'), 'info')
             return redirect(url_for('auth.login_2fa'))
 
@@ -998,10 +1033,7 @@ def recover():
         )
 
     if user.totp_enabled and user.totp_secret:
-        session['pending_2fa_user_id'] = user.id
-        session['pending_2fa_remember'] = remember
-        session['pending_2fa_next'] = url_for('auth.recover')
-        session['pending_2fa_recover'] = True
+        _set_pending_2fa_login(user.id, remember=remember, next_page=url_for('auth.recover'), recover=True)
         flash(translate('auth.flash.enter_2fa_code'), 'info')
         return redirect(url_for('auth.login_2fa'))
 
@@ -1286,13 +1318,10 @@ def _google_callback_auth(code, state, err):
             flash(translate('auth.google.not_linked'), 'warning')
             return redirect(url_for('auth.login'))
 
-    if user.failed_login_until and datetime.utcnow() < user.failed_login_until:
-        remaining_seconds = int((user.failed_login_until - datetime.utcnow()).total_seconds())
-        flash(translate('auth.flash.account_locked', seconds=remaining_seconds), 'danger')
-        return redirect(url_for('auth.login'))
-
-    if not user.is_active:
-        flash(translate('auth.flash.account_not_activated'), 'warning')
+    try:
+        _validate_user_for_login(user)
+    except ValueError as exc:
+        flash(str(exc), 'warning')
         return redirect(url_for('auth.login'))
 
     try:
@@ -1313,12 +1342,7 @@ def _google_callback_auth(code, state, err):
     remember = False
 
     if user.totp_enabled and user.totp_secret:
-        session['pending_2fa_user_id'] = user.id
-        session['pending_2fa_remember'] = remember
-        if next_page:
-            session['pending_2fa_next'] = next_page
-        else:
-            session.pop('pending_2fa_next', None)
+        _set_pending_2fa_login(user.id, remember=remember, next_page=next_page)
         flash(translate('auth.flash.enter_2fa_code'), 'info')
         return redirect(url_for('auth.login_2fa'))
 
@@ -1332,7 +1356,7 @@ def login_2fa():
     if current_user.is_authenticated:
         return redirect(url_for('dashboard.index'))
 
-    pending_user_id = session.get('pending_2fa_user_id')
+    pending_user_id = _get_valid_pending_2fa_user_id()
     remember = bool(session.get('pending_2fa_remember', False))
     next_page = _sanitize_next_page(session.get('pending_2fa_next'))
 
@@ -1369,7 +1393,7 @@ def login_2fa():
         # TOTP nur bei 6 Ziffern; sonst E-Mail-Recovery-Code (10 Zeichen)
         verified = False
         if totp_code.isdigit() and len(totp_code) == 6:
-            verified = verify_totp(user.totp_secret, totp_code)
+            verified = verify_totp(user.totp_secret, totp_code, user=user)
         if not verified:
             from app.utils.email_sender import (
                 is_2fa_email_recovery_enabled,
@@ -1418,7 +1442,7 @@ def login_2fa_recovery():
         flash(translate('auth.flash.2fa_recovery_disabled'), 'warning')
         return redirect(url_for('auth.login_2fa'))
 
-    pending_user_id = session.get('pending_2fa_user_id')
+    pending_user_id = _get_valid_pending_2fa_user_id()
     if not pending_user_id:
         flash(translate('auth.flash.enter_email_password'), 'warning')
         return redirect(url_for('auth.login'))
@@ -1518,7 +1542,7 @@ def passkey_2fa_options():
     from app.models.passkey import UserPasskey
     from app.utils.webauthn_helper import WebAuthnError, build_2fa_options, passkeys_supported_for_request
 
-    pending_user_id = session.get('pending_2fa_user_id')
+    pending_user_id = _get_valid_pending_2fa_user_id()
     if not pending_user_id:
         return jsonify({'success': False, 'error': translate('auth.flash.enter_email_password')}), 400
 
@@ -1548,7 +1572,7 @@ def passkey_2fa_verify():
         verify_2fa,
     )
 
-    pending_user_id = session.get('pending_2fa_user_id')
+    pending_user_id = _get_valid_pending_2fa_user_id()
     remember = bool(session.get('pending_2fa_remember', False))
     next_page = _sanitize_next_page(session.get('pending_2fa_next'))
 
@@ -1596,6 +1620,7 @@ def passkey_2fa_verify():
 
 @auth_bp.route('/confirm-email', methods=['GET', 'POST'])
 @login_required
+@limiter.limit("10 per 15 minutes", methods=["POST"])
 def confirm_email():
     """E-Mail-Bestätigung."""
     if current_user.is_email_confirmed:
@@ -1610,11 +1635,20 @@ def confirm_email():
             return render_template('auth/confirm_email.html', color_gradient=get_color_gradient())
         
         from app.utils.email_sender import verify_confirmation_code
-        
+        fail_key = f'_confirm_email_fails_{int(current_user.id)}'
+
         if verify_confirmation_code(current_user, confirmation_code):
+            session.pop(fail_key, None)
             flash(translate('auth.flash.email_confirmed_success'), 'success')
             return redirect(url_for('dashboard.index'))
         else:
+            fails = int(session.get(fail_key) or 0) + 1
+            session[fail_key] = fails
+            if fails >= 5:
+                current_user.confirmation_code = None
+                current_user.confirmation_code_expires = None
+                db.session.commit()
+                session.pop(fail_key, None)
             flash(translate('auth.flash.invalid_confirmation_code'), 'danger')
             return render_template('auth/confirm_email.html', color_gradient=get_color_gradient())
     
@@ -1623,8 +1657,11 @@ def confirm_email():
 
 @auth_bp.route('/resend-confirmation')
 @login_required
+@limiter.limit("3 per 15 minutes")
 def resend_confirmation():
     """Bestätigungs-E-Mail erneut senden."""
+    import time
+
     if current_user.is_email_confirmed:
         flash(translate('auth.flash.email_already_confirmed'), 'info')
         return redirect(url_for('dashboard.index'))
@@ -1632,10 +1669,17 @@ def resend_confirmation():
     if not current_user.is_active:
         flash(translate('auth.flash.account_not_activated'), 'warning')
         return redirect(url_for('auth.login'))
+
+    last_sent = session.get('_confirm_resend_at')
+    if last_sent and (time.time() - float(last_sent)) < 120:
+        flash(translate('auth.flash.confirmation_email_failed'), 'warning')
+        return redirect(url_for('auth.confirm_email'))
     
     from app.utils.email_sender import resend_confirmation_email
     
     if resend_confirmation_email(current_user):
+        session['_confirm_resend_at'] = time.time()
+        session.pop(f'_confirm_email_fails_{int(current_user.id)}', None)
         flash(translate('auth.flash.confirmation_email_resent'), 'success')
     else:
         flash(translate('auth.flash.confirmation_email_failed'), 'warning')
@@ -1730,7 +1774,10 @@ def change_password():
             return render_template('auth/change_password.html', must_change=current_user.must_change_password, color_gradient=color_gradient)
         
         # Prüfe Passwort-Policy (einheitlich mit Register)
-        is_valid, error_msg = validate_password(new_password)
+        is_valid, error_msg = validate_password(
+            new_password,
+            user_inputs=[current_user.email.split('@')[0], current_user.first_name, current_user.last_name],
+        )
         if not is_valid:
             flash(error_msg or translate('auth.flash.password_too_short'), 'danger')
             return render_template('auth/change_password.html', must_change=current_user.must_change_password, color_gradient=color_gradient)
@@ -1832,7 +1879,10 @@ def reset_password():
             )
         
         # Prüfe Passwort-Policy (einheitlich mit Register)
-        is_valid, error_msg = validate_password(new_password)
+        is_valid, error_msg = validate_password(
+            new_password,
+            user_inputs=[user.email.split('@')[0], user.first_name, user.last_name],
+        )
         if not is_valid:
             flash(error_msg or translate('auth.flash.password_too_short'), 'danger')
             return render_template(

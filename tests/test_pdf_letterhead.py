@@ -29,6 +29,7 @@ def _create_admin() -> User:
         is_active=True,
         is_email_confirmed=True,
         is_admin=True,
+        has_full_access=True,
     )
     admin.set_password('SecretPass123!')
     db.session.add(admin)

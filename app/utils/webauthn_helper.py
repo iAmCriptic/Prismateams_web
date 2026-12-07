@@ -73,6 +73,20 @@ def _request_host() -> str:
 def get_rp_config() -> dict[str, str]:
     """Relying party ID, name and expected origin for WebAuthn."""
     env_rp_id = (os.environ.get('WEBAUTHN_RP_ID') or '').strip()
+    env_origin = (os.environ.get('WEBAUTHN_ORIGIN') or '').strip()
+
+    flask_env = (os.environ.get('FLASK_ENV') or '').strip().lower()
+    is_prod = (
+        flask_env in ('production', 'staging')
+        and not current_app.debug
+        and not current_app.config.get('TESTING')
+    )
+    if is_prod and (not env_rp_id or not env_origin):
+        raise WebAuthnError(
+            'WEBAUTHN_RP_ID und WEBAUTHN_ORIGIN müssen in Production konfiguriert sein.',
+            500,
+        )
+
     host = _request_host()
 
     # Browser akzeptieren keine IP als rpId — lokal nur „localhost“.
@@ -82,7 +96,7 @@ def get_rp_config() -> dict[str, str]:
     rp_id = env_rp_id or host or 'localhost'
 
     scheme = request.headers.get('X-Forwarded-Proto', request.scheme or 'http')
-    origin = f'{scheme}://{request.host}'
+    origin = env_origin or f'{scheme}://{request.host}'
 
     return {
         'rp_id': rp_id,

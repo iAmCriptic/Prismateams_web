@@ -20,9 +20,16 @@ from app.utils.private_files import (
     ensure_personal_root,
     ensure_team_root,
     is_private_folders_enabled,
+    is_public_folders_enabled,
     is_team_folders_enabled,
     list_view_contents,
     user_file_teams,
+)
+from app.utils.user_content_access import (
+    user_bypasses_content_restrictions,
+    user_may_access_private,
+    user_may_access_public,
+    user_may_access_team,
 )
 from app.utils.webdav import ops
 
@@ -49,20 +56,11 @@ def _user_from_environ(environ) -> User | None:
     return User.query.get(user_id)
 
 
-def _user_bypasses_edit_acl(user) -> bool:
-    """Match web UI: admins may edit regardless of ACL owner checks."""
-    return bool(user and getattr(user, 'is_admin', False))
-
-
 def _may_edit_folder(folder, user) -> bool:
-    if _user_bypasses_edit_acl(user):
-        return True
     return can_edit_folder(folder, user)
 
 
 def _may_edit_file(file_obj, user) -> bool:
-    if _user_bypasses_edit_acl(user):
-        return True
     return can_edit_file(file_obj, user)
 
 
@@ -126,13 +124,21 @@ class PrismaFilesProvider(DAVProvider):
 
         top = parts[0]
         if top == PRIVATE:
-            if not is_private_folders_enabled():
+            if not is_private_folders_enabled() or (
+                not user_bypasses_content_restrictions(user) and not user_may_access_private(user)
+            ):
                 return None
             return _resolve_under_view(path, environ, user, 'ablage', parts[1:], personal=True)
         if top == PUBLIC:
+            if not is_public_folders_enabled() or (
+                not user_bypasses_content_restrictions(user) and not user_may_access_public(user)
+            ):
+                return None
             return _resolve_under_view(path, environ, user, 'public', parts[1:], personal=False)
         if top == TEAMS:
-            if not is_team_folders_enabled():
+            if not is_team_folders_enabled() or (
+                not user_bypasses_content_restrictions(user) and not user_may_access_team(user)
+            ):
                 return None
             if len(parts) == 1:
                 return TeamsCollection(path, environ)
@@ -270,10 +276,19 @@ class RootCollection(_BaseCollection):
         return host or 'Prismateams'
 
     def get_member_names(self):
-        names = [PUBLIC]
-        if is_private_folders_enabled():
-            names.insert(0, PRIVATE)
-        if is_team_folders_enabled():
+        user = self.get_user()
+        names = []
+        if is_private_folders_enabled() and (
+            not user or user_bypasses_content_restrictions(user) or user_may_access_private(user)
+        ):
+            names.append(PRIVATE)
+        if is_public_folders_enabled() and (
+            not user or user_bypasses_content_restrictions(user) or user_may_access_public(user)
+        ):
+            names.append(PUBLIC)
+        if is_team_folders_enabled() and (
+            not user or user_bypasses_content_restrictions(user) or user_may_access_team(user)
+        ):
             names.append(TEAMS)
         return names
 
@@ -353,7 +368,11 @@ class SpaceRootCollection(_BaseCollection):
         parent = self.root_folder
         if parent is not None and not _may_edit_folder(parent, user):
             self._raise_forbidden()
-        # Public root (parent is None): module access already checked at auth time
+        if parent is None and self.view == 'public':
+            if not is_public_folders_enabled() or (
+                not user_bypasses_content_restrictions(user) and not user_may_access_public(user)
+            ):
+                self._raise_forbidden()
         return _persist_empty_file(
             path=util.join_uri(self.path, name),
             environ=self.environ,

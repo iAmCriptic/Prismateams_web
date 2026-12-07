@@ -78,7 +78,7 @@ def second_factor_ok(user, *, totp_code: str | None, session) -> bool:
         return True
     if getattr(user, 'totp_enabled', False) and totp_code:
         from app.utils.totp import verify_totp
-        if verify_totp(user.totp_secret, totp_code.strip()):
+        if verify_totp(user.totp_secret, totp_code.strip(), user=user):
             return True
     if passkey_recently_verified(session):
         return True

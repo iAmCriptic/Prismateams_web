@@ -34,7 +34,7 @@ from app.services.helpers_service import (
     get_tshirt_summary,
     get_voucher_summary,
 )
-from app.utils.access_control import check_module_access
+from app.utils.access_control import has_module_access
 from app.utils.common import is_module_enabled
 from app.utils.helpers_seed import ensure_helper_schema, ensure_initial_helper_event
 from app.utils.i18n import translate
@@ -51,9 +51,8 @@ MODULE_KEY = 'module_helpers'
 
 
 def _check_access():
-    if not is_module_enabled(MODULE_KEY):
+    if not has_module_access(current_user, MODULE_KEY):
         abort(403)
-    check_module_access(MODULE_KEY)
 
 
 @helpers_bp.before_request

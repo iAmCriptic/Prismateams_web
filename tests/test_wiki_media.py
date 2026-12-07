@@ -73,6 +73,7 @@ def _login_test_user(client):
             last_name='Admin',
             is_active=True,
             is_admin=True,
+            has_full_access=True,
             is_email_confirmed=True
         )
         user.set_password('AdminPassword123!')

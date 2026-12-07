@@ -39,7 +39,8 @@
       "duty_roster": "Duty Roster",
       "booking_personal": "Booking",
       "helpers": "Helper Management",
-      "todos": "ToDos"
+      "todos": "ToDos",
+      "keys": "Keys"
     },
     "brand": {
       "separator": "–",
@@ -1648,7 +1649,8 @@
         "pdf_letterhead_lead": "Select the modules whose PDF exports should display the portal letterhead on page 1.",
         "pdf_letterhead_missing": "No letterhead has been configured in portal settings yet.",
         "pdf_letterhead_upload_link": "Configure letterhead",
-        "pdf_letterhead_module_toggle": "Enable letterhead on page 1 of PDFs"
+        "pdf_letterhead_module_toggle": "Enable letterhead on page 1 of PDFs",
+        "module_keys": "Keys"
       },
       "users": {
         "page_title": "User Management - Administration",
@@ -8911,5 +8913,163 @@
     "sort_total_desc": "Total (highest first)",
     "sort_total_asc": "Total (lowest first)",
     "no_filter_results": "No entries matching your search or filter."
+  },
+  "keys": {
+    "nav": {
+      "title": "Keys",
+      "new": "New",
+      "new_handover": "New key handover",
+      "new_key": "Add new key",
+      "new_folder": "New folder",
+      "persons": "By person",
+      "directory": "Key directory",
+      "handovers": "Handover protocols",
+      "inventory": "Inventory & issues"
+    },
+    "search": {
+      "persons_placeholder": "Person, Telefon oder Seriennummer suchen…",
+      "directory_placeholder": "Seriennummer, Schließung oder Besitzer suchen…",
+      "handovers_placeholder": "Protokoll-Nr., Person oder Seriennummer…",
+      "filter_keys_placeholder": "Schlüssel filtern…"
+    },
+    "filter": {
+      "only_with_keys": "Nur mit Schlüsseln",
+      "all_statuses": "Alle Status",
+      "all_types": "Alle Typen"
+    },
+    "view_toggle": {
+      "label": "Ansicht umschalten",
+      "list": "Listenansicht",
+      "grid": "Kachelansicht"
+    },
+    "status": {
+      "in_vault": "Im Tresor",
+      "issued": "Ausgegeben",
+      "lost": "Verloren",
+      "defective": "Defekt"
+    },
+    "fields": {
+      "full_name": "Vollständiger Name",
+      "phone": "Telefonnummer",
+      "email": "E-Mail",
+      "role_or_org": "Rolle / Organisation",
+      "held_keys": "Aktuelle Schlüssel",
+      "protocols": "Protokolle",
+      "serial_number": "Seriennummer (Prägung)",
+      "tag_number": "Anhänger-Nr. (neutral)",
+      "locking_authority": "Schließberechtigung / Funktion",
+      "vault_location": "Aufbewahrungsort (Tresor)",
+      "folder": "Ordner / Bereich",
+      "no_folder": "Ohne Ordner",
+      "status": "Status",
+      "description": "Beschreibung",
+      "folder_name": "Ordnername",
+      "parent_folder": "Übergeordneter Ordner",
+      "root_folder": "Oberste Ebene",
+      "color": "Farbe",
+      "portal_user_optional": "Portal-Benutzer (optional)",
+      "external_person_option": "Externe Person (manuell)",
+      "portal_user": "Portal-Benutzer",
+      "person": "Person",
+      "keys": "Schlüssel",
+      "current_holder": "Aktueller Besitzer",
+      "protocol_number": "Protokoll-Nr.",
+      "handover_type": "Typ",
+      "date": "Datum",
+      "fes_status": "Signatur",
+      "pdf": "PDF-Beleg",
+      "notes": "Bemerkungen",
+      "last_inventory": "Letzte Inventur"
+    },
+    "placeholders": {
+      "serial_number": "z. B. A12-04",
+      "locking_authority": "z. B. Haupteingang + Vereinsheim",
+      "tag_number": "z. B. T-042",
+      "vault_location": "z. B. Tresor Fach 2",
+      "select_person": "Person auswählen…",
+      "select_portal_user": "Portal-Benutzer auswählen…"
+    },
+    "person": {
+      "portal_badge": "Portal",
+      "external_badge": "Extern",
+      "current_keys": "Aktuell ausgegebene Schlüssel",
+      "no_current_keys": "Aktuell keine Schlüssel ausgegeben.",
+      "stored_pdfs": "Abgelegte Übergabe- & Rückgabeprotokolle",
+      "no_handovers": "Noch keine Protokolle vorhanden."
+    },
+    "actions": {
+      "add_person": "Person anlegen",
+      "details": "Details",
+      "return_keys": "Rückgabe",
+      "return_single": "Zurückgeben",
+      "issue_to_person": "Schlüssel ausgeben",
+      "open_pdf": "PDF öffnen",
+      "clear_signature": "Löschen",
+      "mark_in_vault": "Zurück in Tresor",
+      "confirm_present": "Vorhanden bestätigen"
+    },
+    "modal": {
+      "key_title": "Schlüssel speichern",
+      "folder_title": "Ordner speichern",
+      "person_title": "Person speichern"
+    },
+    "handover": {
+      "issue_title": "Neue Schlüsselübergabe",
+      "return_title": "Schlüsselrückgabe",
+      "type_issue": "Ausgabe",
+      "type_return": "Rückgabe",
+      "step_person": "1. Empfänger / Rückgebender (mit Telefonnummer)",
+      "step_keys": "2. Schlüssel auswählen (Seriennummern)",
+      "step_signatures": "4. Digitale Unterschriften (Finger / Stift / Maus)",
+      "person_existing": "Bestehende Person",
+      "person_portal": "Portal-Benutzer",
+      "person_external": "Externe Person",
+      "no_keys_available": "Keine passenden Schlüssel verfügbar.",
+      "liability_heading": "3. Wichtiger Hinweis (Haftung & Verbot)",
+      "liability_no_third_party": "Weitergabe an Dritte ist untersagt.",
+      "liability_no_copy": "Nachmachen von Schlüsseln ist verboten.",
+      "liability_report_loss": "Verlust muss unverzüglich gemeldet werden (mögliche Kostenbeteiligung / Haftung bei grober Fahrlässigkeit).",
+      "liability_accept": "Hinweise gelesen und akzeptiert",
+      "issuer_signature": "Unterschrift Aussteller",
+      "recipient_signature": "Unterschrift Empfänger",
+      "submit_generate_pdf": "Protokoll abschließen & FES-PDF erzeugen"
+    },
+    "inventory": {
+      "anomalies_heading": "Verlorene & defekte Schlüssel",
+      "no_anomalies": "Keine verlorenen oder defekten Schlüssel.",
+      "issued_check_heading": "Ausgegebene Schlüssel prüfen (Inventur)",
+      "never_checked": "Noch nie geprüft",
+      "no_issued": "Aktuell sind keine Schlüssel ausgegeben."
+    },
+    "empty": {
+      "persons": "Noch keine Personen erfasst.",
+      "directory": "Keine Schlüssel in dieser Ansicht.",
+      "handovers": "Noch keine Übergabeprotokolle vorhanden."
+    },
+    "flash": {
+      "person_saved": "Person gespeichert.",
+      "folder_saved": "Ordner gespeichert.",
+      "folder_deleted": "Ordner gelöscht.",
+      "key_saved": "Schlüssel gespeichert.",
+      "inventory_marked": "Inventur bestätigt.",
+      "status_updated": "Status aktualisiert.",
+      "handover_created": "Protokoll {number} erstellt und als FES-PDF abgelegt."
+    },
+    "errors": {
+      "user_not_found": "Portal-Benutzer nicht gefunden.",
+      "person_not_found": "Person nicht gefunden.",
+      "person_name_phone_required": "Name und Telefonnummer sind erforderlich.",
+      "folder_name_required": "Ordnername ist erforderlich.",
+      "folder_cycle": "Ungültiger übergeordneter Ordner.",
+      "key_serial_authority_required": "Seriennummer und Schließberechtigung sind erforderlich.",
+      "duplicate_serial": "Diese Seriennummer existiert bereits.",
+      "invalid_action": "Ungültige Aktion.",
+      "no_keys_selected": "Bitte mindestens einen Schlüssel auswählen.",
+      "liability_required": "Bitte Haftungshinweise akzeptieren.",
+      "signatures_required": "Beide Unterschriften (Aussteller & Empfänger) sind erforderlich.",
+      "key_not_found": "Schlüssel nicht gefunden.",
+      "key_not_in_vault": "Mindestens ein Schlüssel ist nicht im Tresor.",
+      "key_not_held_by_person": "Mindestens ein Schlüssel ist nicht bei dieser Person gebucht."
+    }
   }
 }

@@ -20,6 +20,7 @@ def _create_admin():
         first_name='Dash',
         last_name='Admin',
         is_admin=True,
+        has_full_access=True,
         is_active=True,
         is_email_confirmed=True,
     )

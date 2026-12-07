@@ -274,6 +274,7 @@ def sign_pdf_bytes(
     contact_info: str,
     examiner_name: str = '',
     examiner_email: str = '',
+    field_name: str = 'DGUV_FES_Signature',
 ) -> tuple[bytes, str]:
     """
     Sign PDF with short-lived examiner leaf cert issued by org CA.
@@ -313,7 +314,7 @@ def sign_pdf_bytes(
     serial = format(leaf_cert.serial_number, 'x')
     name_label = (examiner_name or 'Prüfer').strip()
     meta = PdfSignatureMetadata(
-        field_name='DGUV_FES_Signature',
+        field_name=field_name,
         reason=reason[:200] if reason else 'DGUV V3 Prüfprotokoll',
         location=location[:200] if location else '',
         contact_info=(examiner_email or contact_info or '')[:200],
@@ -325,7 +326,7 @@ def sign_pdf_bytes(
         meta,
         signer=signer,
         new_field_spec=SigFieldSpec(
-            sig_field_name='DGUV_FES_Signature',
+            sig_field_name=field_name,
             on_page=0,
             box=(40, 28, 340, 88),
         ),

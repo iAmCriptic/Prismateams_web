@@ -222,6 +222,14 @@ NAV_LINK_REGISTRY = {
         'active_prefix': 'todos',
         'in_launcher': True,
     },
+    'keys': {
+        'endpoint': 'keys.index',
+        'icon': 'bi-key-fill',
+        'label_key': 'layout.nav.keys',
+        'module': 'module_keys',
+        'active_prefix': 'keys',
+        'in_launcher': True,
+    },
     'protocols': {
         'endpoint': 'protocols.index',
         'icon': 'bi-journal-richtext',

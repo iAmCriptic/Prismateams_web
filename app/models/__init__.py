@@ -145,6 +145,7 @@ from .kanban import (
     KanbanCardFieldValue,
 )
 from .todo import TodoItem
+from .key_management import KeyFolder, KeyPerson, KeyItem, KeyHandover, KeyHandoverItem
 
 __all__ = [
     'User', 'UserSession',
@@ -200,6 +201,7 @@ __all__ = [
     'HelperShift', 'HelperFieldConfig', 'HelperVoucherRule',
     'BookingRoom', 'BookingForm', 'BookingFormField', 'BookingFormImage', 'BookingRequest', 'BookingRequestMessage', 'BookingRequestField', 'BookingRequestFile', 'BookingFormRole', 'BookingFormRoleUser', 'BookingRequestApproval',
     'TodoItem',
+    'KeyFolder', 'KeyPerson', 'KeyItem', 'KeyHandover', 'KeyHandoverItem',
 ]
 
 
