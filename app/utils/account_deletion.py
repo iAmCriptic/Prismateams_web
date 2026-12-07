@@ -13,6 +13,7 @@ DELETE_TOKEN_MAX_AGE = 3600  # 1 hour
 PASSKEY_SESSION_KEY = 'account_deletion_passkey_verified'
 PASSKEY_SESSION_TS_KEY = 'account_deletion_passkey_verified_ts'
 PASSKEY_SESSION_TTL = 600  # 10 minutes
+DELETED_USER_EMAIL = 'deleted-user@system.invalid'
 
 
 def _serializer() -> URLSafeTimedSerializer:
@@ -85,8 +86,56 @@ def second_factor_ok(user, *, totp_code: str | None, session) -> bool:
     return False
 
 
+def is_deleted_user_sentinel(user_or_id) -> bool:
+    """True when the given User or user_id is the 'Deleted User' sentinel."""
+    if user_or_id is None:
+        return False
+    if hasattr(user_or_id, 'email'):
+        return (getattr(user_or_id, 'email', None) or '').lower() == DELETED_USER_EMAIL
+    try:
+        uid = int(user_or_id)
+    except (TypeError, ValueError):
+        return False
+    from app.models.user import User
+    sentinel = User.query.filter_by(email=DELETED_USER_EMAIL).first()
+    return sentinel is not None and sentinel.id == uid
+
+
+def get_or_create_deleted_user():
+    """Return the system 'Deleted User' sentinel, creating it if missing."""
+    import secrets
+    from app.models.user import User
+
+    sentinel = User.query.filter_by(email=DELETED_USER_EMAIL).first()
+    if sentinel is not None:
+        return sentinel
+
+    sentinel = User(
+        email=DELETED_USER_EMAIL,
+        first_name='Deleted',
+        last_name='User',
+        is_active=False,
+        is_admin=False,
+        is_super_admin=False,
+        is_guest=False,
+        is_email_confirmed=False,
+        can_access_public=False,
+        can_access_team=False,
+        can_access_private=False,
+        notifications_enabled=False,
+        chat_notifications=False,
+        email_notifications=False,
+    )
+    sentinel.set_password(secrets.token_urlsafe(48))
+    db.session.add(sentinel)
+    db.session.flush()
+    return sentinel
+
+
 def can_self_delete(user) -> tuple[bool, str | None]:
     """Return (allowed, reason_key_suffix). reason is i18n suffix under settings.profile.delete.*"""
+    if is_deleted_user_sentinel(user):
+        return False, 'blocked_super_admin'
     if getattr(user, 'is_super_admin', False):
         return False, 'blocked_super_admin'
     if getattr(user, 'is_guest', False):
@@ -137,23 +186,19 @@ def send_account_deletion_email(user, token: str) -> bool:
         return False
 
 
-def _fallback_owner_id(user_id: int):
-    """Prefer another admin, else any other user, for NOT NULL ownership FKs."""
-    from app.models.user import User
+def _erase_survey_data(user, sentinel_id: int) -> None:
+    from app.models.survey import Survey, SurveyResponse
 
-    other_admin = (
-        User.query.filter(User.id != user_id, User.is_admin.is_(True))
-        .order_by(User.is_super_admin.desc(), User.id.asc())
-        .first()
+    Survey.query.filter_by(created_by=user.id).update(
+        {'created_by': sentinel_id}, synchronize_session=False
     )
-    if other_admin:
-        return other_admin.id
-    other = (
-        User.query.filter(User.id != user_id)
-        .order_by(User.id.asc())
-        .first()
-    )
-    return other.id if other else None
+
+    clauses = [SurveyResponse.user_id == user.id]
+    if user.email:
+        clauses.append(SurveyResponse.respondent_email == user.email)
+    responses = SurveyResponse.query.filter(db.or_(*clauses)).all()
+    for resp in responses:
+        db.session.delete(resp)
 
 
 def _anonymize_share_access_logs(user) -> None:
@@ -207,25 +252,7 @@ def _erase_chat_data(user_id: int) -> None:
         msg.sender_id = None
 
 
-def _erase_survey_data(user) -> None:
-    from app.models.survey import Survey, SurveyResponse
-
-    owner_id = _fallback_owner_id(user.id)
-    if owner_id:
-        Survey.query.filter_by(created_by=user.id).update(
-            {'created_by': owner_id}, synchronize_session=False
-        )
-    else:
-        # Last user — drop owned surveys (cascade responses/answers)
-        for survey in Survey.query.filter_by(created_by=user.id).all():
-            db.session.delete(survey)
-
-    clauses = [SurveyResponse.user_id == user.id]
-    if user.email:
-        clauses.append(SurveyResponse.respondent_email == user.email)
-    responses = SurveyResponse.query.filter(db.or_(*clauses)).all()
-    for resp in responses:
-        db.session.delete(resp)
+    # Stub replaced below
 
 
 def _erase_email_data(user_id: int) -> None:
@@ -255,10 +282,148 @@ def _erase_email_data(user_id: int) -> None:
     ).update({'owner_id': None}, synchronize_session=False)
 
 
+def _reassign_shared_ownership(user_id: int, sentinel_id: int) -> None:
+    """Transfer non-personal / shared / team ownership FKs to the 'Deleted User' sentinel."""
+    reassignments = [
+        ('app.models.contact', 'Contact', 'created_by'),
+        ('app.models.file', 'Folder', 'created_by'),
+        ('app.models.file', 'File', 'uploaded_by'),
+        ('app.models.file', 'FileVersion', 'uploaded_by'),
+        ('app.models.file', 'ResourceACL', 'created_by'),
+        ('app.models.public_share', 'PublicShare', 'created_by'),
+        ('app.models.inventory', 'Checkout', 'created_by'),
+        ('app.models.kanban', 'KanbanBoard', 'created_by'),
+        ('app.models.kanban', 'KanbanCard', 'created_by'),
+        ('app.models.kanban', 'KanbanAttachment', 'uploaded_by'),
+        ('app.models.kanban', 'KanbanBoardTemplate', 'created_by'),
+        ('app.models.calendar', 'Calendar', 'owner_id'),
+        ('app.models.calendar', 'CalendarEvent', 'created_by'),
+        ('app.models.calendar', 'PublicCalendarFeed', 'created_by'),
+        ('app.models.event', 'Event', 'owner_id'),
+        ('app.models.event', 'Event', 'created_by'),
+        ('app.models.event', 'EventTodoList', 'created_by'),
+        ('app.models.wiki', 'WikiPage', 'created_by'),
+        ('app.models.wiki', 'WikiPageVersion', 'created_by'),
+        ('app.models.comment', 'Comment', 'author_id'),
+        ('app.models.canvas', 'CanvasDocument', 'created_by'),
+        ('app.models.excalidraw', 'ExcalidrawDrawing', 'created_by'),
+        ('app.models.excalidraw', 'ExcalidrawDrawingVersion', 'created_by'),
+        ('app.models.protocol', 'ProtocolFolder', 'created_by'),
+        ('app.models.protocol', 'Protocol', 'created_by'),
+        ('app.models.protocol', 'ProtocolTemplate', 'created_by'),
+        ('app.models.manual', 'ManualFolder', 'created_by'),
+        ('app.models.manual', 'Manual', 'uploaded_by'),
+        ('app.models.key_management', 'KeyFolder', 'created_by'),
+        ('app.models.key_management', 'KeyPerson', 'created_by'),
+        ('app.models.key_management', 'KeyItem', 'created_by'),
+        ('app.models.key_management', 'KeyHandover', 'issuer_user_id'),
+        ('app.models.shortlink', 'ShortLink', 'created_by'),
+        ('app.models.meetings', 'Meeting', 'created_by'),
+        ('app.models.booking', 'BookingForm', 'created_by'),
+        ('app.models.booking_personal', 'BookingPersonalEvent', 'created_by'),
+        ('app.models.booking_personal', 'BookingPersonalTemplate', 'created_by'),
+        ('app.models.credential', 'CredentialFolder', 'created_by'),
+        ('app.models.credential', 'Credential', 'created_by'),
+        ('app.models.todo', 'TodoItem', 'created_by_id'),
+    ]
+    import importlib
+    existing_tables = set(db.inspect(db.session.connection()).get_table_names())
+    for mod_name, cls_name, field in reassignments:
+        try:
+            mod = importlib.import_module(mod_name)
+            model = getattr(mod, cls_name)
+            if model.__tablename__ not in existing_tables:
+                continue
+            col = getattr(model, field)
+            model.query.filter(col == user_id).update(
+                {field: sentinel_id}, synchronize_session=False
+            )
+        except Exception:
+            current_app.logger.exception(
+                'Ownership reassignment failed for %s.%s (user %s)', cls_name, field, user_id
+            )
+
+
+def _cleanup_remaining_user_fks(user_id: int) -> None:
+    """Delete personal module rows and NULL out nullable attribution FKs."""
+    deletes = [
+        ('app.models.notification', 'PushDeliveryLog', 'user_id'),
+        ('app.models.media_downloader', 'MediaDownloadJob', 'user_id'),
+        ('app.models.onlyoffice_session', 'OnlyOfficeSession', 'user_id'),
+        ('app.models.calendar', 'CalendarSyncSource', 'created_by'),
+        ('app.models.kanban', 'KanbanBoardMember', 'user_id'),
+        ('app.models.kanban', 'KanbanCardAssignee', 'user_id'),
+        ('app.models.kanban', 'KanbanCardVote', 'user_id'),
+        ('app.models.kanban', 'KanbanActivityRead', 'user_id'),
+        ('app.models.kanban', 'KanbanBoardView', 'user_id'),
+        ('app.models.kanban', 'KanbanBoardNotificationPreference', 'user_id'),
+        ('app.models.duty_roster', 'DutyPersonConfig', 'user_id'),
+        ('app.models.duty_roster', 'DutyRosterPlanner', 'user_id'),
+        ('app.models.duty_roster', 'DutyTimeEntry', 'user_id'),
+    ]
+    nullifies = [
+        ('app.models.file', 'Folder', 'deleted_by'),
+        ('app.models.file', 'File', 'deleted_by'),
+        ('app.models.kanban', 'KanbanChecklistItem', 'assignee_id'),
+        ('app.models.kanban', 'KanbanActivity', 'user_id'),
+        ('app.models.event', 'EventAssignment', 'user_id'),
+        ('app.models.event', 'EventTodoItem', 'completed_by_id'),
+        ('app.models.event', 'EventTodoItem', 'assigned_to_user_id'),
+        ('app.models.booking', 'BookingRequest', 'booked_by_user_id'),
+        ('app.models.booking', 'BookingRequest', 'issue_reported_by'),
+        ('app.models.booking', 'BookingRequest', 'rejected_by'),
+        ('app.models.booking', 'BookingRequest', 'accepted_by'),
+        ('app.models.booking', 'BookingRequestMessage', 'created_by'),
+        ('app.models.booking', 'BookingRequestApproval', 'user_id'),
+        ('app.models.meetings', 'Meeting', 'ended_by'),
+        ('app.models.whitelist', 'WhitelistEntry', 'created_by'),
+        ('app.models.key_management', 'KeyPerson', 'user_id'),
+        ('app.models.key_management', 'KeyItem', 'last_inventory_by_id'),
+        ('app.models.todo', 'TodoItem', 'assignee_id'),
+        ('app.models.todo', 'TodoItem', 'completed_by_id'),
+        ('app.models.team', 'TeamInviteCode', 'created_by_id'),
+        ('app.models.duty_roster', 'DutyRoster', 'created_by_id'),
+        ('app.models.duty_roster', 'DutyRosterColumn', 'user_id'),
+        ('app.models.music', 'MusicQueue', 'added_by'),
+    ]
+    import importlib
+    existing_tables = set(db.inspect(db.session.connection()).get_table_names())
+    for mod_name, cls_name, field in deletes:
+        try:
+            mod = importlib.import_module(mod_name)
+            model = getattr(mod, cls_name)
+            if model.__tablename__ not in existing_tables:
+                continue
+            col = getattr(model, field)
+            model.query.filter(col == user_id).delete(synchronize_session=False)
+        except Exception:
+            current_app.logger.exception(
+                'Personal row cleanup failed for %s.%s (user %s)', cls_name, field, user_id
+            )
+    for mod_name, cls_name, field in nullifies:
+        try:
+            mod = importlib.import_module(mod_name)
+            model = getattr(mod, cls_name)
+            if model.__tablename__ not in existing_tables:
+                continue
+            col = getattr(model, field)
+            model.query.filter(col == user_id).update(
+                {field: None}, synchronize_session=False
+            )
+        except Exception:
+            current_app.logger.exception(
+                'Nullable FK cleanup failed for %s.%s (user %s)', cls_name, field, user_id
+            )
+
+
 def erase_user_account(user) -> None:
     """Permanently remove a user and dependent rows. Caller commits."""
+    if is_deleted_user_sentinel(user):
+        raise ValueError('Cannot delete system Deleted User sentinel')
+
     user_id = user.id
-    owner_id = _fallback_owner_id(user_id)
+    sentinel = get_or_create_deleted_user()
+    sentinel_id = sentinel.id
 
     # Profile picture on disk
     if user.profile_picture:
@@ -317,7 +482,8 @@ def erase_user_account(user) -> None:
     BookingFormRoleUser.query.filter_by(user_id=user_id).delete(synchronize_session=False)
 
     from app.models.passkey import UserPasskey
-    UserPasskey.query.filter_by(user_id=user_id).delete(synchronize_session=False)
+    if UserPasskey.__tablename__ in db.inspect(db.session.connection()).get_table_names():
+        UserPasskey.query.filter_by(user_id=user_id).delete(synchronize_session=False)
 
     try:
         from app.models.cookie_consent import CookieConsentLog
@@ -370,7 +536,7 @@ def erase_user_account(user) -> None:
         current_app.logger.exception('Email erasure failed for user %s', user_id)
 
     try:
-        _erase_survey_data(user)
+        _erase_survey_data(user, sentinel_id)
     except Exception:
         current_app.logger.exception('Survey erasure failed for user %s', user_id)
 
@@ -379,55 +545,11 @@ def erase_user_account(user) -> None:
     except Exception:
         current_app.logger.exception('ShareAccessLog anonymization failed for user %s', user_id)
 
-    from app.models.contact import ContactFavorite, Contact
+    from app.models.contact import ContactFavorite
     ContactFavorite.query.filter_by(user_id=user_id).delete(synchronize_session=False)
-    if owner_id:
-        Contact.query.filter_by(created_by=user_id).update(
-            {'created_by': owner_id}, synchronize_session=False
-        )
-    else:
-        Contact.query.filter_by(created_by=user_id).delete(synchronize_session=False)
 
-    # Ownership FKs that must remain valid
-    if owner_id:
-        try:
-            from app.models.file import File, Folder, FileVersion, ResourceACL
-            Folder.query.filter_by(created_by=user_id).update(
-                {'created_by': owner_id}, synchronize_session=False
-            )
-            Folder.query.filter_by(deleted_by=user_id).update(
-                {'deleted_by': None}, synchronize_session=False
-            )
-            File.query.filter_by(uploaded_by=user_id).update(
-                {'uploaded_by': owner_id}, synchronize_session=False
-            )
-            File.query.filter_by(deleted_by=user_id).update(
-                {'deleted_by': None}, synchronize_session=False
-            )
-            FileVersion.query.filter_by(uploaded_by=user_id).update(
-                {'uploaded_by': owner_id}, synchronize_session=False
-            )
-            ResourceACL.query.filter_by(created_by=user_id).update(
-                {'created_by': owner_id}, synchronize_session=False
-            )
-        except Exception:
-            current_app.logger.exception('File ownership reassignment failed for user %s', user_id)
-
-        try:
-            from app.models.public_share import PublicShare
-            PublicShare.query.filter_by(created_by=user_id).update(
-                {'created_by': owner_id}, synchronize_session=False
-            )
-        except Exception:
-            current_app.logger.exception('PublicShare reassignment failed for user %s', user_id)
-
-        try:
-            from app.models.inventory import Checkout
-            Checkout.query.filter_by(created_by=user_id).update(
-                {'created_by': owner_id}, synchronize_session=False
-            )
-        except Exception:
-            current_app.logger.exception('Checkout creator reassignment failed for user %s', user_id)
+    _reassign_shared_ownership(user_id, sentinel_id)
+    _cleanup_remaining_user_fks(user_id)
 
     from app.models.team import Team, TeamMember
     from app.utils.team_chat import sync_team_chat_members
@@ -460,4 +582,6 @@ def erase_user_account(user) -> None:
     except Exception:
         current_app.logger.exception('Booking anonymization failed for user %s', user_id)
 
-    db.session.delete(user)
+    db.session.flush()
+    db.session.expunge(user)
+    db.session.delete(db.session.get(type(user), user_id))

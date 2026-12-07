@@ -341,6 +341,10 @@ def register():
         if not all([email, password, first_name, last_name]):
             flash(translate('auth.flash.fill_all_fields'), 'danger')
             return render_template('auth/register.html', **_google_register_template_kwargs())
+
+        if request.form.get('privacy_accepted') not in ('on', '1', 'true', 'yes'):
+            flash(translate('auth.register_privacy.required_error'), 'danger')
+            return render_template('auth/register.html', **_google_register_template_kwargs())
         
         if password != password_confirm:
             flash(translate('auth.flash.passwords_dont_match'), 'danger')

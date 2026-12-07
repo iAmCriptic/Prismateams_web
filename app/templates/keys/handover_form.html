@@ -58,7 +58,7 @@
                     <input type="hidden" name="person_mode" value="existing">
                     <div>
                         <label class="form-label" for="returnPersonSelect">{{ _('keys.fields.person') }} *</label>
-                        <select class="form-select mod-pill-input" id="returnPersonSelect" name="person_id" required
+                        <select class="form-select mod-pill-input" id="returnPersonSelect" name="person_id" data-mod-pill-select required
                                 onchange="if(this.value) window.location.href='{{ url_for('keys.handover_new', type='return') }}&person_id=' + this.value;">
                             <option value="">{{ _('keys.placeholders.select_person') }}</option>
                             {% for p in persons %}
@@ -89,7 +89,7 @@
                     <div data-person-panel="existing" class="row g-2">
                         <div class="col-12">
                             <label class="form-label" for="existingPersonSelect">{{ _('keys.fields.person') }}</label>
-                            <select class="form-select mod-pill-input" id="existingPersonSelect" name="person_id">
+                            <select class="form-select mod-pill-input" id="existingPersonSelect" name="person_id" data-mod-pill-select>
                                 <option value="">{{ _('keys.placeholders.select_person') }}</option>
                                 {% for p in persons %}
                                 <option value="{{ p.id }}" {% if preselected_person_id == p.id %}selected{% endif %}>
@@ -103,7 +103,7 @@
                     <div data-person-panel="portal" class="row g-2 d-none">
                         <div class="col-md-7">
                             <label class="form-label" for="portalUserSelect">{{ _('keys.fields.portal_user') }}</label>
-                            <select class="form-select mod-pill-input" id="portalUserSelect" name="portal_user_id">
+                            <select class="form-select mod-pill-input" id="portalUserSelect" name="portal_user_id" data-mod-pill-select>
                                 <option value="">{{ _('keys.placeholders.select_portal_user') }}</option>
                                 {% for u in portal_users %}
                                 <option value="{{ u.id }}" data-phone="{{ u.phone or '' }}">
@@ -146,7 +146,7 @@
                         <h2 class="h5 mb-0">{{ _('keys.handover.step_keys') }}</h2>
                         <input type="search"
                                id="keysHandoverKeySearch"
-                               class="form-control form-control-sm mod-pill-input w-auto"
+                               class="form-control form-control-sm mod-pill-input flex-grow-1 flex-sm-grow-0 w-100 w-sm-auto"
                                placeholder="{{ _('keys.search.filter_keys_placeholder') }}"
                                aria-label="{{ _('keys.search.filter_keys_placeholder') }}">
                     </div>
@@ -156,7 +156,7 @@
                         {% for k in available_keys %}
                         <label class="keys-key-select-item"
                                data-key-option="1"
-                               data-key-search="{{ k.serial_number }} {{ k.tag_number or '' }} {{ k.locking_authority }} {{ k.folder.name if k.folder else '' }}">
+                               data-key-search="{{ k.display_label }} {{ k.type_number or '' }} {{ k.tag_number or '' }} {{ k.vault_location or '' }} {{ k.locking_authority }} {{ k.folder.name if k.folder else '' }}">
                             <input class="form-check-input mt-1"
                                    type="checkbox"
                                    name="key_ids"
@@ -164,7 +164,7 @@
                                    {% if k.id in preselected_key_ids %}checked{% endif %}>
                             <div class="flex-grow-1 min-width-0">
                                 <div class="d-flex flex-wrap align-items-center gap-2">
-                                    <span class="badge text-bg-primary keys-serial-badge">{{ k.serial_number }}</span>
+                                    <span class="badge text-bg-primary keys-serial-badge">{{ k.display_label }}</span>
                                     {% if k.tag_number %}<span class="badge text-bg-secondary">#{{ k.tag_number }}</span>{% endif %}
                                     <span class="fw-medium">{{ k.locking_authority }}</span>
                                 </div>
@@ -186,13 +186,13 @@
                 </div>
             </section>
 
-            {% if handover_type == 'issue' %}
             <section class="keys-notice-box">
+                {% if handover_type == 'issue' %}
                 <h2 class="h6 mb-2"><i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>{{ _('keys.handover.liability_heading') }}</h2>
                 <ul class="small mb-2 ps-3">
-                    <li>{{ _('keys.handover.liability_no_third_party') }}</li>
-                    <li>{{ _('keys.handover.liability_no_copy') }}</li>
-                    <li>{{ _('keys.handover.liability_report_loss') }}</li>
+                    {% for notice in liability_notices %}
+                    <li>{{ notice }}</li>
+                    {% endfor %}
                 </ul>
                 <div class="form-check">
                     <input class="form-check-input" type="checkbox" name="liability_accepted" id="liabilityAccepted" required>
@@ -200,8 +200,21 @@
                         {{ _('keys.handover.liability_accept') }}
                     </label>
                 </div>
+                {% else %}
+                <h2 class="h6 mb-2"><i class="bi bi-check2-circle me-1" aria-hidden="true"></i>{{ _('keys.handover.return_heading') }}</h2>
+                <ul class="small mb-2 ps-3">
+                    {% for notice in return_notices %}
+                    <li>{{ notice }}</li>
+                    {% endfor %}
+                </ul>
+                <div class="form-check">
+                    <input class="form-check-input" type="checkbox" name="liability_accepted" id="liabilityAccepted" required>
+                    <label class="form-check-label fw-medium" for="liabilityAccepted">
+                        {{ _('keys.handover.return_accept') }}
+                    </label>
+                </div>
+                {% endif %}
             </section>
-            {% endif %}
 
             <section class="card border">
                 <div class="card-body d-grid gap-3">
@@ -257,5 +270,6 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{{ url_for('static', filename='js/keys.js') }}"></script>
+<script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/keys.js') }}" defer></script>
 {% endblock %}

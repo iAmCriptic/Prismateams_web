@@ -22,6 +22,13 @@ HANDOVER_TYPE_RETURN = 'return'
 HANDOVER_TYPES = (HANDOVER_TYPE_ISSUE, HANDOVER_TYPE_RETURN)
 
 
+def _key_label(system_number, serial_number, type_number) -> str:
+    label = f'{system_number} · {serial_number}' if system_number else (serial_number or '')
+    if type_number:
+        label += f' ({type_number})'
+    return label
+
+
 class KeyFolder(db.Model):
     """Nested folder for organizing keys / locking systems on site."""
 
@@ -150,6 +157,11 @@ class KeyItem(db.Model):
     creator = db.relationship('User', foreign_keys=[created_by])
     handover_items = db.relationship('KeyHandoverItem', back_populates='key_item')
 
+    @property
+    def display_label(self) -> str:
+        """Vollständige Kennung: Schließsystem · Seriennummer (Typ-Nr.)."""
+        return _key_label(self.locking_system_number, self.serial_number, self.type_number)
+
 
 class KeyHandover(db.Model):
     """Signed handover or return protocol with stored FES-signed PDF."""
@@ -207,7 +219,20 @@ class KeyHandoverItem(db.Model):
     )
     serial_number_snapshot = db.Column(db.String(120), nullable=False)
     locking_authority_snapshot = db.Column(db.String(255), nullable=False)
+    locking_system_number_snapshot = db.Column(db.String(120), nullable=True)
+    type_number_snapshot = db.Column(db.String(80), nullable=True)
+    tag_number_snapshot = db.Column(db.String(80), nullable=True)
+    vault_location_snapshot = db.Column(db.String(120), nullable=True)
+    description_snapshot = db.Column(db.Text, nullable=True)
     condition_note = db.Column(db.String(255), nullable=True)
 
     handover = db.relationship('KeyHandover', back_populates='items')
     key_item = db.relationship('KeyItem', back_populates='handover_items')
+
+    @property
+    def display_label(self) -> str:
+        return _key_label(
+            self.locking_system_number_snapshot,
+            self.serial_number_snapshot,
+            self.type_number_snapshot,
+        )

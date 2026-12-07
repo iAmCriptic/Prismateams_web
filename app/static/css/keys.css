@@ -100,3 +100,17 @@
     background: var(--bs-tertiary-bg);
     padding: 0.85rem 1rem;
 }
+
+@media (max-width: 575.98px) {
+    .keys-shell .mod-toolbar {
+        gap: 0.65rem;
+    }
+
+    .keys-key-select-list {
+        max-height: 260px;
+    }
+
+    .keys-signature-canvas {
+        height: 140px;
+    }
+}

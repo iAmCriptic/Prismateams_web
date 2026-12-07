@@ -1072,6 +1072,12 @@
         },
         "file_settings": {
           "short": "Storage & sharing"
+        },
+        "helpers": {
+          "short": "Fichas e definições"
+        },
+        "keys": {
+          "short": "Avisos e cabeçalho"
         }
       },
       "email_module": {

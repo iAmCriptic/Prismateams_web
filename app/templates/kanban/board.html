@@ -50,6 +50,19 @@
       <span class="kanban-vis-chip">{{ _('kanban.share.mode_edit') if can_edit else _('kanban.share.mode_view') }}</span>
       {% else %}
       <span class="kanban-vis-chip">{{ _('kanban.index.vis_' + board.visibility) }}</span>
+      {% if is_deleted_user_sentinel(board.created_by) %}
+      <span class="kanban-vis-chip" title="{{ _('ownership.deleted_owner_hint') }}">
+        <i class="bi bi-person-x me-1" aria-hidden="true"></i>Deleted User
+      </span>
+      {% if can_user_claim_resource(current_user, 'kanban_board', board) %}
+      <form method="POST" action="{{ url_for('ownership.claim', resource_type='kanban_board', resource_id=board.id) }}" class="d-inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-sm btn-accent rounded-pill mod-pill-btn">
+          <i class="bi bi-hand-index-thumb" aria-hidden="true"></i> {{ _('ownership.claim_button') }}
+        </button>
+      </form>
+      {% endif %}
+      {% endif %}
       {% endif %}
       {% if not (is_share and share_scope in ('list', 'card')) %}
       <button type="button"

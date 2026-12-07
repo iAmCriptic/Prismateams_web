@@ -112,7 +112,10 @@
         {{ sp_hub_tile(url_for('settings.admin_events_settings'), 'bi-calendar2-week', 'Veranstaltungen', 'Benutzerdefinierte Felder & Einstellungen') }}
         {% endif %}
         {% if is_module_enabled('module_helpers') and has_admin_card('admin_helpers') %}
-        {{ sp_hub_tile(url_for('settings.admin_helpers_settings'), 'bi-people-fill', _('helpers.heading'), _('helpers.settings.general_heading')) }}
+        {{ sp_hub_tile(url_for('settings.admin_helpers_settings'), 'bi-people-fill', _('helpers.heading'), _('settings.admin.cards.helpers.short')) }}
+        {% endif %}
+        {% if is_module_enabled('module_keys') and has_admin_card('admin_modules') %}
+        {{ sp_hub_tile(url_for('settings.admin_keys_settings'), 'bi-building-lock', _('keys.settings.title'), _('settings.admin.cards.keys.short')) }}
         {% endif %}
         {% if is_module_enabled('module_protocols') and has_admin_card('admin_protocols') %}
         {{ sp_hub_tile(url_for('settings.admin_module_pdf_settings', module_key='module_protocols'), 'bi-journal-richtext', _('settings.admin.admin_modules.module_protocols'), _('settings.admin.admin_modules.section_pdf_letterhead')) }}
@@ -148,6 +151,9 @@
         {% endif %}
         {% if is_module_enabled('module_helpers') and has_admin_card('admin_helpers') %}
         <a href="{{ url_for('settings.admin_helpers_settings') }}" class="sp-sidepanel-link"><i class="bi bi-people-fill"></i>{{ _('helpers.heading') }}</a>
+        {% endif %}
+        {% if is_module_enabled('module_keys') and has_admin_card('admin_modules') %}
+        <a href="{{ url_for('settings.admin_keys_settings') }}" class="sp-sidepanel-link"><i class="bi bi-building-lock"></i>{{ _('keys.nav.title') }}</a>
         {% endif %}
       </div>
     </div>

@@ -347,6 +347,14 @@
       "consent_notice": "Für den externen Spamschutz ({provider}) wird bei Aktivierung Ihre IP-Adresse an den Anbieter übertragen.",
       "load_button": "Spamschutz laden"
     },
+    "register_privacy": {
+      "label_prefix": "Ich habe die",
+      "privacy_link": "Datenschutzerklärung",
+      "and": "und die",
+      "terms_link": "Nutzungsbedingungen",
+      "label_suffix": "zur Kenntnis genommen und akzeptiere sie.",
+      "required_error": "Bitte akzeptieren Sie die Datenschutzerklärung und Nutzungsbedingungen."
+    },
     "google": {
       "or": "oder",
       "login_with": "Mit",
@@ -2500,6 +2508,12 @@
         },
         "inventory": {
           "short": "Ownership-Text"
+        },
+        "helpers": {
+          "short": "Marken & Einstellungen"
+        },
+        "keys": {
+          "short": "Hinweise & Briefkopf"
         }
       },
       "registration": {
@@ -9041,7 +9055,9 @@
       "liability_accept": "Hinweise gelesen und akzeptiert",
       "issuer_signature": "Unterschrift Aussteller",
       "recipient_signature": "Unterschrift Empfänger",
-      "submit_generate_pdf": "Protokoll abschließen & FES-PDF erzeugen"
+      "submit_generate_pdf": "Protokoll abschließen & FES-PDF erzeugen",
+      "return_heading": "3. Bestätigung der Rückgabe",
+      "return_accept": "Rückgabe & Vollständigkeit bestätigt"
     },
     "inventory": {
       "anomalies_heading": "Verlorene & defekte Schlüssel",
@@ -9080,12 +9096,64 @@
       "key_not_found": "Schlüssel nicht gefunden.",
       "key_not_in_vault": "Mindestens ein Schlüssel ist nicht im Tresor.",
       "key_not_held_by_person": "Mindestens ein Schlüssel ist nicht bei dieser Person gebucht.",
-      "cannot_delete_issued": "Ausgegebene Schlüssel können nicht gelöscht werden."
+      "cannot_delete_issued": "Ausgegebene Schlüssel können nicht gelöscht werden.",
+      "return_confirm_required": "Bitte Rückgabebestätigung anhaken."
     },
     "form": {
       "new_title": "Neuen Schlüssel anlegen",
       "edit_title": "Schlüssel bearbeiten",
       "status_default_hint": "Neue Schlüssel werden automatisch mit dem Status „Im Tresor“ angelegt."
+    },
+    "settings": {
+      "title": "Schlüsselverwaltung",
+      "lead": "Warn- und Haftungshinweise sowie PDF-Briefkopf konfigurieren",
+      "notices_heading": "Warn- und Haftungshinweise bei Schlüsselübergabe",
+      "notices_help": "Ein Hinweis pro Zeile. Ein Doppelpunkt trennt optional den fettgedruckten Titel vom Text (z. B. Verlustmeldung: ...). Diese Hinweise erscheinen im Übergabeformular und im PDF-Protokoll.",
+      "notices_label": "Hinweistexte (ein Punkt pro Zeile)",
+      "reset_defaults": "Standardwerte wiederherstellen",
+      "flash_saved": "Schlüssel-Einstellungen gespeichert.",
+      "flash_reset": "Standard-Hinweise wiederhergestellt.",
+      "return_notices_label": "Hinweistexte bei Schlüsselrückgabe (ein Punkt pro Zeile)"
+    }
+  },
+  "ownership": {
+    "deleted_owner_hint": "Der ursprüngliche Eigentümer wurde gelöscht. Berechtigte Portal-Nutzer können diesen Inhalt übernehmen.",
+    "claim_button": "Beanspruchen",
+    "unclaimed": {
+      "page_title": "Herrenlose Inhalte übernehmen",
+      "heading": "Herrenlose Inhalte",
+      "lead": "Inhalte ehemaliger Nutzer („Deleted User“), auf die Sie Zugriff haben, können hier beansprucht werden.",
+      "col_type": "Typ",
+      "col_title": "Titel",
+      "col_owner": "Aktueller Eigentümer",
+      "col_action": "Aktion",
+      "empty": "Aktuell gibt es keine herrenlosen Inhalte zum Beanspruchen."
+    },
+    "flash": {
+      "ok": "Eigentum erfolgreich übernommen.",
+      "already_claimed": "Dieser Inhalt hat bereits einen aktiven Eigentümer.",
+      "forbidden": "Sie sind nicht berechtigt, diesen Inhalt zu beanspruchen.",
+      "not_found": "Der angeforderte Inhalt wurde nicht gefunden.",
+      "invalid_type": "Unbekannter Inhaltstyp.",
+      "guest_forbidden": "Gast-Konten können keine Inhalte beanspruchen."
+    },
+    "type": {
+      "kanban_board": "Kanban-Board",
+      "wiki_page": "Wiki-Seite",
+      "folder": "Ordner",
+      "file": "Datei",
+      "calendar": "Kalender",
+      "event": "Event",
+      "canvas": "Canvas",
+      "excalidraw": "Excalidraw",
+      "protocol": "Protokoll",
+      "manual": "Handbuch",
+      "survey": "Umfrage",
+      "booking_form": "Buchungsformular",
+      "contact": "Kontakt",
+      "shortlink": "Kurzlink",
+      "credential_folder": "Zugangsdaten-Ordner",
+      "credential": "Zugangsdaten"
     }
   }
 }

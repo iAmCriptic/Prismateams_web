@@ -132,10 +132,13 @@
         const openUp = spaceBelow < Math.min(menuHeight, 160) && rect.top > spaceBelow;
 
         menu.style.position = 'fixed';
-        menu.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - rect.width - 8)) + 'px';
-        menu.style.width = Math.max(rect.width, 10) + 'px';
+        menu.style.minWidth = Math.max(rect.width, 10) + 'px';
+        menu.style.width = 'max-content';
+        menu.style.maxWidth = 'calc(100vw - 16px)';
         menu.style.right = 'auto';
         menu.style.zIndex = '2000';
+        const menuWidth = menu.getBoundingClientRect().width || rect.width;
+        menu.style.left = Math.max(8, Math.min(rect.left, window.innerWidth - menuWidth - 8)) + 'px';
 
         if (openUp) {
             menu.style.top = 'auto';
@@ -170,6 +173,8 @@
         menu.style.left = '';
         menu.style.right = '';
         menu.style.width = '';
+        menu.style.minWidth = '';
+        menu.style.maxWidth = '';
         menu.style.maxHeight = '';
         menu.style.zIndex = '';
     }

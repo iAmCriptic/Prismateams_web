@@ -325,6 +325,14 @@
       "consent_notice": "Loading the external spam protection ({provider}) transmits your IP address to the provider.",
       "load_button": "Load spam protection"
     },
+    "register_privacy": {
+      "label_prefix": "I have read and accept the",
+      "privacy_link": "Privacy Policy",
+      "and": "and",
+      "terms_link": "Terms of Use",
+      "label_suffix": ".",
+      "required_error": "Please accept the Privacy Policy and Terms of Use."
+    },
     "forgot_password": {
       "title": "Forgot password",
       "subtitle": "Enter your email address to receive a reset token.",
@@ -1944,6 +1952,12 @@
         },
         "inventory": {
           "short": "Ownership text"
+        },
+        "helpers": {
+          "short": "Tokens & settings"
+        },
+        "keys": {
+          "short": "Notices & letterhead"
         }
       },
       "registration": {
@@ -9041,7 +9055,9 @@
       "liability_accept": "Hinweise gelesen und akzeptiert",
       "issuer_signature": "Unterschrift Aussteller",
       "recipient_signature": "Unterschrift Empfänger",
-      "submit_generate_pdf": "Protokoll abschließen & FES-PDF erzeugen"
+      "submit_generate_pdf": "Protokoll abschließen & FES-PDF erzeugen",
+      "return_heading": "3. Return Confirmation",
+      "return_accept": "Return & completeness confirmed"
     },
     "inventory": {
       "anomalies_heading": "Verlorene & defekte Schlüssel",
@@ -9080,12 +9096,64 @@
       "key_not_found": "Schlüssel nicht gefunden.",
       "key_not_in_vault": "Mindestens ein Schlüssel ist nicht im Tresor.",
       "key_not_held_by_person": "Mindestens ein Schlüssel ist nicht bei dieser Person gebucht.",
-      "cannot_delete_issued": "Issued keys cannot be deleted."
+      "cannot_delete_issued": "Issued keys cannot be deleted.",
+      "return_confirm_required": "Please confirm the return notice."
     },
     "form": {
       "new_title": "Add New Key",
       "edit_title": "Edit Key",
       "status_default_hint": "New keys are automatically created with status In Vault."
+    },
+    "settings": {
+      "title": "Key Management",
+      "lead": "Configure liability notices and PDF letterhead",
+      "notices_heading": "Warning and Liability Notices for Key Handover",
+      "notices_help": "One notice per line. A colon optionally separates the bold title from the text. These notices appear in the handover form and the PDF protocol.",
+      "notices_label": "Notice lines (one item per line)",
+      "reset_defaults": "Restore defaults",
+      "flash_saved": "Key management settings saved.",
+      "flash_reset": "Default notices restored.",
+      "return_notices_label": "Return notice lines (one item per line)"
+    }
+  },
+  "ownership": {
+    "deleted_owner_hint": "The original owner was deleted. Authorized portal users can claim ownership of this content.",
+    "claim_button": "Claim",
+    "unclaimed": {
+      "page_title": "Claim Unowned Content",
+      "heading": "Unowned Content",
+      "lead": "Content from deleted users ('Deleted User') that you have access to can be claimed here.",
+      "col_type": "Type",
+      "col_title": "Title",
+      "col_owner": "Current owner",
+      "col_action": "Action",
+      "empty": "There is currently no unowned content available to claim."
+    },
+    "flash": {
+      "ok": "Ownership claimed successfully.",
+      "already_claimed": "This item already has an active owner.",
+      "forbidden": "You are not allowed to claim this item.",
+      "not_found": "The requested item was not found.",
+      "invalid_type": "Unknown item type.",
+      "guest_forbidden": "Guest accounts cannot claim ownership."
+    },
+    "type": {
+      "kanban_board": "Kanban Board",
+      "wiki_page": "Wiki Page",
+      "folder": "Folder",
+      "file": "File",
+      "calendar": "Calendar",
+      "event": "Event",
+      "canvas": "Canvas",
+      "excalidraw": "Excalidraw",
+      "protocol": "Protocol",
+      "manual": "Manual",
+      "survey": "Survey",
+      "booking_form": "Booking Form",
+      "contact": "Contact",
+      "shortlink": "Short Link",
+      "credential_folder": "Credential Folder",
+      "credential": "Credential"
     }
   }
 }

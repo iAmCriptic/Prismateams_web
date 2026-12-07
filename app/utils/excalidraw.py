@@ -70,20 +70,24 @@ def local_excalidraw_vendor_available():
 
 
 def get_excalidraw_editor_asset_urls():
-    """Return local CSS/module/asset URLs (no external CDNs for GDPR compliance)."""
+    """Return CSS/module/asset URLs. Prefer local vendor, otherwise CDN."""
     from flask import url_for
 
+    cdn = get_excalidraw_cdn_base()
     version = EXCALIDRAW_PACKAGE_VERSION
-    css_url = url_for('static', filename='vendor/excalidraw/prod/index.css')
-    local_assets = url_for('static', filename='vendor/excalidraw/prod/')
-    local_module = url_for('static', filename='vendor/excalidraw/prod/index.js')
+    if local_excalidraw_vendor_available():
+        css_url = url_for('static', filename='vendor/excalidraw/prod/index.css')
+        local_assets = url_for('static', filename='vendor/excalidraw/prod/')
+    else:
+        css_url = cdn + 'index.css'
+        local_assets = cdn
     return {
         'version': version,
         'css_url': css_url,
         'asset_path': local_assets,
-        'cdn_base': local_assets,
-        'module_url': local_module,
-        'module_fallback': local_module,
+        'cdn_base': cdn,
+        'module_url': get_excalidraw_esm_module_url(),
+        'module_fallback': f'https://esm.sh/@excalidraw/excalidraw@{version}',
     }
 
 

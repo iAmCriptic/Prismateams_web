@@ -45,7 +45,7 @@
             <div class="d-flex align-items-center gap-2">
                 <form method="GET" action="{{ url_for('keys.handovers') }}" class="d-inline-flex">
                     {% if search_query %}<input type="hidden" name="q" value="{{ search_query }}">{% endif %}
-                    <select name="type" class="form-select form-select-sm mod-pill-input" onchange="this.form.submit()" aria-label="{{ _('keys.fields.handover_type') }}">
+                    <select name="type" class="form-select form-select-sm mod-pill-input" data-mod-pill-select onchange="this.form.submit()" aria-label="{{ _('keys.fields.handover_type') }}">
                         <option value="">{{ _('keys.filter.all_types') }}</option>
                         <option value="issue" {% if type_filter == 'issue' %}selected{% endif %}>{{ _('keys.handover.type_issue') }}</option>
                         <option value="return" {% if type_filter == 'return' %}selected{% endif %}>{{ _('keys.handover.type_return') }}</option>
@@ -89,7 +89,7 @@
                         </td>
                         <td>
                             {% for item in h.items %}
-                            <span class="badge text-bg-secondary keys-serial-badge">{{ item.serial_number_snapshot }}</span>
+                            <span class="badge text-bg-secondary keys-serial-badge">{{ item.display_label }}</span>
                             {% endfor %}
                         </td>
                         <td>{{ h.handover_date.strftime('%d.%m.%Y %H:%M') }}</td>
@@ -123,5 +123,6 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{{ url_for('static', filename='js/keys.js') }}"></script>
+<script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/keys.js') }}" defer></script>
 {% endblock %}

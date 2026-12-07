@@ -1,21 +1,29 @@
 /**
- * ESM bootstrap for Excalidraw 0.18.1 (local vendor assets only, no external CDNs).
+ * ESM bootstrap for Excalidraw 0.18.1.
+ * Loads React + Excalidraw via modern ESM (esm.sh with jsDelivr fallback).
  */
 const BOOT = window.EXCALIDRAW_BOOTSTRAP || {};
+const VERSION = BOOT.version || '0.18.1';
 
 const REACT_URLS = [
-    BOOT.reactUrl || '/static/vendor/excalidraw/deps/react.js',
+    BOOT.reactUrl,
     BOOT.reactFallbackUrl,
+    'https://esm.sh/react@18.3.1',
+    'https://cdn.jsdelivr.net/npm/react@18.3.1/+esm',
 ].filter(Boolean);
 
 const REACT_DOM_URLS = [
-    BOOT.reactDomUrl || '/static/vendor/excalidraw/deps/react-dom.js',
+    BOOT.reactDomUrl,
     BOOT.reactDomFallbackUrl,
+    'https://esm.sh/react-dom@18.3.1',
+    'https://cdn.jsdelivr.net/npm/react-dom@18.3.1/+esm',
 ].filter(Boolean);
 
 const EXCALIDRAW_URLS = [
-    BOOT.moduleUrl || '/static/vendor/excalidraw/prod/index.js',
+    BOOT.moduleUrl,
     BOOT.moduleFallback,
+    `https://esm.sh/@excalidraw/excalidraw@${VERSION}?external=react,react-dom`,
+    `https://esm.sh/@excalidraw/excalidraw@${VERSION}`,
 ].filter(Boolean);
 
 const COLLAB_URL = BOOT.collabUrl;

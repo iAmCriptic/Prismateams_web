@@ -918,7 +918,11 @@
 }
 
 .sp-hub-tile-desc {
-  display: block;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
   color: var(--sp-muted);
   font-size: 0.78rem;
   margin-top: 0.15rem;

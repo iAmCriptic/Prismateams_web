@@ -116,7 +116,7 @@
                     <div class="row g-3">
                         <div class="col-md-6">
                             <label class="form-label" for="keyFolderSelect">{{ _('keys.fields.folder') }}</label>
-                            <select class="form-select mod-pill-input" id="keyFolderSelect" name="folder_id">
+                            <select class="form-select mod-pill-input" id="keyFolderSelect" name="folder_id" data-mod-pill-select>
                                 <option value="">{{ _('keys.fields.no_folder') }}</option>
                                 {% for f in all_folders %}
                                 <option value="{{ f.id }}" {% if default_folder_id == f.id %}selected{% endif %}>{{ f.full_path }}</option>
@@ -141,6 +141,7 @@
                             <select class="form-select mod-pill-input"
                                     id="keyStatusSelect"
                                     name="status"
+                                    data-mod-pill-select
                                     {% if item.status == 'issued' %}disabled{% endif %}>
                                 <option value="in_vault" {% if item.status == 'in_vault' %}selected{% endif %}>{{ _('keys.status.in_vault') }}</option>
                                 {% if item.status == 'issued' %}
@@ -181,5 +182,6 @@
 {% endblock %}
 
 {% block extra_js %}
+<script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}" defer></script>
 <script src="{{ url_for('static', filename='js/keys.js') }}" defer></script>
 {% endblock %}

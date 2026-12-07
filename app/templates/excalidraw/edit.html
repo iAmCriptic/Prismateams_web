@@ -162,35 +162,10 @@
 <script type="importmap">
 {
   "imports": {
-    "react": "{{ url_for('static', filename='vendor/excalidraw/deps/react.js') }}",
-    "react/jsx-runtime": "{{ url_for('static', filename='vendor/excalidraw/deps/react__jsx-runtime.js') }}",
-    "react-dom": "{{ url_for('static', filename='vendor/excalidraw/deps/react-dom.js') }}",
-    "react-dom/client": "{{ url_for('static', filename='vendor/excalidraw/deps/react-dom__client.js') }}",
-    "@braintree/sanitize-url": "{{ url_for('static', filename='vendor/excalidraw/deps/_braintree__sanitize-url_6.0.2.js') }}",
-    "@excalidraw/laser-pointer": "{{ url_for('static', filename='vendor/excalidraw/deps/_excalidraw__laser-pointer.js') }}",
-    "@radix-ui/react-popover": "{{ url_for('static', filename='vendor/excalidraw/deps/_radix-ui__react-popover_1.1.2.js') }}",
-    "@radix-ui/react-tabs": "{{ url_for('static', filename='vendor/excalidraw/deps/_radix-ui__react-tabs_1.1.1.js') }}",
-    "browser-fs-access": "{{ url_for('static', filename='vendor/excalidraw/deps/browser-fs-access_0.29.1.js') }}",
-    "clsx": "{{ url_for('static', filename='vendor/excalidraw/deps/clsx_1.1.1.js') }}",
-    "es6-promise-pool": "{{ url_for('static', filename='vendor/excalidraw/deps/es6-promise-pool_2.5.0.js') }}",
-    "fractional-indexing": "{{ url_for('static', filename='vendor/excalidraw/deps/fractional-indexing_3.2.0.js') }}",
-    "fuzzy": "{{ url_for('static', filename='vendor/excalidraw/deps/fuzzy_0.1.3.js') }}",
-    "jotai": "{{ url_for('static', filename='vendor/excalidraw/deps/jotai_2.20.2.js') }}",
-    "jotai-scope": "{{ url_for('static', filename='vendor/excalidraw/deps/jotai-scope_0.12.0.js') }}",
-    "lodash.debounce": "{{ url_for('static', filename='vendor/excalidraw/deps/lodash.debounce_4.0.8.js') }}",
-    "lodash.throttle": "{{ url_for('static', filename='vendor/excalidraw/deps/lodash.throttle_4.1.1.js') }}",
-    "nanoid": "{{ url_for('static', filename='vendor/excalidraw/deps/nanoid_3.3.3.js') }}",
-    "open-color": "{{ url_for('static', filename='vendor/excalidraw/deps/open-color_1.9.1.js') }}",
-    "pako": "{{ url_for('static', filename='vendor/excalidraw/deps/pako_2.0.3.js') }}",
-    "perfect-freehand": "{{ url_for('static', filename='vendor/excalidraw/deps/perfect-freehand_1.2.0.js') }}",
-    "png-chunks-encode": "{{ url_for('static', filename='vendor/excalidraw/deps/png-chunks-encode_1.0.0.js') }}",
-    "png-chunks-extract": "{{ url_for('static', filename='vendor/excalidraw/deps/png-chunks-extract_1.0.0.js') }}",
-    "png-chunk-text": "{{ url_for('static', filename='vendor/excalidraw/deps/png-chunk-text_1.0.0.js') }}",
-    "points-on-curve": "{{ url_for('static', filename='vendor/excalidraw/deps/points-on-curve_1.0.1.js') }}",
-    "roughjs/bin/generator": "{{ url_for('static', filename='vendor/excalidraw/deps/roughjs_4.6.4__bin__generator.js') }}",
-    "roughjs/bin/math": "{{ url_for('static', filename='vendor/excalidraw/deps/roughjs_4.6.4__bin__math.js') }}",
-    "roughjs/bin/rough": "{{ url_for('static', filename='vendor/excalidraw/deps/roughjs_4.6.4__bin__rough.js') }}",
-    "tunnel-rat": "{{ url_for('static', filename='vendor/excalidraw/deps/tunnel-rat_0.1.2.js') }}"
+    "react": "https://esm.sh/react@18.3.1",
+    "react/jsx-runtime": "https://esm.sh/react@18.3.1/jsx-runtime",
+    "react-dom": "https://esm.sh/react-dom@18.3.1",
+    "react-dom/client": "https://esm.sh/react-dom@18.3.1/client"
   }
 }
 </script>
@@ -227,8 +202,10 @@ window.EXCALIDRAW_BOOTSTRAP = {
     moduleUrl: {{ excalidraw_module_url|tojson }},
     moduleFallback: {{ excalidraw_module_fallback|tojson }},
     assetFallback: {{ excalidraw_cdn_base|tojson }},
-    reactUrl: {{ url_for('static', filename='vendor/excalidraw/deps/react.js')|tojson }},
-    reactDomUrl: {{ url_for('static', filename='vendor/excalidraw/deps/react-dom.js')|tojson }},
+    reactUrl: 'https://esm.sh/react@18.3.1',
+    reactFallbackUrl: 'https://cdn.jsdelivr.net/npm/react@18.3.1/+esm',
+    reactDomUrl: 'https://esm.sh/react-dom@18.3.1',
+    reactDomFallbackUrl: 'https://cdn.jsdelivr.net/npm/react-dom@18.3.1/+esm',
     collabUrl: {{ (url_for('static', filename='js/excalidraw-collab.js') ~ '?v=' ~ config.ABOUT_BUILD_NUMBER)|tojson }},
     editorUrl: {{ (url_for('static', filename='js/excalidraw-editor.js') ~ '?v=' ~ config.ABOUT_BUILD_NUMBER)|tojson }}
 };
@@ -242,6 +219,7 @@ function excalidrawLeaveEditor() {
 </script>
 <script src="{{ url_for('static', filename='js/csrf.js') }}"></script>
 <script src="{{ url_for('static', filename='vendor/socket.io/socket.io.min.js') }}"></script>
+<script>window.io || document.write('<script src="https://cdn.socket.io/4.7.5/socket.io.min.js"><\/script>');</script>
 <script type="module" src="{{ url_for('static', filename='js/excalidraw-bootstrap.js') }}?v={{ config.ABOUT_BUILD_NUMBER }}"></script>
 
 {% set is_share_guest = is_share_guest|default(false) %}

@@ -69,7 +69,7 @@
                 <tbody>
                     {% for k in person.held_keys %}
                     <tr>
-                        <td><span class="badge text-bg-primary keys-serial-badge">{{ k.serial_number }}</span></td>
+                        <td><span class="badge text-bg-primary keys-serial-badge">{{ k.display_label }}</span></td>
                         <td>{{ k.tag_number or '—' }}</td>
                         <td>{{ k.locking_authority }}</td>
                         <td>{{ k.folder.full_path if k.folder else '—' }}</td>
@@ -116,7 +116,7 @@
                         <td>{{ h.handover_date.strftime('%d.%m.%Y %H:%M') }}</td>
                         <td>
                             {% for item in h.items %}
-                            <span class="badge text-bg-secondary keys-serial-badge">{{ item.serial_number_snapshot }}</span>
+                            <span class="badge text-bg-secondary keys-serial-badge">{{ item.display_label }}</span>
                             {% endfor %}
                         </td>
                         <td>
@@ -157,5 +157,6 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{{ url_for('static', filename='js/keys.js') }}"></script>
+<script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/keys.js') }}" defer></script>
 {% endblock %}

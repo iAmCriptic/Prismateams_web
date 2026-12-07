@@ -39,7 +39,12 @@ from app.models.key_management import (
 from app.models.user import User
 from app.utils.access_control import check_module_access
 from app.utils.i18n import translate
-from app.utils.key_pdf import key_handover_upload_dir, save_key_handover_pdf
+from app.utils.key_pdf import (
+    get_keys_liability_notices,
+    get_keys_return_notices,
+    key_handover_upload_dir,
+    save_key_handover_pdf,
+)
 
 keys_bp = Blueprint('keys', __name__, url_prefix='/keys')
 
@@ -507,8 +512,12 @@ def handover_new():
         if not selected_key_ids:
             return _fail('keys.errors.no_keys_selected')
 
-        if handover_type == HANDOVER_TYPE_ISSUE and not liability_accepted:
-            return _fail('keys.errors.liability_required')
+        if not liability_accepted:
+            return _fail(
+                'keys.errors.liability_required'
+                if handover_type == HANDOVER_TYPE_ISSUE
+                else 'keys.errors.return_confirm_required'
+            )
 
         if not _DATA_PNG_RE.match(recipient_sig) or not _DATA_PNG_RE.match(issuer_sig):
             return _fail('keys.errors.signatures_required')
@@ -590,6 +599,11 @@ def handover_new():
                     key_item_id=k.id,
                     serial_number_snapshot=k.serial_number,
                     locking_authority_snapshot=k.locking_authority,
+                    locking_system_number_snapshot=k.locking_system_number,
+                    type_number_snapshot=k.type_number,
+                    tag_number_snapshot=k.tag_number,
+                    vault_location_snapshot=k.vault_location,
+                    description_snapshot=k.description,
                     condition_note=cond,
                 )
             )
@@ -634,6 +648,8 @@ def handover_new():
         'preselected_person_id': preselected_person_id,
         'preselected_key_ids': preselected_key_ids,
         'issuer_display_name': _user_display_name(current_user),
+        'liability_notices': get_keys_liability_notices(),
+        'return_notices': get_keys_return_notices(),
     })
     return render_template('keys/handover_form.html', **ctx)
 
@@ -659,6 +675,9 @@ def handovers():
                 KeyPerson.full_name.ilike(like),
                 KeyPerson.phone.ilike(like),
                 KeyHandoverItem.serial_number_snapshot.ilike(like),
+                KeyHandoverItem.locking_system_number_snapshot.ilike(like),
+                KeyHandoverItem.type_number_snapshot.ilike(like),
+                KeyHandoverItem.tag_number_snapshot.ilike(like),
             )
         ).distinct()
 
@@ -709,7 +728,7 @@ def inventory():
     issued_keys = (
         KeyItem.query.options(joinedload(KeyItem.folder), joinedload(KeyItem.current_holder))
         .filter(KeyItem.status == KEY_STATUS_ISSUED)
-        .order_by(KeyItem.last_inventory_at.asc().nullsfirst(), KeyItem.serial_number.asc())
+        .order_by(KeyItem.last_inventory_at.is_(None).desc(), KeyItem.last_inventory_at.asc(), KeyItem.serial_number.asc())
         .all()
     )
     ctx = _sidebar_context()

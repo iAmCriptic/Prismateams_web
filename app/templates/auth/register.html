@@ -146,6 +146,18 @@
         <div class="form-text">{{ _('auth.register.dark_mode_help') }}</div>
     </div>
 
+    <div class="mb-3">
+        <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="privacy_accepted" name="privacy_accepted" required>
+            <label class="form-check-label small" for="privacy_accepted">
+                {{ _('auth.register_privacy.label_prefix') }}
+                <a href="{{ url_for('auth.privacy') }}" target="_blank" rel="noopener">{{ _('auth.register_privacy.privacy_link') }}</a>
+                {{ _('auth.register_privacy.and') }}
+                <a href="{{ url_for('auth.terms') }}" target="_blank" rel="noopener">{{ _('auth.register_privacy.terms_link') }}</a>{{ _('auth.register_privacy.label_suffix') }}
+            </label>
+        </div>
+    </div>
+
     {% set bot_context = 'register' %}
     {% include 'auth/_bot_protection.html' %}
 

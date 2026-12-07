@@ -99,16 +99,20 @@ def admin_users():
         ('module_keys', 'Schlüsselverwaltung'),
     ]
     
+    from app.utils.account_deletion import DELETED_USER_EMAIL
+
     # Get all users, excluding guest accounts (system accounts)
     active_users = User.query.filter(
         User.is_active == True,
         ~User.is_guest,
-        User.email != 'anonymous@system.local'
+        User.email != 'anonymous@system.local',
+        User.email != DELETED_USER_EMAIL,
     ).order_by(User.last_name, User.first_name).all()
     pending_users = User.query.filter(
         User.is_active == False,
         ~User.is_guest,
-        User.email != 'anonymous@system.local'
+        User.email != 'anonymous@system.local',
+        User.email != DELETED_USER_EMAIL,
     ).order_by(User.created_at.desc()).all()
     
     # Get all guest accounts.
@@ -1008,12 +1012,13 @@ def delete_user(user_id):
     
     user = User.query.get_or_404(user_id)
     
-    # Super-Admins können nicht gelöscht werden
-    if user.is_super_admin:
+    from app.utils.account_deletion import erase_user_account, is_deleted_user_sentinel
+
+    # Super-Admins und der System-Sentinel "Deleted User" können nicht gelöscht werden
+    if user.is_super_admin or is_deleted_user_sentinel(user):
         flash(translate('settings.admin.users.flash_cannot_delete_super_admin'), 'danger')
         return redirect(url_for('settings.admin_users'))
 
-    from app.utils.account_deletion import erase_user_account
     name = user.full_name
     erase_user_account(user)
     db.session.commit()

@@ -17,7 +17,7 @@
                     <div class="row g-2">
                         <div class="col-sm-8">
                             <label class="form-label" for="folderParentSelect">{{ _('keys.fields.parent_folder') }}</label>
-                            <select class="form-select mod-pill-input" id="folderParentSelect" name="parent_id">
+                            <select class="form-select mod-pill-input" id="folderParentSelect" name="parent_id" data-mod-pill-select>
                                 <option value="">{{ _('keys.fields.root_folder') }}</option>
                                 {% for f in all_folders %}
                                 <option value="{{ f.id }}" {% if active_folder_id|default(none) == f.id %}selected{% endif %}>{{ f.full_path }}</option>
@@ -55,7 +55,7 @@
                 <div class="modal-body d-grid gap-3">
                     <div>
                         <label class="form-label" for="personPortalUserSelect">{{ _('keys.fields.portal_user_optional') }}</label>
-                        <select class="form-select mod-pill-input" id="personPortalUserSelect" name="user_id">
+                        <select class="form-select mod-pill-input" id="personPortalUserSelect" name="user_id" data-mod-pill-select>
                             <option value="">{{ _('keys.fields.external_person_option') }}</option>
                             {% for u in portal_users %}
                             <option value="{{ u.id }}">{{ (u.first_name ~ ' ' ~ u.last_name)|trim or u.email }}</option>

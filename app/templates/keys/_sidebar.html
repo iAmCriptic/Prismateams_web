@@ -22,7 +22,7 @@
             aria-expanded="false">
         <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>{{ _('keys.nav.new') }}
     </button>
-    <ul class="dropdown-menu w-100" aria-labelledby="keysNewDropdown{{ id_suffix }}">
+    <ul class="dropdown-menu mod-dropdown-menu" aria-labelledby="keysNewDropdown{{ id_suffix }}">
         <li>
             <a class="dropdown-item" href="{{ url_for('keys.handover_new') }}">
                 <i class="bi bi-pen me-2" aria-hidden="true"></i>{{ _('keys.nav.new_handover') }}
@@ -32,6 +32,14 @@
             <a class="dropdown-item" href="{{ url_for('keys.item_new', folder_id=active_folder_id|default('') or none) }}">
                 <i class="bi bi-key me-2" aria-hidden="true"></i>{{ _('keys.nav.new_key') }}
             </a>
+        </li>
+        <li>
+            <button type="button"
+                    class="dropdown-item"
+                    data-bs-toggle="modal"
+                    data-bs-target="#keysPersonModal">
+                <i class="bi bi-person-plus me-2" aria-hidden="true"></i>{{ _('keys.actions.add_person') }}
+            </button>
         </li>
         <li>
             <button type="button"

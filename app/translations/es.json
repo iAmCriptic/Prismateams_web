@@ -1905,6 +1905,12 @@
         },
         "inventory": {
           "short": "Texto de propiedad"
+        },
+        "helpers": {
+          "short": "Vales y ajustes"
+        },
+        "keys": {
+          "short": "Avisos y membrete"
         }
       },
       "registration": {

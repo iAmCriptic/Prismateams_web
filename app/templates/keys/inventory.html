@@ -41,7 +41,7 @@
                 <tbody>
                     {% for k in anomaly_keys %}
                     <tr>
-                        <td><span class="badge text-bg-secondary keys-serial-badge">{{ k.serial_number }}</span></td>
+                        <td><span class="badge text-bg-secondary keys-serial-badge">{{ k.display_label }}</span></td>
                         <td>{{ k.locking_authority }}</td>
                         <td>
                             {% if k.status == 'lost' %}
@@ -86,7 +86,7 @@
                 <tbody>
                     {% for k in issued_keys %}
                     <tr>
-                        <td><span class="badge text-bg-primary keys-serial-badge">{{ k.serial_number }}</span></td>
+                        <td><span class="badge text-bg-primary keys-serial-badge">{{ k.display_label }}</span></td>
                         <td>{{ k.locking_authority }}</td>
                         <td>
                             {% if k.current_holder %}
@@ -126,5 +126,6 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{{ url_for('static', filename='js/keys.js') }}"></script>
+<script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/keys.js') }}" defer></script>
 {% endblock %}

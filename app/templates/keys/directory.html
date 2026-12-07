@@ -1,5 +1,6 @@
 {% extends "base.html" %}
 {% from 'keys/_sidebar.html' import keys_sidebar_chrome with context %}
+{% from 'partials/mod_filter_menu.html' import mod_filter_menu %}
 
 {% block title %}{{ _('keys.nav.directory') }} · {{ _('keys.nav.title') }}{% endblock %}
 
@@ -59,17 +60,35 @@
                 <h1 class="h3 mb-0">{{ active_folder.name if active_folder else _('keys.nav.directory') }}</h1>
             </div>
             <div class="mod-toolbar-actions">
-                <form method="GET" action="{{ url_for('keys.directory') }}" class="d-inline-flex">
-                    {% if active_folder_id %}<input type="hidden" name="folder_id" value="{{ active_folder_id }}">{% endif %}
-                    {% if search_query %}<input type="hidden" name="q" value="{{ search_query }}">{% endif %}
-                    <select name="status" class="form-select form-select-sm mod-pill-input" onchange="this.form.submit()" aria-label="{{ _('keys.fields.status') }}">
-                        <option value="">{{ _('keys.filter.all_statuses') }}</option>
-                        <option value="in_vault" {% if status_filter == 'in_vault' %}selected{% endif %}>{{ _('keys.status.in_vault') }}</option>
-                        <option value="issued" {% if status_filter == 'issued' %}selected{% endif %}>{{ _('keys.status.issued') }}</option>
-                        <option value="lost" {% if status_filter == 'lost' %}selected{% endif %}>{{ _('keys.status.lost') }}</option>
-                        <option value="defective" {% if status_filter == 'defective' %}selected{% endif %}>{{ _('keys.status.defective') }}</option>
-                    </select>
-                </form>
+                {% set dir_filter_fields = [{
+                    'id': 'keysDirStatusSelect',
+                    'name': 'status',
+                    'label': _('keys.fields.status'),
+                    'attrs': 'onchange="this.form.submit()"',
+                    'options': [
+                        {'value': '', 'label': _('keys.filter.all_statuses'), 'selected': not status_filter},
+                        {'value': 'in_vault', 'label': _('keys.status.in_vault'), 'selected': status_filter == 'in_vault'},
+                        {'value': 'issued', 'label': _('keys.status.issued'), 'selected': status_filter == 'issued'},
+                        {'value': 'lost', 'label': _('keys.status.lost'), 'selected': status_filter == 'lost'},
+                        {'value': 'defective', 'label': _('keys.status.defective'), 'selected': status_filter == 'defective'}
+                    ]
+                }] %}
+                {{ mod_filter_menu(
+                    button_id='keysDirectoryFilterBtn',
+                    title=_('credentials.filter.title'),
+                    button_title=_('credentials.filter.button_title'),
+                    active_label=_('credentials.filter.active'),
+                    reset_label=_('credentials.filter.reset'),
+                    is_active=true if status_filter else false,
+                    reset_url=url_for('keys.directory', folder_id=active_folder_id or none, q=search_query or none),
+                    form_action=url_for('keys.directory'),
+                    form_method='GET',
+                    hidden_fields=[
+                        ('folder_id', active_folder_id or none),
+                        ('q', search_query or none)
+                    ],
+                    fields=dir_filter_fields
+                ) }}
 
                 <div class="mod-view-toggle" data-keys-view-toggle data-view="list" role="group" aria-label="{{ _('keys.view_toggle.label') }}">
                     <span class="mod-view-toggle__indicator" aria-hidden="true"></span>
@@ -270,5 +289,6 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="{{ url_for('static', filename='js/keys.js') }}"></script>
+<script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/keys.js') }}" defer></script>
 {% endblock %}

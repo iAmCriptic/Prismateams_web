@@ -64,6 +64,12 @@
                         <i class="bi bi-file-earmark-text" aria-hidden="true"></i>
                         {{ _('settings.privacy.rights.policy_link') }}
                     </a>
+                    {% if not current_user.is_guest %}
+                    <a href="{{ url_for('ownership.unclaimed') }}" class="btn btn-outline-secondary rounded-pill mod-pill-btn">
+                        <i class="bi bi-person-check" aria-hidden="true"></i>
+                        {{ _('ownership.unclaimed.heading') }}
+                    </a>
+                    {% endif %}
                 </div>
             </div>
         </section>

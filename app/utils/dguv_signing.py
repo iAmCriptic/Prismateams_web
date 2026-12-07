@@ -209,6 +209,15 @@ def _load_org_ca() -> tuple[Any, x509.Certificate, bytes]:
     return key, cert, passphrase
 
 
+def ensure_org_signing_certificate() -> None:
+    """Ensure a valid, loadable org signing certificate exists (regenerates if missing or mismatched)."""
+    try:
+        _load_org_ca()
+    except Exception as exc:
+        logger.warning('Regenerating org signing certificate (%s)', exc)
+        generate_org_certificate()
+
+
 def _issue_examiner_leaf(
     ca_key,
     ca_cert: x509.Certificate,
@@ -337,7 +346,7 @@ def sign_pdf_bytes(
         new_field_spec=SigFieldSpec(
             sig_field_name=field_name,
             on_page=0,
-            box=(40, 52, 340, 102),
+            box=(40, 48, 300, 90),
         ),
     ).sign_pdf(writer, output=out)
     return out.getvalue(), serial

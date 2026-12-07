@@ -92,6 +92,7 @@
 {% set files_active = ep == 'settings.admin_file_settings' %}
 {% set events_active = ep == 'settings.admin_events_settings' %}
 {% set helpers_active = ep == 'settings.admin_helpers_settings' %}
+{% set keys_active = ep == 'settings.admin_keys_settings' %}
 {% set show_cloud_import = is_module_enabled('module_files') %}
 {% set show_kanban_import = is_module_enabled('module_kanban') and (kanban_import_targets is defined and kanban_import_targets) %}
 {% set show_imports = show_cloud_import or show_kanban_import %}
@@ -245,6 +246,11 @@
     {% if is_module_enabled('module_helpers') and has_admin_card('admin_helpers') %}
     <a href="{{ url_for('settings.admin_helpers_settings') }}" class="nav-link mod-nav-link{% if helpers_active %} active{% endif %}"{% if dismiss_offcanvas %} data-settings-dismiss-offcanvas="1"{% endif %}>
         <i class="bi bi-people-fill me-2"></i>{{ _('helpers.heading') }}
+    </a>
+    {% endif %}
+    {% if is_module_enabled('module_keys') and has_admin_card('admin_modules') %}
+    <a href="{{ url_for('settings.admin_keys_settings') }}" class="nav-link mod-nav-link{% if keys_active %} active{% endif %}"{% if dismiss_offcanvas %} data-settings-dismiss-offcanvas="1"{% endif %}>
+        <i class="bi bi-building-lock me-2"></i>{{ _('keys.nav.title') }}
     </a>
     {% endif %}
     {% if is_module_enabled('module_protocols') and has_admin_card('admin_protocols') %}
