@@ -364,6 +364,96 @@
       </section>
     </div>
   </form>
+
+  {% if current_user.is_admin and updater_env is not none %}
+  <div class="sp-card-grid mt-3">
+    <section class="sp-group" id="system-updater" data-settings-search-id="system-updater" aria-labelledby="system-updater-title">
+      <div class="sp-group-head">
+        <h2 id="system-updater-title" class="sp-group-title"><i class="bi bi-cloud-arrow-down" aria-hidden="true"></i>{{ _('settings.admin.system.updater.section_title') }}</h2>
+        {{ sp_info(_('settings.admin.system.updater.section_help')) }}
+      </div>
+      <div class="sp-group-body">
+        <div class="sp-row">
+          <div class="sp-row-label">
+            <span class="sp-row-label-text">{{ _('settings.admin.system.updater.current_version_label') }}</span>
+          </div>
+          <div class="sp-row-control">
+            <span class="badge bg-secondary-subtle text-secondary-emphasis">{{ release_version or '—' }}</span>
+            {% if build_number %}
+            <span class="text-body-secondary small font-monospace">{{ build_number }}</span>
+            {% endif %}
+          </div>
+        </div>
+
+        {% if updater_env.available %}
+        <div class="sp-row">
+          <div class="sp-row-label">
+            <span class="sp-row-label-text">{{ _('settings.admin.system.updater.branch_label') }}</span>
+          </div>
+          <div class="sp-row-control">
+            <span class="badge bg-primary-subtle text-primary-emphasis font-monospace">{{ updater_env.branch }}</span>
+            <span class="text-body-secondary small font-monospace">{{ updater_env.commit }}</span>
+          </div>
+        </div>
+
+        <div id="updaterControlsWrap">
+          <div class="sp-row">
+            <div class="sp-row-label">
+              <span class="sp-row-label-text">{{ _('settings.admin.system.updater.force_replace_label') }}</span>
+              {{ sp_info(_('settings.admin.system.updater.force_replace_help')) }}
+            </div>
+            <div class="sp-row-control">
+              <div class="form-check form-switch m-0">
+                <input class="form-check-input" type="checkbox" role="switch" id="updaterForceReplace">
+              </div>
+            </div>
+          </div>
+
+          <div class="sp-row">
+            <div class="sp-row-control" style="justify-content:flex-start;width:100%;flex-wrap:wrap;gap:0.5rem">
+              <button type="button" class="btn btn-outline-secondary rounded-pill mod-pill-btn" id="updaterCheckBtn">
+                <i class="bi bi-arrow-repeat me-1" aria-hidden="true"></i>
+                {{ _('settings.admin.system.updater.check_btn') }}
+              </button>
+              <button type="button" class="btn btn-accent rounded-pill mod-pill-btn d-none" id="updaterStartBtn">
+                <i class="bi bi-download me-1" aria-hidden="true"></i>
+                {{ _('settings.admin.system.updater.start_btn') }}
+              </button>
+            </div>
+          </div>
+
+          <div id="updaterCheckResult" class="mt-2 d-none" aria-live="polite"></div>
+        </div>
+
+        <div id="updaterProgressWrap" class="mt-3 d-none" aria-live="polite">
+          <div class="d-flex align-items-center justify-content-between mb-1">
+            <strong id="updaterProgressTitle">{{ _('settings.admin.system.updater.updating_title') }}</strong>
+            <span id="updaterProgressPercent" class="text-body-secondary small font-monospace">0%</span>
+          </div>
+          <p class="sp-row-meta mb-2 px-0" id="updaterProgressSubtitle">{{ _('settings.admin.system.updater.updating_subtitle') }}</p>
+          <div class="progress mb-2" role="progressbar" aria-label="{{ _('settings.admin.system.updater.updating_title') }}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="updaterProgressBarWrap">
+            <div class="progress-bar progress-bar-striped progress-bar-animated" id="updaterProgressBar" style="width: 0%"></div>
+          </div>
+          <div class="small text-body-secondary mb-2" id="updaterProgressMessage"></div>
+          <pre class="p-2 rounded border bg-body-tertiary small font-monospace mb-0 d-none" id="updaterLogOutput" style="max-height:10rem;overflow:auto"></pre>
+        </div>
+
+        {% else %}
+        <div class="alert alert-secondary mb-0 mt-2" role="status">
+          <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
+          {% if updater_env.reason == 'docker' %}
+            {{ _('settings.admin.system.updater.unavailable_docker') }}
+          {% elif updater_env.reason == 'no_git_binary' %}
+            {{ _('settings.admin.system.updater.unavailable_no_git_binary') }}
+          {% else %}
+            {{ _('settings.admin.system.updater.unavailable_no_git') }}
+          {% endif %}
+        </div>
+        {% endif %}
+      </div>
+    </section>
+  </div>
+  {% endif %}
 </div>
 {% endblock %}
 
@@ -395,6 +485,279 @@ document.addEventListener('DOMContentLoaded', function () {
       guestDomainPreview.textContent = guestPreviewTpl.replace('{domain}', domain);
     });
   }
+
+  {% if current_user.is_admin and updater_env and updater_env.available %}
+  (function () {
+    var checkBtn = document.getElementById('updaterCheckBtn');
+    var startBtn = document.getElementById('updaterStartBtn');
+    var forceSwitch = document.getElementById('updaterForceReplace');
+    var checkResult = document.getElementById('updaterCheckResult');
+    var controlsWrap = document.getElementById('updaterControlsWrap');
+    var progressWrap = document.getElementById('updaterProgressWrap');
+    var progressBar = document.getElementById('updaterProgressBar');
+    var progressBarWrap = document.getElementById('updaterProgressBarWrap');
+    var progressPercent = document.getElementById('updaterProgressPercent');
+    var progressMsg = document.getElementById('updaterProgressMessage');
+    var logOutput = document.getElementById('updaterLogOutput');
+
+    if (!checkBtn || !startBtn || !progressWrap) return;
+
+    var urls = {
+      check: {{ url_for('settings.admin_system_update_check')|tojson }},
+      start: {{ url_for('settings.admin_system_update_start')|tojson }},
+      status: {{ url_for('settings.admin_system_update_status')|tojson }}
+    };
+    var txt = {
+      checking: {{ _('settings.admin.system.updater.checking')|tojson }},
+      upToDate: {{ _('settings.admin.system.updater.up_to_date')|tojson }},
+      updatesAvailable: {{ _('settings.admin.system.updater.updates_available')|tojson }},
+      migrationsIncluded: {{ _('settings.admin.system.updater.migrations_included')|tojson }},
+      requirementsIncluded: {{ _('settings.admin.system.updater.requirements_included')|tojson }},
+      dirtyWarning: {{ _('settings.admin.system.updater.dirty_warning')|tojson }},
+      confirmStart: {{ _('settings.admin.system.updater.confirm_start')|tojson }},
+      restartingHint: {{ _('settings.admin.system.updater.restarting_hint')|tojson }},
+      completedMsg: {{ _('settings.admin.system.updater.completed_message')|tojson }},
+      restartReqMsg: {{ _('settings.admin.system.updater.restart_required_message')|tojson }},
+      errorPrefix: {{ _('settings.admin.system.updater.error_prefix')|tojson }}
+    };
+
+    var pollTimer = null;
+    var wasRestarting = false;
+
+    function setProgress(pct, message, logLines, isError) {
+      var clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+      progressBar.style.width = clamped + '%';
+      progressBarWrap.setAttribute('aria-valuenow', String(clamped));
+      progressPercent.textContent = clamped + '%';
+      progressMsg.textContent = message || '';
+
+      progressBar.classList.remove('bg-danger', 'bg-success');
+      if (isError) {
+        progressBar.classList.add('bg-danger');
+        progressBar.classList.remove('progress-bar-animated');
+      } else if (clamped >= 100) {
+        progressBar.classList.add('bg-success');
+        progressBar.classList.remove('progress-bar-animated');
+      } else {
+        progressBar.classList.add('progress-bar-animated');
+      }
+
+      if (Array.isArray(logLines) && logLines.length > 0) {
+        logOutput.textContent = logLines.join('\n');
+        logOutput.classList.remove('d-none');
+        logOutput.scrollTop = logOutput.scrollHeight;
+      }
+    }
+
+    function showProgressMode() {
+      progressWrap.classList.remove('d-none');
+      checkBtn.disabled = true;
+      startBtn.disabled = true;
+      if (forceSwitch) forceSwitch.disabled = true;
+    }
+
+    function stopPolling() {
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    }
+
+    function pollStatus() {
+      fetch(urls.status, {
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        credentials: 'same-origin'
+      })
+      .then(function (resp) {
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        return resp.json();
+      })
+      .then(function (data) {
+        if (!data) return;
+        var st = data.state || 'idle';
+        if (st === 'running') {
+          showProgressMode();
+          setProgress(data.progress || 10, data.message || '', data.log, false);
+        } else if (st === 'restarting') {
+          wasRestarting = true;
+          showProgressMode();
+          setProgress(95, txt.restartingHint, data.log, false);
+        } else if (st === 'completed' || (wasRestarting && st === 'idle')) {
+          stopPolling();
+          showProgressMode();
+          setProgress(100, txt.completedMsg, data.log, false);
+          setTimeout(function () { window.location.reload(); }, 1500);
+        } else if (st === 'completed_restart_required') {
+          stopPolling();
+          showProgressMode();
+          setProgress(100, txt.restartReqMsg, data.log, false);
+          checkBtn.disabled = false;
+          if (forceSwitch) forceSwitch.disabled = false;
+        } else if (st === 'error') {
+          stopPolling();
+          showProgressMode();
+          setProgress(100, txt.errorPrefix + ' ' + (data.error || ''), data.log, true);
+          checkBtn.disabled = false;
+          startBtn.disabled = false;
+          if (forceSwitch) forceSwitch.disabled = false;
+        }
+      })
+      .catch(function () {
+        if (wasRestarting) {
+          setProgress(95, txt.restartingHint, null, false);
+        }
+      });
+    }
+
+    function startPolling() {
+      stopPolling();
+      pollStatus();
+      pollTimer = setInterval(pollStatus, 1200);
+    }
+
+    function renderCheckResult(data) {
+      checkResult.innerHTML = '';
+      checkResult.classList.remove('d-none');
+
+      if (!data.ok) {
+        var errAlert = document.createElement('div');
+        errAlert.className = 'alert alert-danger mb-0';
+        errAlert.textContent = txt.errorPrefix + ' ' + (data.error || 'Unknown error');
+        checkResult.appendChild(errAlert);
+        startBtn.classList.add('d-none');
+        return;
+      }
+
+      if (data.up_to_date) {
+        var okAlert = document.createElement('div');
+        okAlert.className = 'alert alert-success mb-0';
+        okAlert.textContent = txt.upToDate + (data.current_commit ? ' (' + data.current_commit + ')' : '');
+        checkResult.appendChild(okAlert);
+        startBtn.classList.add('d-none');
+        return;
+      }
+
+      var box = document.createElement('div');
+      box.className = 'alert alert-info mb-0';
+
+      var header = document.createElement('div');
+      header.className = 'fw-semibold mb-1';
+      header.textContent = txt.updatesAvailable.replace('{count}', String(data.commits_behind || 0))
+        + ' (' + (data.current_commit || '?') + ' → ' + (data.remote_commit || '?') + ')';
+      box.appendChild(header);
+
+      if (data.has_migrations || data.has_requirements) {
+        var badges = document.createElement('div');
+        badges.className = 'd-flex flex-wrap gap-1 mb-2';
+        if (data.has_migrations) {
+          var bMig = document.createElement('span');
+          bMig.className = 'badge text-bg-warning';
+          bMig.textContent = txt.migrationsIncluded;
+          badges.appendChild(bMig);
+        }
+        if (data.has_requirements) {
+          var bReq = document.createElement('span');
+          bReq.className = 'badge text-bg-secondary';
+          bReq.textContent = txt.requirementsIncluded;
+          badges.appendChild(bReq);
+        }
+        box.appendChild(badges);
+      }
+
+      if (data.dirty) {
+        var dirtyNote = document.createElement('div');
+        dirtyNote.className = 'small text-warning-emphasis mb-2';
+        dirtyNote.textContent = txt.dirtyWarning;
+        box.appendChild(dirtyNote);
+      }
+
+      if (Array.isArray(data.commits) && data.commits.length > 0) {
+        var list = document.createElement('ul');
+        list.className = 'mb-0 ps-3 small';
+        data.commits.forEach(function (c) {
+          var li = document.createElement('li');
+          var code = document.createElement('code');
+          code.textContent = c.hash;
+          li.appendChild(code);
+          li.appendChild(document.createTextNode(' ' + c.subject + ' (' + c.author + ', ' + c.date + ')'));
+          list.appendChild(li);
+        });
+        box.appendChild(list);
+      }
+
+      checkResult.appendChild(box);
+      startBtn.classList.remove('d-none');
+    }
+
+    checkBtn.addEventListener('click', function () {
+      checkBtn.disabled = true;
+      checkResult.classList.remove('d-none');
+      checkResult.innerHTML = '';
+      var loadingDiv = document.createElement('div');
+      loadingDiv.className = 'small text-body-secondary';
+      loadingDiv.textContent = txt.checking;
+      checkResult.appendChild(loadingDiv);
+
+      fetch(urls.check, {
+        method: 'POST',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        credentials: 'same-origin'
+      })
+      .then(function (resp) { return resp.json(); })
+      .then(function (data) {
+        renderCheckResult(data);
+      })
+      .catch(function (err) {
+        renderCheckResult({ ok: false, error: String(err) });
+      })
+      .finally(function () {
+        checkBtn.disabled = false;
+      });
+    });
+
+    startBtn.addEventListener('click', function () {
+      if (!window.confirm(txt.confirmStart)) return;
+      showProgressMode();
+      setProgress(5, '', null, false);
+
+      fetch(urls.start, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest'
+        },
+        credentials: 'same-origin',
+        body: JSON.stringify({
+          force_replace: !!(forceSwitch && forceSwitch.checked)
+        })
+      })
+      .then(function (resp) { return resp.json(); })
+      .then(function (data) {
+        if (!data || !data.ok) {
+          setProgress(100, txt.errorPrefix + ' ' + ((data && data.status) || 'error'), null, true);
+          checkBtn.disabled = false;
+          startBtn.disabled = false;
+          if (forceSwitch) forceSwitch.disabled = false;
+          return;
+        }
+        startPolling();
+      })
+      .catch(function (err) {
+        setProgress(100, txt.errorPrefix + ' ' + String(err), null, true);
+        checkBtn.disabled = false;
+        startBtn.disabled = false;
+        if (forceSwitch) forceSwitch.disabled = false;
+      });
+    });
+
+    var initialState = {{ (updater_status.state if updater_status else 'idle')|tojson }};
+    if (initialState === 'running' || initialState === 'restarting') {
+      wasRestarting = (initialState === 'restarting');
+      showProgressMode();
+      startPolling();
+    }
+  })();
+  {% endif %}
 });
 </script>
 {% endblock %}

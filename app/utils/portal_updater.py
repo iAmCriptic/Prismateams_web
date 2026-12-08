@@ -1,0 +1,498 @@
+"""In-App Portal-Updater (Git pull/replace + pip + DB-Migrationen + Wartungsmodus)."""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime, timezone
+
+logger = logging.getLogger(__name__)
+
+MAINTENANCE_LOCK_FILE = 'update_maintenance.lock'
+UPDATE_STATUS_FILE = 'update_status.json'
+_MAINTENANCE_STALE_SECONDS = 900  # 15 Minuten Sicherheits-Timeout
+
+_update_thread_lock = threading.Lock()
+_active_update_thread: threading.Thread | None = None
+
+_GIT_CREDENTIAL_RE = re.compile(r'(https?://)[^/@\s]+@')
+
+
+def _utc_iso() -> str:
+    return datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+
+def _maintenance_lock_path(instance_path: str) -> str:
+    return os.path.join(instance_path, MAINTENANCE_LOCK_FILE)
+
+
+def _status_file_path(instance_path: str) -> str:
+    return os.path.join(instance_path, UPDATE_STATUS_FILE)
+
+
+def _sanitize_remote_url(url: str) -> str:
+    return _GIT_CREDENTIAL_RE.sub(r'\1***@', (url or '').strip())
+
+
+def _is_gunicorn() -> bool:
+    if os.environ.get('SERVER_SOFTWARE', '').lower().startswith('gunicorn'):
+        return True
+    try:
+        ppid = os.getppid()
+        cmdline_path = f'/proc/{ppid}/cmdline'
+        if os.path.isfile(cmdline_path):
+            with open(cmdline_path, 'rb') as fh:
+                raw = fh.read().decode('utf-8', errors='ignore')
+            return 'gunicorn' in raw.lower()
+    except OSError:
+        pass
+    return False
+
+
+def _read_json_file(path: str) -> dict | None:
+    try:
+        with open(path, 'r', encoding='utf-8') as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def _write_json_atomic(path: str, payload: dict) -> None:
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp_path = f'{path}.tmp.{os.getpid()}'
+    with open(tmp_path, 'w', encoding='utf-8') as fh:
+        json.dump(payload, fh, ensure_ascii=False, indent=2)
+    os.replace(tmp_path, path)
+
+
+def _remove_file_quiet(path: str) -> None:
+    try:
+        if os.path.exists(path):
+            os.remove(path)
+    except OSError:
+        pass
+
+
+def is_maintenance_mode_active(instance_path: str) -> bool:
+    """True, solange ein Portal-Update läuft oder auf den Neustart wartet."""
+    lock_path = _maintenance_lock_path(instance_path)
+    if not os.path.exists(lock_path):
+        return False
+    try:
+        age = time.time() - os.path.getmtime(lock_path)
+        if age > _MAINTENANCE_STALE_SECONDS:
+            with _update_thread_lock:
+                thread_alive = _active_update_thread is not None and _active_update_thread.is_alive()
+            if not thread_alive:
+                _remove_file_quiet(lock_path)
+                return False
+    except OSError:
+        return False
+    return True
+
+
+def get_update_status(instance_path: str) -> dict:
+    """Aktueller Update-Status aus instance/update_status.json."""
+    data = _read_json_file(_status_file_path(instance_path))
+    if not data:
+        return {
+            'state': 'idle',
+            'progress': 0,
+            'step': '',
+            'message': '',
+            'error': None,
+            'log': [],
+            'maintenance': is_maintenance_mode_active(instance_path),
+        }
+    data['maintenance'] = is_maintenance_mode_active(instance_path)
+    return data
+
+
+def finalize_pending_update_on_boot(instance_path: str) -> None:
+    """Räumt Wartungs-Lock nach erfolgreichem Server-Neustart auf."""
+    status_path = _status_file_path(instance_path)
+    lock_path = _maintenance_lock_path(instance_path)
+    data = _read_json_file(status_path)
+
+    if data and data.get('state') == 'restarting':
+        _remove_file_quiet(lock_path)
+        data['state'] = 'completed'
+        data['progress'] = 100
+        data['step'] = 'done'
+        data['message'] = 'Update erfolgreich abgeschlossen.'
+        data['finished_at'] = _utc_iso()
+        log_lines = list(data.get('log') or [])
+        log_lines.append('Server erfolgreich neu gestartet.')
+        data['log'] = log_lines[-80:]
+        try:
+            _write_json_atomic(status_path, data)
+        except OSError as exc:
+            logger.warning('Konnte update_status.json nach Neustart nicht aktualisieren: %s', exc)
+        return
+
+    # Sicherheitsnetz für abgestürzte Updates
+    if os.path.exists(lock_path):
+        try:
+            if (time.time() - os.path.getmtime(lock_path)) > _MAINTENANCE_STALE_SECONDS:
+                _remove_file_quiet(lock_path)
+        except OSError:
+            pass
+
+
+def _run_git(project_root: str, args: list[str], timeout: int = 30) -> subprocess.CompletedProcess:
+    cmd = ['git', '-c', f'safe.directory={project_root}', *args]
+    return subprocess.run(
+        cmd,
+        cwd=project_root,
+        capture_output=True,
+        text=True,
+        encoding='utf-8',
+        errors='replace',
+        timeout=timeout,
+    )
+
+
+def get_updater_environment(project_root: str) -> dict:
+    """Prüft, ob In-App-Updates in dieser Laufzeitumgebung möglich sind."""
+    in_docker = os.path.exists('/.dockerenv') or os.environ.get('PRISMATEAMS_IN_DOCKER') == '1'
+    git_bin = shutil.which('git')
+    has_git_dir = os.path.isdir(os.path.join(project_root, '.git'))
+
+    reason = None
+    if in_docker:
+        reason = 'docker'
+    elif not has_git_dir:
+        reason = 'no_git'
+    elif not git_bin:
+        reason = 'no_git_binary'
+
+    info = {
+        'available': reason is None,
+        'reason': reason,
+        'in_docker': in_docker,
+        'has_git_dir': has_git_dir,
+        'has_git_binary': bool(git_bin),
+        'can_restart': _is_gunicorn(),
+        'branch': '',
+        'commit': '',
+        'commit_date': '',
+        'dirty': False,
+        'remote_url': '',
+    }
+
+    if git_bin and has_git_dir:
+        try:
+            res_branch = _run_git(project_root, ['rev-parse', '--abbrev-ref', 'HEAD'], timeout=10)
+            if res_branch.returncode == 0:
+                info['branch'] = res_branch.stdout.strip()
+
+            res_commit = _run_git(project_root, ['rev-parse', '--short', 'HEAD'], timeout=10)
+            if res_commit.returncode == 0:
+                info['commit'] = res_commit.stdout.strip()
+
+            res_date = _run_git(project_root, ['log', '-1', '--format=%ci'], timeout=10)
+            if res_date.returncode == 0:
+                info['commit_date'] = res_date.stdout.strip()
+
+            res_status = _run_git(project_root, ['status', '--porcelain'], timeout=10)
+            if res_status.returncode == 0:
+                info['dirty'] = bool(res_status.stdout.strip())
+
+            res_remote = _run_git(project_root, ['remote', 'get-url', 'origin'], timeout=10)
+            if res_remote.returncode == 0:
+                info['remote_url'] = _sanitize_remote_url(res_remote.stdout)
+        except Exception as exc:
+            logger.warning('Git-Status konnte nicht gelesen werden: %s', exc)
+
+    return info
+
+
+def check_for_updates(project_root: str) -> dict:
+    """Führt git fetch aus und vergleicht HEAD mit origin/<branch>."""
+    env = get_updater_environment(project_root)
+    if not env['available']:
+        return {'ok': False, 'error': env['reason'] or 'unavailable', 'env': env}
+
+    branch = env['branch']
+    if not branch or branch == 'HEAD':
+        return {'ok': False, 'error': 'detached_head', 'env': env}
+
+    fetch_res = _run_git(project_root, ['fetch', 'origin', branch, '--quiet'], timeout=45)
+    if fetch_res.returncode != 0:
+        err = (fetch_res.stderr or fetch_res.stdout or 'git fetch failed').strip()
+        return {'ok': False, 'error': err, 'env': env}
+
+    remote_ref = f'origin/{branch}'
+    count_res = _run_git(project_root, ['rev-list', '--count', f'HEAD..{remote_ref}'], timeout=15)
+    if count_res.returncode != 0:
+        err = (count_res.stderr or 'git rev-list failed').strip()
+        return {'ok': False, 'error': err, 'env': env}
+
+    try:
+        commits_behind = int(count_res.stdout.strip() or '0')
+    except ValueError:
+        commits_behind = 0
+
+    commits = []
+    if commits_behind > 0:
+        log_res = _run_git(
+            project_root,
+            ['log', f'HEAD..{remote_ref}', '--format=%h\x1f%s\x1f%an\x1f%cr', '-n', '20'],
+            timeout=15,
+        )
+        if log_res.returncode == 0:
+            for line in log_res.stdout.splitlines():
+                parts = line.split('\x1f')
+                if len(parts) >= 4:
+                    commits.append({
+                        'hash': parts[0],
+                        'subject': parts[1],
+                        'author': parts[2],
+                        'date': parts[3],
+                    })
+
+    diff_res = _run_git(project_root, ['diff', '--name-only', f'HEAD..{remote_ref}'], timeout=15)
+    changed_files = [f.strip() for f in diff_res.stdout.splitlines() if f.strip()] if diff_res.returncode == 0 else []
+
+    remote_commit_res = _run_git(project_root, ['rev-parse', '--short', remote_ref], timeout=10)
+    remote_commit = remote_commit_res.stdout.strip() if remote_commit_res.returncode == 0 else ''
+
+    has_migrations = any(
+        f.startswith('migrations/migrate_') and f.endswith('.py')
+        for f in changed_files
+    )
+    has_requirements = 'requirements.txt' in changed_files
+
+    return {
+        'ok': True,
+        'up_to_date': commits_behind == 0,
+        'commits_behind': commits_behind,
+        'commits': commits,
+        'changed_files_count': len(changed_files),
+        'has_migrations': has_migrations,
+        'has_requirements': has_requirements,
+        'dirty': env['dirty'],
+        'branch': branch,
+        'current_commit': env['commit'],
+        'remote_commit': remote_commit,
+        'can_restart': env['can_restart'],
+        'checked_at': _utc_iso(),
+    }
+
+
+def start_portal_update(
+    project_root: str,
+    instance_path: str,
+    *,
+    force_replace: bool = False,
+    user_id: int | None = None,
+) -> tuple[bool, str]:
+    """Startet das Portal-Update asynchron und aktiviert den Wartungsmodus."""
+    global _active_update_thread
+
+    env = get_updater_environment(project_root)
+    if not env['available']:
+        return False, env['reason'] or 'unavailable'
+
+    branch = env['branch']
+    if not branch or branch == 'HEAD':
+        return False, 'detached_head'
+
+    with _update_thread_lock:
+        if _active_update_thread is not None and _active_update_thread.is_alive():
+            return False, 'already_running'
+        if is_maintenance_mode_active(instance_path):
+            return False, 'already_running'
+
+        lock_path = _maintenance_lock_path(instance_path)
+        status_path = _status_file_path(instance_path)
+
+        try:
+            _write_json_atomic(lock_path, {
+                'started_at': _utc_iso(),
+                'started_by': user_id,
+                'pid': os.getpid(),
+            })
+            _write_json_atomic(status_path, {
+                'state': 'running',
+                'progress': 5,
+                'step': 'prepare',
+                'message': 'Wartungsmodus aktiviert, Update wird vorbereitet...',
+                'error': None,
+                'log': ['Wartungsmodus aktiviert.'],
+                'started_at': _utc_iso(),
+                'branch': branch,
+                'old_commit': env['commit'],
+                'can_restart': env['can_restart'],
+            })
+        except OSError as exc:
+            _remove_file_quiet(lock_path)
+            return False, str(exc)
+
+        thread = threading.Thread(
+            target=_run_update_worker,
+            args=(project_root, instance_path, branch, sys.executable, force_replace, env['can_restart']),
+            daemon=True,
+            name='portal-updater-worker',
+        )
+        _active_update_thread = thread
+        thread.start()
+
+    return True, 'started'
+
+
+def _run_update_worker(
+    project_root: str,
+    instance_path: str,
+    branch: str,
+    python_exec: str,
+    force_replace: bool,
+    can_restart: bool,
+) -> None:
+    lock_path = _maintenance_lock_path(instance_path)
+    status_path = _status_file_path(instance_path)
+    log_lines: list[str] = ['Wartungsmodus aktiviert.']
+
+    def _update_state(state: str, progress: int, step: str, message: str, *, error: str | None = None, extra: dict | None = None):
+        if message:
+            log_lines.append(message)
+        payload = {
+            'state': state,
+            'progress': progress,
+            'step': step,
+            'message': message,
+            'error': error,
+            'log': log_lines[-80:],
+            'updated_at': _utc_iso(),
+            'branch': branch,
+            'can_restart': can_restart,
+        }
+        if extra:
+            payload.update(extra)
+        _write_json_atomic(status_path, payload)
+
+    try:
+        # 1. Git Fetch
+        _update_state('running', 15, 'fetch', f'Lade Änderungen von origin/{branch}...')
+        fetch_res = _run_git(project_root, ['fetch', 'origin', branch], timeout=60)
+        if fetch_res.returncode != 0:
+            raise RuntimeError((fetch_res.stderr or fetch_res.stdout or 'git fetch fehlgeschlagen').strip())
+
+        old_head_res = _run_git(project_root, ['rev-parse', 'HEAD'], timeout=10)
+        old_head = old_head_res.stdout.strip() if old_head_res.returncode == 0 else ''
+
+        # 2. Git Pull / Replace
+        if force_replace:
+            _update_state('running', 35, 'pull', f'Ersetze lokalen Stand mit origin/{branch} (git reset --hard)...')
+            pull_res = _run_git(project_root, ['reset', '--hard', f'origin/{branch}'], timeout=60)
+        else:
+            _update_state('running', 35, 'pull', f'Aktualisiere Dateien (git pull --ff-only origin {branch})...')
+            pull_res = _run_git(project_root, ['pull', '--ff-only', 'origin', branch], timeout=60)
+
+        if pull_res.returncode != 0:
+            raise RuntimeError((pull_res.stderr or pull_res.stdout or 'git pull fehlgeschlagen').strip())
+
+        new_head_res = _run_git(project_root, ['rev-parse', 'HEAD'], timeout=10)
+        new_head = new_head_res.stdout.strip() if new_head_res.returncode == 0 else ''
+        new_short_res = _run_git(project_root, ['rev-parse', '--short', 'HEAD'], timeout=10)
+        new_short = new_short_res.stdout.strip() if new_short_res.returncode == 0 else ''
+
+        changed_files: list[str] = []
+        if old_head and new_head and old_head != new_head:
+            diff_res = _run_git(project_root, ['diff', '--name-only', f'{old_head}..{new_head}'], timeout=15)
+            if diff_res.returncode == 0:
+                changed_files = [f.strip() for f in diff_res.stdout.splitlines() if f.strip()]
+
+        # 3. Python-Abhängigkeiten bei Bedarf aktualisieren
+        if 'requirements.txt' in changed_files:
+            _update_state('running', 55, 'dependencies', 'Aktualisiere Python-Pakete (requirements.txt)...')
+            pip_res = subprocess.run(
+                [python_exec, '-m', 'pip', 'install', '--no-input', '-r', 'requirements.txt'],
+                cwd=project_root,
+                capture_output=True,
+                text=True,
+                encoding='utf-8',
+                errors='replace',
+                timeout=300,
+            )
+            if pip_res.returncode != 0:
+                raise RuntimeError((pip_res.stderr or pip_res.stdout or 'pip install fehlgeschlagen').strip())
+        else:
+            _update_state('running', 55, 'dependencies', 'Keine neuen Python-Abhängigkeiten.')
+
+        # 4. DB-Migrationen über migrations/run_all.py ausführen
+        _update_state('running', 75, 'migrations', 'Führe Datenbank-Migrationen aus...')
+        mig_script = os.path.join(project_root, 'migrations', 'run_all.py')
+        if os.path.isfile(mig_script):
+            mig_env = os.environ.copy()
+            mig_env['PRISMATEAMS_SKIP_BACKGROUND_JOBS'] = '1'
+            mig_res = subprocess.run(
+                [python_exec, mig_script],
+                cwd=project_root,
+                env=mig_env,
+                capture_output=True,
+                text=True,
+                encoding='utf-8',
+                errors='replace',
+                timeout=300,
+            )
+            if mig_res.returncode != 0:
+                err_out = (mig_res.stderr or mig_res.stdout or 'DB-Migration fehlgeschlagen').strip()
+                raise RuntimeError(err_out[-1500:])
+        else:
+            log_lines.append('migrations/run_all.py nicht gefunden – übersprungen.')
+
+        # 5. Server-Neustart
+        if can_restart:
+            _update_state(
+                'restarting',
+                95,
+                'restart',
+                'Starte Portal-Server neu...',
+                extra={'new_commit': new_short},
+            )
+            time.sleep(1.5)
+            try:
+                os.kill(os.getppid(), signal.SIGTERM)
+            except OSError as kill_exc:
+                logger.warning('Konnte Gunicorn-Master nicht signalisieren: %s', kill_exc)
+                _remove_file_quiet(lock_path)
+                _update_state(
+                    'completed_restart_required',
+                    100,
+                    'done',
+                    'Dateien & Migrationen abgeschlossen. Bitte Server manuell neu starten.',
+                    extra={'new_commit': new_short, 'finished_at': _utc_iso()},
+                )
+        else:
+            _remove_file_quiet(lock_path)
+            _update_state(
+                'completed_restart_required',
+                100,
+                'done',
+                'Dateien & Migrationen abgeschlossen. Manueller Server-Neustart erforderlich (kein Gunicorn erkannt).',
+                extra={'new_commit': new_short, 'finished_at': _utc_iso()},
+            )
+    except Exception as exc:
+        logger.error('Portal-Update fehlgeschlagen: %s', exc)
+        _remove_file_quiet(lock_path)
+        try:
+            _update_state(
+                'error',
+                0,
+                'error',
+                f'Update fehlgeschlagen: {exc}',
+                error=str(exc),
+                extra={'finished_at': _utc_iso()},
+            )
+        except OSError:
+            pass

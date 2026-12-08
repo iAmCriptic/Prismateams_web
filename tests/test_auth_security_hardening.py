@@ -141,6 +141,7 @@ def test_register_and_locked_login_do_not_enumerate_users(client, app):
         'password_confirm': 'StrongPass#2026!',
         'first_name': 'Existing',
         'last_name': 'User',
+        'privacy_accepted': 'on',
     }, follow_redirects=False)
     assert reg.status_code == 302
     assert '/login' in reg.headers['Location']

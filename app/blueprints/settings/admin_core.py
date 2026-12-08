@@ -580,10 +580,22 @@ def admin_system():
     from app.utils.offline_mode import is_offline_mode_enabled
     team_invite_allow_portal_user = is_team_invite_portal_user_allowed()
     offline_mode_enabled = is_offline_mode_enabled()
+
+    updater_env = None
+    updater_status = None
+    if getattr(current_user, 'is_admin', False):
+        from app.utils.portal_updater import get_updater_environment, get_update_status
+        project_root = os.path.dirname(current_app.root_path)
+        updater_env = get_updater_environment(project_root)
+        updater_status = get_update_status(current_app.instance_path)
     
     return render_template('settings/admin_system.html', 
                          team_invite_allow_portal_user=team_invite_allow_portal_user,
                          offline_mode_enabled=offline_mode_enabled,
+                         updater_env=updater_env,
+                         updater_status=updater_status,
+                         release_version=current_app.config.get('ABOUT_RELEASE_VERSION', ''),
+                         build_number=current_app.config.get('ABOUT_BUILD_NUMBER', ''),
                          portal_name=portal_name, 
                          portal_logo=portal_logo,
                          portal_letterhead=portal_letterhead,
@@ -604,6 +616,48 @@ def admin_system():
                          main_mail_cfg=get_main_mail_config(),
                          main_mail_configured=is_main_mail_configured(),
                          timezone_choices=get_timezone_choices())
+
+
+@settings_bp.route('/admin/system/update/check', methods=['POST'])
+@login_required
+def admin_system_update_check():
+    """Prüft per git fetch, ob neue Commits verfügbar sind (nur Voll-Admin)."""
+    if not getattr(current_user, 'is_admin', False):
+        return jsonify({'ok': False, 'error': 'forbidden'}), 403
+    from app.utils.portal_updater import check_for_updates
+    project_root = os.path.dirname(current_app.root_path)
+    result = check_for_updates(project_root)
+    return jsonify(result), (200 if result.get('ok') else 400)
+
+
+@settings_bp.route('/admin/system/update/start', methods=['POST'])
+@login_required
+def admin_system_update_start():
+    """Startet Portal-Update im Hintergrund + aktiviert Wartungsmodus (nur Voll-Admin)."""
+    if not getattr(current_user, 'is_admin', False):
+        return jsonify({'ok': False, 'error': 'forbidden'}), 403
+    data = request.get_json(silent=True) or {}
+    force_replace = bool(data.get('force_replace')) or (request.form.get('force_replace') == '1')
+    from app.utils.portal_updater import start_portal_update
+    project_root = os.path.dirname(current_app.root_path)
+    ok, msg = start_portal_update(
+        project_root,
+        current_app.instance_path,
+        force_replace=force_replace,
+        user_id=current_user.id,
+    )
+    return jsonify({'ok': ok, 'status': msg}), (200 if ok else 409)
+
+
+@settings_bp.route('/admin/system/update/status', methods=['GET'])
+@login_required
+def admin_system_update_status():
+    """Gibt aktuellen Update-Fortschritt und Wartungsstatus zurück (nur Voll-Admin)."""
+    if not getattr(current_user, 'is_admin', False):
+        return jsonify({'ok': False, 'error': 'forbidden'}), 403
+    from app.utils.portal_updater import get_update_status
+    status = get_update_status(current_app.instance_path)
+    return jsonify({'ok': True, **status})
 
 
 @settings_bp.route('/admin/letterhead', methods=['GET', 'POST'])

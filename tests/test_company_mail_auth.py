@@ -173,6 +173,7 @@ def test_register_blocked_when_foreign_domain(client, app):
             'last_name': 'Mustermann',
             'password': 'Password1234!',
             'password_confirm': 'Password1234!',
+            'privacy_accepted': 'on',
         }, follow_redirects=True)
 
         assert resp.status_code == 200
@@ -197,6 +198,7 @@ def test_register_fails_and_creates_no_user_on_bad_mailbox_login(client, app):
                 'last_name': 'Mitarbeiter',
                 'password': 'Password1234!',
                 'password_confirm': 'Password1234!',
+                'privacy_accepted': 'on',
             }, follow_redirects=True)
 
             assert resp.status_code == 200
@@ -225,6 +227,7 @@ def test_register_succeeds_activates_user_and_provisions_mailbox(client, app):
                 'last_name': 'Schmidt',
                 'password': 'SecurePass1234!',
                 'password_confirm': 'SecurePass1234!',
+                'privacy_accepted': 'on',
             }, follow_redirects=True)
 
             assert resp.status_code == 200
@@ -419,6 +422,7 @@ def test_register_skips_imap_when_company_mail_auth_disabled_with_whitelist(clie
                 'last_name': 'Dienst',
                 'password': 'SecurePass1234!',
                 'password_confirm': 'SecurePass1234!',
+                'privacy_accepted': 'on',
             }, follow_redirects=True)
 
             assert resp.status_code == 200

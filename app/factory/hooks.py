@@ -32,6 +32,46 @@ def _csp_frame_src_extra(app):
 def register_request_hooks(app):
     """before_request guards, CSRF error page, indexing headers."""
     @app.before_request
+    def maintenance_mode_guard():
+        """Zeigt während eines Portal-Updates allen Nutzern einen Wartungsbildschirm."""
+        if request.path.startswith('/static/') or request.path == '/healthz':
+            return
+        from app.utils.portal_updater import is_maintenance_mode_active
+        if not is_maintenance_mode_active(app.instance_path):
+            return
+
+        # Admin-Updater-Endpunkte & Systemseite für Voll-Admins während des Updates erlauben
+        try:
+            from flask_login import current_user
+            if current_user.is_authenticated and getattr(current_user, 'is_admin', False):
+                if (
+                    request.path.startswith('/settings/admin/system/update')
+                    or request.path == '/settings/admin/system'
+                ):
+                    return
+        except Exception:
+            pass
+
+        wants_json = (
+            request.path.startswith('/api/')
+            or request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+            or request.accept_mimetypes.best == 'application/json'
+        )
+        if wants_json:
+            resp = jsonify({
+                'error': 'maintenance',
+                'message': translate('settings.admin.system.updater.maintenance_description'),
+            })
+            resp.status_code = 503
+            resp.headers['Retry-After'] = '15'
+            return resp
+
+        from flask import render_template, make_response
+        resp = make_response(render_template('errors/maintenance.html'), 503)
+        resp.headers['Retry-After'] = '15'
+        return resp
+
+    @app.before_request
     def prune_session_bloat():
         """Begrenzt große Session-Keys (Share-Passwords, Auth-Flags, Cart)."""
         if request.path == '/healthz' or request.path.startswith('/socket.io/'):
