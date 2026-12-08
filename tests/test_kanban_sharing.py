@@ -502,4 +502,135 @@ def test_list_new_cards_position_top_and_bottom(client, app, kanban_users_and_bo
         assert ordered_titles == ['Newest Top', 'First', 'Second']
 
 
+def test_shared_board_avatar_urls_and_serving(client, app, kanban_users_and_boards, tmp_path):
+    import os
+    from app.models.kanban import KanbanList, KanbanCard, KanbanCardAssignee
+
+    user1, user2, private_board, _team_board, _team = kanban_users_and_boards
+    pic_dir = tmp_path / 'uploads' / 'profile_pics'
+    pic_dir.mkdir(parents=True, exist_ok=True)
+    pic_file = pic_dir / 'u1_avatar.png'
+    pic_bytes = b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR'
+    pic_file.write_bytes(pic_bytes)
+
+    with app.app_context():
+        app.config['UPLOAD_FOLDER'] = str(tmp_path / 'uploads')
+        u1 = User.query.get(user1.id)
+        u1.profile_picture = 'u1_avatar.png'
+        lst = KanbanList(board_id=private_board.id, title='L1', position=0)
+        db.session.add(lst)
+        db.session.flush()
+        card = KanbanCard(list_id=lst.id, title='C1', position=0, created_by=user1.id)
+        db.session.add(card)
+        db.session.flush()
+        db.session.add(KanbanCardAssignee(card_id=card.id, user_id=user1.id))
+        db.session.commit()
+
+    _login(client, user1.email)
+    res_share = client.post(f'/kanban/api/boards/{private_board.id}/shares', json={'scope': 'board', 'mode': 'view'})
+    assert res_share.status_code == 201
+    token = res_share.get_json()['share']['share_url'].rstrip('/').split('/')[-1]
+
+    # Log out so we test as an unauthenticated external guest
+    client.post('/logout', follow_redirects=True)
+
+    page = client.get(f'/kanban/share/{token}')
+    assert page.status_code == 200
+    html = page.get_data(as_text=True)
+    assert f'/kanban/share/{token}/avatar/{user1.id}' in html
+    assert '/settings/profile-picture/u1_avatar.png' not in html
+
+    av_resp = client.get(f'/kanban/share/{token}/avatar/{user1.id}')
+    assert av_resp.status_code == 200
+    assert av_resp.data == pic_bytes
+
+    # Non-member user avatar must not be exposed via this share token
+    av_other = client.get(f'/kanban/share/{token}/avatar/{user2.id}')
+    assert av_other.status_code == 404
+
+
+def test_board_public_share_globe_flag(client, app, kanban_users_and_boards):
+    user1, _user2, private_board, _team_board, _team = kanban_users_and_boards
+    _login(client, user1.email)
+
+    b0 = client.get(f'/kanban/api/boards/{private_board.id}').get_json()
+    assert b0['has_public_board_share'] is False
+
+    s = client.post(f'/kanban/api/boards/{private_board.id}/shares', json={'scope': 'board', 'mode': 'view'})
+    assert s.status_code == 201
+    share_id = s.get_json()['share']['id']
+
+    b1 = client.get(f'/kanban/api/boards/{private_board.id}').get_json()
+    assert b1['has_public_board_share'] is True
+
+    d = client.delete(f'/kanban/api/boards/{private_board.id}/shares/{share_id}')
+    assert d.status_code == 200
+
+    b2 = client.get(f'/kanban/api/boards/{private_board.id}').get_json()
+    assert b2['has_public_board_share'] is False
+
+
+def test_kanban_attachment_direct_sharing(client, app, kanban_users_and_boards, tmp_path):
+    from app.models.kanban import KanbanList, KanbanCard, KanbanAttachment
+
+    user1, _user2, private_board, _team_board, _team = kanban_users_and_boards
+    att_file = tmp_path / 'sample.txt'
+    att_file.write_bytes(b'hello kanban share')
+
+    with app.app_context():
+        lst = KanbanList(board_id=private_board.id, title='L1', position=0)
+        db.session.add(lst)
+        db.session.flush()
+        card = KanbanCard(list_id=lst.id, title='C1', position=0, created_by=user1.id)
+        db.session.add(card)
+        db.session.flush()
+        att = KanbanAttachment(
+            card_id=card.id,
+            filename='sample.txt',
+            original_filename='sample.txt',
+            mime_type='text/plain',
+            file_size=18,
+            storage_path=str(att_file),
+            uploaded_by=user1.id,
+        )
+        db.session.add(att)
+        db.session.commit()
+        att_id = att.id
+
+    _login(client, user1.email)
+    create_resp = client.post(f'/kanban/api/attachments/{att_id}/shares', json={})
+    assert create_resp.status_code == 201
+    share_data = create_resp.get_json()['share']
+    share_id = share_data['id']
+    token = share_data['share_url'].rstrip('/').split('/')[-1]
+
+    list_resp = client.get(f'/kanban/api/attachments/{att_id}/shares')
+    assert list_resp.status_code == 200
+    assert len(list_resp.get_json()['shares']) == 1
+
+    # Unauthenticated guest can view and download the shared attachment
+    client.post('/logout', follow_redirects=True)
+    view_resp = client.get(f'/kanban/share/file/{token}')
+    assert view_resp.status_code == 200
+    assert 'sample.txt' in view_resp.get_data(as_text=True)
+
+    dl_resp = client.get(f'/kanban/share/file/{token}?download=1')
+    assert dl_resp.status_code == 200
+    assert dl_resp.data == b'hello kanban share'
+
+    raw_resp = client.get(f'/kanban/share/file/{token}?raw=1')
+    assert raw_resp.status_code == 200
+    assert raw_resp.data == b'hello kanban share'
+
+    # Delete share as owner
+    _login(client, user1.email)
+    del_resp = client.delete(f'/kanban/api/attachments/{att_id}/shares/{share_id}')
+    assert del_resp.status_code == 200
+
+    client.post('/logout', follow_redirects=True)
+    gone_resp = client.get(f'/kanban/share/file/{token}')
+    assert gone_resp.status_code == 404
+
+
+
 

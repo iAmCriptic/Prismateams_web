@@ -26,14 +26,40 @@
   {% include 'kanban/_sidebar.html' %}
 
   <div class="mod-main kanban-main">
-    <div class="mod-mobile-topbar d-lg-none">
-      <button type="button" class="btn mod-menu-btn" data-bs-toggle="offcanvas" data-bs-target="#kanbanMobileNav"><i class="bi bi-list"></i></button>
-      <span class="mod-mobile-title">{{ _('kanban.closed.title') }}</span>
-      <a class="btn mod-pill-btn mod-pill-btn--new mod-pill-btn--accent btn-accent" href="{{ url_for('kanban.index') }}"><i class="bi bi-plus-lg"></i></a>
+    <div class="mod-mobile-topbar d-lg-none mb-3">
+      <div class="d-flex justify-content-between align-items-center gap-2">
+        <div class="d-flex align-items-center min-width-0 gap-2">
+          <button type="button" class="btn btn-outline-secondary mod-menu-btn" data-bs-toggle="offcanvas" data-bs-target="#kanbanMobileNav" aria-controls="kanbanMobileNav" aria-label="{{ _('common.menu') }}">
+            <i class="bi bi-list"></i>
+          </button>
+          <div class="files-mobile-path text-truncate min-width-0">
+            <span class="files-path-icon" aria-hidden="true"><i class="bi bi-archive"></i></span>
+            <span class="files-mobile-path-text text-truncate">{{ _('kanban.closed.title') }}</span>
+          </div>
+        </div>
+        <a class="btn mod-new-btn files-mobile-new-btn btn-sm flex-shrink-0" href="{{ url_for('kanban.index') }}">
+          <i class="bi bi-plus-lg"></i> {{ _('kanban.index.new') }}
+        </a>
+      </div>
     </div>
 
-    <div class="page-toolbar-row mod-toolbar kanban-toolbar d-flex flex-wrap align-items-center gap-2 mb-3">
-      <h1 class="h4 mb-0">{{ _('kanban.closed.title') }}</h1>
+    <div class="page-toolbar-row mod-toolbar kanban-toolbar align-items-center gap-2 mb-3 mb-lg-4">
+      <h1 class="h4 mb-0 d-none d-lg-block">{{ _('kanban.closed.title') }}</h1>
+      <div class="mod-search d-lg-none" role="search">
+        <label class="mod-search-field" for="kanbanClosedSearchInputMobile">
+          <i class="bi bi-search" aria-hidden="true"></i>
+          <input type="text"
+                 id="kanbanClosedSearchInputMobile"
+                 class="mod-search-input"
+                 placeholder="{{ _('kanban.closed.search_placeholder') }}"
+                 autocomplete="off"
+                 spellcheck="false"
+                 enterkeyhint="search">
+        </label>
+        <button type="button" class="btn mod-search-clear d-none" id="kanbanClosedSearchClearMobile" aria-label="{{ _('common.cancel') }}">
+          <i class="bi bi-x-lg"></i>
+        </button>
+      </div>
     </div>
 
     {% if not boards %}
@@ -77,25 +103,34 @@ document.querySelectorAll('[data-delete]').forEach(btn => {
   });
 });
 (function () {
-  const input = document.getElementById('kanbanClosedSearchInput');
-  const clearBtn = document.getElementById('kanbanClosedSearchClear');
-  if (!input) return;
-  function filterClosed() {
-    const q = (input.value || '').trim().toLowerCase();
-    if (clearBtn) clearBtn.classList.toggle('d-none', !q);
+  const inputs = [
+    document.getElementById('kanbanClosedSearchInput'),
+    document.getElementById('kanbanClosedSearchInputMobile')
+  ].filter(Boolean);
+  const clears = [
+    document.getElementById('kanbanClosedSearchClear'),
+    document.getElementById('kanbanClosedSearchClearMobile')
+  ].filter(Boolean);
+  if (!inputs.length) return;
+  function filterClosed(sourceInput) {
+    const q = ((sourceInput ? sourceInput.value : inputs[0].value) || '').trim().toLowerCase();
+    inputs.forEach(el => {
+      if (sourceInput && el !== sourceInput && el.value !== sourceInput.value) el.value = sourceInput.value;
+    });
+    clears.forEach(btn => btn.classList.toggle('d-none', !q));
     document.querySelectorAll('.kanban-closed-row').forEach(row => {
       const title = row.getAttribute('data-closed-title') || '';
       row.classList.toggle('d-none', Boolean(q && !title.includes(q)));
     });
   }
-  input.addEventListener('input', filterClosed);
-  if (clearBtn) {
-    clearBtn.addEventListener('click', () => {
-      input.value = '';
-      filterClosed();
-      input.focus();
+  inputs.forEach(inp => inp.addEventListener('input', () => filterClosed(inp)));
+  clears.forEach((btn, idx) => {
+    btn.addEventListener('click', () => {
+      inputs.forEach(el => { el.value = ''; });
+      filterClosed(inputs[idx] || inputs[0]);
+      (inputs[idx] || inputs[0]).focus();
     });
-  }
+  });
 })();
 </script>
 {% endblock %}

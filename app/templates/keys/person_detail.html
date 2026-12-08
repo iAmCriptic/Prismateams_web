@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from 'keys/_sidebar.html' import keys_sidebar_chrome with context %}
+{% from 'keys/_sidebar.html' import keys_sidebar_chrome, keys_mobile_topbar with context %}
 
 {% block title %}{{ person.full_name }} · {{ _('keys.nav.title') }}{% endblock %}
 
@@ -12,6 +12,7 @@
     {{ keys_sidebar_chrome(person.full_name) }}
 
     <main class="mod-main">
+        {{ keys_mobile_topbar(person.full_name, 'bi-person', show_new=false) }}
         <div class="mb-2">
             <a href="{{ url_for('keys.index') }}" class="mod-back-link">
                 <i class="bi bi-arrow-left" aria-hidden="true"></i>
@@ -19,24 +20,15 @@
             </a>
         </div>
 
-        <div class="mod-toolbar mb-3">
-            <div class="d-flex align-items-center gap-2">
-                <button class="btn btn-outline-secondary d-lg-none rounded-pill mod-pill-btn"
-                        type="button"
-                        data-bs-toggle="offcanvas"
-                        data-bs-target="#keysMobileNav"
-                        aria-label="{{ _('keys.nav.title') }}">
-                    <i class="bi bi-list" aria-hidden="true"></i>
-                </button>
-                <div>
-                    <h1 class="h3 mb-0">{{ person.full_name }}</h1>
-                    <div class="small text-body-secondary">
-                        <a href="tel:{{ person.phone }}" class="text-decoration-none me-2">
-                            <i class="bi bi-telephone me-1" aria-hidden="true"></i>{{ person.phone }}
-                        </a>
-                        {% if person.email %}<span class="me-2">{{ person.email }}</span>{% endif %}
-                        {% if person.role_or_org %}<span>· {{ person.role_or_org }}</span>{% endif %}
-                    </div>
+        <div class="mod-toolbar flex-wrap mb-3">
+            <div>
+                <h1 class="h3 mb-0 d-none d-lg-block">{{ person.full_name }}</h1>
+                <div class="small text-body-secondary">
+                    <a href="tel:{{ person.phone }}" class="text-decoration-none me-2">
+                        <i class="bi bi-telephone me-1" aria-hidden="true"></i>{{ person.phone }}
+                    </a>
+                    {% if person.email %}<span class="me-2">{{ person.email }}</span>{% endif %}
+                    {% if person.role_or_org %}<span>· {{ person.role_or_org }}</span>{% endif %}
                 </div>
             </div>
             <div class="d-flex gap-2 flex-wrap">

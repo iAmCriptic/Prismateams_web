@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from 'keys/_sidebar.html' import keys_sidebar_chrome with context %}
+{% from 'keys/_sidebar.html' import keys_sidebar_chrome, keys_mobile_topbar with context %}
 
 {% block title %}{{ _('keys.nav.inventory') }} · {{ _('keys.nav.title') }}{% endblock %}
 
@@ -12,17 +12,9 @@
     {{ keys_sidebar_chrome(_('keys.nav.inventory')) }}
 
     <main class="mod-main">
-        <div class="mod-toolbar mb-3">
-            <div class="d-flex align-items-center gap-2">
-                <button class="btn btn-outline-secondary d-lg-none rounded-pill mod-pill-btn"
-                        type="button"
-                        data-bs-toggle="offcanvas"
-                        data-bs-target="#keysMobileNav"
-                        aria-label="{{ _('keys.nav.title') }}">
-                    <i class="bi bi-list" aria-hidden="true"></i>
-                </button>
-                <h1 class="h3 mb-0">{{ _('keys.nav.inventory') }}</h1>
-            </div>
+        {{ keys_mobile_topbar(_('keys.nav.inventory'), 'bi-clipboard2-check') }}
+        <div class="mod-toolbar d-none d-lg-flex mb-3">
+            <h1 class="h3 mb-0">{{ _('keys.nav.inventory') }}</h1>
         </div>
 
         <h2 class="h5 mb-2">{{ _('keys.inventory.anomalies_heading') }} ({{ anomaly_keys|length }})</h2>

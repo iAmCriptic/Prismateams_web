@@ -108,7 +108,7 @@
     if (!user) return '';
     const name = title || user.name || '';
     const initials = user.initials || '?';
-    const url = !isShare ? (user.avatar_url || user.profile_picture) : '';
+    const url = user.avatar_url || user.profile_picture || '';
     if (url) {
       return `<img class="kanban-avatar kanban-avatar--img" src="${esc(url)}" alt="${esc(initials)}" title="${esc(name)}" onerror="var s=document.createElement('span');s.className='kanban-avatar';s.title=this.title;s.textContent=this.alt||'?';this.replaceWith(s);">`;
     }
@@ -2134,9 +2134,10 @@
             const aName = it.assignee.name || '';
             const aUrl = it.assignee.avatar_url || it.assignee.profile_picture;
             if (aUrl) {
+              const aInitials = it.assignee.initials || '?';
               assigneeHtml = `
                 <button type="button" class="kanban-checklist-item__avatar" data-item-assignee="${it.id}" title="${esc(aName)}" ${canEdit ? '' : 'disabled'}>
-                  <img src="${esc(aUrl)}" alt="${esc(aName)}">
+                  <img src="${esc(aUrl)}" alt="${esc(aName)}" data-initials="${esc(aInitials)}" onerror="var p=this.parentElement;if(p){p.classList.add('kanban-checklist-item__avatar--initials');p.innerHTML='<span></span>';p.querySelector('span').textContent=this.dataset.initials||'?';}">
                 </button>`;
             } else {
               assigneeHtml = `
@@ -2568,6 +2569,7 @@
       ))
       .map((a) => ({
         id: a.id,
+        attachmentId: a.id,
         kind: (!a.is_link && a.is_pdf) ? 'pdf' : 'image',
         src: a.preview_url || a.url,
         title: a.filename || '',
@@ -2641,6 +2643,7 @@
         <div class="kanban-attach-row__actions">
           ${openDisabled ? '' : `<a class="btn btn-sm mod-pill-btn mod-pill-btn--icon" href="${esc(viewUrl)}"${useLightboxForAction ? lbAttr : ` target="${openTarget}" rel="noopener"`} title="${esc(useEuroOffice ? (i18n.editEuroOffice || 'In Euro-Office bearbeiten') : (i18n.view || 'Ansehen'))}"><i class="bi ${useEuroOffice ? 'bi-pencil-square' : (useLightboxForAction ? 'bi-arrows-fullscreen' : 'bi-box-arrow-up-right')}"></i></a>`}
           ${!openDisabled && useEuroOffice && downloadUrl ? `<a class="btn btn-sm mod-pill-btn mod-pill-btn--icon" href="${esc(downloadUrl)}" target="_blank" rel="noopener" title="${esc(i18n.download || 'Herunterladen')}"><i class="bi bi-download"></i></a>` : ''}
+          ${!openDisabled && !accessBlocked ? `<button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--icon" data-share-att="${a.id}" title="${esc(i18n.shareFile || 'Datei teilen')}"><i class="bi bi-share"></i></button>` : ''}
           ${canEdit && a.is_image && !isCover ? `<button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--icon" data-set-cover="${a.id}" title="${esc(i18n.setCover || 'Titelbild')}"><i class="bi bi-image"></i></button>` : ''}
           ${canEdit && isCover ? `<button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--icon" data-clear-cover="1" title="${esc(i18n.removeCover || 'Titelbild entfernen')}"><i class="bi bi-image-fill text-warning"></i></button>` : ''}
           ${canEdit ? `<button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--icon mod-pill-btn--ghost" data-del-att="${a.id}" title="${esc(i18n.delete || 'Löschen')}"><i class="bi bi-trash"></i></button>` : ''}
@@ -2714,6 +2717,25 @@
         } catch (err) {
           notify(err.message || 'Fehler');
         }
+      });
+    });
+
+    attRoot.querySelectorAll('[data-share-att]').forEach((btn) => {
+      const getAtt = () => {
+        const attId = Number(btn.getAttribute('data-share-att'));
+        return (atts || []).find((x) => Number(x.id) === attId);
+      };
+      btn.addEventListener('pointerenter', () => {
+        const att = getAtt();
+        if (att) prepareShareFile(att);
+      });
+      btn.addEventListener('focus', () => {
+        const att = getAtt();
+        if (att) prepareShareFile(att);
+      });
+      btn.addEventListener('click', () => {
+        const att = getAtt();
+        if (att) shareAttachmentDirectly(att);
       });
     });
 
@@ -4049,6 +4071,132 @@
     });
   }
 
+  const preparedShareFiles = new Map();
+  let lbToastTimer = null;
+
+  function showShareFeedback(message, category) {
+    const toastEl = document.getElementById('kanbanLightboxToast');
+    if (lbRoot && !lbRoot.hidden && toastEl) {
+      toastEl.textContent = String(message || '');
+      toastEl.hidden = !message;
+      if (lbToastTimer) clearTimeout(lbToastTimer);
+      lbToastTimer = setTimeout(() => {
+        toastEl.hidden = true;
+      }, 4500);
+      return;
+    }
+    notify(message, category);
+  }
+
+  function resolveShareFileDescriptor(att) {
+    if (!att) return { fetchUrl: '', filename: 'file', mimeType: '' };
+    return {
+      fetchUrl: att.download_url || att.url || att.preview_url || '',
+      filename: (att.filename || 'file').trim() || 'file',
+      mimeType: att.mime_type || '',
+    };
+  }
+
+  async function prepareShareFile(att) {
+    if (!att || (att.is_link && !att.is_portal_file)) return null;
+    const { fetchUrl, filename, mimeType } = resolveShareFileDescriptor(att);
+    if (!fetchUrl || fetchUrl === '#') return null;
+    const existing = preparedShareFiles.get(fetchUrl);
+    if (existing) {
+      return existing.promise ? existing.promise : existing;
+    }
+    const promise = fetch(fetchUrl, { credentials: 'same-origin' })
+      .then(async (res) => {
+        if (!res.ok) throw new Error('Download failed');
+        const blob = await res.blob();
+        const type = mimeType || blob.type || 'application/octet-stream';
+        const file = new File([blob], filename, { type });
+        const entry = { file, blob, filename };
+        preparedShareFiles.set(fetchUrl, entry);
+        return entry;
+      })
+      .catch(() => {
+        preparedShareFiles.delete(fetchUrl);
+        return null;
+      });
+    preparedShareFiles.set(fetchUrl, { promise });
+    return promise;
+  }
+
+  function triggerBlobDownload(blob, filename) {
+    const objUrl = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = objUrl;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      try { document.body.removeChild(a); } catch (_) {}
+      URL.revokeObjectURL(objUrl);
+    }, 1000);
+  }
+
+  async function shareAttachmentDirectly(att) {
+    if (!att) return;
+    if (att.is_link && !att.is_portal_file) {
+      const targetUrl = att.external_url || att.url || '';
+      if (!targetUrl) return;
+      if (typeof navigator.share === 'function') {
+        try {
+          await navigator.share({ title: att.filename || targetUrl, url: targetUrl });
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
+      }
+      try {
+        await navigator.clipboard.writeText(targetUrl);
+        showShareFeedback(i18n.shareLinkCopied || 'Link in die Zwischenablage kopiert.', 'success');
+      } catch (_) {
+        showShareFeedback(targetUrl, 'info');
+      }
+      return;
+    }
+
+    const { fetchUrl, filename } = resolveShareFileDescriptor(att);
+    if (!fetchUrl || fetchUrl === '#') return;
+
+    try {
+      let cached = preparedShareFiles.get(fetchUrl);
+      if (cached && cached.file) {
+        if (typeof navigator.share === 'function' && (!navigator.canShare || navigator.canShare({ files: [cached.file] }))) {
+          try {
+            await navigator.share({ files: [cached.file], title: filename });
+            return;
+          } catch (err) {
+            if (err && err.name === 'AbortError') return;
+          }
+        }
+        triggerBlobDownload(cached.blob, filename);
+        showShareFeedback(i18n.shareFileUnsupported || 'Direktes Dateiteilen wird von diesem Browser nicht unterstützt – Datei wird heruntergeladen.', 'info');
+        return;
+      }
+
+      const entry = await prepareShareFile(att);
+      if (!entry || !entry.file) throw new Error('Download failed');
+
+      if (typeof navigator.share === 'function' && (!navigator.canShare || navigator.canShare({ files: [entry.file] }))) {
+        try {
+          await navigator.share({ files: [entry.file], title: filename });
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
+      }
+
+      triggerBlobDownload(entry.blob, filename);
+      showShareFeedback(i18n.shareFileUnsupported || 'Direktes Dateiteilen wird von diesem Browser nicht unterstützt – Datei wird heruntergeladen.', 'info');
+    } catch (err) {
+      showShareFeedback((err && err.message) || 'Teilen fehlgeschlagen', 'danger');
+    }
+  }
+
   document.getElementById('kanbanCustomFieldsBtn')?.addEventListener('click', (e) => {
     e.preventDefault();
     openCustomFieldsModal();
@@ -5366,6 +5514,7 @@
   const lbMeta = document.getElementById('kanbanLightboxMeta');
   const lbOpenTab = document.getElementById('kanbanLightboxOpenTab');
   const lbDownload = document.getElementById('kanbanLightboxDownload');
+  const lbShareBtn = document.getElementById('kanbanLightboxShare');
   const lbCloseBtn = document.getElementById('kanbanLightboxClose');
   const lbZoomInBtn = document.getElementById('kanbanLightboxZoomIn');
   const lbZoomOutBtn = document.getElementById('kanbanLightboxZoomOut');
@@ -5462,6 +5611,20 @@
       lbDownload.href = item.downloadUrl || item.src || '#';
       lbDownload.hidden = !(item.downloadUrl || item.src);
     }
+    if (lbShareBtn) {
+      lbShareBtn.hidden = !(item.downloadUrl || item.src);
+      if (!lbShareBtn.hidden) {
+        const att = (item.attachmentId && currentCardDetail)
+          ? (currentCardDetail.attachments || []).find((a) => Number(a.id) === Number(item.attachmentId))
+          : null;
+        prepareShareFile(att || {
+          filename: item.title || 'file',
+          download_url: item.downloadUrl || item.src,
+          url: item.downloadUrl || item.src,
+          is_link: false,
+        });
+      }
+    }
     const multi = lbItems.length > 1;
     if (lbPrevBtn) lbPrevBtn.hidden = !multi;
     if (lbNextBtn) lbNextBtn.hidden = !multi;
@@ -5515,6 +5678,22 @@
 
   if (lbRoot) {
     lbCloseBtn?.addEventListener('click', closeImageLightbox);
+    lbShareBtn?.addEventListener('click', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const item = lbItems[lbIndex];
+      if (!item) return;
+      const att = (item.attachmentId && currentCardDetail)
+        ? (currentCardDetail.attachments || []).find((a) => Number(a.id) === Number(item.attachmentId))
+        : null;
+      const target = att || {
+        filename: item.title || 'file',
+        download_url: item.downloadUrl || item.src,
+        url: item.downloadUrl || item.src,
+        is_link: false,
+      };
+      shareAttachmentDirectly(target);
+    });
     lbZoomInBtn?.addEventListener('click', () => setLightboxZoom(lbScale + 0.25));
     lbZoomOutBtn?.addEventListener('click', () => setLightboxZoom(lbScale - 0.25));
     lbZoomResetBtn?.addEventListener('click', resetLightboxZoom);
@@ -5591,6 +5770,7 @@
       .filter((a) => a && a.is_image && (a.preview_url || a.url) && a.portal_file_access !== false);
     const items = attachments.map((a) => ({
       id: a.id,
+      attachmentId: a.id,
       src: a.preview_url || a.url,
       title: a.filename || '',
       meta: a.created_at ? formatAddedAt(a.created_at) : '',
@@ -5605,6 +5785,7 @@
       const c = currentCardDetail.cover;
       openImageLightbox([{
         id: c.id,
+        attachmentId: c.id,
         src: c.preview_url || c.url,
         title: c.filename || '',
         meta: c.created_at ? formatAddedAt(c.created_at) : '',

@@ -21,7 +21,7 @@
 {% endblock %}
 
 {% block content %}
-{% from 'booking/_sidebar.html' import booking_sidebar_chrome with context %}
+{% from 'booking/_sidebar.html' import booking_sidebar_chrome, booking_mobile_topbar with context %}
 
 <div class="booking-page">
 <div class="booking-shell mod-shell--nav">
@@ -33,7 +33,7 @@
     {{ booking_sidebar_chrome('') }}
 </aside>
 
-<div class="offcanvas offcanvas-start mod-offcanvas" tabindex="-1" id="bookingMobileNav" aria-labelledby="bookingMobileNavLabel">
+<div class="offcanvas offcanvas-start mod-offcanvas d-lg-none" tabindex="-1" id="bookingMobileNav" aria-labelledby="bookingMobileNavLabel">
     <div class="offcanvas-header">
         <h5 class="offcanvas-title d-flex align-items-center gap-2" id="bookingMobileNavLabel">
             <i class="bi bi-door-open" aria-hidden="true"></i>
@@ -41,28 +41,13 @@
         </h5>
         <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="{{ _('common.close') }}"></button>
     </div>
-    <div class="offcanvas-body pt-0">
+    <div class="offcanvas-body pt-0 d-flex flex-column">
         {{ booking_sidebar_chrome('-mobile', true, true) }}
     </div>
 </div>
 
 <div class="mod-main flex-grow-1 min-width-0">
-    <div class="mod-mobile-topbar d-lg-none mb-3">
-        <div class="d-flex justify-content-between align-items-center gap-2">
-            <div class="d-flex align-items-center min-width-0 gap-2">
-                <button type="button" class="btn btn-outline-secondary mod-menu-btn" data-bs-toggle="offcanvas" data-bs-target="#bookingMobileNav" aria-controls="bookingMobileNav" aria-label="{{ _('common.menu') }}">
-                    <i class="bi bi-list"></i>
-                </button>
-                <h1 class="h5 mb-0 text-truncate mod-mobile-title">
-                    <i class="bi bi-door-open" aria-hidden="true"></i>
-                    <span>{{ _('booking.rooms.heading') }}</span>
-                </h1>
-            </div>
-            <a href="{{ url_for('booking.internal_create') }}" class="btn mod-new-btn btn-sm flex-shrink-0">
-                <i class="bi bi-plus-lg"></i> {{ _('booking.sidebar.book_internally') }}
-            </a>
-        </div>
-    </div>
+    {{ booking_mobile_topbar(_('booking.rooms.heading'), 'bi-door-open', url_for('booking.internal_create'), 'bi-plus-lg', _('booking.sidebar.book_internally')) }}
 
     {% with messages = get_flashed_messages(with_categories=true) %}
         {% if messages %}
@@ -75,7 +60,7 @@
         {% endif %}
     {% endwith %}
 
-    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+    <div class="d-none d-lg-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
         <h2 class="mod-view-heading mb-0">
             <i class="bi bi-door-open" aria-hidden="true"></i>
             <span>{{ _('booking.rooms.heading') }}</span>
@@ -91,11 +76,14 @@
 
     <!-- Toolbar mit View-Toggle -->
     <div class="mod-toolbar mb-3">
-        <div class="mod-search flex-grow-1" style="max-width: 320px;" role="search">
+        <div class="mod-search d-lg-none" role="search">
             <label class="mod-search-field" for="roomFilterInput">
                 <i class="bi bi-search" aria-hidden="true"></i>
-                <input type="text" id="roomFilterInput" class="mod-search-input" placeholder="{{ _('booking.rooms.filter_placeholder') }}" autocomplete="off">
+                <input type="text" id="roomFilterInput" class="mod-search-input" placeholder="{{ _('booking.rooms.filter_placeholder') }}" autocomplete="off" enterkeyhint="search">
             </label>
+            <button type="button" class="btn mod-search-clear d-none" id="roomFilterClear" aria-label="{{ _('common.cancel') }}">
+                <i class="bi bi-x-lg"></i>
+            </button>
         </div>
         <div class="mod-toolbar-actions ms-auto">
             <div class="mod-view-toggle" id="roomViewToggle" data-view="grid" role="group" aria-label="{{ _('common.list_view') }} / {{ _('common.grid_view') }}">
@@ -276,9 +264,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const filterInput = document.getElementById('roomFilterInput');
     const navSearchInput = document.getElementById('modSearchInput');
     const clearBtn = document.getElementById('modSearchClear');
+    const clearBtnMobile = document.getElementById('roomFilterClear');
 
-    function applyFilter(query) {
+    function applyFilter(query, source) {
         const q = (query || '').trim().toLowerCase();
+        if (source === filterInput && navSearchInput) navSearchInput.value = query;
+        if (source === navSearchInput && filterInput) filterInput.value = query;
         document.querySelectorAll('.room-item').forEach(item => {
             const name = item.getAttribute('data-room-name') || '';
             const loc = item.getAttribute('data-room-location') || '';
@@ -288,24 +279,23 @@ document.addEventListener('DOMContentLoaded', () => {
                 item.style.display = 'none';
             }
         });
-        if (clearBtn) {
-            clearBtn.classList.toggle('d-none', !q);
-        }
+        if (clearBtn) clearBtn.classList.toggle('d-none', !q);
+        if (clearBtnMobile) clearBtnMobile.classList.toggle('d-none', !q);
     }
 
     if (filterInput) {
-        filterInput.addEventListener('input', (e) => applyFilter(e.target.value));
+        filterInput.addEventListener('input', (e) => applyFilter(e.target.value, filterInput));
     }
     if (navSearchInput) {
-        navSearchInput.addEventListener('input', (e) => applyFilter(e.target.value));
+        navSearchInput.addEventListener('input', (e) => applyFilter(e.target.value, navSearchInput));
     }
-    if (clearBtn) {
-        clearBtn.addEventListener('click', () => {
+    [clearBtn, clearBtnMobile].filter(Boolean).forEach(btn => {
+        btn.addEventListener('click', () => {
             if (navSearchInput) navSearchInput.value = '';
             if (filterInput) filterInput.value = '';
-            applyFilter('');
+            applyFilter('', null);
         });
-    }
+    });
 });
 </script>
 {% endblock %}

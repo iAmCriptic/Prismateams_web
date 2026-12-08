@@ -13,7 +13,21 @@
 .kanban-main {
   flex: 1;
   min-width: 0;
-  padding: 0.5rem 1rem 2rem;
+  padding: 0 0 2rem;
+}
+
+@media (min-width: 992px) {
+  .kanban-main {
+    padding: 0.5rem 1rem 2rem;
+  }
+}
+
+@media (max-width: 991.98px) {
+  #kanbanMobileNav.mod-offcanvas.offcanvas {
+    bottom: var(--portal-mobile-nav-height);
+    height: auto;
+    max-height: none;
+  }
 }
 
 .kanban-toolbar {
@@ -2292,12 +2306,23 @@ main:has(.kanban-board-page) .kanban-board-page {
     border-radius: 50%;
     background: var(--bs-danger);
   }
+  .kanban-lists-scroll {
+    scroll-snap-type: x proximity;
+  }
+  .kanban-lists-scroll:has(.sortable-chosen, .sortable-ghost) {
+    scroll-snap-type: none;
+  }
   .kanban-list-col,
   .kanban-add-list-wrap,
   .kanban-add-list-btn,
   .kanban-add-list-form {
     min-width: 85vw;
     width: 85vw;
+  }
+  .kanban-list-col:not(.is-collapsed),
+  .kanban-add-list-wrap {
+    scroll-snap-align: center;
+    scroll-snap-stop: normal;
   }
 }
 
@@ -3188,6 +3213,27 @@ main:has(.kanban-board-page) .kanban-board-page {
   gap: 0.35rem;
 }
 
+button.kanban-lightbox__action {
+  background: transparent !important;
+  border: 0 !important;
+  padding: 0 !important;
+  box-shadow: none !important;
+  appearance: none;
+  -webkit-appearance: none;
+  cursor: pointer;
+}
+
+.kanban-lightbox__toast {
+  margin-top: 0.35rem;
+  padding: 0.35rem 0.85rem;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  color: #fff;
+  font-size: 0.8rem;
+  max-width: min(92vw, 520px);
+}
+
 .kanban-lightbox__action:hover {
   color: #fff;
   text-decoration: underline;
@@ -3246,3 +3292,22 @@ main:has(.kanban-board-page) .kanban-board-page {
 }
 
 /* Wheel Date/Time Picker styles moved to portal-wide mod-forms.css (.mod-wheel-picker* / .kanban-wheel-picker*) */
+
+.kanban-share-file-card {
+  max-width: 960px;
+  border-radius: 1rem;
+  overflow: hidden;
+}
+
+.kanban-share-file-preview-img {
+  max-height: 75vh;
+  object-fit: contain;
+}
+
+.kanban-share-file-pdf {
+  width: 100%;
+  height: 75vh;
+  border-radius: 0.5rem;
+  overflow: hidden;
+  border: 1px solid var(--bs-border-color);
+}

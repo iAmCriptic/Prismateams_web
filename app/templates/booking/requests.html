@@ -2,8 +2,28 @@
 
 {% block title %}{{ _('booking.requests.page_title') }}{% endblock %}
 
+{% block navbar_search %}
+{% if current_view|default('overview') != 'overview' and requests %}
+<div class="mod-search" role="search">
+    <label class="mod-search-field" for="bookingRequestsSearchInput">
+        <i class="bi bi-search" aria-hidden="true"></i>
+        <input type="text"
+               id="bookingRequestsSearchInput"
+               class="mod-search-input"
+               placeholder="{{ _('booking.rooms.search_placeholder') }}"
+               autocomplete="off"
+               spellcheck="false"
+               enterkeyhint="search">
+    </label>
+    <button type="button" class="btn mod-search-clear d-none" id="bookingRequestsSearchClear" aria-label="{{ _('common.cancel') }}">
+        <i class="bi bi-x-lg"></i>
+    </button>
+</div>
+{% endif %}
+{% endblock %}
+
 {% block content %}
-{% from 'booking/_sidebar.html' import booking_sidebar_chrome with context %}
+{% from 'booking/_sidebar.html' import booking_sidebar_chrome, booking_mobile_topbar with context %}
 {% set public_url = url_for('booking.public_booking', _external=True) %}
 {% set form_id = current_form_id %}
 {% set view = current_view|default('overview') %}
@@ -32,36 +52,21 @@
     {{ booking_sidebar_chrome('') }}
 </aside>
 
-<div class="offcanvas offcanvas-start mod-offcanvas" tabindex="-1" id="bookingMobileNav" aria-labelledby="bookingMobileNavLabel">
+<div class="offcanvas offcanvas-start mod-offcanvas d-lg-none" tabindex="-1" id="bookingMobileNav" aria-labelledby="bookingMobileNavLabel">
     <div class="offcanvas-header">
         <h5 class="offcanvas-title d-flex align-items-center gap-2" id="bookingMobileNavLabel">
             <i class="bi bi-calendar-check" aria-hidden="true"></i>
             <span>{{ _('booking.requests.sidebar_brand') }}</span>
         </h5>
-        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="{{ _('booking.request_detail.modals.cancel') }}"></button>
+        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="{{ _('common.close') }}"></button>
     </div>
-    <div class="offcanvas-body pt-0">
+    <div class="offcanvas-body pt-0 d-flex flex-column">
         {{ booking_sidebar_chrome('-mobile', true, true) }}
     </div>
 </div>
 
 <div class="mod-main flex-grow-1 min-width-0">
-    <div class="mod-mobile-topbar d-lg-none mb-3">
-        <div class="d-flex justify-content-between align-items-center gap-2">
-            <div class="d-flex align-items-center min-width-0 gap-2">
-                <button type="button" class="btn btn-outline-secondary mod-menu-btn" data-bs-toggle="offcanvas" data-bs-target="#bookingMobileNav" aria-controls="bookingMobileNav" aria-label="Menü">
-                    <i class="bi bi-list"></i>
-                </button>
-                <h1 class="h5 mb-0 text-truncate mod-mobile-title">
-                    <i class="bi bi-calendar-check" aria-hidden="true"></i>
-                    <span>{{ current_room.name if current_room else (current_form.title if current_form else _('booking.requests.sidebar_brand')) }}</span>
-                </h1>
-            </div>
-            <a href="{{ public_url }}" class="btn mod-new-btn btn-sm flex-shrink-0" target="_blank" rel="noopener">
-                <i class="bi bi-globe2"></i> {{ _('booking.requests.nav.public_link') }}
-            </a>
-        </div>
-    </div>
+    {{ booking_mobile_topbar(current_room.name if current_room else (current_form.title if current_form else _('booking.requests.sidebar_brand')), 'bi-calendar-check', public_url, 'bi-globe2', _('booking.requests.nav.public_link'), true) }}
 
     {% with messages = get_flashed_messages(with_categories=true) %}
         {% if messages %}
@@ -163,6 +168,23 @@
 
     {% else %}
         {% if requests %}
+        <div class="mod-toolbar d-lg-none mb-3">
+            <div class="mod-search" role="search">
+                <label class="mod-search-field" for="bookingRequestsSearchInputMobile">
+                    <i class="bi bi-search" aria-hidden="true"></i>
+                    <input type="text"
+                           id="bookingRequestsSearchInputMobile"
+                           class="mod-search-input"
+                           placeholder="{{ _('booking.rooms.search_placeholder') }}"
+                           autocomplete="off"
+                           spellcheck="false"
+                           enterkeyhint="search">
+                </label>
+                <button type="button" class="btn mod-search-clear d-none" id="bookingRequestsSearchClearMobile" aria-label="{{ _('common.cancel') }}">
+                    <i class="bi bi-x-lg"></i>
+                </button>
+            </div>
+        </div>
         <div class="mod-list-table-wrap">
             <div class="table-responsive">
                 <table class="table align-middle mod-list-table mb-0">
@@ -289,6 +311,35 @@
                 var instance = bootstrap.Offcanvas.getInstance(offcanvasEl);
                 if (instance) instance.hide();
             }
+        });
+    });
+    var searchInputs = [
+        document.getElementById('bookingRequestsSearchInput'),
+        document.getElementById('bookingRequestsSearchInputMobile')
+    ].filter(Boolean);
+    var searchClears = [
+        document.getElementById('bookingRequestsSearchClear'),
+        document.getElementById('bookingRequestsSearchClearMobile')
+    ].filter(Boolean);
+    function filterRequests(source) {
+        var q = ((source ? source.value : (searchInputs[0] ? searchInputs[0].value : '')) || '').trim().toLowerCase();
+        searchInputs.forEach(function (inp) {
+            if (source && inp !== source && inp.value !== source.value) inp.value = source.value;
+        });
+        searchClears.forEach(function (btn) { btn.classList.toggle('d-none', !q); });
+        document.querySelectorAll('.mod-list-table tbody tr.mod-list-row').forEach(function (row) {
+            var text = (row.textContent || '').toLowerCase();
+            row.classList.toggle('d-none', Boolean(q && !text.includes(q)));
+        });
+    }
+    searchInputs.forEach(function (inp) {
+        inp.addEventListener('input', function () { filterRequests(inp); });
+    });
+    searchClears.forEach(function (btn, idx) {
+        btn.addEventListener('click', function () {
+            searchInputs.forEach(function (inp) { inp.value = ''; });
+            filterRequests(searchInputs[idx] || searchInputs[0]);
+            if (searchInputs[idx]) searchInputs[idx].focus();
         });
     });
 })();

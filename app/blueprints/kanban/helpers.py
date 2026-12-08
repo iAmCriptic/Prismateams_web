@@ -6,6 +6,7 @@ import re
 from functools import wraps
 from flask import (
     current_app,
+    g,
     jsonify,
     request,
     session,
@@ -295,7 +296,9 @@ def login_or_share_required(f):
     def wrapped(*args, **kwargs):
         if current_user.is_authenticated:
             return f(*args, **kwargs)
-        if _share_token_from_request():
+        token = _share_token_from_request()
+        if token:
+            g.kanban_share_token = token
             return f(*args, **kwargs)
         return jsonify({'error': 'Unauthorized'}), 401
     return wrapped
@@ -604,7 +607,7 @@ def _cleanup_unreferenced_kanban_files(candidate_paths: list[str] | set[str]) ->
     return removed
 
 
-def _serialize_board_members(board: KanbanBoard) -> list[dict]:
+def _serialize_board_members(board: KanbanBoard, *, share_token: str | None = None) -> list[dict]:
     roles = get_board_member_roles(board)
     if not roles:
         return []
@@ -629,7 +632,7 @@ def _serialize_board_members(board: KanbanBoard) -> list[dict]:
     entries.sort()
     return [
         {
-            **(_user_brief(user) or {}),
+            **(_user_brief(user, share_token=share_token) or {}),
             'email': user.email,
             'role': role,
             'role_label': role_labels.get(role, role),
@@ -641,7 +644,7 @@ def _serialize_board_members(board: KanbanBoard) -> list[dict]:
     ]
 
 
-def _user_brief(user: User | None) -> dict | None:
+def _user_brief(user: User | None, *, share_token: str | None = None) -> dict | None:
     if not user:
         return None
     initials = ''
@@ -651,10 +654,14 @@ def _user_brief(user: User | None) -> dict | None:
         initials += user.last_name[:1]
     if not initials and user.email:
         initials = user.email[:2]
+    eff_token = share_token if share_token is not None else getattr(g, 'kanban_share_token', None)
     avatar_url = None
     if getattr(user, 'profile_picture', None):
         try:
-            avatar_url = url_for('settings.profile_picture', filename=user.profile_picture)
+            if eff_token:
+                avatar_url = url_for('kanban.share_avatar', token=eff_token, user_id=user.id)
+            else:
+                avatar_url = url_for('settings.profile_picture', filename=user.profile_picture)
         except Exception:
             avatar_url = None
     return {
@@ -742,6 +749,8 @@ def _serialize_attachment(att: KanbanAttachment, share_token: str | None = None)
     google_access = None
     is_portal_file = False
     portal_file_access = None
+    portal_file_id_val = None
+    portal_download_url = None
     if is_link:
         file_url = att.url
         preview_url = att.url if is_image else None
@@ -779,6 +788,8 @@ def _serialize_attachment(att: KanbanAttachment, share_token: str | None = None)
                         has_access = True
             if has_access and file_obj:
                 portal_file_access = True
+                portal_file_id_val = file_obj.id
+                portal_download_url = url_for('files.download_file', file_id=file_obj.id)
                 name = file_obj.name or name
                 ext_f = (os.path.splitext(file_obj.name or '')[1] or '').lower().lstrip('.')
                 file_mime = file_obj.mime_type or ''
@@ -849,6 +860,8 @@ def _serialize_attachment(att: KanbanAttachment, share_token: str | None = None)
         'google_access': google_access,
         'is_portal_file': is_portal_file,
         'portal_file_access': portal_file_access,
+        'portal_file_id': portal_file_id_val,
+        'download_url': portal_download_url,
         'is_image': is_image and (not is_link or bool(preview_url)),
         'is_pdf': (not is_link) and (mime == 'application/pdf' or ext == 'pdf'),
         'is_office': (not is_link) and (is_onlyoffice_file_type(ext) if ext else False),
@@ -975,7 +988,7 @@ def _serialize_card_summary(
             {'id': cl.label.id, 'name': cl.label.name, 'color': cl.label.color}
             for cl in card.card_labels if cl.label
         ],
-        'assignees': [_user_brief(a.user) for a in card.assignees if a.user],
+        'assignees': [_user_brief(a.user, share_token=share_token) for a in card.assignees if a.user],
         'checklist': _checklist_progress(card),
         'attachment_count': len(card.attachments),
         'comment_count': comment_count,
@@ -1146,7 +1159,7 @@ def _serialize_board(
             {'id': lb.id, 'name': lb.name, 'color': lb.color, 'position': lb.position}
             for lb in sorted(board.labels, key=lambda x: x.position)
         ]
-        data['members'] = [] if (only_card_id is not None or only_list_id is not None) else _serialize_board_members(board)
+        data['members'] = [] if (only_card_id is not None or only_list_id is not None) else _serialize_board_members(board, share_token=share_token)
         if share_token:
             share = get_share_by_token(share_token)
             share_ok = bool(share and not share_is_expired(share))

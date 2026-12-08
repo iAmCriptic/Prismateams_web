@@ -101,9 +101,17 @@
     padding: 0.85rem 1rem;
 }
 
+@media (max-width: 991.98px) {
+    #keysMobileNav.mod-offcanvas.offcanvas {
+        bottom: var(--portal-mobile-nav-height);
+        height: auto;
+        max-height: none;
+    }
+}
+
 @media (max-width: 575.98px) {
     .keys-shell .mod-toolbar {
-        gap: 0.65rem;
+        gap: 0.5rem;
     }
 
     .keys-key-select-list {

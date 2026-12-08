@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from 'keys/_sidebar.html' import keys_sidebar_chrome with context %}
+{% from 'keys/_sidebar.html' import keys_sidebar_chrome, keys_mobile_topbar with context %}
 {% from 'partials/mod_filter_menu.html' import mod_filter_menu %}
 
 {% block title %}{{ _('keys.nav.title') }}{% endblock %}
@@ -34,17 +34,31 @@
     {{ keys_sidebar_chrome(_('keys.nav.persons')) }}
 
     <main class="mod-main">
+        {{ keys_mobile_topbar(_('keys.nav.persons'), 'bi-people') }}
         <div class="mod-toolbar mb-3">
-            <div class="d-flex align-items-center gap-2">
-                <button class="btn btn-outline-secondary d-lg-none rounded-pill mod-pill-btn"
-                        type="button"
-                        data-bs-toggle="offcanvas"
-                        data-bs-target="#keysMobileNav"
-                        aria-label="{{ _('keys.nav.title') }}">
-                    <i class="bi bi-list" aria-hidden="true"></i>
-                </button>
-                <h1 class="h3 mb-0">{{ _('keys.nav.persons') }}</h1>
-            </div>
+            <h1 class="h3 mb-0 d-none d-lg-block">{{ _('keys.nav.persons') }}</h1>
+            <form method="GET" action="{{ url_for('keys.index') }}" class="mod-search d-lg-none" role="search">
+                {% if only_active %}<input type="hidden" name="only_active" value="1">{% endif %}
+                <label class="mod-search-field" for="keysPersonsSearchInputMobile">
+                    <i class="bi bi-search" aria-hidden="true"></i>
+                    <input type="search"
+                           id="keysPersonsSearchInputMobile"
+                           name="q"
+                           value="{{ search_query|default('') }}"
+                           class="mod-search-input"
+                           placeholder="{{ _('keys.search.persons_placeholder') }}"
+                           aria-label="{{ _('keys.search.persons_placeholder') }}"
+                           autocomplete="off"
+                           enterkeyhint="search">
+                </label>
+                {% if search_query %}
+                <a href="{{ url_for('keys.index', only_active='1' if only_active else none) }}"
+                   class="btn mod-search-clear"
+                   aria-label="{{ _('common.cancel') }}">
+                    <i class="bi bi-x-lg"></i>
+                </a>
+                {% endif %}
+            </form>
             <div class="mod-toolbar-actions">
                 {% set persons_filter_fields = [{
                     'id': 'keysPersonsOnlyActiveSelect',

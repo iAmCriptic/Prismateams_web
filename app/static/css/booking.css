@@ -719,6 +719,12 @@
 }
 
 @media (max-width: 991.98px) {
+    #bookingMobileNav.mod-offcanvas.offcanvas {
+        bottom: var(--portal-mobile-nav-height);
+        height: auto;
+        max-height: none;
+    }
+
     .booking-shell--nav {
         display: block;
     }

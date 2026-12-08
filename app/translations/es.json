@@ -7267,7 +7267,11 @@
       "col_scope": "Elemento compartido",
       "share_list": "Compartir lista",
       "share_card": "Compartir tarjeta",
-      "public_board_active": "El tablero está compartido externamente mediante enlace"
+      "public_board_active": "El tablero está compartido externamente mediante enlace",
+      "share_file": "Compartir archivo",
+      "file_direct_unsupported": "Este navegador no admite compartir archivos directamente; se descargará el archivo.",
+      "link_copied": "Enlace copiado al portapapeles.",
+      "file_preview_unavailable": "No hay vista previa disponible para este tipo de archivo."
     },
     "list": {
       "new_cards_pos_header": "Insertar tarjetas nuevas",

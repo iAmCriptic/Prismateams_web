@@ -7525,7 +7525,11 @@
       "col_scope": "Freigabe / Bereich",
       "share_list": "Liste freigeben",
       "share_card": "Karte freigeben",
-      "public_board_active": "Board ist extern über einen Link freigegeben"
+      "public_board_active": "Board ist extern über einen Link freigegeben",
+      "share_file": "Datei teilen",
+      "file_direct_unsupported": "Direktes Dateiteilen wird von diesem Browser nicht unterstützt – Datei wird heruntergeladen.",
+      "link_copied": "Link in die Zwischenablage kopiert.",
+      "file_preview_unavailable": "Für diesen Dateityp ist keine Vorschau verfügbar."
     },
     "list": {
       "new_cards_pos_header": "Neue Karten einfügen",

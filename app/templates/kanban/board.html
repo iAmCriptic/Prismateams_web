@@ -1108,6 +1108,9 @@
     shareScopeNoResults: {{ _('kanban.board.no_search_results') | tojson }},
     shareList: {{ _('kanban.share.share_list') | tojson }},
     shareCard: {{ _('kanban.share.share_card') | tojson }},
+    shareFile: {{ _('kanban.share.share_file') | tojson }},
+    shareFileUnsupported: {{ _('kanban.share.file_direct_unsupported') | tojson }},
+    shareLinkCopied: {{ _('kanban.share.link_copied') | tojson }},
     publicBoardShareActive: {{ _('kanban.share.public_board_active') | tojson }},
     newCardsPosHeader: {{ _('kanban.list.new_cards_pos_header') | tojson }},
     newCardsTop: {{ _('kanban.list.new_cards_top') | tojson }},
@@ -1199,6 +1202,9 @@
     <div class="kanban-lightbox__title" id="kanbanLightboxTitle"></div>
     <div class="kanban-lightbox__meta" id="kanbanLightboxMeta" hidden></div>
     <div class="kanban-lightbox__actions">
+      <a href="#" role="button" class="kanban-lightbox__action" id="kanbanLightboxShare" hidden>
+        <i class="bi bi-share" aria-hidden="true"></i> {{ _('kanban.share.share_file') }}
+      </a>
       <a class="kanban-lightbox__action" id="kanbanLightboxOpenTab" href="#" target="_blank" rel="noopener">
         <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> {{ _('kanban.card.view') }}
       </a>
@@ -1206,6 +1212,7 @@
         <i class="bi bi-download" aria-hidden="true"></i> {{ _('kanban.card.download') }}
       </a>
     </div>
+    <div class="kanban-lightbox__toast" id="kanbanLightboxToast" hidden></div>
   </div>
 </div>
 
@@ -1214,5 +1221,5 @@
 <script src="{{ url_for('static', filename='js/pdf-embed.js') }}"></script>
 <script src="{{ url_for('static', filename='vendor/sortablejs/Sortable.min.js') }}"></script>
 <script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}"></script>
-<script src="{{ url_for('static', filename='js/kanban-board.js') }}?v={{ config.ABOUT_BUILD_NUMBER }}&t=20261130_01"></script>
+<script src="{{ url_for('static', filename='js/kanban-board.js') }}?v={{ config.ABOUT_BUILD_NUMBER }}&t=20261208_01"></script>
 {% endblock %}

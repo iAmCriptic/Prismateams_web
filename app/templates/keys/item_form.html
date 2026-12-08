@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from 'keys/_sidebar.html' import keys_sidebar_chrome with context %}
+{% from 'keys/_sidebar.html' import keys_sidebar_chrome, keys_mobile_topbar with context %}
 
 {% block title %}{{ _('keys.form.edit_title') if item else _('keys.form.new_title') }} · {{ _('keys.nav.title') }}{% endblock %}
 
@@ -24,6 +24,7 @@
     {{ keys_sidebar_chrome(_('keys.form.edit_title') if item else _('keys.form.new_title')) }}
 
     <main class="mod-main">
+        {{ keys_mobile_topbar(_('keys.form.edit_title') if item else _('keys.form.new_title'), 'bi-key', show_new=false) }}
         <div class="mb-2">
             <a href="{{ url_for('keys.directory', folder_id=default_folder_id or none) }}" class="mod-back-link">
                 <i class="bi bi-arrow-left" aria-hidden="true"></i>
@@ -31,17 +32,8 @@
             </a>
         </div>
 
-        <div class="mod-toolbar mb-3">
-            <div class="d-flex align-items-center gap-2">
-                <button class="btn btn-outline-secondary d-lg-none rounded-pill mod-pill-btn"
-                        type="button"
-                        data-bs-toggle="offcanvas"
-                        data-bs-target="#keysMobileNav"
-                        aria-label="{{ _('keys.nav.title') }}">
-                    <i class="bi bi-list" aria-hidden="true"></i>
-                </button>
-                <h1 class="h3 mb-0">{{ _('keys.form.edit_title') if item else _('keys.form.new_title') }}</h1>
-            </div>
+        <div class="mod-toolbar d-none d-lg-flex mb-3">
+            <h1 class="h3 mb-0">{{ _('keys.form.edit_title') if item else _('keys.form.new_title') }}</h1>
         </div>
 
         <div class="card border-0 shadow-sm">

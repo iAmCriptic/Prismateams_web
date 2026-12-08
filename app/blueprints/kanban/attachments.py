@@ -781,3 +781,145 @@ def api_delete_attachment(attachment_id):
     payload = _serialize_card_detail(card, share_token=_share_token_from_request())
     _emit_board(board.id, 'card_updated', payload)
     return jsonify({'success': True, 'card': payload})
+
+
+def _serialize_attachment_share(share) -> dict:
+    from app.utils.public_share import serialize_share_link
+    data = serialize_share_link(share)
+    data['created_at'] = share.created_at.isoformat() if share.created_at else None
+    data['created_at_display'] = share.created_at.strftime('%d.%m.%Y %H:%M') if share.created_at else None
+    return data
+
+
+@kanban_bp.route('/api/attachments/<int:attachment_id>/shares', methods=['GET', 'POST'])
+@login_required
+@check_module_access('module_kanban')
+def api_attachment_shares(attachment_id):
+    from flask import session
+    from werkzeug.security import generate_password_hash
+    from app.models.public_share import PublicShare
+    from app.utils.public_share import generate_unique_share_token, get_shares_for_resource
+
+    att = db.session.get(KanbanAttachment, attachment_id)
+    if not att or not att.card or not att.card.list or not att.card.list.board:
+        return jsonify({'error': 'Not found'}), 404
+    board = att.card.list.board
+    if not can_view_board(current_user, board):
+        return jsonify({'error': 'Forbidden'}), 403
+    if att.is_link or not att.storage_path:
+        return jsonify({'error': 'Only uploaded files can be shared directly'}), 400
+
+    if request.method == 'GET':
+        shares = get_shares_for_resource('kanban_attachment', att.id)
+        pw_map = session.get('kanban_share_passwords') or {}
+        out = []
+        for s in shares:
+            row = _serialize_attachment_share(s)
+            known = pw_map.get(str(s.id))
+            if known and s.password_hash:
+                row['password'] = known
+            out.append(row)
+        return jsonify({'shares': out})
+
+    if not can_edit_board(current_user, board):
+        return jsonify({'error': 'Forbidden'}), 403
+
+    data = request.get_json(silent=True) or {}
+    password = (data.get('password') or '').strip() or None
+    share = PublicShare(
+        resource_type='kanban_attachment',
+        resource_id=att.id,
+        mode='view',
+        token=generate_unique_share_token(),
+        enabled=True,
+        password_hash=generate_password_hash(password) if password else None,
+        created_by=current_user.id,
+    )
+    db.session.add(share)
+    db.session.commit()
+    payload = _serialize_attachment_share(share)
+    if password:
+        payload['password'] = password
+        pw_map = session.get('kanban_share_passwords') or {}
+        pw_map[str(share.id)] = password
+        session['kanban_share_passwords'] = pw_map
+        session.modified = True
+    return jsonify({'success': True, 'share': payload}), 201
+
+
+@kanban_bp.route('/api/attachments/<int:attachment_id>/shares/<int:share_id>', methods=['DELETE'])
+@login_required
+@check_module_access('module_kanban')
+def api_attachment_share_delete(attachment_id, share_id):
+    from app.models.public_share import PublicShare
+
+    att = db.session.get(KanbanAttachment, attachment_id)
+    if not att or not att.card or not att.card.list or not att.card.list.board:
+        return jsonify({'error': 'Not found'}), 404
+    board = att.card.list.board
+    if not can_edit_board(current_user, board):
+        return jsonify({'error': 'Forbidden'}), 403
+    share = db.session.get(PublicShare, share_id)
+    if not share or share.resource_type != 'kanban_attachment' or int(share.resource_id) != int(att.id):
+        return jsonify({'error': 'Not found'}), 404
+    db.session.delete(share)
+    db.session.commit()
+    return jsonify({'success': True})
+
+
+@kanban_bp.route('/share/file/<token>', methods=['GET', 'POST'])
+def public_share_file(token):
+    from flask import session
+    from werkzeug.security import check_password_hash
+    from app.utils.i18n import translate
+
+    share = get_share_by_token(token)
+    if not share or share.resource_type != 'kanban_attachment' or share_is_expired(share):
+        return render_template('kanban/share_unavailable.html'), 404
+    att = db.session.get(KanbanAttachment, share.resource_id)
+    if (
+        not att
+        or not att.storage_path
+        or not os.path.isfile(att.storage_path)
+        or not att.card
+        or att.card.archived_at
+        or not att.card.list
+        or att.card.list.archived_at
+        or not att.card.list.board
+        or att.card.list.board.closed_at
+    ):
+        return render_template('kanban/share_unavailable.html'), 404
+
+    board = att.card.list.board
+    filename = att.original_filename or att.filename or 'file'
+
+    if share.password_hash and not _share_guest_ok(token):
+        if request.method == 'POST':
+            pwd = request.form.get('password') or ''
+            if check_password_hash(share.password_hash, pwd):
+                session[f'share_auth_{token}'] = True
+                return redirect(url_for('kanban.public_share_file', token=token))
+            flash(translate('kanban.share.wrong_password'), 'danger')
+        return render_template('kanban/share_auth.html', token=token, board=board, share_title=filename)
+
+    if request.args.get('download') == '1':
+        resp = send_file(att.storage_path, as_attachment=True, download_name=filename)
+        resp.headers['X-Content-Type-Options'] = 'nosniff'
+        return resp
+    if request.args.get('raw') == '1':
+        return _send_attachment_preview(att)
+
+    ext = (os.path.splitext(filename)[1] or '').lower().lstrip('.')
+    mime = att.mime_type or ''
+    is_image = mime.startswith('image/') or ext in ('png', 'jpg', 'jpeg', 'gif', 'webp', 'svg')
+    is_pdf = (mime == 'application/pdf' or ext == 'pdf')
+    return render_template(
+        'kanban/share_file.html',
+        token=token,
+        att=att,
+        filename=filename,
+        is_image=is_image,
+        is_pdf=is_pdf,
+        raw_url=url_for('kanban.public_share_file', token=token, raw=1),
+        download_url=url_for('kanban.public_share_file', token=token, download=1),
+    )

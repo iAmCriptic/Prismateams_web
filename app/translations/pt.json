@@ -2293,7 +2293,11 @@
       "col_scope": "Item compartilhado",
       "share_list": "Compartilhar lista",
       "share_card": "Compartilhar cartão",
-      "public_board_active": "O quadro está compartilhado externamente por link"
+      "public_board_active": "O quadro está compartilhado externamente por link",
+      "share_file": "Compartilhar arquivo",
+      "file_direct_unsupported": "O compartilhamento direto de arquivos não é suportado por este navegador – baixando o arquivo.",
+      "link_copied": "Link copiado para a área de transferência.",
+      "file_preview_unavailable": "Nenhuma visualização disponível para este tipo de arquivo."
     },
     "list": {
       "new_cards_pos_header": "Inserir novos cartões",

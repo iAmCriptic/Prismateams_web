@@ -8,7 +8,7 @@
         {{ duty_roster_sidebar() }}
     </aside>
 
-    <div class="offcanvas offcanvas-start mod-offcanvas" tabindex="-1" id="dutyRosterMobileNav" aria-labelledby="dutyRosterMobileNavLabel">
+    <div class="offcanvas offcanvas-start mod-offcanvas d-lg-none" tabindex="-1" id="dutyRosterMobileNav" aria-labelledby="dutyRosterMobileNavLabel">
         <div class="offcanvas-header">
             <h5 class="offcanvas-title d-flex align-items-center gap-2" id="dutyRosterMobileNavLabel">
                 <i class="bi bi-calendar3" aria-hidden="true"></i>
@@ -16,18 +16,24 @@
             </h5>
             <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="{{ _('common.close') }}"></button>
         </div>
-        <div class="offcanvas-body pt-0">
+        <div class="offcanvas-body pt-0 d-flex flex-column">
             {{ duty_roster_sidebar(id_suffix='-mobile', dismiss_offcanvas=true) }}
         </div>
     </div>
 
     <div class="mod-main flex-grow-1 min-width-0">
         <div class="mod-mobile-topbar d-lg-none mb-3">
-            <button type="button" class="btn btn-outline-secondary mod-menu-btn" data-bs-toggle="offcanvas" data-bs-target="#dutyRosterMobileNav" aria-controls="dutyRosterMobileNav">
-                <i class="bi bi-list"></i>
-            </button>
-            <h1 class="h5 mb-0 text-truncate mod-mobile-title">
-                <i class="bi bi-calendar3" aria-hidden="true"></i>
-                <span>{{ heading|default(_('duty_roster.nav.title')) }}</span>
-            </h1>
+            <div class="d-flex justify-content-between align-items-center gap-2">
+                <div class="d-flex align-items-center min-width-0 gap-2">
+                    <button type="button" class="btn btn-outline-secondary mod-menu-btn" data-bs-toggle="offcanvas" data-bs-target="#dutyRosterMobileNav" aria-controls="dutyRosterMobileNav" aria-label="{{ _('common.menu') }}">
+                        <i class="bi bi-list"></i>
+                    </button>
+                    <div class="files-mobile-path text-truncate min-width-0">
+                        <span class="files-path-icon" aria-hidden="true">
+                            <i class="bi {{ heading_icon|default('bi-calendar3') }}"></i>
+                        </span>
+                        <span class="files-mobile-path-text text-truncate">{{ heading|default(_('duty_roster.nav.title')) }}</span>
+                    </div>
+                </div>
+            </div>
         </div>

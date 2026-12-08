@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from 'keys/_sidebar.html' import keys_sidebar_chrome with context %}
+{% from 'keys/_sidebar.html' import keys_sidebar_chrome, keys_mobile_topbar with context %}
 
 {% block title %}{{ _('keys.nav.handovers') }} · {{ _('keys.nav.title') }}{% endblock %}
 
@@ -31,18 +31,30 @@
     {{ keys_sidebar_chrome(_('keys.nav.handovers')) }}
 
     <main class="mod-main">
+        {{ keys_mobile_topbar(_('keys.nav.handovers'), 'bi-file-earmark-check') }}
         <div class="mod-toolbar mb-3">
-            <div class="d-flex align-items-center gap-2">
-                <button class="btn btn-outline-secondary d-lg-none rounded-pill mod-pill-btn"
-                        type="button"
-                        data-bs-toggle="offcanvas"
-                        data-bs-target="#keysMobileNav"
-                        aria-label="{{ _('keys.nav.title') }}">
-                    <i class="bi bi-list" aria-hidden="true"></i>
-                </button>
-                <h1 class="h3 mb-0">{{ _('keys.nav.handovers') }}</h1>
-            </div>
-            <div class="d-flex align-items-center gap-2">
+            <h1 class="h3 mb-0 d-none d-lg-block">{{ _('keys.nav.handovers') }}</h1>
+            <form method="GET" action="{{ url_for('keys.handovers') }}" class="mod-search d-lg-none" role="search">
+                {% if type_filter %}<input type="hidden" name="type" value="{{ type_filter }}">{% endif %}
+                <label class="mod-search-field" for="keysHandoversSearchInputMobile">
+                    <i class="bi bi-search" aria-hidden="true"></i>
+                    <input type="search"
+                           id="keysHandoversSearchInputMobile"
+                           name="q"
+                           value="{{ search_query|default('') }}"
+                           class="mod-search-input"
+                           placeholder="{{ _('keys.search.handovers_placeholder') }}"
+                           aria-label="{{ _('keys.search.handovers_placeholder') }}"
+                           autocomplete="off"
+                           enterkeyhint="search">
+                </label>
+                {% if search_query %}
+                <a href="{{ url_for('keys.handovers', type=type_filter or none) }}" class="btn mod-search-clear" aria-label="{{ _('common.cancel') }}">
+                    <i class="bi bi-x-lg"></i>
+                </a>
+                {% endif %}
+            </form>
+            <div class="mod-toolbar-actions">
                 <form method="GET" action="{{ url_for('keys.handovers') }}" class="d-inline-flex">
                     {% if search_query %}<input type="hidden" name="q" value="{{ search_query }}">{% endif %}
                     <select name="type" class="form-select form-select-sm mod-pill-input" data-mod-pill-select onchange="this.form.submit()" aria-label="{{ _('keys.fields.handover_type') }}">
@@ -51,7 +63,7 @@
                         <option value="return" {% if type_filter == 'return' %}selected{% endif %}>{{ _('keys.handover.type_return') }}</option>
                     </select>
                 </form>
-                <a href="{{ url_for('keys.handover_new') }}" class="btn btn-sm btn-accent rounded-pill mod-pill-btn">
+                <a href="{{ url_for('keys.handover_new') }}" class="btn btn-sm btn-accent rounded-pill mod-pill-btn d-none d-lg-inline-flex">
                     <i class="bi bi-pen me-1" aria-hidden="true"></i>{{ _('keys.nav.new_handover') }}
                 </a>
             </div>

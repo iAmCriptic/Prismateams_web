@@ -7525,7 +7525,11 @@
       "col_scope": "Shared item",
       "share_list": "Share list",
       "share_card": "Share card",
-      "public_board_active": "Board is externally shared via link"
+      "public_board_active": "Board is externally shared via link",
+      "share_file": "Share file",
+      "file_direct_unsupported": "Direct file sharing is not supported by this browser – downloading file instead.",
+      "link_copied": "Link copied to clipboard.",
+      "file_preview_unavailable": "No preview available for this file type."
     },
     "list": {
       "new_cards_pos_header": "Insert new cards",

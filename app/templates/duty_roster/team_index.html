@@ -6,24 +6,56 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='css/duty_roster.css') }}">
 {% endblock %}
 
+{% block navbar_search %}
+<div class="mod-search" role="search">
+    <label class="mod-search-field" for="dutyTeamSearchInput">
+        <i class="bi bi-search" aria-hidden="true"></i>
+        <input type="text"
+               id="dutyTeamSearchInput"
+               class="mod-search-input"
+               placeholder="{{ _('common.search') }}…"
+               autocomplete="off"
+               spellcheck="false"
+               enterkeyhint="search">
+    </label>
+    <button type="button" class="btn mod-search-clear d-none" id="dutyTeamSearchClear" aria-label="{{ _('common.cancel') }}">
+        <i class="bi bi-x-lg"></i>
+    </button>
+</div>
+{% endblock %}
+
 {% block content %}
 {% set heading = selected_team.name if selected_team else _('duty_roster.nav.team') %}
+{% set heading_icon = 'bi-people' %}
 {% include 'duty_roster/_layout_start.html' %}
 
-        <div class="duty-toolbar">
-            <div class="duty-toolbar__title">
-                <h1>
-                    <i class="bi bi-people"></i>
-                    {{ selected_team.name if selected_team else _('duty_roster.nav.team') }}
-                </h1>
+        <div class="mod-toolbar align-items-center gap-2 mb-3">
+            <h1 class="h4 mb-0 d-none d-lg-block">
+                <i class="bi bi-people me-1"></i>
+                {{ selected_team.name if selected_team else _('duty_roster.nav.team') }}
+            </h1>
+            <div class="mod-search d-lg-none" role="search">
+                <label class="mod-search-field" for="dutyTeamSearchInputMobile">
+                    <i class="bi bi-search" aria-hidden="true"></i>
+                    <input type="text"
+                           id="dutyTeamSearchInputMobile"
+                           class="mod-search-input"
+                           placeholder="{{ _('common.search') }}…"
+                           autocomplete="off"
+                           spellcheck="false"
+                           enterkeyhint="search">
+                </label>
+                <button type="button" class="btn mod-search-clear d-none" id="dutyTeamSearchClearMobile" aria-label="{{ _('common.cancel') }}">
+                    <i class="bi bi-x-lg"></i>
+                </button>
             </div>
-            <div class="duty-toolbar__actions">
-                {% if selected_team and can_plan %}
+            {% if selected_team and can_plan %}
+            <div class="mod-toolbar-actions ms-auto">
                 <a href="{{ url_for('duty_roster.team_settings', team_id=selected_team.id) }}" class="btn mod-pill-btn">
-                    <i class="bi bi-gear"></i> {{ _('duty_roster.nav.settings') }}
+                    <i class="bi bi-gear"></i> <span class="d-none d-sm-inline">{{ _('duty_roster.nav.settings') }}</span>
                 </a>
-                {% endif %}
             </div>
+            {% endif %}
         </div>
 
         {% if not selected_team %}
@@ -154,4 +186,32 @@
 
     </div>
 </div>
+<script>
+(function () {
+    const inputs = [
+        document.getElementById('dutyTeamSearchInput'),
+        document.getElementById('dutyTeamSearchInputMobile')
+    ].filter(Boolean);
+    const clears = [
+        document.getElementById('dutyTeamSearchClear'),
+        document.getElementById('dutyTeamSearchClearMobile')
+    ].filter(Boolean);
+    if (!inputs.length) return;
+    function applyFilter(source) {
+        const q = ((source ? source.value : inputs[0].value) || '').trim().toLowerCase();
+        inputs.forEach(el => { if (source && el !== source) el.value = source.value; });
+        clears.forEach(btn => btn.classList.toggle('d-none', !q));
+        document.querySelectorAll('.duty-roster-list .list-group-item').forEach(row => {
+            const txt = (row.textContent || '').toLowerCase();
+            row.classList.toggle('d-none', Boolean(q && !txt.includes(q)));
+        });
+    }
+    inputs.forEach(el => el.addEventListener('input', () => applyFilter(el)));
+    clears.forEach((btn, idx) => btn.addEventListener('click', () => {
+        inputs.forEach(el => { el.value = ''; });
+        applyFilter(inputs[idx] || inputs[0]);
+        (inputs[idx] || inputs[0]).focus();
+    }));
+})();
+</script>
 {% endblock %}

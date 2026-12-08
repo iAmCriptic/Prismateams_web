@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime
 from flask import (
+    abort,
     current_app,
     flash,
+    g,
     jsonify,
     redirect,
     render_template,
     request,
+    send_file,
     session,
     url_for,
 )
@@ -1042,6 +1046,7 @@ def public_share(token):
 
     session['kanban_share_token'] = token
     session.modified = True
+    g.kanban_share_token = token
     can_edit_share = share.mode == 'edit'
     cover_url = _board_cover_url(board) if share_scope == 'board' else None
     board_json = _serialize_board(
@@ -1069,3 +1074,73 @@ def public_share(token):
         share_title=share_title,
         kanban_sse_url='',
     )
+
+
+def _resolve_share_board(share: PublicShare) -> KanbanBoard | None:
+    if share.resource_type == 'kanban_board':
+        board = db.session.get(KanbanBoard, share.resource_id)
+        return board if (board and not board.closed_at) else None
+    if share.resource_type == 'kanban_list':
+        lst = db.session.get(KanbanList, share.resource_id)
+        if not lst or lst.archived_at or not lst.board or lst.board.closed_at:
+            return None
+        return lst.board
+    if share.resource_type == 'kanban_card':
+        card = db.session.get(KanbanCard, share.resource_id)
+        if not card or card.archived_at or not card.list or card.list.archived_at or not card.list.board or card.list.board.closed_at:
+            return None
+        return card.list.board
+    return None
+
+
+@kanban_bp.route('/share/<token>/avatar/<int:user_id>')
+def share_avatar(token, user_id):
+    share = get_share_by_token(token)
+    if not share or share.resource_type not in ('kanban_board', 'kanban_list', 'kanban_card') or share_is_expired(share):
+        abort(404)
+    board = _resolve_share_board(share)
+    if not board:
+        abort(404)
+    if share.password_hash and not _share_guest_ok(token):
+        abort(403)
+    user = db.session.get(User, user_id)
+    if not user or not user.profile_picture:
+        abort(404)
+
+    allowed_ids = set(get_board_member_roles(board).keys())
+    if board.created_by:
+        allowed_ids.add(board.created_by)
+    if share.created_by:
+        allowed_ids.add(share.created_by)
+    if user_id not in allowed_ids:
+        from app.models.kanban import KanbanCardAssignee, KanbanChecklist, KanbanChecklistItem
+        has_card_link = (
+            db.session.query(KanbanCardAssignee.id)
+            .join(KanbanCard, KanbanCardAssignee.card_id == KanbanCard.id)
+            .join(KanbanList, KanbanCard.list_id == KanbanList.id)
+            .filter(KanbanList.board_id == board.id, KanbanCardAssignee.user_id == user_id)
+            .first()
+        )
+        if not has_card_link:
+            has_cl_link = (
+                db.session.query(KanbanChecklistItem.id)
+                .join(KanbanChecklist, KanbanChecklistItem.checklist_id == KanbanChecklist.id)
+                .join(KanbanCard, KanbanChecklist.card_id == KanbanCard.id)
+                .join(KanbanList, KanbanCard.list_id == KanbanList.id)
+                .filter(KanbanList.board_id == board.id, KanbanChecklistItem.assigned_to == user_id)
+                .first()
+            )
+            if not has_cl_link:
+                abort(404)
+
+    upload_dir = current_app.config.get('UPLOAD_FOLDER', 'uploads')
+    if not os.path.isabs(upload_dir):
+        project_root = os.path.dirname(current_app.root_path)
+        upload_dir = os.path.join(project_root, upload_dir)
+    profile_dir = os.path.realpath(os.path.join(upload_dir, 'profile_pics'))
+    file_path = os.path.realpath(os.path.join(profile_dir, user.profile_picture))
+    if not (file_path == profile_dir or file_path.startswith(profile_dir + os.sep)):
+        abort(404)
+    if not os.path.isfile(file_path):
+        abort(404)
+    return send_file(file_path, max_age=3600, conditional=True)

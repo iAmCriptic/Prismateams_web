@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% from 'keys/_sidebar.html' import keys_sidebar_chrome with context %}
+{% from 'keys/_sidebar.html' import keys_sidebar_chrome, keys_mobile_topbar with context %}
 
 {% block title %}{{ _('keys.handover.return_title') if handover_type == 'return' else _('keys.handover.issue_title') }} · {{ _('keys.nav.title') }}{% endblock %}
 
@@ -12,6 +12,7 @@
     {{ keys_sidebar_chrome(_('keys.nav.new_handover')) }}
 
     <main class="mod-main">
+        {{ keys_mobile_topbar(_('keys.handover.return_title') if handover_type == 'return' else _('keys.handover.issue_title'), 'bi-pen', show_new=false) }}
         <div class="mb-2">
             <a href="{{ url_for('keys.index') }}" class="mod-back-link">
                 <i class="bi bi-arrow-left" aria-hidden="true"></i>
@@ -20,18 +21,9 @@
         </div>
 
         <div class="mod-toolbar mb-3">
-            <div class="d-flex align-items-center gap-2">
-                <button class="btn btn-outline-secondary d-lg-none rounded-pill mod-pill-btn"
-                        type="button"
-                        data-bs-toggle="offcanvas"
-                        data-bs-target="#keysMobileNav"
-                        aria-label="{{ _('keys.nav.title') }}">
-                    <i class="bi bi-list" aria-hidden="true"></i>
-                </button>
-                <h1 class="h3 mb-0">
-                    {{ _('keys.handover.return_title') if handover_type == 'return' else _('keys.handover.issue_title') }}
-                </h1>
-            </div>
+            <h1 class="h3 mb-0 d-none d-lg-block">
+                {{ _('keys.handover.return_title') if handover_type == 'return' else _('keys.handover.issue_title') }}
+            </h1>
             <div class="btn-group" role="group" aria-label="{{ _('keys.fields.handover_type') }}">
                 <a href="{{ url_for('keys.handover_new', type='issue', person_id=preselected_person_id or none) }}"
                    class="btn btn-sm rounded-pill-start mod-pill-btn {% if handover_type == 'issue' %}btn-accent{% else %}btn-outline-secondary{% endif %}">
