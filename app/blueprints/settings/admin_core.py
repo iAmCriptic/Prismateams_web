@@ -1704,16 +1704,18 @@ def admin_canvas_settings():
         return redirect(url_for('settings.index'))
 
     from app.utils.canvas import (
-        get_hycanvas_asset_quota_mb,
+        get_hycanvas_asset_quota_display,
         is_hycanvas_registration_enabled,
         list_hycanvas_accounts,
     )
 
+    quota_val, quota_unit = get_hycanvas_asset_quota_display()
     hycanvas_accounts, hycanvas_accounts_error = list_hycanvas_accounts()
     return render_template(
         'settings/admin_canvas.html',
         hycanvas_registration_enabled=is_hycanvas_registration_enabled(),
-        hycanvas_asset_quota_mb=get_hycanvas_asset_quota_mb(),
+        hycanvas_asset_quota_value=quota_val,
+        hycanvas_asset_quota_unit=quota_unit,
         hycanvas_accounts=hycanvas_accounts,
         hycanvas_accounts_error=hycanvas_accounts_error,
     )
@@ -1728,25 +1730,46 @@ def admin_hycanvas_settings():
         return redirect(url_for('settings.index'))
 
     from app.utils.canvas import (
-        get_hycanvas_asset_quota_mb,
-        set_hycanvas_asset_quota_mb,
+        get_hycanvas_asset_quota_display,
+        set_hycanvas_asset_quota,
         set_hycanvas_registration_enabled,
     )
 
     reg_enabled = request.form.get('hycanvas_registration_enabled') == 'on'
     set_hycanvas_registration_enabled(reg_enabled)
 
-    quota_raw = (request.form.get('hycanvas_asset_quota_mb') or '').strip()
+    quota_raw = (request.form.get('hycanvas_asset_quota_value') or '').strip()
+    quota_unit = (request.form.get('hycanvas_asset_quota_unit') or 'MB').strip().upper()
+    if quota_unit not in ('MB', 'GB', 'TB', 'PB'):
+        quota_unit = 'MB'
     try:
-        quota_mb = max(0, int(quota_raw))
+        quota_val = max(0, int(quota_raw))
     except ValueError:
-        quota_mb = get_hycanvas_asset_quota_mb()
+        quota_val, quota_unit = get_hycanvas_asset_quota_display()
 
-    env_updated = set_hycanvas_asset_quota_mb(quota_mb)
+    env_updated = set_hycanvas_asset_quota(quota_val, quota_unit)
     if env_updated:
         flash(translate('settings.admin.admin_modules.hycanvas.settings_saved_env'), 'success')
     else:
         flash(translate('settings.admin.admin_modules.hycanvas.settings_saved'), 'success')
+    return redirect(url_for('settings.admin_canvas_settings'))
+
+
+@settings_bp.route('/admin/modules/hycanvas/restart', methods=['POST'])
+@login_required
+def admin_hycanvas_restart():
+    """Startet den HyCanvas-Docker-Container neu, um .env-Änderungen zu übernehmen."""
+    if not has_admin_card_access(current_user, 'admin_canvas'):
+        flash(translate('settings.admin.flash_unauthorized'), 'danger')
+        return redirect(url_for('settings.index'))
+
+    from app.utils.canvas import restart_hycanvas_container
+
+    ok, err = restart_hycanvas_container()
+    if ok:
+        flash(translate('settings.admin.admin_modules.hycanvas.restart_ok'), 'success')
+    else:
+        flash(translate('settings.admin.admin_modules.hycanvas.restart_failed', error=err or 'unknown'), 'danger')
     return redirect(url_for('settings.admin_canvas_settings'))
 
 

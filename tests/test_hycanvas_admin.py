@@ -103,14 +103,20 @@ def test_admin_hycanvas_settings_updates_registration_and_quota(app, client, tmp
             '/settings/admin/modules/hycanvas/settings',
             data={
                 'hycanvas_registration_enabled': 'on',
-                'hycanvas_asset_quota_mb': '2048',
+                'hycanvas_asset_quota_value': '2',
+                'hycanvas_asset_quota_unit': 'GB',
             },
             follow_redirects=False,
         )
         assert resp.status_code == 302
         assert canvas_mod.is_hycanvas_registration_enabled() is True
         assert canvas_mod.get_hycanvas_asset_quota_mb() == 2048
-        assert env_file_mod.read_env_var('HYCANVAS_ASSET_QUOTA_BYTES', env_path=env_path) == str(2048 * 1024 * 1024)
+        assert canvas_mod.get_hycanvas_asset_quota_display() == (2, 'GB')
+        assert env_file_mod.read_env_var('HYCANVAS_ASSET_QUOTA_BYTES', env_path=env_path) == str(2 * 1024 * 1024 * 1024)
+
+        monkeypatch.setattr(canvas_mod, 'restart_hycanvas_container', lambda: (True, ''))
+        restart_resp = client.post('/settings/admin/modules/hycanvas/restart', follow_redirects=False)
+        assert restart_resp.status_code == 302
 
 
 def test_settings_hub_and_canvas_page_visible_when_module_enabled(app, client):
@@ -136,4 +142,18 @@ def test_settings_hub_and_canvas_page_visible_when_module_enabled(app, client):
         canvas_page = client.get('/settings/admin/canvas')
         assert canvas_page.status_code == 200
         assert b'hycanvas_registration_enabled' in canvas_page.data
-        assert b'hycanvas_asset_quota_mb' in canvas_page.data
+        assert b'hycanvas_asset_quota_value' in canvas_page.data
+        assert b'hycanvas_asset_quota_unit' in canvas_page.data
+
+
+def test_get_hycanvas_db_url_strips_schema_and_maps_docker_host(app, monkeypatch):
+    monkeypatch.setenv('HYCANVAS_DATABASE_URL', 'postgresql://hycanvas:secret@hycanvas-db:5432/hycanvas?schema=public')
+    with app.app_context():
+        app.config['HYCANVAS_DATABASE_URL'] = ''
+        url = canvas_mod.get_hycanvas_db_url()
+        assert url == 'postgresql+pg8000://hycanvas:secret@127.0.0.1:5433/hycanvas'
+
+    monkeypatch.delenv('HYCANVAS_DATABASE_URL', raising=False)
+    with app.app_context():
+        url = canvas_mod.get_hycanvas_db_url()
+        assert url == 'postgresql+pg8000://hycanvas:changeme-hycanvas-db@127.0.0.1:5433/hycanvas'

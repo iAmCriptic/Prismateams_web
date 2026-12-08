@@ -1646,7 +1646,12 @@
           "account_blocked_flash": "Аккаунт HyCanvas заблокирован.",
           "account_unblocked_flash": "Аккаунт HyCanvas разблокирован.",
           "account_deleted_flash": "Аккаунт HyCanvas удалён.",
-          "account_action_failed": "Не удалось выполнить действие с аккаунтом HyCanvas."
+          "account_action_failed": "Не удалось выполнить действие с аккаунтом HyCanvas.",
+          "restart_label": "Перезапустить контейнер HyCanvas",
+          "restart_help": "Применяет изменения .env (SMTP или квоту хранилища).",
+          "restart_btn": "Перезапустить контейнер",
+          "restart_ok": "Контейнер HyCanvas перезапущен.",
+          "restart_failed": "Ошибка перезапуска контейнера: {error}"
         }
       },
       "users": {

@@ -36,7 +36,7 @@
 
         <div class="sp-row">
           <div class="sp-row-label">
-            <label class="sp-row-label-text" for="hycanvas_asset_quota_mb">
+            <label class="sp-row-label-text" for="hycanvas_asset_quota_value">
               <i class="bi bi-hdd" aria-hidden="true"></i>
               <span>{{ _('settings.admin.admin_modules.hycanvas.quota_label') }}</span>
             </label>
@@ -44,8 +44,12 @@
           </div>
           <div class="sp-row-control">
             <div class="d-flex align-items-center gap-2 flex-wrap">
-              <input type="number" min="0" step="1" class="form-control mod-pill-input" id="hycanvas_asset_quota_mb" name="hycanvas_asset_quota_mb" value="{{ hycanvas_asset_quota_mb }}">
-              <span class="small text-body-secondary">{{ _('settings.admin.admin_modules.hycanvas.quota_unit_mb') }}</span>
+              <input type="number" min="0" step="1" class="form-control mod-pill-input" id="hycanvas_asset_quota_value" name="hycanvas_asset_quota_value" value="{{ hycanvas_asset_quota_value }}">
+              <select class="form-select mod-pill-input" id="hycanvas_asset_quota_unit" name="hycanvas_asset_quota_unit" data-mod-pill-select aria-label="{{ _('settings.admin.admin_modules.hycanvas.quota_label') }}">
+                {% for unit in ('MB', 'GB', 'TB', 'PB') %}
+                <option value="{{ unit }}" {% if hycanvas_asset_quota_unit == unit %}selected{% endif %}>{{ unit }}</option>
+                {% endfor %}
+              </select>
               <button type="submit" class="btn mod-pill-btn mod-pill-btn--primary">
                 <i class="bi bi-check2" aria-hidden="true"></i>
                 <span>{{ _('common.save') }}</span>
@@ -54,6 +58,25 @@
           </div>
         </div>
       </form>
+
+      <div class="sp-row">
+        <div class="sp-row-label">
+          <span class="sp-row-label-text">
+            <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
+            <span>{{ _('settings.admin.admin_modules.hycanvas.restart_label') }}</span>
+          </span>
+          <p class="sp-row-meta mb-0">{{ _('settings.admin.admin_modules.hycanvas.restart_help') }}</p>
+        </div>
+        <div class="sp-row-control">
+          <form method="POST" action="{{ url_for('settings.admin_hycanvas_restart') }}" class="d-inline">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="btn mod-pill-btn mod-pill-btn--outline-muted">
+              <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
+              <span>{{ _('settings.admin.admin_modules.hycanvas.restart_btn') }}</span>
+            </button>
+          </form>
+        </div>
+      </div>
     </div>
   </section>
 
@@ -65,6 +88,9 @@
       {% if hycanvas_accounts_error %}
       <div class="alert alert-warning mb-0" role="status">
         <i class="bi bi-exclamation-triangle me-2" aria-hidden="true"></i>{{ _('settings.admin.admin_modules.hycanvas.accounts_db_unavailable') }}
+        {% if hycanvas_accounts_error not in ('no_db', 'no_users_table', 'query_error') %}
+        <div class="small mt-1"><code>{{ hycanvas_accounts_error }}</code></div>
+        {% endif %}
       </div>
       {% elif not hycanvas_accounts %}
       <p class="sp-row-meta mb-0 px-0">{{ _('settings.admin.admin_modules.hycanvas.accounts_empty') }}</p>

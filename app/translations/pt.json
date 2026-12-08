@@ -1140,7 +1140,12 @@
           "account_blocked_flash": "A conta HyCanvas foi bloqueada.",
           "account_unblocked_flash": "A conta HyCanvas foi desbloqueada.",
           "account_deleted_flash": "A conta HyCanvas foi excluída.",
-          "account_action_failed": "Falha na ação da conta HyCanvas."
+          "account_action_failed": "Falha na ação da conta HyCanvas.",
+          "restart_label": "Reiniciar contêiner HyCanvas",
+          "restart_help": "Aplica as alterações do .env (SMTP ou cota de armazenamento).",
+          "restart_btn": "Reiniciar contêiner",
+          "restart_ok": "Contêiner HyCanvas reiniciado.",
+          "restart_failed": "Falha ao reiniciar o contêiner: {error}"
         }
       },
       "kanban": {

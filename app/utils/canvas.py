@@ -167,17 +167,44 @@ def is_hycanvas_installed() -> bool:
 
 
 def get_hycanvas_db_url() -> str | None:
+    from urllib.parse import parse_qsl, quote_plus, urlencode, urlsplit, urlunsplit
+    from app.utils.env_file import read_env_var
+
     url = (
         current_app.config.get('HYCANVAS_DATABASE_URL')
         or os.environ.get('HYCANVAS_DATABASE_URL')
+        or read_env_var('HYCANVAS_DATABASE_URL')
         or ''
     ).strip()
+
     if not url:
-        return None
-    if url.startswith('postgresql://'):
-        url = 'postgresql+pg8000://' + url[len('postgresql://'):]
-    elif url.startswith('postgres://'):
-        url = 'postgresql+pg8000://' + url[len('postgres://'):]
+        # Fallback für native Ubuntu-Installation (Docker-Compose-Defaults für hycanvas-db)
+        user = read_env_var('HYCANVAS_DB_USER') or 'hycanvas'
+        password = read_env_var('HYCANVAS_DB_PASSWORD') or 'changeme-hycanvas-db'
+        name = read_env_var('HYCANVAS_DB_NAME') or 'hycanvas'
+        host = read_env_var('HYCANVAS_DB_HOST_BIND') or '127.0.0.1'
+        if host == '0.0.0.0':
+            host = '127.0.0.1'
+        port = read_env_var('HYCANVAS_DB_HOST_PORT') or '5433'
+        url = f'postgresql+pg8000://{quote_plus(user)}:{quote_plus(password)}@{host}:{port}/{name}'
+    else:
+        if url.startswith('postgresql://'):
+            url = 'postgresql+pg8000://' + url[len('postgresql://'):]
+        elif url.startswith('postgres://'):
+            url = 'postgresql+pg8000://' + url[len('postgres://'):]
+
+        # Prisma-Parameter (?schema=public) entfernen, da pg8000 ihn nicht kennt
+        parts = urlsplit(url)
+        filtered_qs = [(k, v) for k, v in parse_qsl(parts.query) if k.lower() != 'schema']
+        if len(filtered_qs) != len(parse_qsl(parts.query)):
+            url = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(filtered_qs), parts.fragment))
+
+        # Falls Docker-Hostname außerhalb von Docker in .env steht, auf Host-Port umleiten
+        in_docker = os.path.exists('/.dockerenv') or os.environ.get('PRISMATEAMS_IN_DOCKER') == '1'
+        if not in_docker and '@hycanvas-db:' in url:
+            host_port = read_env_var('HYCANVAS_DB_HOST_PORT') or '5433'
+            url = url.replace('@hycanvas-db:5432', f'@127.0.0.1:{host_port}')
+
     return url
 
 
@@ -188,14 +215,18 @@ def _get_hycanvas_db_engine():
     engines = current_app.extensions.setdefault('hycanvas_db_engines', {})
     engine = engines.get(db_url)
     if engine is None:
-        engine = create_engine(
-            db_url,
-            pool_pre_ping=True,
-            pool_size=2,
-            max_overflow=3,
-            pool_recycle=1800,
-        )
-        engines[db_url] = engine
+        try:
+            engine = create_engine(
+                db_url,
+                pool_pre_ping=True,
+                pool_size=2,
+                max_overflow=3,
+                pool_recycle=1800,
+            )
+            engines[db_url] = engine
+        except Exception as exc:
+            logger.warning('HyCanvas DB engine creation failed: %s', exc)
+            return None
     return engine
 
 
@@ -918,49 +949,111 @@ def set_hycanvas_registration_enabled(enabled: bool) -> None:
     invalidate_system_settings_cache()
 
 
-def get_hycanvas_asset_quota_mb() -> int:
-    """Liest das konfigurierte HyCanvas-Speicherlimit in MB (aus SystemSettings oder .env)."""
+_QUOTA_UNITS: dict[str, int] = {
+    'MB': 1024 * 1024,
+    'GB': 1024 * 1024 * 1024,
+    'TB': 1024 * 1024 * 1024 * 1024,
+    'PB': 1024 * 1024 * 1024 * 1024 * 1024,
+}
+
+
+def get_hycanvas_asset_quota_bytes() -> int:
+    """Liest das konfigurierte HyCanvas-Speicherlimit in Bytes (aus SystemSettings oder .env)."""
     from app.utils.env_file import read_env_var
     from app.utils.system_settings_cache import get_setting
-
-    db_val = get_setting(SETTING_HYCANVAS_QUOTA_MB)
-    if db_val:
-        try:
-            parsed = int(db_val)
-            if parsed >= 0:
-                return parsed
-        except (TypeError, ValueError):
-            pass
 
     raw_bytes = read_env_var('HYCANVAS_ASSET_QUOTA_BYTES')
     if raw_bytes:
         try:
             b = int(raw_bytes)
             if b >= 0:
-                return max(1, b // (1024 * 1024)) if b > 0 else 0
+                return b
         except (TypeError, ValueError):
             pass
 
-    return DEFAULT_HYCANVAS_QUOTA_BYTES // (1024 * 1024)
+    db_val = get_setting(SETTING_HYCANVAS_QUOTA_MB)
+    if db_val:
+        try:
+            parsed = int(db_val)
+            if parsed >= 0:
+                return parsed * _QUOTA_UNITS['MB']
+        except (TypeError, ValueError):
+            pass
+
+    return DEFAULT_HYCANVAS_QUOTA_BYTES
 
 
-def set_hycanvas_asset_quota_mb(quota_mb: int) -> bool:
-    """Speichert das HyCanvas-Speicherlimit in SystemSettings und als HYCANVAS_ASSET_QUOTA_BYTES in .env."""
+def get_hycanvas_asset_quota_mb() -> int:
+    """Liest das konfigurierte HyCanvas-Speicherlimit in MB."""
+    b = get_hycanvas_asset_quota_bytes()
+    return max(1, b // _QUOTA_UNITS['MB']) if b > 0 else 0
+
+
+def get_hycanvas_asset_quota_display() -> tuple[int, str]:
+    """Gibt (Wert, Einheit) für das Speicherlimit in MB/GB/TB/PB zurück."""
+    total_bytes = get_hycanvas_asset_quota_bytes()
+    if total_bytes <= 0:
+        return 0, 'GB'
+    for unit in ('PB', 'TB', 'GB', 'MB'):
+        factor = _QUOTA_UNITS[unit]
+        if total_bytes >= factor and total_bytes % factor == 0:
+            return total_bytes // factor, unit
+    return max(1, total_bytes // _QUOTA_UNITS['MB']), 'MB'
+
+
+def set_hycanvas_asset_quota(value: int, unit: str = 'MB') -> bool:
+    """Speichert das HyCanvas-Speicherlimit (MB/GB/TB/PB) in SystemSettings und als HYCANVAS_ASSET_QUOTA_BYTES in .env."""
     from app import db
     from app.utils.bot_protection import upsert_setting
     from app.utils.env_file import update_env_vars
     from app.utils.system_settings_cache import invalidate_system_settings_cache
 
-    safe_mb = max(0, int(quota_mb))
-    quota_bytes = safe_mb * 1024 * 1024
+    unit_key = str(unit or 'MB').strip().upper()
+    factor = _QUOTA_UNITS.get(unit_key, _QUOTA_UNITS['MB'])
+    safe_val = max(0, int(value))
+    quota_bytes = safe_val * factor
+    quota_mb = quota_bytes // _QUOTA_UNITS['MB']
     upsert_setting(
         SETTING_HYCANVAS_QUOTA_MB,
-        str(safe_mb),
+        str(quota_mb),
         'HyCanvas Asset-Speicherlimit in MB',
     )
     db.session.commit()
     invalidate_system_settings_cache()
     return update_env_vars({'HYCANVAS_ASSET_QUOTA_BYTES': str(quota_bytes)})
+
+
+def set_hycanvas_asset_quota_mb(quota_mb: int) -> bool:
+    """Speichert das HyCanvas-Speicherlimit in MB."""
+    return set_hycanvas_asset_quota(quota_mb, 'MB')
+
+
+def restart_hycanvas_container() -> tuple[bool, str]:
+    """Startet den HyCanvas-Container per docker compose up -d --force-recreate hycanvas neu."""
+    import subprocess
+    project_root = os.path.dirname(current_app.root_path)
+    commands = [
+        ['docker', 'compose', 'up', '-d', '--force-recreate', 'hycanvas'],
+        ['sudo', '-n', 'docker', 'compose', 'up', '-d', '--force-recreate', 'hycanvas'],
+    ]
+    last_err = ''
+    for cmd in commands:
+        try:
+            proc = subprocess.run(
+                cmd,
+                cwd=project_root,
+                capture_output=True,
+                text=True,
+                timeout=90,
+            )
+            if proc.returncode == 0:
+                return True, ''
+            last_err = (proc.stderr or proc.stdout or f'Exit {proc.returncode}').strip()
+        except FileNotFoundError:
+            last_err = f'{cmd[0]} nicht gefunden'
+        except Exception as exc:
+            last_err = str(exc)
+    return False, last_err
 
 
 def get_hycanvas_blocked_emails() -> set[str]:
@@ -1133,7 +1226,7 @@ def list_hycanvas_accounts() -> tuple[list[dict], str | None]:
             return accounts, None
     except Exception as exc:
         logger.warning('HyCanvas accounts query failed: %s', exc)
-        return [], 'query_error'
+        return [], str(exc)
 
 
 def set_hycanvas_account_blocked(hycanvas_user_id: str, blocked: bool) -> tuple[bool, str]:

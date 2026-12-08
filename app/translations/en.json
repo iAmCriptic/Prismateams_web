@@ -1690,7 +1690,12 @@
           "account_blocked_flash": "HyCanvas account has been blocked.",
           "account_unblocked_flash": "HyCanvas account has been unblocked.",
           "account_deleted_flash": "HyCanvas account has been deleted.",
-          "account_action_failed": "HyCanvas account action failed."
+          "account_action_failed": "HyCanvas account action failed.",
+          "restart_label": "Restart HyCanvas container",
+          "restart_help": "Applies updated .env values (e.g. SMTP or storage quota) via docker compose up -d --force-recreate hycanvas.",
+          "restart_btn": "Restart container",
+          "restart_ok": "HyCanvas container restarted.",
+          "restart_failed": "Container restart failed: {error}"
         }
       },
       "users": {
