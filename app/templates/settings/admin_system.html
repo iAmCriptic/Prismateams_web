@@ -367,7 +367,7 @@
 
   {% if current_user.is_admin and updater_env is not none %}
   <div class="sp-card-grid mt-3">
-    <section class="sp-group" id="system-updater" data-settings-search-id="system-updater" aria-labelledby="system-updater-title">
+    <section class="sp-group sp-group--span2" id="system-updater" data-settings-search-id="system-updater" aria-labelledby="system-updater-title">
       <div class="sp-group-head">
         <h2 id="system-updater-title" class="sp-group-title"><i class="bi bi-cloud-arrow-down" aria-hidden="true"></i>{{ _('settings.admin.system.updater.section_title') }}</h2>
         {{ sp_info(_('settings.admin.system.updater.section_help')) }}
@@ -410,7 +410,7 @@
           </div>
 
           <div class="sp-row">
-            <div class="sp-row-control" style="justify-content:flex-start;width:100%;flex-wrap:wrap;gap:0.5rem">
+            <div class="settings-updater-actions">
               <button type="button" class="btn btn-outline-secondary rounded-pill mod-pill-btn" id="updaterCheckBtn">
                 <i class="bi bi-arrow-repeat me-1" aria-hidden="true"></i>
                 {{ _('settings.admin.system.updater.check_btn') }}
@@ -422,10 +422,10 @@
             </div>
           </div>
 
-          <div id="updaterCheckResult" class="mt-2 d-none" aria-live="polite"></div>
+          <div id="updaterCheckResult" class="mt-3 d-none" aria-live="polite"></div>
         </div>
 
-        <div id="updaterProgressWrap" class="mt-3 d-none" aria-live="polite">
+        <div id="updaterProgressWrap" class="mt-3 pt-3 border-top d-none" aria-live="polite">
           <div class="d-flex align-items-center justify-content-between mb-1">
             <strong id="updaterProgressTitle">{{ _('settings.admin.system.updater.updating_title') }}</strong>
             <span id="updaterProgressPercent" class="text-body-secondary small font-monospace">0%</span>
@@ -435,7 +435,7 @@
             <div class="progress-bar progress-bar-striped progress-bar-animated" id="updaterProgressBar" style="width: 0%"></div>
           </div>
           <div class="small text-body-secondary mb-2" id="updaterProgressMessage"></div>
-          <pre class="p-2 rounded border bg-body-tertiary small font-monospace mb-0 d-none" id="updaterLogOutput" style="max-height:10rem;overflow:auto"></pre>
+          <pre class="font-monospace settings-updater-log d-none" id="updaterLogOutput"></pre>
         </div>
 
         {% else %}
@@ -515,6 +515,8 @@ document.addEventListener('DOMContentLoaded', function () {
       requirementsIncluded: {{ _('settings.admin.system.updater.requirements_included')|tojson }},
       dirtyWarning: {{ _('settings.admin.system.updater.dirty_warning')|tojson }},
       confirmStart: {{ _('settings.admin.system.updater.confirm_start')|tojson }},
+      sectionTitle: {{ _('settings.admin.system.updater.section_title')|tojson }},
+      startBtn: {{ _('settings.admin.system.updater.start_btn')|tojson }},
       restartingHint: {{ _('settings.admin.system.updater.restarting_hint')|tojson }},
       completedMsg: {{ _('settings.admin.system.updater.completed_message')|tojson }},
       restartReqMsg: {{ _('settings.admin.system.updater.restart_required_message')|tojson }},
@@ -716,37 +718,49 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 
     startBtn.addEventListener('click', function () {
-      if (!window.confirm(txt.confirmStart)) return;
-      showProgressMode();
-      setProgress(5, '', null, false);
+      var confirmFn = (typeof window.ptConfirm === 'function')
+        ? function (msg) {
+            return window.ptConfirm(msg, {
+              title: txt.sectionTitle,
+              confirmLabel: txt.startBtn,
+              danger: false
+            });
+          }
+        : function (msg) { return Promise.resolve(window.confirm(msg)); };
 
-      fetch(urls.start, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'X-Requested-With': 'XMLHttpRequest'
-        },
-        credentials: 'same-origin',
-        body: JSON.stringify({
-          force_replace: !!(forceSwitch && forceSwitch.checked)
+      confirmFn(txt.confirmStart).then(function (confirmed) {
+        if (!confirmed) return;
+        showProgressMode();
+        setProgress(5, '', null, false);
+
+        fetch(urls.start, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest'
+          },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            force_replace: !!(forceSwitch && forceSwitch.checked)
+          })
         })
-      })
-      .then(function (resp) { return resp.json(); })
-      .then(function (data) {
-        if (!data || !data.ok) {
-          setProgress(100, txt.errorPrefix + ' ' + ((data && data.status) || 'error'), null, true);
+        .then(function (resp) { return resp.json(); })
+        .then(function (data) {
+          if (!data || !data.ok) {
+            setProgress(100, txt.errorPrefix + ' ' + ((data && data.status) || 'error'), null, true);
+            checkBtn.disabled = false;
+            startBtn.disabled = false;
+            if (forceSwitch) forceSwitch.disabled = false;
+            return;
+          }
+          startPolling();
+        })
+        .catch(function (err) {
+          setProgress(100, txt.errorPrefix + ' ' + String(err), null, true);
           checkBtn.disabled = false;
           startBtn.disabled = false;
           if (forceSwitch) forceSwitch.disabled = false;
-          return;
-        }
-        startPolling();
-      })
-      .catch(function (err) {
-        setProgress(100, txt.errorPrefix + ' ' + String(err), null, true);
-        checkBtn.disabled = false;
-        startBtn.disabled = false;
-        if (forceSwitch) forceSwitch.disabled = false;
+        });
       });
     });
 

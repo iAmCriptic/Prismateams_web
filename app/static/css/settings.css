@@ -4474,4 +4474,25 @@ a.sp-dir-card:hover {
   width: 100%;
 }
 
+.settings-updater-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
+  width: 100%;
+}
+
+.settings-updater-log {
+  max-height: 11rem;
+  overflow: auto;
+  padding: 0.65rem 0.85rem;
+  border-radius: 0.5rem;
+  border: 1px solid var(--bs-border-color);
+  background: var(--bs-tertiary-bg);
+  font-size: 0.78rem;
+  line-height: 1.45;
+  margin: 0;
+}
+
+
 
