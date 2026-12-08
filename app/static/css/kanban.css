@@ -2307,7 +2307,7 @@ main:has(.kanban-board-page) .kanban-board-page {
     background: var(--bs-danger);
   }
   .kanban-lists-scroll {
-    scroll-snap-type: x proximity;
+    scroll-snap-type: x mandatory;
   }
   .kanban-lists-scroll:has(.sortable-chosen, .sortable-ghost) {
     scroll-snap-type: none;
