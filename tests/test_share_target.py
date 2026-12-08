@@ -9,6 +9,7 @@ def _create_user():
         first_name='Share',
         last_name='User',
         is_admin=True,
+        has_full_access=True,
         is_active=True,
         is_email_confirmed=True,
     )

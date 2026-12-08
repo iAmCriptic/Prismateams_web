@@ -6,6 +6,21 @@ from flask import current_app, has_app_context
 # Einheitliche Portal-Policy (Register, Change, Reset, Setup, Assessment)
 DEFAULT_PASSWORD_MIN_LENGTH = 12
 DEFAULT_PASSWORD_REQUIRE_COMPLEXITY = True
+_COMMON_WEAK_PASSWORDS = frozenset({
+    'password123!',
+    'passwort123!',
+    'admin123456!',
+    'qwertz12345!',
+    'qwerty12345!',
+    'changeme123!',
+    'willkommen1!',
+    'welcome1234!',
+    'prismateams1!',
+    'sommer2025!',
+    'winter2025!',
+    'sommer2026!',
+    'winter2026!',
+})
 
 
 def get_password_policy():
@@ -46,7 +61,7 @@ def check_password_complexity(password):
     return complexity
 
 
-def validate_password(password, min_length=None, require_complexity=None):
+def validate_password(password, min_length=None, require_complexity=None, user_inputs=None):
     """
     Validiert ein Passwort gegen die Policy.
 
@@ -79,6 +94,16 @@ def validate_password(password, min_length=None, require_complexity=None):
 
         if not complexity['has_special']:
             return False, "Passwort muss mindestens ein Sonderzeichen enthalten."
+
+    if password.strip().lower() in _COMMON_WEAK_PASSWORDS:
+        return False, "Dieses Passwort ist zu häufig und nicht sicher genug."
+
+    if user_inputs:
+        letters_only = re.sub(r'[^a-z]', '', password.lower())
+        for item in user_inputs:
+            term = re.sub(r'[^a-z]', '', (item or '').lower())
+            if len(term) >= 4 and term in letters_only and len(letters_only) <= len(term) + 2:
+                return False, "Passwort darf weder Ihren Namen noch Ihre E-Mail-Adresse enthalten."
 
     return True, None
 

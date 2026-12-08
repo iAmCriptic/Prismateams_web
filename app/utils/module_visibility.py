@@ -179,9 +179,6 @@ def can_edit_item(user, item, module: str) -> bool:
         return True
     if getattr(user, 'is_admin', False):
         return True
-    # Credentials: nur Owner/Admin dürfen ändern (kein Public-/Team-Edit)
-    if module == 'credentials':
-        return False
     vis = _item_visibility(item)
     allowed = set(get_allowed_visibilities(module, user))
     if vis == VISIBILITY_TEAM and getattr(item, 'team_id', None) and item.team_id in user_team_ids(user):

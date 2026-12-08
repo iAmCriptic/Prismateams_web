@@ -308,8 +308,6 @@ def user_has_mailbox_access(user, mailbox: Mailbox, permission: str = 'read') ->
     """permission: read | send"""
     if not user or not mailbox or not mailbox.is_active:
         return False
-    if getattr(user, 'is_admin', False):
-        return True
 
     if mailbox.mailbox_type == 'private':
         if mailbox.owner_id == user.id:

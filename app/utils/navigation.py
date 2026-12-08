@@ -28,6 +28,7 @@ MOBILE_NAV_SLOT_KEYS = (
     'booking_personal',
     'helpers',
     'todos',
+    'keys',
 )
 
 MOBILE_NAV_DEFAULT_SLOTS = {
@@ -65,6 +66,7 @@ DESKTOP_NAV_ORDER = (
     'booking_personal',
     'helpers',
     'todos',
+    'keys',
 )
 
 NAV_LINK_REGISTRY = {
@@ -220,6 +222,14 @@ NAV_LINK_REGISTRY = {
         'label_key': 'layout.nav.todos',
         'module': 'module_todos',
         'active_prefix': 'todos',
+        'in_launcher': True,
+    },
+    'keys': {
+        'endpoint': 'keys.index',
+        'icon': 'bi-building-lock',
+        'label_key': 'layout.nav.keys',
+        'module': 'module_keys',
+        'active_prefix': 'keys',
         'in_launcher': True,
     },
     'protocols': {

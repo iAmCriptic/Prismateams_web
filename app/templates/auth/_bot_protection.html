@@ -39,33 +39,82 @@
 }
 </style>
 
-{% if bot_config.provider == 'recaptcha' and bot_config.recaptcha_site_key %}
-    {% if bot_config.recaptcha_version == 'v3' %}
-    <script src="https://www.google.com/recaptcha/api.js?render={{ bot_config.recaptcha_site_key }}"></script>
-    <script>
-    (function() {
-        const form = document.querySelector('.auth-bot-protection')?.closest('form');
-        if (!form) return;
-        const siteKey = {{ bot_config.recaptcha_site_key | tojson }};
-        const tokenInput = document.getElementById('g-recaptcha-response-{{ bot_context }}');
-        const action = {{ bot_context | tojson }};
+{% if bot_config.provider in ['recaptcha', 'turnstile'] %}
+{% set provider_label = 'Google reCAPTCHA' if bot_config.provider == 'recaptcha' else 'Cloudflare Turnstile' %}
+<div class="border rounded p-2 small text-muted mb-2" id="botConsentGate-{{ bot_context }}" hidden>
+    <p class="mb-2">{{ _('auth.bot_protection.consent_notice', provider=provider_label) }}</p>
+    <button type="button" class="btn btn-sm btn-outline-secondary" id="botConsentBtn-{{ bot_context }}">
+        {{ _('auth.bot_protection.load_button') }}
+    </button>
+</div>
+<script>
+(function() {
+    var provider = {{ bot_config.provider | tojson }};
+    var recaptchaVersion = {{ (bot_config.recaptcha_version or 'v2') | tojson }};
+    var siteKey = {{ (bot_config.recaptcha_site_key if bot_config.provider == 'recaptcha' else bot_config.turnstile_site_key) | tojson }};
+    var botContext = {{ bot_context | tojson }};
+    var gate = document.getElementById('botConsentGate-' + botContext);
+    var btn = document.getElementById('botConsentBtn-' + botContext);
+    var loaded = false;
 
+    function hasConsent() {
+        return typeof window.hasCookieConsent === 'function' && window.hasCookieConsent('functional');
+    }
+
+    function injectScript() {
+        if (loaded || !siteKey) return;
+        loaded = true;
+        if (gate) gate.hidden = true;
+
+        var script = document.createElement('script');
+        script.async = true;
+        script.defer = true;
+
+        if (provider === 'recaptcha') {
+            if (recaptchaVersion === 'v3') {
+                script.src = 'https://www.google.com/recaptcha/api.js?render=' + encodeURIComponent(siteKey);
+                script.onload = bindRecaptchaV3;
+            } else {
+                script.src = 'https://www.google.com/recaptcha/api.js';
+            }
+        } else if (provider === 'turnstile') {
+            script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js';
+        }
+        document.head.appendChild(script);
+    }
+
+    function bindRecaptchaV3() {
+        var form = document.querySelector('.auth-bot-protection')?.closest('form');
+        var tokenInput = document.getElementById('g-recaptcha-response-' + botContext);
+        if (!form || !tokenInput || typeof grecaptcha === 'undefined') return;
         form.addEventListener('submit', function(e) {
             if (tokenInput.value) return;
             e.preventDefault();
             grecaptcha.ready(function() {
-                grecaptcha.execute(siteKey, { action: action }).then(function(token) {
+                grecaptcha.execute(siteKey, { action: botContext }).then(function(token) {
                     tokenInput.value = token;
                     HTMLFormElement.prototype.submit.call(form);
                 });
             });
         });
-    })();
-    </script>
-    {% else %}
-    <script src="https://www.google.com/recaptcha/api.js" async defer></script>
-    {% endif %}
-{% elif bot_config.provider == 'turnstile' and bot_config.turnstile_site_key %}
-<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>
+    }
+
+    if (hasConsent()) {
+        injectScript();
+    } else if (gate) {
+        gate.hidden = false;
+        if (btn) {
+            btn.addEventListener('click', function() {
+                injectScript();
+            });
+        }
+        window.addEventListener('cookieconsentchange', function(ev) {
+            if (ev && ev.detail && ev.detail.categories && ev.detail.categories.functional) {
+                injectScript();
+            }
+        });
+    }
+})();
+</script>
 {% endif %}
 {% endif %}

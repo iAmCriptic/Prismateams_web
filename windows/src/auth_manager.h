@@ -37,6 +37,7 @@ public:
     LoginResult Login(const std::wstring& email, const std::wstring& password, const std::wstring& totpCode = L"");
     LoginResult PasskeyLogin(HWND hWndParent);
     bool VerifyStoredSession();
+    std::wstring RequestDesktopSsoCode();
     WebDavCredentialsResult FetchWebDavCredentials();
     bool Logout();
 

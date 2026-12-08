@@ -209,6 +209,15 @@ def _load_org_ca() -> tuple[Any, x509.Certificate, bytes]:
     return key, cert, passphrase
 
 
+def ensure_org_signing_certificate() -> None:
+    """Ensure a valid, loadable org signing certificate exists (regenerates if missing or mismatched)."""
+    try:
+        _load_org_ca()
+    except Exception as exc:
+        logger.warning('Regenerating org signing certificate (%s)', exc)
+        generate_org_certificate()
+
+
 def _issue_examiner_leaf(
     ca_key,
     ca_cert: x509.Certificate,
@@ -274,16 +283,20 @@ def sign_pdf_bytes(
     contact_info: str,
     examiner_name: str = '',
     examiner_email: str = '',
+    field_name: str = 'DGUV_FES_Signature',
+    stamp_text: str | None = None,
 ) -> tuple[bytes, str]:
     """
     Sign PDF with short-lived examiner leaf cert issued by org CA.
     Returns (signed_pdf_bytes, leaf_certificate_serial_hex).
     """
+    from dataclasses import replace
     from io import BytesIO
 
     from asn1crypto import x509 as asn1_x509
     from pyhanko.sign import signers
     from pyhanko.sign.fields import SigFieldSpec
+    from pyhanko.sign.signers import constants as signing_constants
     from pyhanko.sign.signers.pdf_signer import PdfSignatureMetadata, PdfSigner
     from pyhanko.pdf_utils.incremental_writer import IncrementalPdfFileWriter
 
@@ -313,21 +326,27 @@ def sign_pdf_bytes(
     serial = format(leaf_cert.serial_number, 'x')
     name_label = (examiner_name or 'Prüfer').strip()
     meta = PdfSignatureMetadata(
-        field_name='DGUV_FES_Signature',
+        field_name=field_name,
         reason=reason[:200] if reason else 'DGUV V3 Prüfprotokoll',
         location=location[:200] if location else '',
         contact_info=(examiner_email or contact_info or '')[:200],
-        name=f'Signed by {name_label}'[:200],
+        name=name_label[:200],
+    )
+    stamp_style = (
+        replace(signing_constants.DEFAULT_SIGNING_STAMP_STYLE, stamp_text=stamp_text)
+        if stamp_text
+        else None
     )
     writer = IncrementalPdfFileWriter(BytesIO(pdf_bytes))
     out = BytesIO()
     PdfSigner(
         meta,
         signer=signer,
+        stamp_style=stamp_style,
         new_field_spec=SigFieldSpec(
-            sig_field_name='DGUV_FES_Signature',
+            sig_field_name=field_name,
             on_page=0,
-            box=(40, 28, 340, 88),
+            box=(40, 48, 300, 90),
         ),
     ).sign_pdf(writer, output=out)
     return out.getvalue(), serial

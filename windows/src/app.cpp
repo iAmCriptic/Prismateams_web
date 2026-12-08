@@ -337,9 +337,14 @@ void App::OnLoginSuccess() {
             HandleFileOpen(m_initialFileArgument);
             m_initialFileArgument.clear();
         } else if (!token.empty()) {
-            // Direct SSO login via token -> lands directly on dashboard, 100% authenticated!
-            std::wstring ssoUrl = AuthManager::Instance().GetServerUrl() + L"/desktop-login?token=" + token + L"&next=/dashboard";
-            NavigateTo(ssoUrl);
+            // Short-lived single-use SSO code instead of long-lived ApiToken in URL
+            std::wstring ssoCode = AuthManager::Instance().RequestDesktopSsoCode();
+            if (!ssoCode.empty()) {
+                std::wstring ssoUrl = AuthManager::Instance().GetServerUrl() + L"/desktop-login?code=" + ssoCode + L"&next=/dashboard";
+                NavigateTo(ssoUrl);
+            } else {
+                NavigateTo(AuthManager::Instance().GetServerUrl() + L"/login");
+            }
         } else {
             NavigateTo(AuthManager::Instance().GetServerUrl() + L"/dashboard");
         }

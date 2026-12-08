@@ -32,7 +32,7 @@
 {% endblock %}
 
 {% block content %}
-{% from 'booking/_sidebar.html' import booking_sidebar_chrome with context %}
+{% from 'booking/_sidebar.html' import booking_sidebar_chrome, booking_mobile_topbar with context %}
 {% set public_url = url_for('booking.public_booking', _external=True) %}
 {% set list_view = current_view|default('neu') %}
 {% set list_url = url_for('booking.requests', form_id=current_form_id or form.id, view=list_view) %}
@@ -47,36 +47,21 @@
     {{ booking_sidebar_chrome('') }}
 </aside>
 
-<div class="offcanvas offcanvas-start mod-offcanvas" tabindex="-1" id="bookingMobileNav" aria-labelledby="bookingMobileNavLabel">
+<div class="offcanvas offcanvas-start mod-offcanvas d-lg-none" tabindex="-1" id="bookingMobileNav" aria-labelledby="bookingMobileNavLabel">
     <div class="offcanvas-header">
         <h5 class="offcanvas-title d-flex align-items-center gap-2" id="bookingMobileNavLabel">
             <i class="bi bi-calendar-check" aria-hidden="true"></i>
             <span>{{ _('booking.requests.sidebar_brand') }}</span>
         </h5>
-        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="{{ _('booking.request_detail.modals.cancel') }}"></button>
+        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="{{ _('common.close') }}"></button>
     </div>
-    <div class="offcanvas-body pt-0">
+    <div class="offcanvas-body pt-0 d-flex flex-column">
         {{ booking_sidebar_chrome('-mobile', true, false) }}
     </div>
 </div>
 
 <div class="mod-main flex-grow-1 min-width-0">
-    <div class="mod-mobile-topbar d-lg-none mb-3">
-        <div class="d-flex justify-content-between align-items-center gap-2">
-            <div class="d-flex align-items-center min-width-0 gap-2">
-                <button type="button" class="btn btn-outline-secondary mod-menu-btn" data-bs-toggle="offcanvas" data-bs-target="#bookingMobileNav" aria-controls="bookingMobileNav" aria-label="Menü">
-                    <i class="bi bi-list"></i>
-                </button>
-                <h1 class="h5 mb-0 text-truncate mod-mobile-title">
-                    <i class="bi bi-calendar-check" aria-hidden="true"></i>
-                    <span>{{ booking_request.event_name }}</span>
-                </h1>
-            </div>
-            <a href="{{ public_url }}" class="btn mod-new-btn btn-sm flex-shrink-0" target="_blank" rel="noopener">
-                <i class="bi bi-globe2"></i> {{ _('booking.requests.nav.public_link') }}
-            </a>
-        </div>
-    </div>
+    {{ booking_mobile_topbar(booking_request.event_name, 'bi-calendar-check', public_url, 'bi-globe2', _('booking.requests.nav.public_link'), true) }}
 
     <nav aria-label="breadcrumb" class="mb-2 d-none d-lg-block">
         <ol class="breadcrumb mb-0">

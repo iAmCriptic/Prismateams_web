@@ -51,6 +51,40 @@ def _check_kanban_comment_access(card_id):
     return card, None
 
 
+def _check_comment_target_access(content_type, content_id):
+    """Validate module and object permissions for comments."""
+    if content_type == 'kanban_card':
+        return _check_kanban_comment_access(content_id)
+
+    if content_type == 'file':
+        from app.models.file import File
+        from app.utils.private_files import can_view_file
+
+        if not has_module_access(current_user, 'module_files'):
+            return None, (jsonify({'error': translate('comments.errors.no_permission')}), 403)
+        file_obj = File.query.get(content_id)
+        if not file_obj or file_obj.deleted_at is not None:
+            return None, (jsonify({'error': translate('comments.errors.invalid_content_type')}), 404)
+        if not can_view_file(file_obj, current_user):
+            return None, (jsonify({'error': translate('comments.errors.no_permission')}), 403)
+        return file_obj, None
+
+    if content_type == 'wiki':
+        from app.models.wiki import WikiPage
+        from app.utils.module_visibility import can_view_item
+
+        if not has_module_access(current_user, 'module_wiki'):
+            return None, (jsonify({'error': translate('comments.errors.no_permission')}), 403)
+        page = WikiPage.query.get(content_id)
+        if not page:
+            return None, (jsonify({'error': translate('comments.errors.invalid_content_type')}), 404)
+        if not can_view_item(current_user, page, 'wiki'):
+            return None, (jsonify({'error': translate('comments.errors.no_permission')}), 403)
+        return page, None
+
+    return None, (jsonify({'error': translate('comments.errors.invalid_content_type')}), 400)
+
+
 def process_mentions(comment_text, comment_id):
     """Verarbeitet @-Mentions im Kommentar-Text und erstellt CommentMention-Einträge."""
     # Extrahiere Mentions aus dem Text
@@ -126,10 +160,9 @@ def get_comments(content_type, content_id):
     if content_type not in ['file', 'wiki', 'kanban_card']:
         return jsonify({'error': translate('comments.errors.invalid_content_type')}), 400
 
-    if content_type == 'kanban_card':
-        _card, error = _check_kanban_comment_access(content_id)
-        if error:
-            return error
+    _target, error = _check_comment_target_access(content_type, content_id)
+    if error:
+        return error
     
     # Lade alle Kommentare (nur Top-Level, ohne Replies)
     comments = Comment.query.filter_by(
@@ -181,16 +214,13 @@ def create_comment(content_type, content_id):
     if content_type not in ['file', 'wiki', 'kanban_card']:
         return jsonify({'error': translate('comments.errors.invalid_content_type')}), 400
 
-    if content_type == 'kanban_card':
-        _card, error = _check_kanban_comment_access(content_id)
-        if error:
-            return error
+    target_obj, error = _check_comment_target_access(content_type, content_id)
+    if error:
+        return error
     
     # Prüfe ob Kommentare für .md Dateien deaktiviert sind
     if content_type == 'file':
-        from app.models.file import File
-        file = File.query.get(content_id)
-        if file and file.name.endswith('.md'):
+        if target_obj and target_obj.name.endswith('.md'):
             return jsonify({'error': translate('comments.errors.comments_disabled_markdown')}), 403
     
     data = request.get_json()

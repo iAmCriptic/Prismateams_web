@@ -46,7 +46,8 @@
             ('module_duty_roster', 'bi-calendar3', _('settings.admin.admin_modules.module_duty_roster'), module_duty_roster_enabled),
             ('module_booking_personal', 'bi-person-badge', _('settings.admin.admin_modules.module_booking_personal'), module_booking_personal_enabled),
             ('module_helpers', 'bi-people-fill', _('settings.admin.admin_modules.module_helpers'), module_helpers_enabled),
-            ('module_todos', 'bi-check2-circle', _('settings.admin.admin_modules.module_todos'), module_todos_enabled)
+            ('module_todos', 'bi-check2-circle', _('settings.admin.admin_modules.module_todos'), module_todos_enabled),
+            ('module_keys', 'bi-building-lock', _('settings.admin.admin_modules.module_keys'), module_keys_enabled)
           ] %}
           {% for key, icon, label, enabled in modules %}
           {% if key != 'module_canvas' or hycanvas_installed %}

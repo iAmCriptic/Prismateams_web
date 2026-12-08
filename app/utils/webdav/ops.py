@@ -19,6 +19,7 @@ from app.utils.private_files import (
     hard_delete_file_disk_and_db,
     hard_delete_folder_recursive,
     is_files_spaces_enabled,
+    is_public_folders_enabled,
     resolve_space_for_parent,
     resolve_team_id_for_parent,
     soft_delete_file,
@@ -29,20 +30,11 @@ MAX_FILE_VERSIONS = 3
 SLASH_REPLACEMENT = '\u2044'  # fraction slash — safe as a single path segment
 
 
-def _user_bypasses_edit_acl(user) -> bool:
-    """Match web UI: admins may edit regardless of ACL owner checks."""
-    return bool(user and getattr(user, 'is_admin', False))
-
-
 def _may_edit_folder(folder, user) -> bool:
-    if _user_bypasses_edit_acl(user):
-        return True
     return can_edit_folder(folder, user)
 
 
 def _may_edit_file(file_obj, user) -> bool:
-    if _user_bypasses_edit_acl(user):
-        return True
     return can_edit_file(file_obj, user)
 
 
@@ -105,9 +97,21 @@ def find_child_file(parent_id, name_segment: str, space_filter=None, team_id=Non
     return None
 
 
+def _assert_public_root_allowed(view: str, user) -> None:
+    if view == 'public':
+        from app.utils.user_content_access import user_bypasses_content_restrictions, user_may_access_public
+
+        if not is_public_folders_enabled() or (
+            not user_bypasses_content_restrictions(user) and not user_may_access_public(user)
+        ):
+            raise PermissionError('No edit permission for public root')
+
+
 def create_folder_record(name: str, parent_folder, user, view: str, team_id=None):
     if parent_folder is not None and not _may_edit_folder(parent_folder, user):
         raise PermissionError('No edit permission for parent folder')
+    if parent_folder is None:
+        _assert_public_root_allowed(view, user)
 
     folder_name = name_from_path_segment(name).strip()
     if not folder_name:
@@ -162,6 +166,8 @@ def create_or_version_file(
 
     if parent_folder is not None and not _may_edit_folder(parent_folder, user):
         raise PermissionError('No edit permission for parent folder')
+    if parent_folder is None:
+        _assert_public_root_allowed(view, user)
 
     if not os.path.isfile(temp_path):
         raise FileNotFoundError('Upload temp file missing')
@@ -299,8 +305,10 @@ def move_file_record(file_obj: File, target_folder, user, view: str, team_id=Non
         raise PermissionError('No edit permission for file')
     if target_folder is not None and not _may_edit_folder(target_folder, user):
         raise PermissionError('No edit permission for target')
-    if target_folder is not None and not can_view_folder(target_folder, user) and not _user_bypasses_edit_acl(user):
+    if target_folder is not None and not can_view_folder(target_folder, user):
         raise PermissionError('No view permission for target')
+    if target_folder is None:
+        _assert_public_root_allowed(view, user)
 
     target_id = target_folder.id if target_folder else None
     conflict = File.query.filter_by(
@@ -326,6 +334,8 @@ def move_folder_record(folder: Folder, target_folder, user, view: str, team_id=N
         raise PermissionError('No edit permission for folder')
     if target_folder is not None and not _may_edit_folder(target_folder, user):
         raise PermissionError('No edit permission for target')
+    if target_folder is None:
+        _assert_public_root_allowed(view, user)
 
     # Prevent cycles
     cursor = target_folder

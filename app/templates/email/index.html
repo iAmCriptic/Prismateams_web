@@ -430,7 +430,7 @@
 </div>
 
 <!-- Mobile Folder Menu Overlay (wie Dateien-Offcanvas) -->
-<div class="offcanvas offcanvas-start mod-offcanvas email-mobile-offcanvas" tabindex="-1" id="mobileFolderMenu" aria-labelledby="mobileFolderMenuLabel">
+<div class="offcanvas offcanvas-start mod-offcanvas d-lg-none email-mobile-offcanvas" tabindex="-1" id="mobileFolderMenu" aria-labelledby="mobileFolderMenuLabel">
     <div class="offcanvas-header">
         <h5 class="offcanvas-title d-flex align-items-center gap-2" id="mobileFolderMenuLabel">
             <i class="bi bi-envelope" aria-hidden="true"></i>
@@ -438,7 +438,7 @@
         </h5>
         <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="{{ _('email.index.mobile.close') }}"></button>
     </div>
-    <div class="offcanvas-body pt-0">
+    <div class="offcanvas-body pt-0 d-flex flex-column">
         <nav class="nav flex-column gap-1 mod-sidebar-nav email-folder-list email-mobile-folder-nav">
             {{ folder_tree_links(folder_tree, current_folder, 'offcanvas') }}
         </nav>
@@ -449,9 +449,6 @@
             </button>
             {{ email_folder_create_inline('emailFolderCreateMobile') }}
         </div>
-    </div>
-    <div class="email-mobile-search mt-2">
-        {{ email_search_form('Mobile') }}
     </div>
 </div>
 
@@ -588,6 +585,10 @@
 
         <div class="d-none d-xl-block mod-toolbar email-list-toolbar mb-3">
             <h4 class="mb-0 email-list-toolbar-title"><span class="me-2">{% if current_folder_obj %}{{ folder_icon(current_folder_obj) }}{% else %}<i class="bi bi-folder"></i>{% endif %}</span>{{ folder_display_name or _('email.index.folder_default') }}</h4>
+        </div>
+
+        <div class="mod-toolbar d-lg-none mb-3">
+            {{ email_search_form('Mobile') }}
         </div>
 
         <div class="card email-list-card">

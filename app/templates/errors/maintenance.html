@@ -1,0 +1,67 @@
+{% extends "base.html" %}
+
+{% block title %}{{ _('settings.admin.system.updater.maintenance_title') }} - {{ app_name or 'Prismateams' }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/errors.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="error-page">
+    <div class="error-card">
+        <div class="error-panel">
+            <div class="error-panel-body">
+                <p class="error-code" aria-hidden="true"><i class="bi bi-arrow-repeat"></i></p>
+                <h1 class="error-title">{{ _('settings.admin.system.updater.maintenance_heading') }}</h1>
+                <p class="error-description">
+                    {{ _('settings.admin.system.updater.maintenance_description') }}
+                </p>
+                <div class="d-flex align-items-center gap-2 mt-3 text-body-secondary small">
+                    <span class="spinner-border spinner-border-sm" role="status" aria-hidden="true"></span>
+                    <span>{{ _('settings.admin.system.updater.maintenance_auto_reload') }}</span>
+                </div>
+                <div class="error-footer mt-4">
+                    <div class="error-actions">
+                        <button type="button" class="btn btn-accent error-btn error-btn--primary" onclick="window.location.reload()">
+                            <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>{{ _('settings.admin.system.updater.maintenance_retry') }}
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% include 'auth/_auth_bg.html' %}
+
+<script>
+(function () {
+    var pollIntervalMs = 5000;
+    var initialDelayMs = 15000;
+    var postReadyDelayMs = 3000;
+
+    function checkServerReady() {
+        fetch(window.location.href, {
+            method: 'GET',
+            cache: 'no-store',
+            credentials: 'same-origin',
+            headers: { 'X-Requested-With': 'XMLHttpRequest' }
+        })
+        .then(function (resp) {
+            if (resp && resp.status < 500) {
+                setTimeout(function () {
+                    window.location.reload();
+                }, postReadyDelayMs);
+                return;
+            }
+            setTimeout(checkServerReady, pollIntervalMs);
+        })
+        .catch(function () {
+            setTimeout(checkServerReady, pollIntervalMs);
+        });
+    }
+
+    setTimeout(checkServerReady, initialDelayMs);
+})();
+</script>
+{% endblock %}

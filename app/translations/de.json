@@ -39,7 +39,8 @@
       "duty_roster": "Dienstplan",
       "booking_personal": "Booking",
       "helpers": "Helferverwaltung",
-      "todos": "ToDos"
+      "todos": "ToDos",
+      "keys": "Schlüssel"
     },
     "brand": {
       "separator": "–",
@@ -342,7 +343,17 @@
       "account_expired_contact_admin": "Ihr Account ist abgelaufen und wurde deaktiviert. Bitte wenden Sie sich an einen Administrator."
     },
     "bot_protection": {
-      "recaptcha_required": "Bitte bestätigen Sie, dass Sie kein Roboter sind."
+      "recaptcha_required": "Bitte bestätigen Sie, dass Sie kein Roboter sind.",
+      "consent_notice": "Für den externen Spamschutz ({provider}) wird bei Aktivierung Ihre IP-Adresse an den Anbieter übertragen.",
+      "load_button": "Spamschutz laden"
+    },
+    "register_privacy": {
+      "label_prefix": "Ich habe die",
+      "privacy_link": "Datenschutzerklärung",
+      "and": "und die",
+      "terms_link": "Nutzungsbedingungen",
+      "label_suffix": "zur Kenntnis genommen und akzeptiere sie.",
+      "required_error": "Bitte akzeptieren Sie die Datenschutzerklärung und Nutzungsbedingungen."
     },
     "google": {
       "or": "oder",
@@ -1648,7 +1659,8 @@
         "pdf_letterhead_lead": "Wähle die Module aus, auf deren PDF-Exporten der Portal-Briefkopf auf Seite 1 angezeigt werden soll.",
         "pdf_letterhead_missing": "In den Portalseinstellungen ist noch kein Briefkopf hinterlegt.",
         "pdf_letterhead_upload_link": "Briefkopf hinterlegen",
-        "pdf_letterhead_module_toggle": "Briefkopf auf 1. Seite von PDFs aktivieren"
+        "pdf_letterhead_module_toggle": "Briefkopf auf 1. Seite von PDFs aktivieren",
+        "module_keys": "Schlüssel"
       },
       "users": {
         "page_title": "Benutzerverwaltung - Administration",
@@ -1826,6 +1838,37 @@
         "subtitle": "Globale Portal-Defaults für Name, Logo, Branding, Zeitzone, Gast-Domain und Suchmaschinen.",
         "section_title": "Portal-Einstellungen",
         "section_portal": "Portal",
+        "updater": {
+          "section_title": "Portal-Updates",
+          "section_help": "Aktualisiert das Portal direkt über Git (pull/replace) und führt ausstehende DB-Migrationen automatisch aus. Während des Updates sehen alle anderen Nutzer einen Wartungsbildschirm.",
+          "current_version_label": "Aktuelle Version",
+          "branch_label": "Git-Branch / Commit",
+          "check_btn": "Nach Updates suchen",
+          "checking": "Suche nach Updates...",
+          "up_to_date": "Das Portal ist auf dem neuesten Stand.",
+          "updates_available": "{count} neue Commits verfügbar",
+          "migrations_included": "Enthält DB-Migrationen",
+          "requirements_included": "Enthält Python-Paket-Updates",
+          "dirty_warning": "Lokale Änderungen im Repository erkannt. Aktiviere ggf. „Lokale Änderungen verwerfen“, um sauber zu aktualisieren.",
+          "force_replace_label": "Lokale Änderungen verwerfen & überschreiben (git reset --hard)",
+          "force_replace_help": "Überschreibt geänderte getrackte Dateien mit dem Stand vom Remote-Branch. .env, uploads/ und instance/ bleiben erhalten.",
+          "start_btn": "Update jetzt installieren",
+          "confirm_start": "Portal-Update jetzt starten? Alle anderen Nutzer sehen währenddessen einen Wartungsbildschirm.",
+          "updating_title": "System wird aktualisiert",
+          "updating_subtitle": "Bitte dieses Fenster nicht schließen. Alle anderen Nutzer sehen derzeit den Wartungsbildschirm.",
+          "restarting_hint": "Server wird neu gestartet – Verbindung wird automatisch wiederhergestellt...",
+          "completed_message": "Update erfolgreich abgeschlossen. Seite wird neu geladen...",
+          "restart_required_message": "Dateien & Migrationen abgeschlossen. Bitte den Server manuell neu starten (kein Gunicorn-Prozess erkannt).",
+          "error_prefix": "Update-Fehler:",
+          "unavailable_docker": "In-App-Updates sind im Docker-Container deaktiviert. Bitte per „docker compose pull && docker compose up -d“ aktualisieren.",
+          "unavailable_no_git": "Kein Git-Repository im Installationsverzeichnis gefunden.",
+          "unavailable_no_git_binary": "Git ist auf diesem System nicht installiert.",
+          "maintenance_title": "Wartungsarbeiten",
+          "maintenance_heading": "Wartungsarbeiten",
+          "maintenance_description": "Das Portal wird gerade aktualisiert und steht in wenigen Augenblicken wieder zur Verfügung.",
+          "maintenance_auto_reload": "Diese Seite lädt automatisch neu, sobald das Update abgeschlossen ist.",
+          "maintenance_retry": "Jetzt erneut versuchen"
+        },
         "section_branding": "Branding",
         "section_timezone": "Zeitzone",
         "section_guest_domain": "Gast-Accounts",
@@ -2496,6 +2539,12 @@
         },
         "inventory": {
           "short": "Ownership-Text"
+        },
+        "helpers": {
+          "short": "Marken & Einstellungen"
+        },
+        "keys": {
+          "short": "Hinweise & Briefkopf"
         }
       },
       "registration": {
@@ -7507,7 +7556,11 @@
       "col_scope": "Freigabe / Bereich",
       "share_list": "Liste freigeben",
       "share_card": "Karte freigeben",
-      "public_board_active": "Board ist extern über einen Link freigegeben"
+      "public_board_active": "Board ist extern über einen Link freigegeben",
+      "share_file": "Datei teilen",
+      "file_direct_unsupported": "Direktes Dateiteilen wird von diesem Browser nicht unterstützt – Datei wird heruntergeladen.",
+      "link_copied": "Link in die Zwischenablage kopiert.",
+      "file_preview_unavailable": "Für diesen Dateityp ist keine Vorschau verfügbar."
     },
     "list": {
       "new_cards_pos_header": "Neue Karten einfügen",
@@ -8911,5 +8964,231 @@
     "sort_total_desc": "Gesamt (höchste zuerst)",
     "sort_total_asc": "Gesamt (niedrigste zuerst)",
     "no_filter_results": "Keine Einträge passend zu Suche oder Filter gefunden."
+  },
+  "keys": {
+    "nav": {
+      "title": "Schlüssel",
+      "new": "Neu",
+      "new_handover": "Neue Schlüsselübergabe",
+      "new_key": "Neuen Schlüssel hinzufügen",
+      "new_folder": "Neuer Ordner",
+      "persons": "Nach Personen",
+      "directory": "Schlüsselverzeichnis",
+      "handovers": "Übergabeprotokolle",
+      "inventory": "Inventur & Meldungen"
+    },
+    "search": {
+      "persons_placeholder": "Person, Telefon oder Seriennummer suchen…",
+      "directory_placeholder": "Seriennummer, Schließung oder Besitzer suchen…",
+      "handovers_placeholder": "Protokoll-Nr., Person oder Seriennummer…",
+      "filter_keys_placeholder": "Schlüssel filtern…"
+    },
+    "filter": {
+      "only_with_keys": "Nur mit Schlüsseln",
+      "all_statuses": "Alle Status",
+      "all_types": "Alle Typen"
+    },
+    "view_toggle": {
+      "label": "Ansicht umschalten",
+      "list": "Listenansicht",
+      "grid": "Kachelansicht"
+    },
+    "status": {
+      "in_vault": "Im Tresor",
+      "issued": "Ausgegeben",
+      "lost": "Verloren",
+      "defective": "Defekt"
+    },
+    "fields": {
+      "full_name": "Vollständiger Name",
+      "phone": "Telefonnummer",
+      "email": "E-Mail",
+      "role_or_org": "Rolle / Organisation",
+      "held_keys": "Aktuelle Schlüssel",
+      "protocols": "Protokolle",
+      "serial_number": "Seriennummer (Prägung)",
+      "tag_number": "Anhänger-Nr. (neutral)",
+      "locking_authority": "Schließberechtigung / Funktion",
+      "vault_location": "Aufbewahrungsort (Tresor)",
+      "folder": "Ordner / Bereich",
+      "no_folder": "Ohne Ordner",
+      "status": "Status",
+      "description": "Beschreibung",
+      "folder_name": "Ordnername",
+      "parent_folder": "Übergeordneter Ordner",
+      "root_folder": "Oberste Ebene",
+      "color": "Farbe",
+      "portal_user_optional": "Portal-Benutzer (optional)",
+      "external_person_option": "Externe Person (manuell)",
+      "portal_user": "Portal-Benutzer",
+      "person": "Person",
+      "keys": "Schlüssel",
+      "current_holder": "Aktueller Besitzer",
+      "protocol_number": "Protokoll-Nr.",
+      "handover_type": "Typ",
+      "date": "Datum",
+      "fes_status": "Signatur",
+      "pdf": "PDF-Beleg",
+      "notes": "Bemerkungen",
+      "last_inventory": "Letzte Inventur",
+      "locking_system_number": "Schließsystem-Nummer",
+      "type_number": "Typ-Nummer (optional)",
+      "new_folder_name": "Oder neuen Ordner anlegen (optional)"
+    },
+    "placeholders": {
+      "serial_number": "z. B. 38",
+      "locking_authority": "z. B. Haupteingang + Vereinsheim",
+      "tag_number": "z. B. T-042",
+      "vault_location": "z. B. Tresor Fach 2",
+      "select_person": "Person auswählen…",
+      "select_portal_user": "Portal-Benutzer auswählen…",
+      "locking_system_number": "z. B. KP200146",
+      "type_number": "z. B. GHS",
+      "new_folder_name": "Name des neuen Ordners…"
+    },
+    "person": {
+      "portal_badge": "Portal",
+      "external_badge": "Extern",
+      "current_keys": "Aktuell ausgegebene Schlüssel",
+      "no_current_keys": "Aktuell keine Schlüssel ausgegeben.",
+      "stored_pdfs": "Abgelegte Übergabe- & Rückgabeprotokolle",
+      "no_handovers": "Noch keine Protokolle vorhanden."
+    },
+    "actions": {
+      "add_person": "Person anlegen",
+      "details": "Details",
+      "return_keys": "Rückgabe",
+      "return_single": "Zurückgeben",
+      "issue_to_person": "Schlüssel ausgeben",
+      "open_pdf": "PDF öffnen",
+      "clear_signature": "Löschen",
+      "mark_in_vault": "Zurück in Tresor",
+      "confirm_present": "Vorhanden bestätigen",
+      "delete_confirm": "Diesen Schlüssel wirklich löschen?"
+    },
+    "modal": {
+      "key_title": "Schlüssel speichern",
+      "folder_title": "Ordner speichern",
+      "person_title": "Person speichern"
+    },
+    "handover": {
+      "issue_title": "Neue Schlüsselübergabe",
+      "return_title": "Schlüsselrückgabe",
+      "type_issue": "Ausgabe",
+      "type_return": "Rückgabe",
+      "step_person": "1. Empfänger / Rückgebender (mit Telefonnummer)",
+      "step_keys": "2. Schlüssel auswählen (Seriennummern)",
+      "step_signatures": "4. Digitale Unterschriften (Finger / Stift / Maus)",
+      "person_existing": "Bestehende Person",
+      "person_portal": "Portal-Benutzer",
+      "person_external": "Externe Person",
+      "no_keys_available": "Keine passenden Schlüssel verfügbar.",
+      "liability_heading": "3. Wichtiger Hinweis (Haftung & Verbot)",
+      "liability_no_third_party": "Weitergabe an Dritte ist untersagt.",
+      "liability_no_copy": "Nachmachen von Schlüsseln ist verboten.",
+      "liability_report_loss": "Verlust muss unverzüglich gemeldet werden (mögliche Kostenbeteiligung / Haftung bei grober Fahrlässigkeit).",
+      "liability_accept": "Hinweise gelesen und akzeptiert",
+      "issuer_signature": "Unterschrift Aussteller",
+      "recipient_signature": "Unterschrift Empfänger",
+      "submit_generate_pdf": "Protokoll abschließen & FES-PDF erzeugen",
+      "return_heading": "3. Bestätigung der Rückgabe",
+      "return_accept": "Rückgabe & Vollständigkeit bestätigt"
+    },
+    "inventory": {
+      "anomalies_heading": "Verlorene & defekte Schlüssel",
+      "no_anomalies": "Keine verlorenen oder defekten Schlüssel.",
+      "issued_check_heading": "Ausgegebene Schlüssel prüfen (Inventur)",
+      "never_checked": "Noch nie geprüft",
+      "no_issued": "Aktuell sind keine Schlüssel ausgegeben."
+    },
+    "empty": {
+      "persons": "Noch keine Personen erfasst.",
+      "directory": "Keine Schlüssel in dieser Ansicht.",
+      "handovers": "Noch keine Übergabeprotokolle vorhanden."
+    },
+    "flash": {
+      "person_saved": "Person gespeichert.",
+      "folder_saved": "Ordner gespeichert.",
+      "folder_deleted": "Ordner gelöscht.",
+      "key_saved": "Schlüssel gespeichert.",
+      "inventory_marked": "Inventur bestätigt.",
+      "status_updated": "Status aktualisiert.",
+      "handover_created": "Protokoll {number} erstellt und als FES-PDF abgelegt.",
+      "key_deleted": "Schlüssel gelöscht."
+    },
+    "errors": {
+      "user_not_found": "Portal-Benutzer nicht gefunden.",
+      "person_not_found": "Person nicht gefunden.",
+      "person_name_phone_required": "Name und Telefonnummer sind erforderlich.",
+      "folder_name_required": "Ordnername ist erforderlich.",
+      "folder_cycle": "Ungültiger übergeordneter Ordner.",
+      "key_serial_authority_required": "Seriennummer und Schließberechtigung sind erforderlich.",
+      "duplicate_serial": "Diese Seriennummer existiert bereits.",
+      "invalid_action": "Ungültige Aktion.",
+      "no_keys_selected": "Bitte mindestens einen Schlüssel auswählen.",
+      "liability_required": "Bitte Haftungshinweise akzeptieren.",
+      "signatures_required": "Beide Unterschriften (Aussteller & Empfänger) sind erforderlich.",
+      "key_not_found": "Schlüssel nicht gefunden.",
+      "key_not_in_vault": "Mindestens ein Schlüssel ist nicht im Tresor.",
+      "key_not_held_by_person": "Mindestens ein Schlüssel ist nicht bei dieser Person gebucht.",
+      "cannot_delete_issued": "Ausgegebene Schlüssel können nicht gelöscht werden.",
+      "return_confirm_required": "Bitte Rückgabebestätigung anhaken."
+    },
+    "form": {
+      "new_title": "Neuen Schlüssel anlegen",
+      "edit_title": "Schlüssel bearbeiten",
+      "status_default_hint": "Neue Schlüssel werden automatisch mit dem Status „Im Tresor“ angelegt."
+    },
+    "settings": {
+      "title": "Schlüsselverwaltung",
+      "lead": "Warn- und Haftungshinweise sowie PDF-Briefkopf konfigurieren",
+      "notices_heading": "Warn- und Haftungshinweise bei Schlüsselübergabe",
+      "notices_help": "Ein Hinweis pro Zeile. Ein Doppelpunkt trennt optional den fettgedruckten Titel vom Text (z. B. Verlustmeldung: ...). Diese Hinweise erscheinen im Übergabeformular und im PDF-Protokoll.",
+      "notices_label": "Hinweistexte (ein Punkt pro Zeile)",
+      "reset_defaults": "Standardwerte wiederherstellen",
+      "flash_saved": "Schlüssel-Einstellungen gespeichert.",
+      "flash_reset": "Standard-Hinweise wiederhergestellt.",
+      "return_notices_label": "Hinweistexte bei Schlüsselrückgabe (ein Punkt pro Zeile)"
+    }
+  },
+  "ownership": {
+    "deleted_owner_hint": "Der ursprüngliche Eigentümer wurde gelöscht. Berechtigte Portal-Nutzer können diesen Inhalt übernehmen.",
+    "claim_button": "Beanspruchen",
+    "unclaimed": {
+      "page_title": "Herrenlose Inhalte übernehmen",
+      "heading": "Herrenlose Inhalte",
+      "lead": "Inhalte ehemaliger Nutzer („Deleted User“), auf die Sie Zugriff haben, können hier beansprucht werden.",
+      "col_type": "Typ",
+      "col_title": "Titel",
+      "col_owner": "Aktueller Eigentümer",
+      "col_action": "Aktion",
+      "empty": "Aktuell gibt es keine herrenlosen Inhalte zum Beanspruchen."
+    },
+    "flash": {
+      "ok": "Eigentum erfolgreich übernommen.",
+      "already_claimed": "Dieser Inhalt hat bereits einen aktiven Eigentümer.",
+      "forbidden": "Sie sind nicht berechtigt, diesen Inhalt zu beanspruchen.",
+      "not_found": "Der angeforderte Inhalt wurde nicht gefunden.",
+      "invalid_type": "Unbekannter Inhaltstyp.",
+      "guest_forbidden": "Gast-Konten können keine Inhalte beanspruchen."
+    },
+    "type": {
+      "kanban_board": "Kanban-Board",
+      "wiki_page": "Wiki-Seite",
+      "folder": "Ordner",
+      "file": "Datei",
+      "calendar": "Kalender",
+      "event": "Event",
+      "canvas": "Canvas",
+      "excalidraw": "Excalidraw",
+      "protocol": "Protokoll",
+      "manual": "Handbuch",
+      "survey": "Umfrage",
+      "booking_form": "Buchungsformular",
+      "contact": "Kontakt",
+      "shortlink": "Kurzlink",
+      "credential_folder": "Zugangsdaten-Ordner",
+      "credential": "Zugangsdaten"
+    }
   }
 }

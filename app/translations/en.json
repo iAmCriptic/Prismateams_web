@@ -39,7 +39,8 @@
       "duty_roster": "Duty Roster",
       "booking_personal": "Booking",
       "helpers": "Helper Management",
-      "todos": "ToDos"
+      "todos": "ToDos",
+      "keys": "Keys"
     },
     "brand": {
       "separator": "–",
@@ -320,7 +321,17 @@
       "account_expired_contact_admin": "Your account has expired and was deactivated. Please contact an administrator."
     },
     "bot_protection": {
-      "recaptcha_required": "Please confirm that you are not a robot."
+      "recaptcha_required": "Please confirm that you are not a robot.",
+      "consent_notice": "Loading the external spam protection ({provider}) transmits your IP address to the provider.",
+      "load_button": "Load spam protection"
+    },
+    "register_privacy": {
+      "label_prefix": "I have read and accept the",
+      "privacy_link": "Privacy Policy",
+      "and": "and",
+      "terms_link": "Terms of Use",
+      "label_suffix": ".",
+      "required_error": "Please accept the Privacy Policy and Terms of Use."
     },
     "forgot_password": {
       "title": "Forgot password",
@@ -1648,7 +1659,8 @@
         "pdf_letterhead_lead": "Select the modules whose PDF exports should display the portal letterhead on page 1.",
         "pdf_letterhead_missing": "No letterhead has been configured in portal settings yet.",
         "pdf_letterhead_upload_link": "Configure letterhead",
-        "pdf_letterhead_module_toggle": "Enable letterhead on page 1 of PDFs"
+        "pdf_letterhead_module_toggle": "Enable letterhead on page 1 of PDFs",
+        "module_keys": "Keys"
       },
       "users": {
         "page_title": "User Management - Administration",
@@ -1940,6 +1952,12 @@
         },
         "inventory": {
           "short": "Ownership text"
+        },
+        "helpers": {
+          "short": "Tokens & settings"
+        },
+        "keys": {
+          "short": "Notices & letterhead"
         }
       },
       "registration": {
@@ -2127,6 +2145,37 @@
         "subtitle": "Global portal defaults for name, logo, branding, timezone, guest domain, and search engines.",
         "section_title": "Portal Settings",
         "section_portal": "Portal",
+        "updater": {
+          "section_title": "Portal Updates",
+          "section_help": "Updates the portal directly via Git (pull/replace) and runs pending DB migrations automatically. While updating, all other users see a maintenance screen.",
+          "current_version_label": "Current version",
+          "branch_label": "Git branch / commit",
+          "check_btn": "Check for updates",
+          "checking": "Checking for updates...",
+          "up_to_date": "The portal is up to date.",
+          "updates_available": "{count} new commits available",
+          "migrations_included": "Includes DB migrations",
+          "requirements_included": "Includes Python package updates",
+          "dirty_warning": "Local changes detected in the repository. Enable \"Discard local changes\" if needed.",
+          "force_replace_label": "Discard local changes & overwrite (git reset --hard)",
+          "force_replace_help": "Overwrites modified tracked files with the remote branch state. .env, uploads/ and instance/ remain untouched.",
+          "start_btn": "Install update now",
+          "confirm_start": "Start portal update now? All other users will see a maintenance screen during the update.",
+          "updating_title": "System is updating",
+          "updating_subtitle": "Please do not close this window. All other users currently see the maintenance screen.",
+          "restarting_hint": "Restarting server – reconnecting automatically...",
+          "completed_message": "Update completed successfully. Reloading page...",
+          "restart_required_message": "Files & migrations finished. Please restart the server manually (no Gunicorn process detected).",
+          "error_prefix": "Update error:",
+          "unavailable_docker": "In-app updates are disabled inside Docker containers. Please update via \"docker compose pull && docker compose up -d\".",
+          "unavailable_no_git": "No Git repository found in the installation directory.",
+          "unavailable_no_git_binary": "Git is not installed on this system.",
+          "maintenance_title": "Maintenance",
+          "maintenance_heading": "Maintenance in progress",
+          "maintenance_description": "The portal is currently being updated and will be available again in a few moments.",
+          "maintenance_auto_reload": "This page will reload automatically once the update is complete.",
+          "maintenance_retry": "Retry now"
+        },
         "section_branding": "Branding",
         "section_timezone": "Timezone",
         "section_guest_domain": "Guest accounts",
@@ -7507,7 +7556,11 @@
       "col_scope": "Shared item",
       "share_list": "Share list",
       "share_card": "Share card",
-      "public_board_active": "Board is externally shared via link"
+      "public_board_active": "Board is externally shared via link",
+      "share_file": "Share file",
+      "file_direct_unsupported": "Direct file sharing is not supported by this browser – downloading file instead.",
+      "link_copied": "Link copied to clipboard.",
+      "file_preview_unavailable": "No preview available for this file type."
     },
     "list": {
       "new_cards_pos_header": "Insert new cards",
@@ -8911,5 +8964,231 @@
     "sort_total_desc": "Total (highest first)",
     "sort_total_asc": "Total (lowest first)",
     "no_filter_results": "No entries matching your search or filter."
+  },
+  "keys": {
+    "nav": {
+      "title": "Keys",
+      "new": "New",
+      "new_handover": "New key handover",
+      "new_key": "Add new key",
+      "new_folder": "New folder",
+      "persons": "By person",
+      "directory": "Key directory",
+      "handovers": "Handover protocols",
+      "inventory": "Inventory & issues"
+    },
+    "search": {
+      "persons_placeholder": "Person, Telefon oder Seriennummer suchen…",
+      "directory_placeholder": "Seriennummer, Schließung oder Besitzer suchen…",
+      "handovers_placeholder": "Protokoll-Nr., Person oder Seriennummer…",
+      "filter_keys_placeholder": "Schlüssel filtern…"
+    },
+    "filter": {
+      "only_with_keys": "Nur mit Schlüsseln",
+      "all_statuses": "Alle Status",
+      "all_types": "Alle Typen"
+    },
+    "view_toggle": {
+      "label": "Ansicht umschalten",
+      "list": "Listenansicht",
+      "grid": "Kachelansicht"
+    },
+    "status": {
+      "in_vault": "Im Tresor",
+      "issued": "Ausgegeben",
+      "lost": "Verloren",
+      "defective": "Defekt"
+    },
+    "fields": {
+      "full_name": "Vollständiger Name",
+      "phone": "Telefonnummer",
+      "email": "E-Mail",
+      "role_or_org": "Rolle / Organisation",
+      "held_keys": "Aktuelle Schlüssel",
+      "protocols": "Protokolle",
+      "serial_number": "Seriennummer (Prägung)",
+      "tag_number": "Anhänger-Nr. (neutral)",
+      "locking_authority": "Schließberechtigung / Funktion",
+      "vault_location": "Aufbewahrungsort (Tresor)",
+      "folder": "Ordner / Bereich",
+      "no_folder": "Ohne Ordner",
+      "status": "Status",
+      "description": "Beschreibung",
+      "folder_name": "Ordnername",
+      "parent_folder": "Übergeordneter Ordner",
+      "root_folder": "Oberste Ebene",
+      "color": "Farbe",
+      "portal_user_optional": "Portal-Benutzer (optional)",
+      "external_person_option": "Externe Person (manuell)",
+      "portal_user": "Portal-Benutzer",
+      "person": "Person",
+      "keys": "Schlüssel",
+      "current_holder": "Aktueller Besitzer",
+      "protocol_number": "Protokoll-Nr.",
+      "handover_type": "Typ",
+      "date": "Datum",
+      "fes_status": "Signatur",
+      "pdf": "PDF-Beleg",
+      "notes": "Bemerkungen",
+      "last_inventory": "Letzte Inventur",
+      "locking_system_number": "Locking System Number",
+      "type_number": "Type Number (optional)",
+      "new_folder_name": "Or create new folder (optional)"
+    },
+    "placeholders": {
+      "serial_number": "e.g. 38",
+      "locking_authority": "z. B. Haupteingang + Vereinsheim",
+      "tag_number": "z. B. T-042",
+      "vault_location": "z. B. Tresor Fach 2",
+      "select_person": "Person auswählen…",
+      "select_portal_user": "Portal-Benutzer auswählen…",
+      "locking_system_number": "e.g. KP200146",
+      "type_number": "e.g. GHS",
+      "new_folder_name": "Name of new folder…"
+    },
+    "person": {
+      "portal_badge": "Portal",
+      "external_badge": "Extern",
+      "current_keys": "Aktuell ausgegebene Schlüssel",
+      "no_current_keys": "Aktuell keine Schlüssel ausgegeben.",
+      "stored_pdfs": "Abgelegte Übergabe- & Rückgabeprotokolle",
+      "no_handovers": "Noch keine Protokolle vorhanden."
+    },
+    "actions": {
+      "add_person": "Person anlegen",
+      "details": "Details",
+      "return_keys": "Rückgabe",
+      "return_single": "Zurückgeben",
+      "issue_to_person": "Schlüssel ausgeben",
+      "open_pdf": "PDF öffnen",
+      "clear_signature": "Löschen",
+      "mark_in_vault": "Zurück in Tresor",
+      "confirm_present": "Vorhanden bestätigen",
+      "delete_confirm": "Really delete this key?"
+    },
+    "modal": {
+      "key_title": "Schlüssel speichern",
+      "folder_title": "Ordner speichern",
+      "person_title": "Person speichern"
+    },
+    "handover": {
+      "issue_title": "Neue Schlüsselübergabe",
+      "return_title": "Schlüsselrückgabe",
+      "type_issue": "Ausgabe",
+      "type_return": "Rückgabe",
+      "step_person": "1. Empfänger / Rückgebender (mit Telefonnummer)",
+      "step_keys": "2. Schlüssel auswählen (Seriennummern)",
+      "step_signatures": "4. Digitale Unterschriften (Finger / Stift / Maus)",
+      "person_existing": "Bestehende Person",
+      "person_portal": "Portal-Benutzer",
+      "person_external": "Externe Person",
+      "no_keys_available": "Keine passenden Schlüssel verfügbar.",
+      "liability_heading": "3. Wichtiger Hinweis (Haftung & Verbot)",
+      "liability_no_third_party": "Weitergabe an Dritte ist untersagt.",
+      "liability_no_copy": "Nachmachen von Schlüsseln ist verboten.",
+      "liability_report_loss": "Verlust muss unverzüglich gemeldet werden (mögliche Kostenbeteiligung / Haftung bei grober Fahrlässigkeit).",
+      "liability_accept": "Hinweise gelesen und akzeptiert",
+      "issuer_signature": "Unterschrift Aussteller",
+      "recipient_signature": "Unterschrift Empfänger",
+      "submit_generate_pdf": "Protokoll abschließen & FES-PDF erzeugen",
+      "return_heading": "3. Return Confirmation",
+      "return_accept": "Return & completeness confirmed"
+    },
+    "inventory": {
+      "anomalies_heading": "Verlorene & defekte Schlüssel",
+      "no_anomalies": "Keine verlorenen oder defekten Schlüssel.",
+      "issued_check_heading": "Ausgegebene Schlüssel prüfen (Inventur)",
+      "never_checked": "Noch nie geprüft",
+      "no_issued": "Aktuell sind keine Schlüssel ausgegeben."
+    },
+    "empty": {
+      "persons": "Noch keine Personen erfasst.",
+      "directory": "Keine Schlüssel in dieser Ansicht.",
+      "handovers": "Noch keine Übergabeprotokolle vorhanden."
+    },
+    "flash": {
+      "person_saved": "Person gespeichert.",
+      "folder_saved": "Ordner gespeichert.",
+      "folder_deleted": "Ordner gelöscht.",
+      "key_saved": "Schlüssel gespeichert.",
+      "inventory_marked": "Inventur bestätigt.",
+      "status_updated": "Status aktualisiert.",
+      "handover_created": "Protokoll {number} erstellt und als FES-PDF abgelegt.",
+      "key_deleted": "Key deleted."
+    },
+    "errors": {
+      "user_not_found": "Portal-Benutzer nicht gefunden.",
+      "person_not_found": "Person nicht gefunden.",
+      "person_name_phone_required": "Name und Telefonnummer sind erforderlich.",
+      "folder_name_required": "Ordnername ist erforderlich.",
+      "folder_cycle": "Ungültiger übergeordneter Ordner.",
+      "key_serial_authority_required": "Seriennummer und Schließberechtigung sind erforderlich.",
+      "duplicate_serial": "Diese Seriennummer existiert bereits.",
+      "invalid_action": "Ungültige Aktion.",
+      "no_keys_selected": "Bitte mindestens einen Schlüssel auswählen.",
+      "liability_required": "Bitte Haftungshinweise akzeptieren.",
+      "signatures_required": "Beide Unterschriften (Aussteller & Empfänger) sind erforderlich.",
+      "key_not_found": "Schlüssel nicht gefunden.",
+      "key_not_in_vault": "Mindestens ein Schlüssel ist nicht im Tresor.",
+      "key_not_held_by_person": "Mindestens ein Schlüssel ist nicht bei dieser Person gebucht.",
+      "cannot_delete_issued": "Issued keys cannot be deleted.",
+      "return_confirm_required": "Please confirm the return notice."
+    },
+    "form": {
+      "new_title": "Add New Key",
+      "edit_title": "Edit Key",
+      "status_default_hint": "New keys are automatically created with status In Vault."
+    },
+    "settings": {
+      "title": "Key Management",
+      "lead": "Configure liability notices and PDF letterhead",
+      "notices_heading": "Warning and Liability Notices for Key Handover",
+      "notices_help": "One notice per line. A colon optionally separates the bold title from the text. These notices appear in the handover form and the PDF protocol.",
+      "notices_label": "Notice lines (one item per line)",
+      "reset_defaults": "Restore defaults",
+      "flash_saved": "Key management settings saved.",
+      "flash_reset": "Default notices restored.",
+      "return_notices_label": "Return notice lines (one item per line)"
+    }
+  },
+  "ownership": {
+    "deleted_owner_hint": "The original owner was deleted. Authorized portal users can claim ownership of this content.",
+    "claim_button": "Claim",
+    "unclaimed": {
+      "page_title": "Claim Unowned Content",
+      "heading": "Unowned Content",
+      "lead": "Content from deleted users ('Deleted User') that you have access to can be claimed here.",
+      "col_type": "Type",
+      "col_title": "Title",
+      "col_owner": "Current owner",
+      "col_action": "Action",
+      "empty": "There is currently no unowned content available to claim."
+    },
+    "flash": {
+      "ok": "Ownership claimed successfully.",
+      "already_claimed": "This item already has an active owner.",
+      "forbidden": "You are not allowed to claim this item.",
+      "not_found": "The requested item was not found.",
+      "invalid_type": "Unknown item type.",
+      "guest_forbidden": "Guest accounts cannot claim ownership."
+    },
+    "type": {
+      "kanban_board": "Kanban Board",
+      "wiki_page": "Wiki Page",
+      "folder": "Folder",
+      "file": "File",
+      "calendar": "Calendar",
+      "event": "Event",
+      "canvas": "Canvas",
+      "excalidraw": "Excalidraw",
+      "protocol": "Protocol",
+      "manual": "Manual",
+      "survey": "Survey",
+      "booking_form": "Booking Form",
+      "contact": "Contact",
+      "shortlink": "Short Link",
+      "credential_folder": "Credential Folder",
+      "credential": "Credential"
+    }
   }
 }

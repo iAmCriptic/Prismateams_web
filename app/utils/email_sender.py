@@ -805,12 +805,13 @@ def send_confirmation_email(user):
         return False
 
 def verify_confirmation_code(user, code):
-    """Überprüft den Bestätigungscode."""
+    """Überprüft den Bestätigungscode (constant-time)."""
     if not user.confirmation_code or not user.confirmation_code_expires:
         return False
     if portal_now_naive() > user.confirmation_code_expires:
         return False
-    if user.confirmation_code != code:
+    provided = (code or '').strip()
+    if not provided or not hmac.compare_digest(user.confirmation_code, provided):
         return False
     user.is_email_confirmed = True
     user.confirmation_code = None

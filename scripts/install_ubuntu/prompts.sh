@@ -246,6 +246,31 @@ gather_information() {
     prompt_or_default TIMEZONE "Zeitzone" "Europe/Berlin"
     prompt_or_default VAPID_CLAIM_EMAIL "VAPID Claim E-Mail" "admin@example.com"
 
+    # Firewall einrichten (UFW)
+    log_info ""
+    log_info "=== Firewall einrichten (UFW) ==="
+    log_info "Grundprinzip: Eingehend alles blockieren, nur Website (+ optional SSH) öffnen."
+    prompt_yes_no SETUP_FIREWALL "Firewall (UFW) automatisch einrichten (empfohlen)?" "j"
+    if is_yes "$SETUP_FIREWALL"; then
+        prompt_yes_no ALLOW_SSH "SSH-Zugang in der Firewall öffnen? (Optional; bei 'n' nur Website-Ports)" "j"
+        if is_yes "$ALLOW_SSH"; then
+            prompt_or_default SSH_PORT "SSH-Port" "22"
+            if ! [[ "$SSH_PORT" =~ ^[0-9]+$ ]] || [ "$SSH_PORT" -lt 1 ] || [ "$SSH_PORT" -gt 65535 ]; then
+                error_exit "Ungültiger SSH-Port: $SSH_PORT"
+            fi
+            prompt_yes_no SSH_LIMIT "SSH-Brute-Force-Schutz (ufw limit statt allow) aktivieren?" "j"
+        else
+            SSH_PORT="${SSH_PORT:-22}"
+            SSH_LIMIT="${SSH_LIMIT:-n}"
+            log_warning "SSH wird NICHT in der Firewall geöffnet – stellen Sie sicher, dass Sie Console-/VPN-Zugriff haben!"
+        fi
+    else
+        ALLOW_SSH="${ALLOW_SSH:-n}"
+        SSH_PORT="${SSH_PORT:-22}"
+        SSH_LIMIT="${SSH_LIMIT:-j}"
+        print_manual_firewall_hint
+    fi
+
     # E-Mail wird nach der Installation im Browser-Setup bzw. in den Admin-Einstellungen konfiguriert.
 
     # QA F08: Euro-Office/MiroTalk nicht unbemerkt auf 2-GB-/small-Hosts
@@ -272,6 +297,15 @@ confirm_plan() {
     echo "  Excalidraw:     $(is_yes "$INSTALL_EXCALIDRAW" && echo "ja" || echo "nein")"
     echo "  MiroTalk:       $(is_yes "$INSTALL_MIROTALK" && echo "ja" || echo "nein")"
     echo "  FFmpeg:         $(is_yes "$INSTALL_MEDIA_DOWNLOADER" && echo "ja" || echo "nein")"
+    if is_yes "${SETUP_FIREWALL:-j}"; then
+        if is_yes "${ALLOW_SSH:-j}"; then
+            echo "  Firewall (UFW): ja (Website + SSH Port ${SSH_PORT:-22}$(is_yes "${SSH_LIMIT:-j}" && echo " [limit]" || echo ""))"
+        else
+            echo "  Firewall (UFW): ja (nur Website, SSH geschlossen)"
+        fi
+    else
+        echo "  Firewall (UFW): übersprungen (manuell)"
+    fi
     echo "  .env-Modus:     $ENV_MODE"
     echo
 

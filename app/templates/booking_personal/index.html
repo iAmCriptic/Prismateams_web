@@ -32,20 +32,22 @@
         <div class="mod-mobile-topbar d-lg-none mb-3">
             <div class="d-flex justify-content-between align-items-center gap-2">
                 <div class="d-flex align-items-center min-width-0 gap-2">
-                    <button type="button" class="btn btn-outline-secondary mod-menu-btn" data-bs-toggle="offcanvas" data-bs-target="#bpMobileNav" aria-controls="bpMobileNav" aria-label="Menü">
+                    <button type="button" class="btn btn-outline-secondary mod-menu-btn" data-bs-toggle="offcanvas" data-bs-target="#bpMobileNav" aria-controls="bpMobileNav" aria-label="{{ _('common.menu') }}">
                         <i class="bi bi-list"></i>
                     </button>
-                    <div class="d-flex align-items-center gap-2 min-width-0">
-                        <i class="bi bi-person-badge text-primary fs-5" aria-hidden="true"></i>
-                        <h1 class="h5 mb-0 text-truncate mod-mobile-title">
+                    <div class="files-mobile-path text-truncate min-width-0">
+                        <span class="files-path-icon" aria-hidden="true">
+                            <i class="bi bi-person-badge"></i>
+                        </span>
+                        <span class="files-mobile-path-text text-truncate">
                             {{ current_event.name if current_event else 'Booking' }}
-                        </h1>
+                        </span>
                     </div>
                 </div>
                 {% if current_event %}
-                <div class="d-flex align-items-center gap-1 flex-shrink-0">
+                <div class="d-flex align-items-center gap-2 flex-shrink-0">
                     <div class="dropdown d-inline-block">
-                        <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill" data-bs-toggle="dropdown" aria-expanded="false" title="Optionen & Export">
+                        <button type="button" class="btn mod-pill-btn mod-pill-btn--outline mod-pill-btn--icon" data-bs-toggle="dropdown" aria-expanded="false" title="Optionen & Export">
                             <i class="bi bi-three-dots"></i>
                         </button>
                         <ul class="dropdown-menu dropdown-menu-end mod-dropdown-menu shadow-lg border p-1" style="min-width: 210px;">
@@ -87,15 +89,14 @@
                         </ul>
                     </div>
                     <button type="button"
-                            class="btn mod-pill-btn mod-pill-btn--sm mod-pill-btn--accent px-3"
+                            class="btn mod-new-btn files-mobile-new-btn btn-sm flex-shrink-0"
                             onclick="document.getElementById('bpAddActBtn')?.click();"
                             title="Neuen Act anlegen">
-                        <i class="bi bi-plus-lg"></i>
-                        <span>Act</span>
+                        <i class="bi bi-plus-lg"></i> Act
                     </button>
                 </div>
                 {% else %}
-                <button type="button" class="btn mod-pill-btn mod-pill-btn--sm mod-pill-btn--accent px-3" data-bs-toggle="modal" data-bs-target="#bpNewEventModal">
+                <button type="button" class="btn mod-new-btn files-mobile-new-btn btn-sm flex-shrink-0" data-bs-toggle="modal" data-bs-target="#bpNewEventModal">
                     <i class="bi bi-plus-lg"></i> NEU
                 </button>
                 {% endif %}
@@ -103,7 +104,7 @@
         </div>
         {% if current_event %}
         <!-- Obere Leiste unter der Navbar: Titel links, Filter & Aktionen rechts -->
-        <div class="bp-top-toolbar d-flex align-items-center justify-content-between flex-wrap gap-2 mb-3">
+        <div class="bp-top-toolbar mod-toolbar align-items-center justify-content-between gap-2 mb-3">
             <div class="d-none d-lg-flex align-items-center gap-2 min-width-0">
                 <i class="bi bi-calendar2-event text-primary fs-5" aria-hidden="true"></i>
                 <h4 class="fw-bold mb-0 text-truncate text-body">{{ current_event.name }}</h4>
@@ -112,26 +113,23 @@
                 </span>
             </div>
 
-            <div class="d-flex align-items-center gap-2 flex-wrap ms-auto">
-                <div class="d-flex d-lg-none align-items-center gap-2 me-auto">
-                    <span class="badge rounded-pill bg-secondary-subtle text-secondary border px-2.5 py-1">{{ entries|length }} Einträge</span>
-                </div>
-                <!-- Inline Suche -->
-                <div class="mod-search" role="search">
-                    <label class="mod-search-field" for="bpTableSearchInput">
-                        <i class="bi bi-search" aria-hidden="true"></i>
-                        <input type="text"
-                               id="bpTableSearchInput"
-                               class="mod-search-input"
-                               placeholder="{{ _('booking_personal.search_placeholder') }}"
-                               autocomplete="off"
-                               spellcheck="false"
-                               enterkeyhint="search">
-                    </label>
-                    <button type="button" class="btn mod-search-clear d-none" id="bpTableSearchClear" aria-label="{{ _('booking_personal.search_clear') }}">
-                        <i class="bi bi-x-lg"></i>
-                    </button>
-                </div>
+            <div class="mod-search d-lg-none" role="search">
+                <label class="mod-search-field" for="bpTableSearchInput">
+                    <i class="bi bi-search" aria-hidden="true"></i>
+                    <input type="text"
+                           id="bpTableSearchInput"
+                           class="mod-search-input"
+                           placeholder="{{ _('booking_personal.search_placeholder') }}"
+                           autocomplete="off"
+                           spellcheck="false"
+                           enterkeyhint="search">
+                </label>
+                <button type="button" class="btn mod-search-clear d-none" id="bpTableSearchClear" aria-label="{{ _('booking_personal.search_clear') }}">
+                    <i class="bi bi-x-lg"></i>
+                </button>
+            </div>
+
+            <div class="mod-toolbar-actions ms-auto">
                 <!-- Filter & Sortierung Dropdown Icon Button -->
                 {% set bp_filter_fields = [] %}
                 {% for df in dynamic_filters %}

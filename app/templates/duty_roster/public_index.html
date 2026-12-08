@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/mod_filter_menu.html" import mod_filter_menu %}
 {% block title %}{{ _('duty_roster.nav.public') }} – {{ _('duty_roster.nav.title') }}{% endblock %}
 
 {% block extra_css %}
@@ -6,27 +7,77 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='css/duty_roster.css') }}">
 {% endblock %}
 
+{% block navbar_search %}
+<div class="mod-search" role="search">
+    <label class="mod-search-field" for="dutyPublicSearchInput">
+        <i class="bi bi-search" aria-hidden="true"></i>
+        <input type="text"
+               id="dutyPublicSearchInput"
+               class="mod-search-input"
+               placeholder="{{ _('common.search') }}…"
+               autocomplete="off"
+               spellcheck="false"
+               enterkeyhint="search">
+    </label>
+    <button type="button" class="btn mod-search-clear d-none" id="dutyPublicSearchClear" aria-label="{{ _('common.cancel') }}">
+        <i class="bi bi-x-lg"></i>
+    </button>
+</div>
+{% endblock %}
+
 {% block content %}
 {% set heading = _('duty_roster.public.heading') %}
+{% set heading_icon = 'bi-globe2' %}
 {% include 'duty_roster/_layout_start.html' %}
 
-        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
-            <h1 class="h4 mb-0">{{ _('duty_roster.public.heading') }}</h1>
-            <form method="get" class="d-flex gap-2 align-items-center">
-                <label class="small text-muted mb-0" for="teamFilter">{{ _('duty_roster.public.filter_team') }}</label>
-                <select name="team_id" id="teamFilter" class="form-select form-select-sm" onchange="this.form.submit()">
-                    <option value="">{{ _('duty_roster.public.all_teams') }}</option>
-                    {% for t in teams %}
-                    <option value="{{ t.id }}" {% if filter_team_id == t.id %}selected{% endif %}>{{ t.name }}</option>
-                    {% endfor %}
-                </select>
-            </form>
+        <div class="mod-toolbar align-items-center gap-2 mb-3">
+            <h1 class="h4 mb-0 d-none d-lg-block">{{ _('duty_roster.public.heading') }}</h1>
+            <div class="mod-search d-lg-none" role="search">
+                <label class="mod-search-field" for="dutyPublicSearchInputMobile">
+                    <i class="bi bi-search" aria-hidden="true"></i>
+                    <input type="text"
+                           id="dutyPublicSearchInputMobile"
+                           class="mod-search-input"
+                           placeholder="{{ _('common.search') }}…"
+                           autocomplete="off"
+                           spellcheck="false"
+                           enterkeyhint="search">
+                </label>
+                <button type="button" class="btn mod-search-clear d-none" id="dutyPublicSearchClearMobile" aria-label="{{ _('common.cancel') }}">
+                    <i class="bi bi-x-lg"></i>
+                </button>
+            </div>
+            <div class="mod-toolbar-actions ms-auto">
+                {% set team_opts = [{'value': '', 'label': _('duty_roster.public.all_teams'), 'selected': not filter_team_id}] %}
+                {% for t in teams %}
+                    {% set _unused = team_opts.append({'value': t.id, 'label': t.name, 'selected': filter_team_id == t.id}) %}
+                {% endfor %}
+                {{ mod_filter_menu(
+                    button_id='dutyPublicFilterBtn',
+                    title=_('credentials.filter.title'),
+                    button_title=_('credentials.filter.button_title'),
+                    active_label=_('credentials.filter.active'),
+                    reset_label=_('credentials.filter.reset'),
+                    is_active=true if filter_team_id else false,
+                    reset_url=url_for('duty_roster.public_index'),
+                    form_action=url_for('duty_roster.public_index'),
+                    form_method='GET',
+                    fields=[{
+                        'id': 'teamFilter',
+                        'name': 'team_id',
+                        'label': _('duty_roster.public.filter_team'),
+                        'icon': 'bi-people',
+                        'attrs': 'onchange="this.form.submit()"',
+                        'options': team_opts
+                    }]
+                ) }}
+            </div>
         </div>
 
         {% if rosters %}
-        <div class="list-group">
+        <div class="list-group" id="dutyPublicRosterList">
             {% for r in rosters %}
-            <a href="{{ url_for('duty_roster.public_view', roster_id=r.id) }}" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center">
+            <a href="{{ url_for('duty_roster.public_view', roster_id=r.id) }}" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center" data-duty-search="{{ (r.display_title ~ ' ' ~ (r.team.name if r.team else ''))|lower|e }}">
                 <div>
                     <div class="fw-semibold">{{ r.display_title }}</div>
                     <div class="small text-muted">{{ r.team.name if r.team else '' }} · {{ '%02d'|format(r.month) }}/{{ r.year }}</div>
@@ -41,4 +92,33 @@
 
     </div>
 </div>
+<script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}"></script>
+<script>
+(function () {
+    const inputs = [
+        document.getElementById('dutyPublicSearchInput'),
+        document.getElementById('dutyPublicSearchInputMobile')
+    ].filter(Boolean);
+    const clears = [
+        document.getElementById('dutyPublicSearchClear'),
+        document.getElementById('dutyPublicSearchClearMobile')
+    ].filter(Boolean);
+    if (!inputs.length) return;
+    function applyFilter(source) {
+        const q = ((source ? source.value : inputs[0].value) || '').trim().toLowerCase();
+        inputs.forEach(el => { if (source && el !== source) el.value = source.value; });
+        clears.forEach(btn => btn.classList.toggle('d-none', !q));
+        document.querySelectorAll('#dutyPublicRosterList [data-duty-search]').forEach(row => {
+            const txt = row.getAttribute('data-duty-search') || '';
+            row.classList.toggle('d-none', Boolean(q && !txt.includes(q)));
+        });
+    }
+    inputs.forEach(el => el.addEventListener('input', () => applyFilter(el)));
+    clears.forEach((btn, idx) => btn.addEventListener('click', () => {
+        inputs.forEach(el => { el.value = ''; });
+        applyFilter(inputs[idx] || inputs[0]);
+        (inputs[idx] || inputs[0]).focus();
+    }));
+})();
+</script>
 {% endblock %}

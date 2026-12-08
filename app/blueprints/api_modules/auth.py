@@ -53,13 +53,7 @@ def register_auth_routes(api_bp, require_api_auth, limiter):
                 user = User.query.filter_by(email=email).first()
 
             if user and user.failed_login_until and datetime.utcnow() < user.failed_login_until:
-                remaining_seconds = int((user.failed_login_until - datetime.utcnow()).total_seconds())
-                return jsonify({
-                    "success": False,
-                    "error": f"Account gesperrt. Bitte warten Sie {remaining_seconds} Sekunden.",
-                    "account_locked": True,
-                    "remaining_seconds": remaining_seconds,
-                }), 423
+                return jsonify({"success": False, "error": "Ungültige Zugangsdaten"}), 401
 
             if not user or not user.check_password(password):
                 if user:
@@ -97,7 +91,7 @@ def register_auth_routes(api_bp, require_api_auth, limiter):
                         "message": "2FA-Code erforderlich",
                         "error": "Bitte geben Sie den 2FA-Code ein",
                     }), 200
-                if not verify_totp(user.totp_secret, totp_code):
+                if not verify_totp(user.totp_secret, totp_code, user=user):
                     user.failed_login_attempts += 1
                     if user.failed_login_attempts >= 5:
                         user.failed_login_until = datetime.utcnow() + timedelta(minutes=15)
@@ -110,6 +104,13 @@ def register_auth_routes(api_bp, require_api_auth, limiter):
                     "success": False,
                     "requires_email_confirmation": True,
                     "error": "E-Mail-Bestätigung erforderlich",
+                }), 403
+
+            if user.must_change_password:
+                return jsonify({
+                    "success": False,
+                    "requires_password_change": True,
+                    "error": "Passwortänderung erforderlich",
                 }), 403
 
             user.last_login = datetime.utcnow()
@@ -170,7 +171,7 @@ def register_auth_routes(api_bp, require_api_auth, limiter):
                 return jsonify({"success": False, "error": "Token erforderlich"}), 400
 
             api_token = ApiToken.find_by_raw_token(token)
-            if not api_token or api_token.is_expired():
+            if not api_token or api_token.is_expired() or api_token.name == '__desktop_sso_code__':
                 return jsonify({"success": False, "error": "Ungültiger oder abgelaufener Token"}), 401
 
             user = api_token.user
@@ -182,4 +183,18 @@ def register_auth_routes(api_bp, require_api_auth, limiter):
         except Exception:
             current_app.logger.exception("API verify-token failed")
             return jsonify({"success": False, "error": "Interner Serverfehler"}), 500
+
+    @api_bp.route("/auth/desktop-sso-code", methods=["POST"])
+    @require_api_auth
+    @limiter.limit("10 per 15 minutes")
+    def api_desktop_sso_code():
+        """Erstellt einen kurzlebigen (60s) Einmal-Code für /desktop-login."""
+        if current_user.must_change_password:
+            return jsonify({"success": False, "error": "Passwortänderung erforderlich"}), 403
+        _, raw_code = ApiToken.create_token(
+            user_id=current_user.id,
+            name="__desktop_sso_code__",
+            expires_in_seconds=60,
+        )
+        return jsonify({"success": True, "code": raw_code, "expires_in": 60}), 200
 

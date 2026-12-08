@@ -8,9 +8,8 @@ VISIBILITY_PUBLIC = 'public'
 
 
 def user_bypasses_content_restrictions(user) -> bool:
-    if not user:
-        return False
-    return bool(getattr(user, 'is_super_admin', False) or getattr(user, 'is_admin', False))
+    """Admins respect per-user Public/Team/Private content flags just like regular users."""
+    return False
 
 
 def user_may_access_visibility(user, visibility: str) -> bool:
@@ -21,14 +20,18 @@ def user_may_access_visibility(user, visibility: str) -> bool:
         return True
     vis = (visibility or '').strip().lower()
     if vis == VISIBILITY_PUBLIC:
-        return bool(getattr(user, 'can_access_public', True))
+        val = getattr(user, 'can_access_public', True)
+        return True if val is None else bool(val)
     if vis == VISIBILITY_PRIVATE:
-        return bool(getattr(user, 'can_access_private', True))
+        val = getattr(user, 'can_access_private', True)
+        return True if val is None else bool(val)
     if vis == VISIBILITY_TEAM:
-        return bool(getattr(user, 'can_access_team', True))
+        val = getattr(user, 'can_access_team', True)
+        return True if val is None else bool(val)
     # Files/calendar aliases
     if vis == 'personal':
-        return bool(getattr(user, 'can_access_private', True))
+        val = getattr(user, 'can_access_private', True)
+        return True if val is None else bool(val)
     return True
 
 

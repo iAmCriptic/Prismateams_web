@@ -24,7 +24,7 @@ def require_api_auth(f):
             token = auth_header.replace('Bearer ', '').strip()
             api_token = ApiToken.find_by_raw_token(token)
 
-            if api_token and not api_token.is_expired():
+            if api_token and not api_token.is_expired() and api_token.name != '__desktop_sso_code__':
                 user = api_token.user
                 if user and user.is_active:
                     # Flask-Login-kompatibel (ohne private _request_ctx_stack API):

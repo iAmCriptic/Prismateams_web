@@ -1,0 +1,132 @@
+{% macro render_folder_tree(parent_id, depth=0, dismiss_offcanvas=false) %}
+{% for folder in folder_children_map.get(parent_id, []) %}
+{% set is_active = active_folder_id|default(none) == folder.id %}
+<div class="keys-folder-node" style="--keys-depth: {{ depth }};">
+    <a class="nav-link mod-nav-link keys-folder-link {% if is_active %}active{% endif %}"
+       href="{{ url_for('keys.directory', folder_id=folder.id, status=status_filter|default('') or none, q=search_query|default('') or none) }}"
+       {% if dismiss_offcanvas %}data-keys-dismiss-offcanvas="1"{% endif %}>
+        <span class="keys-folder-dot" style="--keys-folder-color: {{ folder.color }};" aria-hidden="true"></span>
+        <span class="text-truncate">{{ folder.name }}</span>
+    </a>
+</div>
+{{ render_folder_tree(folder.id, depth + 1, dismiss_offcanvas) }}
+{% endfor %}
+{% endmacro %}
+
+{% macro keys_new_dropdown(btn_class='mod-sidebar-new w-100 text-start', id_suffix='', wrap_class='mod-sidebar-new-wrap w-100') %}
+<div class="dropdown {{ wrap_class }}">
+    <button class="btn {{ btn_class }} dropdown-toggle"
+            type="button"
+            id="keysNewDropdown{{ id_suffix }}"
+            data-bs-toggle="dropdown"
+            aria-expanded="false">
+        <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>{{ _('keys.nav.new') }}
+    </button>
+    <ul class="dropdown-menu {% if id_suffix == 'Mobile' %}dropdown-menu-end {% endif %}mod-dropdown-menu" aria-labelledby="keysNewDropdown{{ id_suffix }}">
+        <li>
+            <a class="dropdown-item" href="{{ url_for('keys.handover_new') }}">
+                <i class="bi bi-pen me-2" aria-hidden="true"></i>{{ _('keys.nav.new_handover') }}
+            </a>
+        </li>
+        <li>
+            <a class="dropdown-item" href="{{ url_for('keys.item_new', folder_id=active_folder_id|default('') or none) }}">
+                <i class="bi bi-key me-2" aria-hidden="true"></i>{{ _('keys.nav.new_key') }}
+            </a>
+        </li>
+        <li>
+            <button type="button"
+                    class="dropdown-item"
+                    data-bs-toggle="modal"
+                    data-bs-target="#keysPersonModal">
+                <i class="bi bi-person-plus me-2" aria-hidden="true"></i>{{ _('keys.actions.add_person') }}
+            </button>
+        </li>
+        <li>
+            <button type="button"
+                    class="dropdown-item"
+                    data-bs-toggle="modal"
+                    data-bs-target="#keysFolderModal">
+                <i class="bi bi-folder-plus me-2" aria-hidden="true"></i>{{ _('keys.nav.new_folder') }}
+            </button>
+        </li>
+    </ul>
+</div>
+{% endmacro %}
+
+{% macro keys_sidebar_nav(dismiss_offcanvas=false) %}
+<nav class="mod-sidebar-nav nav flex-column gap-1 mb-3">
+    <a class="nav-link mod-nav-link {% if active_nav == 'persons' %}active{% endif %}"
+       href="{{ url_for('keys.index') }}"
+       {% if dismiss_offcanvas %}data-keys-dismiss-offcanvas="1"{% endif %}>
+        <i class="bi bi-people me-2" aria-hidden="true"></i><span>{{ _('keys.nav.persons') }}</span>
+    </a>
+    <a class="nav-link mod-nav-link {% if active_nav == 'directory' and not active_folder_id|default(none) %}active{% endif %}"
+       href="{{ url_for('keys.directory') }}"
+       {% if dismiss_offcanvas %}data-keys-dismiss-offcanvas="1"{% endif %}>
+        <i class="bi bi-diagram-3 me-2" aria-hidden="true"></i><span>{{ _('keys.nav.directory') }}</span>
+    </a>
+    <div class="keys-folder-tree ps-1">
+        {{ render_folder_tree(none, 0, dismiss_offcanvas) }}
+    </div>
+    <a class="nav-link mod-nav-link {% if active_nav == 'handovers' %}active{% endif %}"
+       href="{{ url_for('keys.handovers') }}"
+       {% if dismiss_offcanvas %}data-keys-dismiss-offcanvas="1"{% endif %}>
+        <i class="bi bi-file-earmark-check me-2" aria-hidden="true"></i><span>{{ _('keys.nav.handovers') }}</span>
+    </a>
+    <a class="nav-link mod-nav-link {% if active_nav == 'inventory' %}active{% endif %}"
+       href="{{ url_for('keys.inventory') }}"
+       {% if dismiss_offcanvas %}data-keys-dismiss-offcanvas="1"{% endif %}>
+        <i class="bi bi-clipboard2-check me-2" aria-hidden="true"></i><span>{{ _('keys.nav.inventory') }}</span>
+    </a>
+</nav>
+{% endmacro %}
+
+{% macro keys_mobile_topbar(heading_label, heading_icon='bi-building-lock', show_new=true) %}
+<div class="mod-mobile-topbar d-lg-none mb-3">
+    <div class="d-flex justify-content-between align-items-center gap-2">
+        <div class="d-flex align-items-center min-width-0 gap-2">
+            <button type="button"
+                    class="btn btn-outline-secondary mod-menu-btn"
+                    data-bs-toggle="offcanvas"
+                    data-bs-target="#keysMobileNav"
+                    aria-controls="keysMobileNav"
+                    aria-label="{{ _('common.menu') }}">
+                <i class="bi bi-list" aria-hidden="true"></i>
+            </button>
+            <div class="files-mobile-path text-truncate min-width-0">
+                <span class="files-path-icon" aria-hidden="true">
+                    <i class="bi {{ heading_icon }}"></i>
+                </span>
+                <span class="files-mobile-path-text text-truncate">{{ heading_label }}</span>
+            </div>
+        </div>
+        {% if show_new %}
+        {{ keys_new_dropdown('mod-new-btn files-mobile-new-btn btn-sm', 'Mobile', 'flex-shrink-0') }}
+        {% endif %}
+    </div>
+</div>
+{% endmacro %}
+
+{% macro keys_sidebar_chrome(heading_label, mobile_actions_html='') %}
+<aside class="mod-sidebar d-none d-lg-flex flex-column">
+    <div class="mod-sidebar-brand">
+        <i class="bi bi-building-lock" aria-hidden="true"></i>
+        <span>{{ _('keys.nav.title') }}</span>
+    </div>
+    {{ keys_new_dropdown('mod-sidebar-new w-100 text-start', 'Desktop', 'mod-sidebar-new-wrap w-100') }}
+    {{ keys_sidebar_nav(false) }}
+</aside>
+
+<div class="offcanvas offcanvas-start mod-offcanvas d-lg-none" tabindex="-1" id="keysMobileNav" aria-labelledby="keysMobileNavLabel">
+    <div class="offcanvas-header">
+        <h5 class="offcanvas-title d-flex align-items-center gap-2" id="keysMobileNavLabel">
+            <i class="bi bi-building-lock" aria-hidden="true"></i>
+            <span>{{ _('keys.nav.title') }}</span>
+        </h5>
+        <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="{{ _('common.close') }}"></button>
+    </div>
+    <div class="offcanvas-body pt-0 d-flex flex-column">
+        {{ keys_sidebar_nav(true) }}
+    </div>
+</div>
+{% endmacro %}

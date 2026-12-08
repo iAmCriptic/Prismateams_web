@@ -13,11 +13,11 @@ from app import db
 from app.models.file import File, Folder
 from app.models.public_share import PublicShare, ShareAccessLog
 
-ResourceType = Literal['file', 'folder', 'kanban_board', 'kanban_list', 'kanban_card', 'excalidraw_drawing']
+ResourceType = Literal['file', 'folder', 'kanban_board', 'kanban_list', 'kanban_card', 'kanban_attachment', 'excalidraw_drawing']
 ShareMode = Literal['view', 'edit', 'dropbox']
 
 VALID_MODES = frozenset({'view', 'edit', 'dropbox'})
-VALID_RESOURCE_TYPES = frozenset({'file', 'folder', 'kanban_board', 'kanban_list', 'kanban_card', 'excalidraw_drawing'})
+VALID_RESOURCE_TYPES = frozenset({'file', 'folder', 'kanban_board', 'kanban_list', 'kanban_card', 'kanban_attachment', 'excalidraw_drawing'})
 VIEW_EDIT_MODES = frozenset({'view', 'edit'})
 
 
@@ -58,6 +58,9 @@ def resolve_resource(share: PublicShare):
     if share.resource_type == 'kanban_card':
         from app.models.kanban import KanbanCard
         return KanbanCard.query.get(share.resource_id)
+    if share.resource_type == 'kanban_attachment':
+        from app.models.kanban import KanbanAttachment
+        return KanbanAttachment.query.get(share.resource_id)
     if share.resource_type == 'excalidraw_drawing':
         from app.models.excalidraw import ExcalidrawDrawing
         return ExcalidrawDrawing.query.get(share.resource_id)
@@ -120,7 +123,7 @@ def is_resource_shared(resource_type: ResourceType, resource_id: int) -> bool:
 
 def sync_legacy_share_flags(resource_type: ResourceType, resource: File | Folder) -> None:
     """Keep legacy File/Folder share_* (and folder dropbox_*) in sync with public_shares."""
-    if resource_type in ('kanban_board', 'kanban_list', 'kanban_card', 'excalidraw_drawing'):
+    if resource_type in ('kanban_board', 'kanban_list', 'kanban_card', 'kanban_attachment', 'excalidraw_drawing'):
         return
     shares = get_shares_for_resource(resource_type, resource.id)
     active_view_edit = [s for s in shares if s.enabled and s.mode in VIEW_EDIT_MODES]
@@ -169,6 +172,8 @@ def legacy_share_resource_is_expired(resource: File | Folder | None) -> bool:
 def share_url(share: PublicShare, *, external: bool = True) -> str:
     if share.resource_type in ('kanban_board', 'kanban_list', 'kanban_card'):
         return url_for('kanban.public_share', token=share.token, _external=external)
+    if share.resource_type == 'kanban_attachment':
+        return url_for('kanban.public_share_file', token=share.token, _external=external)
     if share.resource_type == 'excalidraw_drawing':
         return url_for('excalidraw.public_share', token=share.token, _external=external)
     if share.mode == 'dropbox':

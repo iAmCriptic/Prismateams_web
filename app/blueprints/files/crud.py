@@ -430,7 +430,7 @@ def move_item():
                 target_folder = Folder.query.get(nc_root_id)
 
     if target_folder and (is_files_spaces_enabled() or (getattr(target_folder, 'space', None) == 'team') or getattr(target_folder, 'storage_backend', 'local') == 'nextcloud'):
-        if not can_edit_folder(target_folder, current_user) and not current_user.is_admin:
+        if not can_edit_folder(target_folder, current_user):
             return jsonify({
                 'success': False,
                 'error': translate('files.index.errors.move_not_allowed')
@@ -447,7 +447,7 @@ def move_item():
                 'error': translate('files.index.errors.move_item_not_found')
             }), 404
 
-        if not can_edit_file(file, current_user) and not current_user.is_admin:
+        if not can_edit_file(file, current_user):
             return jsonify({
                 'success': False,
                 'error': translate('files.index.errors.move_not_allowed')
@@ -502,7 +502,7 @@ def move_item():
             'error': translate('files.index.errors.move_invalid_request')
         }), 400
 
-    if not can_edit_folder(folder, current_user) and not current_user.is_admin:
+    if not can_edit_folder(folder, current_user):
         return jsonify({
             'success': False,
             'error': translate('files.index.errors.move_not_allowed')

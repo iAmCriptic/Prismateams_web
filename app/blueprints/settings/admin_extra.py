@@ -225,6 +225,7 @@ def admin_roles_user_update(user_id):
             'module_booking_personal',
             'module_helpers',
             'module_todos',
+            'module_keys',
         ]
         
         # Aktualisiere Modul-Rollen
@@ -341,6 +342,7 @@ def admin_roles_default():
         ('module_booking_personal', 'Booking'),
         ('module_helpers', 'Helferverwaltung'),
         ('module_todos', 'ToDos'),
+        ('module_keys', 'Schlüsselverwaltung'),
     ]
     
     from app.utils.access_control import load_default_module_roles, _roles_flag_enabled
@@ -1232,4 +1234,75 @@ def admin_helpers_settings():
         current_event=current_event,
         public_url=public_url,
         mailboxes=mailboxes,
+    )
+
+
+@settings_bp.route('/admin/keys-settings', methods=['GET', 'POST'])
+@login_required
+def admin_keys_settings():
+    """Admin settings for Key Management (liability notices & PDF letterhead)."""
+    if not has_admin_card_access(current_user, 'admin_modules'):
+        flash(translate('settings.admin.booking_forms.flash_unauthorized'), 'danger')
+        return redirect(url_for('settings.index'))
+
+    from app.utils.key_pdf import (
+        DEFAULT_KEYS_LIABILITY_NOTICES,
+        DEFAULT_KEYS_RETURN_NOTICES,
+        KEYS_LIABILITY_NOTICES_KEY,
+        KEYS_RETURN_NOTICES_KEY,
+        get_keys_liability_notices,
+        get_keys_return_notices,
+    )
+    from app.utils.system_settings_cache import invalidate_system_settings_cache
+
+    if request.method == 'POST':
+        action = (request.form.get('action') or 'save').strip()
+        row_issue = SystemSettings.query.filter_by(key=KEYS_LIABILITY_NOTICES_KEY).first()
+        row_return = SystemSettings.query.filter_by(key=KEYS_RETURN_NOTICES_KEY).first()
+        if action == 'reset':
+            for row in (row_issue, row_return):
+                if row:
+                    db.session.delete(row)
+            db.session.commit()
+            invalidate_system_settings_cache()
+            flash(translate('keys.settings.flash_reset'), 'success')
+        else:
+            for form_field, db_key, row, desc in (
+                (
+                    'liability_notices',
+                    KEYS_LIABILITY_NOTICES_KEY,
+                    row_issue,
+                    'Konfigurierbare Warn- und Haftungshinweise für Schlüsselübergabe-Protokolle',
+                ),
+                (
+                    'return_notices',
+                    KEYS_RETURN_NOTICES_KEY,
+                    row_return,
+                    'Konfigurierbare Bestätigungs- und Hinweistexte für Schlüsselrückgabe-Protokolle',
+                ),
+            ):
+                if form_field not in request.form:
+                    continue
+                raw_text = (request.form.get(form_field) or '').strip()
+                cleaned_lines = [line.strip() for line in raw_text.splitlines() if line.strip()]
+                value = '\n'.join(cleaned_lines)
+                if row:
+                    row.value = value
+                else:
+                    db.session.add(SystemSettings(key=db_key, value=value, description=desc))
+            db.session.commit()
+            invalidate_system_settings_cache()
+            flash(translate('keys.settings.flash_saved'), 'success')
+        return redirect(url_for('settings.admin_keys_settings'))
+
+    notices_text = '\n'.join(get_keys_liability_notices())
+    return_notices_text = '\n'.join(get_keys_return_notices())
+    default_notices_text = '\n'.join(DEFAULT_KEYS_LIABILITY_NOTICES)
+    default_return_notices_text = '\n'.join(DEFAULT_KEYS_RETURN_NOTICES)
+    return render_template(
+        'settings/admin_keys_settings.html',
+        notices_text=notices_text,
+        return_notices_text=return_notices_text,
+        default_notices_text=default_notices_text,
+        default_return_notices_text=default_return_notices_text,
     )

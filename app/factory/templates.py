@@ -34,10 +34,15 @@ def register_template_helpers(app):
 
     @app.context_processor
     def inject_versioned_url_for():
+        from app.utils.account_deletion import is_deleted_user_sentinel
+        from app.utils.ownership_claim import can_user_claim_resource
+
         return {
             'url_for': versioned_url_for,
             'asset_version': _asset_version(),
             'app_version': str(app.config.get('ABOUT_RELEASE_VERSION') or '').strip() or 'unknown',
+            'is_deleted_user_sentinel': is_deleted_user_sentinel,
+            'can_user_claim_resource': can_user_claim_resource,
         }
     
     @app.context_processor

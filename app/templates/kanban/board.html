@@ -50,6 +50,19 @@
       <span class="kanban-vis-chip">{{ _('kanban.share.mode_edit') if can_edit else _('kanban.share.mode_view') }}</span>
       {% else %}
       <span class="kanban-vis-chip">{{ _('kanban.index.vis_' + board.visibility) }}</span>
+      {% if is_deleted_user_sentinel(board.created_by) %}
+      <span class="kanban-vis-chip" title="{{ _('ownership.deleted_owner_hint') }}">
+        <i class="bi bi-person-x me-1" aria-hidden="true"></i>Deleted User
+      </span>
+      {% if can_user_claim_resource(current_user, 'kanban_board', board) %}
+      <form method="POST" action="{{ url_for('ownership.claim', resource_type='kanban_board', resource_id=board.id) }}" class="d-inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-sm btn-accent rounded-pill mod-pill-btn">
+          <i class="bi bi-hand-index-thumb" aria-hidden="true"></i> {{ _('ownership.claim_button') }}
+        </button>
+      </form>
+      {% endif %}
+      {% endif %}
       {% endif %}
       {% if not (is_share and share_scope in ('list', 'card')) %}
       <button type="button"
@@ -1095,6 +1108,9 @@
     shareScopeNoResults: {{ _('kanban.board.no_search_results') | tojson }},
     shareList: {{ _('kanban.share.share_list') | tojson }},
     shareCard: {{ _('kanban.share.share_card') | tojson }},
+    shareFile: {{ _('kanban.share.share_file') | tojson }},
+    shareFileUnsupported: {{ _('kanban.share.file_direct_unsupported') | tojson }},
+    shareLinkCopied: {{ _('kanban.share.link_copied') | tojson }},
     publicBoardShareActive: {{ _('kanban.share.public_board_active') | tojson }},
     newCardsPosHeader: {{ _('kanban.list.new_cards_pos_header') | tojson }},
     newCardsTop: {{ _('kanban.list.new_cards_top') | tojson }},
@@ -1186,6 +1202,9 @@
     <div class="kanban-lightbox__title" id="kanbanLightboxTitle"></div>
     <div class="kanban-lightbox__meta" id="kanbanLightboxMeta" hidden></div>
     <div class="kanban-lightbox__actions">
+      <a href="#" role="button" class="kanban-lightbox__action" id="kanbanLightboxShare" hidden>
+        <i class="bi bi-share" aria-hidden="true"></i> {{ _('kanban.share.share_file') }}
+      </a>
       <a class="kanban-lightbox__action" id="kanbanLightboxOpenTab" href="#" target="_blank" rel="noopener">
         <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> {{ _('kanban.card.view') }}
       </a>
@@ -1193,13 +1212,14 @@
         <i class="bi bi-download" aria-hidden="true"></i> {{ _('kanban.card.download') }}
       </a>
     </div>
+    <div class="kanban-lightbox__toast" id="kanbanLightboxToast" hidden></div>
   </div>
 </div>
 
 <script>window.MARKDOWN_EDITOR_I18N = {{ i18n_ns('markdown', 'editor')|tojson }};</script>
 <script src="{{ url_for('static', filename='js/markdown-toolbar.js') }}"></script>
 <script src="{{ url_for('static', filename='js/pdf-embed.js') }}"></script>
-<script src="https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js"></script>
+<script src="{{ url_for('static', filename='vendor/sortablejs/Sortable.min.js') }}"></script>
 <script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}"></script>
-<script src="{{ url_for('static', filename='js/kanban-board.js') }}?v={{ config.ABOUT_BUILD_NUMBER }}&t=20261130_01"></script>
+<script src="{{ url_for('static', filename='js/kanban-board.js') }}?v={{ config.ABOUT_BUILD_NUMBER }}&t=20261208_01"></script>
 {% endblock %}

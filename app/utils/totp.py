@@ -223,8 +223,8 @@ def generate_qr_code(uri, logo_path=None):
     return f"data:image/png;base64,{img_base64}"
 
 
-def verify_totp(secret, token):
-    """Verifiziert einen TOTP-Token gegen ein Secret."""
+def verify_totp(secret, token, user=None):
+    """Verifiziert einen TOTP-Token gegen ein Secret (optional mit Replay-Schutz am User)."""
     if not secret or not token:
         return False
     
@@ -235,8 +235,20 @@ def verify_totp(secret, token):
             if not secret:
                 return False
         
+        import time
         totp = pyotp.TOTP(secret)
-        return totp.verify(token, valid_window=1)  # Erlaubt 1 Zeitfenster Toleranz
+        now = time.time()
+        current_step = int(now // totp.interval)
+        for offset in (-1, 0, 1):
+            step = current_step + offset
+            if totp.verify(token, for_time=step * totp.interval, valid_window=0):
+                if user is not None:
+                    last_step = getattr(user, 'totp_last_used_step', None)
+                    if last_step is not None and step <= last_step:
+                        return False
+                    user.totp_last_used_step = step
+                return True
+        return False
     except Exception as e:
         try:
             from flask import current_app

@@ -25,6 +25,7 @@ PDF_LETTERHEAD_MODULES: tuple[tuple[str, str, str], ...] = (
     ('module_protocols', 'bi-journal-richtext', 'settings.admin.admin_modules.module_protocols'),
     ('module_assessment', 'bi-clipboard2-check', 'settings.admin.admin_modules.module_assessment'),
     ('module_music', 'bi-music-note-beamed', 'settings.admin.admin_modules.module_music'),
+    ('module_keys', 'bi-building-lock', 'settings.admin.admin_modules.module_keys'),
 )
 
 LETTERHEAD_CONFIG_KEY = 'portal_letterhead_config'

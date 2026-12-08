@@ -1,0 +1,13 @@
+<footer class="text-center small text-muted py-3 mt-4 border-top">
+    <a href="{{ url_for('auth.privacy') }}" class="text-muted text-decoration-none">{{ _('auth.legal.privacy') }}</a>
+    <span aria-hidden="true"> · </span>
+    <a href="{{ url_for('auth.terms') }}" class="text-muted text-decoration-none">{{ _('auth.legal.terms') }}</a>
+    <span aria-hidden="true"> · </span>
+    <a href="{{ url_for('auth.imprint') }}" class="text-muted text-decoration-none">{{ _('auth.legal.imprint') }}</a>
+    <span aria-hidden="true"> · </span>
+    <button type="button" class="btn btn-link btn-sm text-muted text-decoration-none p-0 align-baseline" data-cookie-consent-open>
+        {{ _('layout.cookie_consent.open_settings') }}
+    </button>
+</footer>
+{% include 'partials/cookie_consent.html' %}
+<script src="{{ url_for('static', filename='js/cookie-consent.js') }}"></script>

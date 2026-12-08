@@ -193,6 +193,7 @@ print_summary() {
     echo
 
     if ! is_yes "${SETUP_WEBSERVER:-n}"; then print_manual_webserver_hint; fi
+    if ! is_yes "${SETUP_FIREWALL:-j}"; then print_manual_firewall_hint; fi
     if ! is_yes "${INSTALL_ONLYOFFICE:-n}"; then print_manual_onlyoffice_hint; fi
     if ! is_yes "${INSTALL_EXCALIDRAW:-n}"; then print_manual_excalidraw_hint; fi
     if ! is_yes "${INSTALL_MIROTALK:-n}"; then print_manual_mirotalk_hint; fi

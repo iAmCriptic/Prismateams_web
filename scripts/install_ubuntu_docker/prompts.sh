@@ -55,11 +55,43 @@ gather_information() {
     fi
 
     log_info ""
+    log_info "=== Firewall einrichten (UFW) ==="
+    log_info "Grundprinzip: Eingehend alles blockieren, nur Website (+ optional SSH) öffnen."
+    prompt_yes_no SETUP_FIREWALL "Firewall (UFW) automatisch einrichten (empfohlen)?" "j"
+    if is_yes "$SETUP_FIREWALL"; then
+        prompt_yes_no ALLOW_SSH "SSH-Zugang in der Firewall öffnen? (Optional; bei 'n' nur Website-Ports)" "j"
+        if is_yes "$ALLOW_SSH"; then
+            prompt_or_default SSH_PORT "SSH-Port" "22"
+            if ! [[ "$SSH_PORT" =~ ^[0-9]+$ ]] || [ "$SSH_PORT" -lt 1 ] || [ "$SSH_PORT" -gt 65535 ]; then
+                error_exit "Ungültiger SSH-Port: $SSH_PORT"
+            fi
+            prompt_yes_no SSH_LIMIT "SSH-Brute-Force-Schutz (ufw limit statt allow) aktivieren?" "j"
+        else
+            SSH_PORT="${SSH_PORT:-22}"
+            SSH_LIMIT="${SSH_LIMIT:-n}"
+            log_warning "SSH wird NICHT in der Firewall geöffnet – stellen Sie sicher, dass Sie Console-/VPN-Zugriff haben!"
+        fi
+    else
+        ALLOW_SSH="${ALLOW_SSH:-n}"
+        SSH_PORT="${SSH_PORT:-22}"
+        SSH_LIMIT="${SSH_LIMIT:-j}"
+    fi
+
+    log_info ""
     log_info "Zusammenfassung vor Start:"
     log_info "  Install-Dir: $INSTALL_DIR"
     log_info "  App-Port:    127.0.0.1:${APP_HOST_PORT}"
     log_info "  OnlyOffice:  $INSTALL_ONLYOFFICE | Excalidraw: $INSTALL_EXCALIDRAW | MiroTalk: $INSTALL_MIROTALK"
     log_info "  Webserver:   ${SETUP_WEBSERVER:-n} (${WEBSERVER_TYPE:-none}) Domain=${DOMAIN:-}"
+    if is_yes "${SETUP_FIREWALL:-j}"; then
+        if is_yes "${ALLOW_SSH:-j}"; then
+            log_info "  Firewall:    ja (Website + SSH Port ${SSH_PORT:-22}$(is_yes "${SSH_LIMIT:-j}" && echo " [limit]" || echo ""))"
+        else
+            log_info "  Firewall:    ja (nur Website, SSH geschlossen)"
+        fi
+    else
+        log_info "  Firewall:    übersprungen (manuell)"
+    fi
     if ! is_yes "$NON_INTERACTIVE"; then
         read -r -p "Fortfahren? (j/n): " -n 1 REPLY
         echo

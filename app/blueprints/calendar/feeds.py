@@ -329,7 +329,7 @@ def delete_imported_calendar(calendar_id):
     if cal.calendar_type != 'imported':
         flash(translate('calendar.flash.cannot_delete_calendar'), 'danger')
         return redirect(url_for('calendar.index'))
-    if not (current_user.is_admin or cal.owner_id == current_user.id):
+    if cal.owner_id != current_user.id:
         flash(translate('calendar.flash.no_permission_delete_feed'), 'danger')
         return redirect(url_for('calendar.index'))
 
@@ -456,6 +456,9 @@ def import_calendar():
         if action == 'sync_now':
             source_id = request.form.get('source_id', type=int)
             source = CalendarSyncSource.query.get_or_404(source_id)
+            if source.created_by != current_user.id:
+                flash(translate('calendar.flash.sync_edit_denied'), 'danger')
+                return redirect(url_for('calendar.import_calendar'))
             _enqueue_calendar_source_sync(source.id, current_user.id)
             flash(translate('calendar.flash.sync_started'), 'info')
             return redirect(url_for('calendar.import_calendar'))
@@ -463,7 +466,7 @@ def import_calendar():
         if action == 'delete_sync':
             source_id = request.form.get('source_id', type=int)
             source = CalendarSyncSource.query.get_or_404(source_id)
-            if not (current_user.is_admin or source.created_by == current_user.id):
+            if source.created_by != current_user.id:
                 flash(translate('calendar.flash.sync_edit_denied'), 'danger')
                 return redirect(url_for('calendar.import_calendar'))
             cal = Calendar.query.filter_by(sync_source_id=source.id).first()
@@ -479,7 +482,7 @@ def import_calendar():
         if action == 'edit_sync':
             source_id = request.form.get('source_id', type=int)
             source = CalendarSyncSource.query.get_or_404(source_id)
-            if not (current_user.is_admin or source.created_by == current_user.id):
+            if source.created_by != current_user.id:
                 flash(translate('calendar.flash.sync_edit_denied'), 'danger')
                 return redirect(url_for('calendar.import_calendar'))
             name = request.form.get('sync_name', '').strip()

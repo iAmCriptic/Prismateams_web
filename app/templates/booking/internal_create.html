@@ -3,7 +3,7 @@
 {% block title %}{{ _('booking.internal_create.page_title') }}{% endblock %}
 
 {% block content %}
-{% from 'booking/_sidebar.html' import booking_sidebar_chrome with context %}
+{% from 'booking/_sidebar.html' import booking_sidebar_chrome, booking_mobile_topbar with context %}
 
 <div class="booking-page">
 <div class="booking-shell mod-shell--nav">
@@ -15,7 +15,7 @@
     {{ booking_sidebar_chrome('') }}
 </aside>
 
-<div class="offcanvas offcanvas-start mod-offcanvas" tabindex="-1" id="bookingMobileNav" aria-labelledby="bookingMobileNavLabel">
+<div class="offcanvas offcanvas-start mod-offcanvas d-lg-none" tabindex="-1" id="bookingMobileNav" aria-labelledby="bookingMobileNavLabel">
     <div class="offcanvas-header">
         <h5 class="offcanvas-title d-flex align-items-center gap-2" id="bookingMobileNavLabel">
             <i class="bi bi-door-open" aria-hidden="true"></i>
@@ -23,12 +23,13 @@
         </h5>
         <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="{{ _('common.close') }}"></button>
     </div>
-    <div class="offcanvas-body pt-0">
+    <div class="offcanvas-body pt-0 d-flex flex-column">
         {{ booking_sidebar_chrome('-mobile', true, false) }}
     </div>
 </div>
 
 <div class="mod-main flex-grow-1 min-width-0">
+    {{ booking_mobile_topbar(_('booking.internal_create.page_title'), 'bi-calendar-plus') }}
     <div class="mod-back-row mb-3">
         <a href="{{ url_for('booking.rooms') }}" class="mod-back-link">
             <i class="bi bi-arrow-left"></i>

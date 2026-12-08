@@ -10,11 +10,11 @@
     <nav class="nav flex-column gap-1 mb-3">
         <a class="nav-link mod-nav-link {% if not active_room_id and active_view == 'overview' %}active{% endif %}"
            href="{{ url_for('booking.requests', view='overview') }}"{% if dismiss_offcanvas %} data-booking-dismiss-offcanvas="1"{% endif %}>
-            <i class="bi bi-speedometer2 me-2" aria-hidden="true"></i>{{ _('booking.requests.nav.overview') }}
+            <i class="bi bi-speedometer2 me-2" aria-hidden="true"></i><span>{{ _('booking.requests.nav.overview') }}</span>
         </a>
         <a class="nav-link mod-nav-link {% if not active_room_id and active_view == 'neu' %}active{% endif %}"
            href="{{ url_for('booking.requests', view='neu') }}"{% if dismiss_offcanvas %} data-booking-dismiss-offcanvas="1"{% endif %}>
-            <i class="bi bi-inbox me-2" aria-hidden="true"></i>{{ _('booking.requests.nav.neu') }}
+            <i class="bi bi-inbox me-2" aria-hidden="true"></i><span>{{ _('booking.requests.nav.neu') }}</span>
             {% if total_pending %}
             <span class="booking-nav-badge ms-auto">{{ total_pending }}</span>
             {% endif %}
@@ -81,6 +81,36 @@
             <div class="text-muted small px-2 py-1">{{ _('booking.rooms.no_rooms') }}</div>
             {% endfor %}
         </div>
+    </div>
+</div>
+{% endmacro %}
+
+{% macro booking_mobile_topbar(heading_label, heading_icon='bi-calendar-check', cta_href='', cta_icon='bi-plus-lg', cta_label='', cta_external=false) %}
+<div class="mod-mobile-topbar d-lg-none mb-3">
+    <div class="d-flex justify-content-between align-items-center gap-2">
+        <div class="d-flex align-items-center min-width-0 gap-2">
+            <button type="button"
+                    class="btn btn-outline-secondary mod-menu-btn"
+                    data-bs-toggle="offcanvas"
+                    data-bs-target="#bookingMobileNav"
+                    aria-controls="bookingMobileNav"
+                    aria-label="{{ _('common.menu') }}">
+                <i class="bi bi-list" aria-hidden="true"></i>
+            </button>
+            <div class="files-mobile-path text-truncate min-width-0">
+                <span class="files-path-icon" aria-hidden="true">
+                    <i class="bi {{ heading_icon }}"></i>
+                </span>
+                <span class="files-mobile-path-text text-truncate">{{ heading_label }}</span>
+            </div>
+        </div>
+        {% if cta_href %}
+        <a href="{{ cta_href }}"
+           class="btn mod-new-btn files-mobile-new-btn btn-sm flex-shrink-0"
+           {% if cta_external %}target="_blank" rel="noopener"{% endif %}>
+            <i class="bi {{ cta_icon }}" aria-hidden="true"></i> {{ cta_label }}
+        </a>
+        {% endif %}
     </div>
 </div>
 {% endmacro %}

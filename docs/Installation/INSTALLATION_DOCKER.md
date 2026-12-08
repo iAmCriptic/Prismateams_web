@@ -108,9 +108,24 @@ sudo bash scripts/install_ubuntu_docker.sh \
 | `--webserver nginx\|apache` | Host-Proxy vor den Containern |
 | `--no-webserver` | Nur Compose (App bindet auf 0.0.0.0) |
 | `--ssl` | Certbot Let's Encrypt |
+| `--firewall` / `--skip-firewall` | UFW-Firewall einrichten (Standard) / überspringen |
+| `--allow-ssh` / `--no-ssh` | SSH freigeben (Standard) bzw. geschlossen lassen |
+| `--ssh-port PORT` | SSH-Port für UFW (Standard: `22`) |
+| `--no-ssh-limit` | `ufw allow` statt `ufw limit` für SSH |
 | `--non-interactive` | Keine Prompts (übernimmt alle Defaults inkl. Sidecars) |
 
 **Nicht** installiert: Host-MySQL, Host-Redis, Python-venv, `teamportal.service`.
+
+---
+
+## Firewall einrichten
+
+Der Docker-Installer (`scripts/install_ubuntu_docker.sh`) konfiguriert **UFW** nach dem Minimalprinzip, um die Angriffsfläche möglichst klein zu halten:
+
+- **Grundregel:** `ufw default deny incoming` und `ufw default allow outgoing`
+- **Nur Website:** Ports `80/tcp` und `443/tcp` (bzw. `Nginx Full` / `Apache Full`, oder `APP_HOST_PORT` bei `--no-webserver`) sowie bei aktivem MiroTalk die Medienports `40000–40100/udp,tcp`.
+- **SSH optional:** Port `22/tcp` (oder `--ssh-port`) mit `ufw limit` als Brute-Force-Schutz, oder mit `--no-ssh` komplett geschlossen halten (nur Website erreichbar).
+- Datenbank, Redis, Euro-Office und Excalidraw sind an `127.0.0.1` bzw. das interne Docker-Netz gebunden und von außen nicht erreichbar.
 
 ---
 

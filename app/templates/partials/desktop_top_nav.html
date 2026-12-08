@@ -163,6 +163,13 @@
                 <span>{{ _('layout.nav.logout') }}</span>
             {% endcall %}
         </div>
+        <div class="account-popup-legal text-center pt-2 mt-2 border-top small text-muted">
+            <a href="{{ url_for('auth.privacy') }}" class="text-muted text-decoration-none">{{ _('auth.legal.privacy') }}</a>
+            <span aria-hidden="true"> · </span>
+            <a href="{{ url_for('auth.terms') }}" class="text-muted text-decoration-none">{{ _('auth.legal.terms') }}</a>
+            <span aria-hidden="true"> · </span>
+            <a href="{{ url_for('auth.imprint') }}" class="text-muted text-decoration-none">{{ _('auth.legal.imprint') }}</a>
+        </div>
     </div>
 </div>
 {% endmacro %}

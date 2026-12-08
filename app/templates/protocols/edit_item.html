@@ -3,7 +3,7 @@
 {% block title %}{{ item.title }} — {{ protocol.title }}{% endblock %}
 
 {% block extra_css %}
-<link href="https://cdn.jsdelivr.net/npm/quill@1.3.7/dist/quill.snow.css" rel="stylesheet">
+<link href="{{ url_for('static', filename='vendor/quill/quill.snow.css') }}" rel="stylesheet">
 {% endblock %}
 
 {% block content %}
@@ -76,7 +76,7 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="https://cdn.jsdelivr.net/npm/quill@1.3.7/dist/quill.min.js"></script>
+<script src="{{ url_for('static', filename='vendor/quill/quill.min.js') }}"></script>
 <script>
 window.PROTOCOLS_INITIAL_HTML = {{ (item.content_html or '')|tojson }};
 window.PROTOCOLS_I18N = {

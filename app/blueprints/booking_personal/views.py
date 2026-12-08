@@ -20,7 +20,7 @@ from app.models.booking_personal import (
     BookingPersonalTemplate,
     is_booking_formula_field,
 )
-from app.utils.access_control import check_module_access
+from app.utils.access_control import has_module_access
 from app.utils.common import is_module_enabled
 from app.utils.booking_personal_presets import (
     FESTIVAL_STANDARD_FIELDS,
@@ -62,9 +62,8 @@ def auto_column_width(field_type, label=""):
 
 
 def _check_access():
-    if not is_module_enabled('module_booking_personal'):
+    if not has_module_access(current_user, 'module_booking_personal'):
         abort(403)
-    check_module_access('module_booking_personal')
 
 
 @booking_personal_bp.before_request

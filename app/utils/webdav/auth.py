@@ -9,6 +9,9 @@ Residualrisiko: Feature-Flag, module_files, Guest-Sperre, Account-Lockout 5/15mi
 from __future__ import annotations
 
 import logging
+import threading
+import time
+from collections import defaultdict
 from datetime import datetime, timedelta
 
 from wsgidav.dc.base_dc import BaseDomainController
@@ -23,6 +26,37 @@ from app.utils.common import is_module_enabled
 from app.utils.webdav.flags import is_webdav_enabled
 
 logger = logging.getLogger(__name__)
+
+_IP_FAIL_WINDOW_SEC = 900  # 15 minutes
+_IP_FAIL_LIMIT = 20
+_ip_failures: dict[str, list[float]] = defaultdict(list)
+_ip_failures_lock = threading.Lock()
+
+
+def _client_ip(environ) -> str:
+    fwd = (environ.get('HTTP_X_FORWARDED_FOR') or '').split(',')[0].strip()
+    return fwd or (environ.get('REMOTE_ADDR') or 'unknown')
+
+
+def _is_ip_rate_limited(ip: str) -> bool:
+    now = time.monotonic()
+    cutoff = now - _IP_FAIL_WINDOW_SEC
+    with _ip_failures_lock:
+        recent = [ts for ts in _ip_failures.get(ip, ()) if ts > cutoff]
+        if recent:
+            _ip_failures[ip] = recent
+        else:
+            _ip_failures.pop(ip, None)
+        return len(recent) >= _IP_FAIL_LIMIT
+
+
+def _record_ip_failure(ip: str) -> None:
+    now = time.monotonic()
+    cutoff = now - _IP_FAIL_WINDOW_SEC
+    with _ip_failures_lock:
+        recent = [ts for ts in _ip_failures[ip] if ts > cutoff]
+        recent.append(now)
+        _ip_failures[ip] = recent
 
 
 def _normalize_webdav_username(user_name: str) -> str:
@@ -91,6 +125,11 @@ class PrismaDomainController(BaseDomainController):
                 logger.warning('WebDAV auth rejected: empty user/password (raw=%r)', user_name)
                 return False
 
+            client_ip = _client_ip(environ)
+            if _is_ip_rate_limited(client_ip):
+                logger.warning('WebDAV auth rejected: ip rate-limited ip=%s', client_ip)
+                return False
+
             # Soft lockout: if login looks like email, check that account first
             lock_user = None
             if '@' in login:
@@ -106,6 +145,7 @@ class PrismaDomainController(BaseDomainController):
 
             user, app_pw = _resolve_user_and_app_password(login, password)
             if not user or not app_pw:
+                _record_ip_failure(client_ip)
                 if lock_user:
                     lock_user.failed_login_attempts = (lock_user.failed_login_attempts or 0) + 1
                     if lock_user.failed_login_attempts >= 5:

@@ -927,17 +927,29 @@ sudo certbot renew --dry-run
 
 **Hinweis:** Diese Phase ist optional, aber dringend empfohlen für Produktionsumgebungen.
 
-### Schritt 13: Firewall konfigurieren
+### Schritt 13: Firewall einrichten
+
+Um möglichst wenig Angriffspunkte zu bieten, werden **alle eingehenden Verbindungen standardmäßig blockiert** und ausschließlich die Ports für die **Website** sowie **optional SSH** freigegeben. Interne Dienste (MariaDB `3306`, Redis `6379`, Gunicorn `5000`, Euro-Office `8080`, Excalidraw `8082`) bleiben von außen geschlossen.
 
 ```bash
-# Firewall-Regeln setzen
-sudo ufw allow ssh
-sudo ufw allow 'Nginx Full'
+# Grundprinzip: Eingehend alles blockieren, ausgehend erlauben
+sudo ufw default deny incoming
+sudo ufw default allow outgoing
+
+# Website (HTTP & HTTPS) freigeben
+sudo ufw allow 'Nginx Full'   # alternativ: sudo ufw allow 80/tcp && sudo ufw allow 443/tcp
+
+# Optional: SSH freigeben (empfohlen mit Rate-Limit gegen Brute-Force)
+# Hinweis: Weglassen, falls der Server nur über Konsole/VPN administriert wird!
+sudo ufw limit 22/tcp
+
 # MiroTalk SFU Medien (nur wenn Meetings installiert)
 sudo ufw allow 40000:40100/udp
 sudo ufw allow 40000:40100/tcp
-sudo ufw enable
-sudo ufw status
+
+# Firewall aktivieren und Regeln prüfen
+sudo ufw --force enable
+sudo ufw status verbose
 ```
 
 ### Schritt 14: Ersten Admin erstellen

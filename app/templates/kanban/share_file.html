@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}{{ filename }}{% endblock %}
+{% block content %}
+<div class="container py-4 py-md-5 kanban-share-file-page">
+  <div class="card shadow-sm mx-auto kanban-share-file-card">
+    <div class="card-header d-flex flex-wrap align-items-center justify-content-between gap-2 py-3">
+      <div class="d-flex align-items-center gap-2 min-w-0">
+        <i class="bi {{ 'bi-file-earmark-image' if is_image else ('bi-file-earmark-pdf' if is_pdf else 'bi-file-earmark-text') }} fs-4 text-primary flex-shrink-0" aria-hidden="true"></i>
+        <div class="min-w-0">
+          <h1 class="h5 mb-0 text-truncate" title="{{ filename }}">{{ filename }}</h1>
+          {% if att.file_size %}
+          <small class="text-muted">{{ (att.file_size / 1024) | round(1) }} KB</small>
+          {% endif %}
+        </div>
+      </div>
+      <div class="d-flex align-items-center gap-2 flex-shrink-0">
+        {% if is_image or is_pdf %}
+        <a class="btn btn-sm mod-pill-btn mod-pill-btn--outline-muted" href="{{ raw_url }}" target="_blank" rel="noopener">
+          <i class="bi bi-box-arrow-up-right me-1" aria-hidden="true"></i>{{ _('kanban.card.view') }}
+        </a>
+        {% endif %}
+        <a class="btn btn-sm btn-accent mod-pill-btn" href="{{ download_url }}" download>
+          <i class="bi bi-download me-1" aria-hidden="true"></i>{{ _('kanban.card.download') }}
+        </a>
+      </div>
+    </div>
+    <div class="card-body p-3 p-md-4 text-center">
+      {% if is_image %}
+      <img src="{{ raw_url }}" alt="{{ filename }}" class="img-fluid rounded kanban-share-file-preview-img">
+      {% elif is_pdf %}
+      <div class="kanban-share-file-pdf"
+           data-pdf-url="{{ raw_url }}"
+           data-download-url="{{ download_url }}"
+           data-loading="{{ _('files.view.pdf_loading') }}"
+           data-error="{{ _('files.view.pdf_error') }}"
+           data-download-label="{{ _('files.view.download') }}"></div>
+      {% else %}
+      <div class="py-5">
+        <i class="bi bi-file-earmark-arrow-down display-3 text-muted d-block mb-3" aria-hidden="true"></i>
+        <p class="text-muted mb-3">{{ _('kanban.share.file_preview_unavailable') }}</p>
+        <a class="btn btn-accent mod-pill-btn" href="{{ download_url }}" download>
+          <i class="bi bi-download me-1" aria-hidden="true"></i>{{ _('kanban.card.download') }}
+        </a>
+      </div>
+      {% endif %}
+    </div>
+  </div>
+</div>
+{% if is_pdf %}
+<script src="{{ url_for('static', filename='js/pdf-embed.js') }}"></script>
+<script>
+  document.addEventListener('DOMContentLoaded', function() {
+    var el = document.querySelector('.kanban-share-file-pdf');
+    if (el && window.PortalPdfEmbed && typeof window.PortalPdfEmbed.mount === 'function') {
+      window.PortalPdfEmbed.mount(el);
+    }
+  });
+</script>
+{% endif %}
+{% endblock %}

@@ -57,6 +57,18 @@ def build_user_data_export(user) -> dict[str, Any]:
     payload.update(_safe_section("bookings", lambda: _export_bookings(user)))
     payload.update(_safe_section("inventory", lambda: _export_inventory(user)))
     payload.update(_safe_section("surveys", lambda: _export_surveys(user)))
+    payload.update(_safe_section("comments", lambda: _export_comments(user)))
+    payload.update(_safe_section("todos", lambda: _export_todos(user)))
+    payload.update(_safe_section("wiki", lambda: _export_wiki(user)))
+    payload.update(_safe_section("kanban", lambda: _export_kanban(user)))
+    payload.update(_safe_section("emails", lambda: _export_emails(user)))
+    payload.update(_safe_section("events", lambda: _export_events(user)))
+    payload.update(_safe_section("protocols", lambda: _export_protocols(user)))
+    payload.update(_safe_section("meetings", lambda: _export_meetings(user)))
+    payload.update(_safe_section("duty_roster", lambda: _export_duty_roster(user)))
+    payload.update(_safe_section("booking_personal", lambda: _export_booking_personal(user)))
+    payload.update(_safe_section("keys", lambda: _export_keys(user)))
+    payload.update(_safe_section("creative_and_links", lambda: _export_creative_and_links(user)))
 
     return payload
 
@@ -508,3 +520,255 @@ def _export_surveys(user) -> dict[str, Any]:
             "answers": answers,
         })
     return {"responses": responses}
+
+
+def _export_comments(user) -> list[dict[str, Any]]:
+    from app.models.comment import Comment
+
+    return [
+        {
+            "id": c.id,
+            "content_type": c.content_type,
+            "content_id": c.content_id,
+            "content": c.content,
+            "is_deleted": bool(getattr(c, "is_deleted", False)),
+            "created_at": _iso(c.created_at),
+            "updated_at": _iso(getattr(c, "updated_at", None)),
+        }
+        for c in Comment.query.filter_by(author_id=user.id).order_by(Comment.id.desc()).limit(2000).all()
+    ]
+
+
+def _export_todos(user) -> list[dict[str, Any]]:
+    from app.models.todo import TodoItem
+
+    return [
+        {
+            "id": t.id,
+            "title": t.title,
+            "created_by_id": t.created_by_id,
+            "assignee_id": t.assignee_id,
+            "is_completed": bool(getattr(t, "is_completed", False)),
+            "due_date": _iso(getattr(t, "due_date", None)),
+            "created_at": _iso(t.created_at),
+        }
+        for t in TodoItem.query.filter(
+            db.or_(TodoItem.created_by_id == user.id, TodoItem.assignee_id == user.id)
+        )
+        .order_by(TodoItem.id.desc())
+        .limit(2000)
+        .all()
+    ]
+
+
+def _export_wiki(user) -> list[dict[str, Any]]:
+    from app.models.wiki import WikiPage
+
+    return [
+        {
+            "id": p.id,
+            "title": p.title,
+            "slug": p.slug,
+            "visibility": getattr(p, "visibility", None),
+            "created_at": _iso(p.created_at),
+            "updated_at": _iso(getattr(p, "updated_at", None)),
+        }
+        for p in WikiPage.query.filter_by(created_by=user.id).order_by(WikiPage.id.desc()).limit(1000).all()
+    ]
+
+
+def _export_kanban(user) -> dict[str, Any]:
+    from app.models.kanban import KanbanBoard, KanbanCard
+
+    boards = [
+        {
+            "id": b.id,
+            "title": b.title,
+            "visibility": b.visibility,
+            "team_id": b.team_id,
+            "created_at": _iso(getattr(b, "created_at", None)),
+        }
+        for b in KanbanBoard.query.filter_by(created_by=user.id).order_by(KanbanBoard.id.desc()).limit(500).all()
+    ]
+    cards = [
+        {
+            "id": c.id,
+            "title": getattr(c, "title", None),
+            "list_id": c.list_id,
+            "created_at": _iso(getattr(c, "created_at", None)),
+        }
+        for c in KanbanCard.query.filter_by(created_by=user.id).order_by(KanbanCard.id.desc()).limit(2000).all()
+    ]
+    return {"created_boards": boards, "created_cards": cards}
+
+
+def _export_emails(user) -> dict[str, Any]:
+    from app.models.email import EmailMessage, Mailbox
+
+    mailboxes = [
+        {
+            "id": m.id,
+            "name": m.name,
+            "display_name": m.display_name,
+            "mailbox_type": getattr(m, "mailbox_type", None),
+            "created_at": _iso(m.created_at),
+        }
+        for m in Mailbox.query.filter_by(owner_id=user.id).all()
+    ]
+    sent_messages = [
+        {
+            "id": msg.id,
+            "subject": msg.subject,
+            "from_address": getattr(msg, "from_address", None),
+            "to_addresses": getattr(msg, "to_addresses", None),
+            "sent_at": _iso(msg.sent_at),
+            "created_at": _iso(msg.created_at),
+        }
+        for msg in EmailMessage.query.filter_by(sent_by_user_id=user.id)
+        .order_by(EmailMessage.id.desc())
+        .limit(1000)
+        .all()
+    ]
+    return {"owned_mailboxes": mailboxes, "sent_messages_metadata": sent_messages}
+
+
+def _export_events(user) -> dict[str, Any]:
+    from app.models.event import Event, EventAssignment
+
+    events = [
+        {
+            "id": ev.id,
+            "title": ev.title,
+            "owner_id": ev.owner_id,
+            "created_by": ev.created_by,
+            "created_at": _iso(getattr(ev, "created_at", None)),
+        }
+        for ev in Event.query.filter(
+            db.or_(Event.owner_id == user.id, Event.created_by == user.id)
+        )
+        .order_by(Event.id.desc())
+        .limit(500)
+        .all()
+    ]
+    assignments = [
+        {
+            "id": a.id,
+            "appointment_id": getattr(a, "appointment_id", None),
+            "role": getattr(a, "role", None),
+        }
+        for a in EventAssignment.query.filter_by(user_id=user.id).limit(1000).all()
+    ]
+    return {"events": events, "assignments": assignments}
+
+
+def _export_protocols(user) -> list[dict[str, Any]]:
+    from app.models.protocol import Protocol
+
+    return [
+        {
+            "id": p.id,
+            "title": getattr(p, "title", None),
+            "created_at": _iso(getattr(p, "created_at", None)),
+        }
+        for p in Protocol.query.filter_by(created_by=user.id).order_by(Protocol.id.desc()).limit(500).all()
+    ]
+
+
+def _export_meetings(user) -> dict[str, Any]:
+    from app.models.meetings import Meeting, MeetingInvite
+
+    created = [
+        {
+            "id": m.id,
+            "title": getattr(m, "title", None),
+            "created_at": _iso(getattr(m, "created_at", None)),
+        }
+        for m in Meeting.query.filter_by(created_by=user.id).order_by(Meeting.id.desc()).limit(500).all()
+    ]
+    invites = [
+        {
+            "id": inv.id,
+            "meeting_id": inv.meeting_id,
+            "created_at": _iso(getattr(inv, "created_at", None)),
+        }
+        for inv in MeetingInvite.query.filter_by(user_id=user.id).limit(500).all()
+    ]
+    return {"created_meetings": created, "invites": invites}
+
+
+def _export_duty_roster(user) -> dict[str, Any]:
+    from app.models.duty_roster import DutyRosterColumn, DutyTimeEntry
+
+    columns = [
+        {"id": c.id, "roster_id": getattr(c, "roster_id", None)}
+        for c in DutyRosterColumn.query.filter_by(user_id=user.id).limit(500).all()
+    ]
+    time_entries = [
+        {
+            "id": te.id,
+            "created_at": _iso(getattr(te, "created_at", None)),
+        }
+        for te in DutyTimeEntry.query.filter_by(user_id=user.id).limit(1000).all()
+    ]
+    return {"roster_columns": columns, "time_entries": time_entries}
+
+
+def _export_booking_personal(user) -> list[dict[str, Any]]:
+    from app.models.booking_personal import BookingPersonalEvent
+
+    return [
+        {
+            "id": ev.id,
+            "title": getattr(ev, "title", None),
+            "created_at": _iso(getattr(ev, "created_at", None)),
+        }
+        for ev in BookingPersonalEvent.query.filter_by(created_by=user.id)
+        .order_by(BookingPersonalEvent.id.desc())
+        .limit(500)
+        .all()
+    ]
+
+
+def _export_keys(user) -> dict[str, Any]:
+    from app.models.key_management import KeyHandover, KeyPerson
+
+    persons = [
+        {
+            "id": kp.id,
+            "name": getattr(kp, "name", None),
+            "user_id": kp.user_id,
+            "created_by": kp.created_by,
+        }
+        for kp in KeyPerson.query.filter(
+            db.or_(KeyPerson.user_id == user.id, KeyPerson.created_by == user.id)
+        ).all()
+    ]
+    handovers = [
+        {
+            "id": kh.id,
+            "created_at": _iso(getattr(kh, "created_at", None)),
+        }
+        for kh in KeyHandover.query.filter_by(issuer_user_id=user.id).limit(500).all()
+    ]
+    return {"key_persons": persons, "issued_handovers": handovers}
+
+
+def _export_creative_and_links(user) -> dict[str, Any]:
+    from app.models.canvas import CanvasDocument
+    from app.models.excalidraw import ExcalidrawDrawing
+    from app.models.shortlink import ShortLink
+
+    return {
+        "canvas_documents": [
+            {"id": c.id, "name": getattr(c, "name", None), "created_at": _iso(getattr(c, "created_at", None))}
+            for c in CanvasDocument.query.filter_by(created_by=user.id).limit(500).all()
+        ],
+        "excalidraw_drawings": [
+            {"id": d.id, "name": getattr(d, "name", None), "created_at": _iso(getattr(d, "created_at", None))}
+            for d in ExcalidrawDrawing.query.filter_by(created_by=user.id).limit(500).all()
+        ],
+        "shortlinks": [
+            {"id": s.id, "slug": s.slug, "target_url": s.target_url, "created_at": _iso(getattr(s, "created_at", None))}
+            for s in ShortLink.query.filter_by(created_by=user.id).limit(500).all()
+        ],
+    }

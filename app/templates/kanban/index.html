@@ -276,15 +276,43 @@
   {% include 'kanban/_sidebar.html' %}
 
   <div class="mod-main kanban-main">
-    <div class="mod-mobile-topbar d-lg-none">
-      <button type="button" class="btn mod-menu-btn" data-bs-toggle="offcanvas" data-bs-target="#kanbanMobileNav"><i class="bi bi-list"></i></button>
-      <span class="mod-mobile-title">{{ _('kanban.index.title') }}</span>
-      <button type="button" class="btn mod-pill-btn mod-pill-btn--new mod-pill-btn--accent btn-accent" data-bs-toggle="modal" data-bs-target="#createBoardModal"><i class="bi bi-plus-lg"></i></button>
+    <div class="mod-mobile-topbar d-lg-none mb-3">
+      <div class="d-flex justify-content-between align-items-center gap-2">
+        <div class="d-flex align-items-center min-width-0 gap-2">
+          <button type="button" class="btn btn-outline-secondary mod-menu-btn" data-bs-toggle="offcanvas" data-bs-target="#kanbanMobileNav" aria-controls="kanbanMobileNav" aria-label="{{ _('common.menu') }}">
+            <i class="bi bi-list"></i>
+          </button>
+          <div class="files-mobile-path text-truncate min-width-0">
+            <span class="files-path-icon" aria-hidden="true">
+              {%- if section_filter == 'recent' -%}<i class="bi bi-clock-history"></i>
+              {%- elif section_filter == 'private' -%}<i class="bi bi-lock"></i>
+              {%- elif section_filter == 'team' -%}<i class="bi bi-people-fill"></i>
+              {%- elif section_filter == 'public' -%}<i class="bi bi-globe2"></i>
+              {%- else -%}<i class="bi bi-kanban"></i>
+              {%- endif -%}
+            </span>
+            <span class="files-mobile-path-text text-truncate">
+              {%- if section_filter == 'recent' -%}{{ _('kanban.index.recent') }}
+              {%- elif section_filter == 'private' -%}{{ _('kanban.index.private') }}
+              {%- elif section_filter == 'team' -%}
+                {%- set ns_m = namespace(title=_('kanban.index.team')) -%}
+                {%- for t in teams -%}{%- if filter_team_id and t.id == filter_team_id -%}{%- set ns_m.title = t.name -%}{%- endif -%}{%- endfor -%}
+                {{ ns_m.title }}
+              {%- elif section_filter == 'public' -%}{{ _('kanban.index.public') }}
+              {%- else -%}{{ _('kanban.index.title') }}
+              {%- endif -%}
+            </span>
+          </div>
+        </div>
+        <button type="button" class="btn mod-new-btn files-mobile-new-btn btn-sm flex-shrink-0" data-bs-toggle="modal" data-bs-target="#createBoardModal">
+          <i class="bi bi-plus-lg"></i> {{ _('kanban.index.new') }}
+        </button>
+      </div>
     </div>
 
-    <div class="page-toolbar-row mod-toolbar kanban-toolbar d-flex flex-wrap align-items-center gap-2 mb-3">
+    <div class="page-toolbar-row mod-toolbar kanban-toolbar align-items-center gap-2 mb-3 mb-lg-4">
       <h1 class="h4 mb-0 d-none d-lg-block">{{ _('kanban.index.title') }}</h1>
-      <div class="mod-search d-lg-none flex-grow-1" role="search">
+      <div class="mod-search d-lg-none" role="search">
         <label class="mod-search-field" for="kanbanIndexSearchInputMobile">
           <i class="bi bi-search" aria-hidden="true"></i>
           <input type="text"

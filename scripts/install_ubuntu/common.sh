@@ -329,6 +329,18 @@ print_manual_webserver_hint() {
     echo
 }
 
+print_manual_firewall_hint() {
+    echo
+    log_manual "=== Firewall (UFW) manuell einrichten ==="
+    log_manual "  Grundprinzip: Alle eingehenden Verbindungen blockieren, nur Website (+ optional SSH) öffnen:"
+    log_manual "    ufw default deny incoming"
+    log_manual "    ufw default allow outgoing"
+    log_manual "    ufw allow 80/tcp && ufw allow 443/tcp   # oder: ufw allow 'Nginx Full' / 'Apache Full'"
+    log_manual "    ufw limit 22/tcp                        # optional: SSH mit Brute-Force-Schutz"
+    log_manual "    ufw --force enable && ufw status verbose"
+    echo
+}
+
 print_manual_onlyoffice_hint() {
     echo
     log_manual "=== Euro-Office Document Server manuell einrichten ==="
@@ -727,6 +739,10 @@ init_defaults() {
     ENV_FILE="${ENV_FILE:-}"
     TIMEZONE="${TIMEZONE:-}"
     VAPID_CLAIM_EMAIL="${VAPID_CLAIM_EMAIL:-}"
+    SETUP_FIREWALL="${SETUP_FIREWALL:-}"
+    ALLOW_SSH="${ALLOW_SSH:-}"
+    SSH_PORT="${SSH_PORT:-}"
+    SSH_LIMIT="${SSH_LIMIT:-}"
     NON_INTERACTIVE="${NON_INTERACTIVE:-n}"
     CONTINUE_ON_ERROR="${CONTINUE_ON_ERROR:-n}"
     INSTALL_ABORTED="${INSTALL_ABORTED:-0}"

@@ -150,7 +150,7 @@ def restore_file_route(file_id):
         flash('Keine Berechtigung.', 'danger')
         return redirect(url_for('files.index'))
     file = File.query.get_or_404(file_id)
-    if file.uploaded_by != current_user.id and not current_user.is_admin:
+    if file.uploaded_by != current_user.id:
         flash('Keine Berechtigung.', 'danger')
         return redirect(url_for('files.index', view='trash'))
     restore_file(file)
@@ -216,7 +216,7 @@ def restore_folder_route(folder_id):
         flash('Keine Berechtigung.', 'danger')
         return redirect(url_for('files.index'))
     folder = Folder.query.get_or_404(folder_id)
-    if folder.created_by != current_user.id and not current_user.is_admin:
+    if folder.created_by != current_user.id:
         flash('Keine Berechtigung.', 'danger')
         return redirect(url_for('files.index', view='trash'))
     restore_folder(folder)
@@ -254,8 +254,6 @@ def _parse_bulk_items(payload):
 def _user_can_delete_file(file_obj):
     if hasattr(current_user, 'is_guest') and current_user.is_guest:
         return False
-    if getattr(current_user, 'is_admin', False):
-        return True
     if file_obj.uploaded_by == current_user.id:
         return True
     return can_edit_file(file_obj, current_user)
@@ -266,8 +264,6 @@ def _user_can_delete_folder(folder):
         return False
     if getattr(folder, 'is_personal_root', False) or getattr(folder, 'is_team_root', False):
         return False
-    if getattr(current_user, 'is_admin', False):
-        return True
     if folder.created_by == current_user.id:
         return True
     return can_edit_folder(folder, current_user)
@@ -277,7 +273,6 @@ def _user_can_view_file_item(file_obj):
     return (
         can_view_file(file_obj, current_user)
         or file_obj.uploaded_by == current_user.id
-        or current_user.is_admin
     )
 
 
@@ -285,7 +280,6 @@ def _user_can_view_folder_item(folder):
     return (
         can_view_folder(folder, current_user)
         or folder.created_by == current_user.id
-        or current_user.is_admin
     )
 
 
@@ -394,7 +388,7 @@ def api_bulk_restore():
             if not file_obj or file_obj.deleted_at is None:
                 skipped.append(f'Datei #{item["id"]}')
                 continue
-            if file_obj.uploaded_by != current_user.id and not current_user.is_admin:
+            if file_obj.uploaded_by != current_user.id:
                 skipped.append(file_obj.original_name or file_obj.name)
                 continue
             restore_file(file_obj)
@@ -404,7 +398,7 @@ def api_bulk_restore():
             if not folder or folder.deleted_at is None:
                 skipped.append(f'Ordner #{item["id"]}')
                 continue
-            if folder.created_by != current_user.id and not current_user.is_admin:
+            if folder.created_by != current_user.id:
                 skipped.append(folder.name)
                 continue
             restore_folder(folder)
@@ -707,7 +701,7 @@ def get_file_details(file_id):
         from app.utils.access_control import guest_has_file_access
         if not guest_has_file_access(current_user, file):
             return jsonify({'success': False, 'error': 'Kein Zugriff'}), 403
-    elif not can_view_file(file, current_user) and not getattr(current_user, 'is_admin', False):
+    elif not can_view_file(file, current_user):
         return jsonify({'success': False, 'error': 'Kein Zugriff'}), 403
     
     # Get file versions

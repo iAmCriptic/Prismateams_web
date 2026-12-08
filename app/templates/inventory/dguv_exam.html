@@ -261,8 +261,8 @@
 {% endblock %}
 
 {% block inventory_extra_js %}
-<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/@zxing/library@0.21.3/umd/index.min.js"></script>
+<script src="{{ url_for('static', filename='vendor/jsqr/jsQR.min.js') }}"></script>
+<script src="{{ url_for('static', filename='vendor/zxing/index.min.js') }}"></script>
 <script src="{{ url_for('static', filename='js/inventory.js') }}"></script>
 <script src="{{ url_for('static', filename='js/inventory_scan_lookup.js') }}"></script>
 <script src="{{ url_for('static', filename='js/inventory-borrow-scanner.js') }}"></script>

@@ -1,0 +1,276 @@
+{% extends "base.html" %}
+{% from 'keys/_sidebar.html' import keys_sidebar_chrome, keys_mobile_topbar with context %}
+{% from 'partials/mod_filter_menu.html' import mod_filter_menu %}
+
+{% block title %}{{ _('keys.nav.title') }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/keys.css') }}">
+{% endblock %}
+
+{% block navbar_search %}
+<form method="GET" action="{{ url_for('keys.index') }}" class="mod-search mod-search--icon" role="search">
+    {% if only_active %}<input type="hidden" name="only_active" value="1">{% endif %}
+    <i class="bi bi-search mod-search-icon" aria-hidden="true"></i>
+    <input type="search"
+           name="q"
+           value="{{ search_query|default('') }}"
+           class="form-control mod-search-input"
+           placeholder="{{ _('keys.search.persons_placeholder') }}"
+           aria-label="{{ _('keys.search.persons_placeholder') }}"
+           autocomplete="off">
+    {% if search_query %}
+    <a href="{{ url_for('keys.index', only_active='1' if only_active else none) }}"
+       class="btn mod-search-clear"
+       aria-label="{{ _('common.cancel') }}">
+        <i class="bi bi-x-lg"></i>
+    </a>
+    {% endif %}
+</form>
+{% endblock %}
+
+{% block content %}
+<div class="keys-shell mod-shell--nav">
+    {{ keys_sidebar_chrome(_('keys.nav.persons')) }}
+
+    <main class="mod-main">
+        {{ keys_mobile_topbar(_('keys.nav.persons'), 'bi-people') }}
+        <div class="mod-toolbar mb-3">
+            <h1 class="h3 mb-0 d-none d-lg-block">{{ _('keys.nav.persons') }}</h1>
+            <form method="GET" action="{{ url_for('keys.index') }}" class="mod-search d-lg-none" role="search">
+                {% if only_active %}<input type="hidden" name="only_active" value="1">{% endif %}
+                <label class="mod-search-field" for="keysPersonsSearchInputMobile">
+                    <i class="bi bi-search" aria-hidden="true"></i>
+                    <input type="search"
+                           id="keysPersonsSearchInputMobile"
+                           name="q"
+                           value="{{ search_query|default('') }}"
+                           class="mod-search-input"
+                           placeholder="{{ _('keys.search.persons_placeholder') }}"
+                           aria-label="{{ _('keys.search.persons_placeholder') }}"
+                           autocomplete="off"
+                           enterkeyhint="search">
+                </label>
+                {% if search_query %}
+                <a href="{{ url_for('keys.index', only_active='1' if only_active else none) }}"
+                   class="btn mod-search-clear"
+                   aria-label="{{ _('common.cancel') }}">
+                    <i class="bi bi-x-lg"></i>
+                </a>
+                {% endif %}
+            </form>
+            <div class="mod-toolbar-actions">
+                {% set persons_filter_fields = [{
+                    'id': 'keysPersonsOnlyActiveSelect',
+                    'name': 'only_active',
+                    'label': _('keys.fields.held_keys'),
+                    'attrs': 'onchange="this.form.submit()"',
+                    'options': [
+                        {'value': '', 'label': _('common.all'), 'selected': not only_active},
+                        {'value': '1', 'label': _('keys.filter.only_with_keys'), 'selected': true if only_active else false}
+                    ]
+                }] %}
+                {{ mod_filter_menu(
+                    button_id='keysPersonsFilterBtn',
+                    title=_('credentials.filter.title'),
+                    button_title=_('credentials.filter.button_title'),
+                    active_label=_('credentials.filter.active'),
+                    reset_label=_('credentials.filter.reset'),
+                    is_active=true if only_active else false,
+                    reset_url=url_for('keys.index', q=search_query or none),
+                    form_action=url_for('keys.index'),
+                    form_method='GET',
+                    hidden_fields=[('q', search_query or none)],
+                    fields=persons_filter_fields
+                ) }}
+
+                <div class="mod-view-toggle" data-keys-view-toggle data-view="list" role="group" aria-label="{{ _('keys.view_toggle.label') }}">
+                    <span class="mod-view-toggle__indicator" aria-hidden="true"></span>
+                    <button type="button" class="mod-view-toggle__btn active is-active" data-view-mode="list" title="{{ _('keys.view_toggle.list') }}">
+                        <i class="bi bi-list"></i>
+                    </button>
+                    <button type="button" class="mod-view-toggle__btn" data-view-mode="grid" title="{{ _('keys.view_toggle.grid') }}">
+                        <i class="bi bi-grid-3x3-gap"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        {% macro person_dropdown_menu(person) %}
+        <ul class="dropdown-menu dropdown-menu-end mod-dropdown-menu">
+            <li>
+                <a class="dropdown-item" href="{{ url_for('keys.person_detail', person_id=person.id) }}">
+                    <i class="bi bi-eye me-2" aria-hidden="true"></i>{{ _('keys.actions.details') }}
+                </a>
+            </li>
+            <li>
+                <a class="dropdown-item" href="{{ url_for('keys.handover_new', type='issue', person_id=person.id) }}">
+                    <i class="bi bi-pen me-2" aria-hidden="true"></i>{{ _('keys.actions.issue_to_person') }}
+                </a>
+            </li>
+            {% if person.held_keys %}
+            <li>
+                <a class="dropdown-item" href="{{ url_for('keys.handover_new', type='return', person_id=person.id) }}">
+                    <i class="bi bi-arrow-return-left me-2" aria-hidden="true"></i>{{ _('keys.actions.return_keys') }}
+                </a>
+            </li>
+            {% endif %}
+        </ul>
+        {% endmacro %}
+
+        {% if persons %}
+        <div id="keysListView" class="mod-list-table-wrap">
+            <table class="table mod-list-table align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th scope="col">{{ _('keys.fields.full_name') }}</th>
+                        <th scope="col" class="d-none d-md-table-cell">{{ _('keys.fields.phone') }}</th>
+                        <th scope="col">{{ _('keys.fields.held_keys') }}</th>
+                        <th scope="col" class="d-none d-lg-table-cell">{{ _('keys.fields.protocols') }}</th>
+                        <th scope="col" class="text-end">{{ _('common.actions') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for person in persons %}
+                    <tr class="mod-list-row">
+                        <td class="mod-list-name-cell">
+                            <a href="{{ url_for('keys.person_detail', person_id=person.id) }}" class="mod-list-name text-decoration-none mod-item-name">
+                                <i class="bi bi-person flex-shrink-0 text-primary" aria-hidden="true"></i>
+                                <span class="mod-item-name-text text-truncate" title="{{ person.full_name }}">{{ person.full_name }}</span>
+                            </a>
+                            <div class="small text-muted mt-1">
+                                {% if person.is_portal_user %}
+                                <span class="badge text-bg-secondary">{{ _('keys.person.portal_badge') }}</span>
+                                {% else %}
+                                <span class="badge text-bg-light text-dark border">{{ _('keys.person.external_badge') }}</span>
+                                {% endif %}
+                                {% if person.role_or_org %} · {{ person.role_or_org }}{% endif %}
+                            </div>
+                        </td>
+                        <td class="d-none d-md-table-cell">
+                            <a href="tel:{{ person.phone }}" class="text-decoration-none">
+                                <i class="bi bi-telephone me-1" aria-hidden="true"></i>{{ person.phone }}
+                            </a>
+                        </td>
+                        <td>
+                            {% if person.held_keys %}
+                            <div class="d-flex flex-wrap gap-1">
+                                {% for k in person.held_keys %}
+                                <span class="badge text-bg-primary keys-serial-badge">{{ k.display_label }}</span>
+                                {% endfor %}
+                            </div>
+                            {% else %}
+                            <span class="text-muted small">—</span>
+                            {% endif %}
+                        </td>
+                        <td class="d-none d-lg-table-cell">
+                            <span class="badge text-bg-secondary">{{ person.handovers|length }}</span>
+                        </td>
+                        <td class="text-end">
+                            <div class="mod-list-actions">
+                                <div class="mod-list-hover-actions">
+                                    <a href="{{ url_for('keys.person_detail', person_id=person.id) }}"
+                                       class="btn btn-sm btn-link"
+                                       title="{{ _('keys.actions.details') }}">
+                                        <i class="bi bi-eye" aria-hidden="true"></i>
+                                    </a>
+                                    {% if person.held_keys %}
+                                    <a href="{{ url_for('keys.handover_new', type='return', person_id=person.id) }}"
+                                       class="btn btn-sm btn-link"
+                                       title="{{ _('keys.actions.return_keys') }}">
+                                        <i class="bi bi-arrow-return-left" aria-hidden="true"></i>
+                                    </a>
+                                    {% endif %}
+                                </div>
+                                <div class="dropdown d-inline-block">
+                                    <button class="btn btn-sm btn-link" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-label="{{ _('common.actions') }}">
+                                        <i class="bi bi-three-dots-vertical" aria-hidden="true"></i>
+                                    </button>
+                                    {{ person_dropdown_menu(person) }}
+                                </div>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <div id="gridView" class="row g-3 d-none">
+            {% for person in persons %}
+            <div class="col-12 col-md-6 col-lg-3">
+                <article class="card h-100 position-relative">
+                    <div class="card-body d-flex flex-column p-3">
+                        <a href="{{ url_for('keys.person_detail', person_id=person.id) }}" class="mod-grid-preview text-center mb-3 text-decoration-none">
+                            <i class="bi bi-person text-primary" aria-hidden="true"></i>
+                        </a>
+                        <div class="d-flex justify-content-between align-items-start gap-1 mb-1">
+                            <div class="flex-grow-1 min-width-0">
+                                <h6 class="mb-0 mod-item-name" title="{{ person.full_name }}">
+                                    <a href="{{ url_for('keys.person_detail', person_id=person.id) }}" class="text-decoration-none text-body mod-item-name-text">{{ person.full_name }}</a>
+                                </h6>
+                            </div>
+                            <div class="d-flex align-items-start gap-1">
+                                <div class="mod-grid-hover-actions">
+                                    <a href="{{ url_for('keys.person_detail', person_id=person.id) }}"
+                                       class="btn btn-sm btn-link"
+                                       title="{{ _('keys.actions.details') }}">
+                                        <i class="bi bi-eye" aria-hidden="true"></i>
+                                    </a>
+                                    {% if person.held_keys %}
+                                    <a href="{{ url_for('keys.handover_new', type='return', person_id=person.id) }}"
+                                       class="btn btn-sm btn-link"
+                                       title="{{ _('keys.actions.return_keys') }}">
+                                        <i class="bi bi-arrow-return-left" aria-hidden="true"></i>
+                                    </a>
+                                    {% endif %}
+                                </div>
+                                <div class="dropdown">
+                                    <button class="btn btn-sm btn-link" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-label="{{ _('common.actions') }}">
+                                        <i class="bi bi-three-dots-vertical" aria-hidden="true"></i>
+                                    </button>
+                                    {{ person_dropdown_menu(person) }}
+                                </div>
+                            </div>
+                        </div>
+                        <div class="small text-muted mb-2">
+                            <a href="tel:{{ person.phone }}" class="text-decoration-none text-muted">
+                                <i class="bi bi-telephone me-1" aria-hidden="true"></i>{{ person.phone }}
+                            </a>
+                        </div>
+                        {% if person.held_keys %}
+                        <div class="d-flex flex-wrap gap-1 mb-2">
+                            {% for k in person.held_keys %}
+                            <span class="badge text-bg-primary keys-serial-badge">{{ k.display_label }}</span>
+                            {% endfor %}
+                        </div>
+                        {% endif %}
+                        <div class="small text-muted mt-auto pt-2 border-top d-flex justify-content-between align-items-center gap-2">
+                            <span>{{ _('keys.fields.protocols') }}: {{ person.handovers|length }}</span>
+                            {% if person.is_portal_user %}
+                            <span class="badge text-bg-secondary">{{ _('keys.person.portal_badge') }}</span>
+                            {% else %}
+                            <span class="badge text-bg-light text-dark border">{{ _('keys.person.external_badge') }}</span>
+                            {% endif %}
+                        </div>
+                    </div>
+                </article>
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <div class="mod-empty-state">
+            <i class="bi bi-people display-6 text-body-secondary mb-2" aria-hidden="true"></i>
+            <p class="mb-0">{{ _('keys.empty.persons') }}</p>
+        </div>
+        {% endif %}
+    </main>
+</div>
+
+{% include 'keys/_modals.html' %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/keys.js') }}" defer></script>
+{% endblock %}

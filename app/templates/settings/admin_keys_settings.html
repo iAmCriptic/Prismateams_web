@@ -1,0 +1,66 @@
+{% extends "settings/base_settings.html" %}
+{% from 'settings/_macros.html' import sp_pdf_letterhead_card %}
+
+{% block title %}{{ _('keys.settings.title') }} — {{ _('settings.title') }}{% endblock %}
+{% block settings_mobile_title %}{{ _('keys.settings.title') }}{% endblock %}
+
+{% block settings_content %}
+<div class="sp-page sp-page--fluid">
+  <header class="sp-page-header d-flex justify-content-between align-items-center flex-wrap gap-3">
+    <div>
+      <h1 class="sp-page-title"><i class="bi bi-building-lock" aria-hidden="true"></i><span>{{ _('keys.settings.title') }}</span></h1>
+      <p class="sp-page-lead mb-0">{{ _('keys.settings.lead') }}</p>
+    </div>
+  </header>
+
+  <div class="row g-4">
+    <div class="col-12">
+      <section class="sp-group mb-0" aria-labelledby="keys-notices-heading">
+        <div class="sp-group-head">
+          <h2 id="keys-notices-heading" class="sp-group-title">
+            <i class="bi bi-exclamation-triangle" aria-hidden="true"></i> {{ _('keys.settings.notices_heading') }}
+          </h2>
+        </div>
+        <div class="sp-group-body p-3 p-md-4">
+          <p class="sp-row-meta mb-3">{{ _('keys.settings.notices_help') }}</p>
+          <form method="POST" action="{{ url_for('settings.admin_keys_settings') }}" class="d-grid gap-3">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <div>
+              <label class="form-label" for="keysLiabilityNoticesInput">{{ _('keys.settings.notices_label') }}</label>
+              <textarea class="form-control"
+                        id="keysLiabilityNoticesInput"
+                        name="liability_notices"
+                        rows="5">{{ notices_text }}</textarea>
+            </div>
+            <div>
+              <label class="form-label" for="keysReturnNoticesInput">{{ _('keys.settings.return_notices_label') }}</label>
+              <textarea class="form-control"
+                        id="keysReturnNoticesInput"
+                        name="return_notices"
+                        rows="4">{{ return_notices_text }}</textarea>
+            </div>
+            <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+              <button type="submit"
+                      name="action"
+                      value="reset"
+                      class="btn btn-outline-secondary rounded-pill mod-pill-btn">
+                <i class="bi bi-arrow-counterclockwise me-1" aria-hidden="true"></i>{{ _('keys.settings.reset_defaults') }}
+              </button>
+              <button type="submit"
+                      name="action"
+                      value="save"
+                      class="btn btn-accent rounded-pill mod-pill-btn">
+                <i class="bi bi-check-lg me-1" aria-hidden="true"></i>{{ _('common.save') }}
+              </button>
+            </div>
+          </form>
+        </div>
+      </section>
+    </div>
+
+    <div class="col-12">
+      {{ sp_pdf_letterhead_card('module_keys') }}
+    </div>
+  </div>
+</div>
+{% endblock %}

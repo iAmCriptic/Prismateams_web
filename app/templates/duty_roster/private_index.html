@@ -6,13 +6,45 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='css/duty_roster.css') }}">
 {% endblock %}
 
+{% block navbar_search %}
+<div class="mod-search" role="search">
+    <label class="mod-search-field" for="dutyPrivateSearchInput">
+        <i class="bi bi-search" aria-hidden="true"></i>
+        <input type="text"
+               id="dutyPrivateSearchInput"
+               class="mod-search-input"
+               placeholder="{{ _('common.search') }}…"
+               autocomplete="off"
+               spellcheck="false"
+               enterkeyhint="search">
+    </label>
+    <button type="button" class="btn mod-search-clear d-none" id="dutyPrivateSearchClear" aria-label="{{ _('common.cancel') }}">
+        <i class="bi bi-x-lg"></i>
+    </button>
+</div>
+{% endblock %}
+
 {% block content %}
 {% set heading = _('duty_roster.private.heading') %}
+{% set heading_icon = 'bi-lock' %}
 {% include 'duty_roster/_layout_start.html' %}
 
-        <div class="duty-toolbar">
-            <div class="duty-toolbar__title">
-                <h1>{{ _('duty_roster.private.heading') }}</h1>
+        <div class="mod-toolbar align-items-center gap-2 mb-3">
+            <h1 class="h4 mb-0 d-none d-lg-block">{{ _('duty_roster.private.heading') }}</h1>
+            <div class="mod-search d-lg-none" role="search">
+                <label class="mod-search-field" for="dutyPrivateSearchInputMobile">
+                    <i class="bi bi-search" aria-hidden="true"></i>
+                    <input type="text"
+                           id="dutyPrivateSearchInputMobile"
+                           class="mod-search-input"
+                           placeholder="{{ _('common.search') }}…"
+                           autocomplete="off"
+                           spellcheck="false"
+                           enterkeyhint="search">
+                </label>
+                <button type="button" class="btn mod-search-clear d-none" id="dutyPrivateSearchClearMobile" aria-label="{{ _('common.cancel') }}">
+                    <i class="bi bi-x-lg"></i>
+                </button>
             </div>
         </div>
 
@@ -186,6 +218,34 @@
     }
     sel.addEventListener('change', sync);
     sync();
+})();
+(function () {
+    var inputs = [
+        document.getElementById('dutyPrivateSearchInput'),
+        document.getElementById('dutyPrivateSearchInputMobile')
+    ].filter(Boolean);
+    var clears = [
+        document.getElementById('dutyPrivateSearchClear'),
+        document.getElementById('dutyPrivateSearchClearMobile')
+    ].filter(Boolean);
+    if (!inputs.length) return;
+    function applyFilter(source) {
+        var q = ((source ? source.value : inputs[0].value) || '').trim().toLowerCase();
+        inputs.forEach(function (el) { if (source && el !== source) el.value = source.value; });
+        clears.forEach(function (btn) { btn.classList.toggle('d-none', !q); });
+        document.querySelectorAll('.duty-private-day').forEach(function (row) {
+            var txt = (row.textContent || '').toLowerCase();
+            row.classList.toggle('d-none', Boolean(q && !txt.includes(q)));
+        });
+    }
+    inputs.forEach(function (el) { el.addEventListener('input', function () { applyFilter(el); }); });
+    clears.forEach(function (btn, idx) {
+        btn.addEventListener('click', function () {
+            inputs.forEach(function (el) { el.value = ''; });
+            applyFilter(inputs[idx] || inputs[0]);
+            (inputs[idx] || inputs[0]).focus();
+        });
+    });
 })();
 </script>
 {% endblock %}

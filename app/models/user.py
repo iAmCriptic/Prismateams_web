@@ -83,6 +83,7 @@ class User(UserMixin, db.Model):
     # SHA-256-Hex des Klartext-Recovery-Codes (früher 6-stellig Klartext)
     totp_recovery_code = db.Column(db.String(128), nullable=True)
     totp_recovery_code_expires = db.Column(db.DateTime, nullable=True)
+    totp_last_used_step = db.Column(db.Integer, nullable=True)
 
     # DGUV FES: monatliche E-Mail-OTP-Bestätigung (rollierend 30 Tage)
     dguv_signature_confirmed_until = db.Column(db.DateTime, nullable=True)

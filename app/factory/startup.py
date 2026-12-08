@@ -87,6 +87,13 @@ def _start_background_jobs(app):
 
 def run_app_startup(app):
     """Schema/seed, background jobs, WebDAV."""
+    if not os.getenv('PRISMATEAMS_RUNNING_MIGRATIONS'):
+        try:
+            from app.utils.portal_updater import finalize_pending_update_on_boot
+            finalize_pending_update_on_boot(app.instance_path)
+        except Exception as upd_err:
+            _log_startup(f"[WARNUNG] Updater-Cleanup fehlgeschlagen: {upd_err}")
+
     # Schema-Init: immer (außer Reloader-Parent / explizitem Skip).
     # Background-Jobs: nicht im Reloader-Parent und nicht während Migrationen.
     werkzeug_run_main = os.environ.get('WERKZEUG_RUN_MAIN')

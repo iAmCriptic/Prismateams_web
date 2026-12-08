@@ -1,0 +1,154 @@
+{% extends "base.html" %}
+{% from 'keys/_sidebar.html' import keys_sidebar_chrome, keys_mobile_topbar with context %}
+
+{% block title %}{{ person.full_name }} · {{ _('keys.nav.title') }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/keys.css') }}">
+{% endblock %}
+
+{% block content %}
+<div class="keys-shell mod-shell--nav">
+    {{ keys_sidebar_chrome(person.full_name) }}
+
+    <main class="mod-main">
+        {{ keys_mobile_topbar(person.full_name, 'bi-person', show_new=false) }}
+        <div class="mb-2">
+            <a href="{{ url_for('keys.index') }}" class="mod-back-link">
+                <i class="bi bi-arrow-left" aria-hidden="true"></i>
+                <span>{{ _('layout.nav.back') }}</span>
+            </a>
+        </div>
+
+        <div class="mod-toolbar flex-wrap mb-3">
+            <div>
+                <h1 class="h3 mb-0 d-none d-lg-block">{{ person.full_name }}</h1>
+                <div class="small text-body-secondary">
+                    <a href="tel:{{ person.phone }}" class="text-decoration-none me-2">
+                        <i class="bi bi-telephone me-1" aria-hidden="true"></i>{{ person.phone }}
+                    </a>
+                    {% if person.email %}<span class="me-2">{{ person.email }}</span>{% endif %}
+                    {% if person.role_or_org %}<span>· {{ person.role_or_org }}</span>{% endif %}
+                </div>
+            </div>
+            <div class="d-flex gap-2 flex-wrap">
+                <a href="{{ url_for('keys.handover_new', type='issue', person_id=person.id) }}"
+                   class="btn btn-sm btn-accent rounded-pill mod-pill-btn">
+                    <i class="bi bi-plus-lg me-1" aria-hidden="true"></i>{{ _('keys.actions.issue_to_person') }}
+                </a>
+                {% if person.held_keys %}
+                <a href="{{ url_for('keys.handover_new', type='return', person_id=person.id) }}"
+                   class="btn btn-sm btn-outline-secondary rounded-pill mod-pill-btn">
+                    <i class="bi bi-arrow-return-left me-1" aria-hidden="true"></i>{{ _('keys.actions.return_keys') }}
+                </a>
+                {% endif %}
+            </div>
+        </div>
+
+        <h2 class="h5 mb-2">{{ _('keys.person.current_keys') }} ({{ person.held_keys|length }})</h2>
+        {% if person.held_keys %}
+        <div class="mod-list-table-wrap mb-4">
+            <table class="table mod-list-table align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>{{ _('keys.fields.serial_number') }}</th>
+                        <th>{{ _('keys.fields.tag_number') }}</th>
+                        <th>{{ _('keys.fields.locking_authority') }}</th>
+                        <th>{{ _('keys.fields.folder') }}</th>
+                        <th class="text-end">{{ _('common.actions') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for k in person.held_keys %}
+                    <tr>
+                        <td><span class="badge text-bg-primary keys-serial-badge">{{ k.display_label }}</span></td>
+                        <td>{{ k.tag_number or '—' }}</td>
+                        <td>{{ k.locking_authority }}</td>
+                        <td>{{ k.folder.full_path if k.folder else '—' }}</td>
+                        <td class="text-end">
+                            <a href="{{ url_for('keys.handover_new', type='return', person_id=person.id, key_ids=k.id) }}"
+                               class="btn btn-sm btn-outline-secondary rounded-pill mod-pill-btn">
+                                {{ _('keys.actions.return_single') }}
+                            </a>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="text-body-secondary mb-4">{{ _('keys.person.no_current_keys') }}</p>
+        {% endif %}
+
+        <h2 class="h5 mb-2">{{ _('keys.person.stored_pdfs') }} ({{ person.handovers|length }})</h2>
+        {% if person.handovers %}
+        <div class="mod-list-table-wrap">
+            <table class="table mod-list-table align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>{{ _('keys.fields.protocol_number') }}</th>
+                        <th>{{ _('keys.fields.handover_type') }}</th>
+                        <th>{{ _('keys.fields.date') }}</th>
+                        <th>{{ _('keys.fields.keys') }}</th>
+                        <th>{{ _('keys.fields.fes_status') }}</th>
+                        <th class="text-end">{{ _('keys.fields.pdf') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for h in person.handovers %}
+                    <tr>
+                        <td class="keys-serial-badge">{{ h.protocol_number }}</td>
+                        <td>
+                            {% if h.handover_type == 'return' %}
+                            <span class="badge text-bg-info text-dark">{{ _('keys.handover.type_return') }}</span>
+                            {% else %}
+                            <span class="badge text-bg-success">{{ _('keys.handover.type_issue') }}</span>
+                            {% endif %}
+                        </td>
+                        <td>{{ h.handover_date.strftime('%d.%m.%Y %H:%M') }}</td>
+                        <td>
+                            {% for item in h.items %}
+                            <span class="badge text-bg-secondary keys-serial-badge">{{ item.display_label }}</span>
+                            {% endfor %}
+                        </td>
+                        <td>
+                            {% if h.fes_cert_serial %}
+                            <span class="badge text-bg-success" title="{{ h.fes_cert_serial }}">FES</span>
+                            {% else %}
+                            <span class="text-body-secondary small">—</span>
+                            {% endif %}
+                        </td>
+                        <td class="text-end">
+                            {% if h.pdf_filename %}
+                            <a href="{{ url_for('keys.handover_pdf', handover_id=h.id) }}"
+                               target="_blank"
+                               class="btn btn-sm btn-outline-secondary rounded-pill mod-pill-btn">
+                                <i class="bi bi-file-earmark-pdf me-1" aria-hidden="true"></i>{{ _('keys.actions.open_pdf') }}
+                            </a>
+                            <a href="{{ url_for('keys.handover_pdf', handover_id=h.id, download=1) }}"
+                               class="btn btn-sm btn-outline-secondary rounded-pill mod-pill-btn"
+                               aria-label="{{ _('common.download') }}">
+                                <i class="bi bi-download" aria-hidden="true"></i>
+                            </a>
+                            {% else %}
+                            <span class="text-body-secondary small">—</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <p class="text-body-secondary">{{ _('keys.person.no_handovers') }}</p>
+        {% endif %}
+    </main>
+</div>
+
+{% include 'keys/_modals.html' %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/keys.js') }}" defer></script>
+{% endblock %}

@@ -88,8 +88,6 @@ def _format_due_label(due_date_val: date | None, due_time_val: dt_time | None, t
 
 
 def _user_team_ids(user: User) -> set[int]:
-    if getattr(user, 'is_admin', False):
-        return {t.id for t in Team.query.all()}
     return {
         row.team_id
         for row in TeamMember.query.filter_by(user_id=user.id).all()
@@ -97,8 +95,6 @@ def _user_team_ids(user: User) -> set[int]:
 
 
 def _can_access_todo(todo: TodoItem, user: User, user_team_ids: set[int] | None = None) -> bool:
-    if getattr(user, 'is_admin', False):
-        return True
     if todo.visibility == 'private':
         return todo.created_by_id == user.id or todo.assignee_id == user.id
     if todo.visibility == 'team':
@@ -244,7 +240,7 @@ def collect_todos(
             )
         )
         for todo in todo_q.all():
-            if todo.visibility == 'team' and todo.team_id not in user_team_ids and not getattr(user, 'is_admin', False):
+            if todo.visibility == 'team' and todo.team_id not in user_team_ids:
                 continue
             items.append(_serialize_todo_item(todo, today, can_edit=True))
 
@@ -295,7 +291,7 @@ def collect_todos(
                 items.append(_serialize_event_item(ev_item, todo_list, event, today))
 
     elif section == 'team' and team_id:
-        if team_id not in user_team_ids and not getattr(user, 'is_admin', False):
+        if team_id not in user_team_ids:
             abort(403)
         todo_q = (
             TodoItem.query.options(
@@ -319,8 +315,7 @@ def collect_todos(
         )
         for todo in todo_q.all():
             can_edit = bool(
-                getattr(user, 'is_admin', False)
-                or todo.created_by_id == user.id
+                todo.created_by_id == user.id
                 or todo.assignee_id == user.id
                 or todo.assignee_id is None
             )
@@ -508,7 +503,7 @@ def api_create_item():
             team_id = int(team_id)
         except (TypeError, ValueError):
             return jsonify({'error': 'Team is required'}), 400
-        if team_id not in _user_team_ids(current_user) and not getattr(current_user, 'is_admin', False):
+        if team_id not in _user_team_ids(current_user):
             return jsonify({'error': 'Forbidden'}), 403
     else:
         team_id = None

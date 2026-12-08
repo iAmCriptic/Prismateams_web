@@ -434,7 +434,7 @@
     </div>
 </div>
 
-<script src="https://cdn.jsdelivr.net/npm/jsqr@1.4.0/dist/jsQR.min.js"></script>
+<script src="{{ url_for('static', filename='vendor/jsqr/jsQR.min.js') }}"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
   const modalIds = ['participantsModal', 'contactsModal', 'guestNameModal', 'externalContactModal', 'timelineModal'];

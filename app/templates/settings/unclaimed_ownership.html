@@ -1,0 +1,59 @@
+{% extends "settings/base_settings.html" %}
+
+{% block title %}{{ _('ownership.unclaimed.page_title') }}{% endblock %}
+{% block settings_mobile_title %}{{ _('ownership.unclaimed.heading') }}{% endblock %}
+
+{% block settings_content %}
+<div class="sp-page sp-page--fluid">
+    <header class="sp-page-header">
+        <a href="{{ url_for('settings.privacy') }}" class="mod-back-link mb-2 d-inline-flex">
+            <i class="bi bi-arrow-left" aria-hidden="true"></i> {{ _('layout.nav.back') }}
+        </a>
+        <h1 class="sp-page-title">
+            <i class="bi bi-person-check" aria-hidden="true"></i>
+            <span>{{ _('ownership.unclaimed.heading') }}</span>
+        </h1>
+        <p class="sp-page-lead">{{ _('ownership.unclaimed.lead') }}</p>
+    </header>
+
+    {% if items %}
+    <div class="mod-list-table-wrap">
+        <table class="table mod-list-table align-middle mb-0">
+            <thead>
+                <tr>
+                    <th>{{ _('ownership.unclaimed.col_type') }}</th>
+                    <th>{{ _('ownership.unclaimed.col_title') }}</th>
+                    <th>{{ _('ownership.unclaimed.col_owner') }}</th>
+                    <th class="text-end">{{ _('ownership.unclaimed.col_action') }}</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in items %}
+                <tr>
+                    <td><span class="badge bg-secondary">{{ _(item.label_key) }}</span></td>
+                    <td class="fw-medium">{{ item.title }}</td>
+                    <td class="text-muted"><i class="bi bi-person-x me-1" aria-hidden="true"></i>Deleted User</td>
+                    <td class="text-end">
+                        <form method="POST" action="{{ url_for('ownership.claim', resource_type=item.resource_type, resource_id=item.resource_id) }}" class="d-inline" data-sp-no-autosave>
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <input type="hidden" name="next" value="{{ url_for('ownership.unclaimed') }}">
+                            <button type="submit" class="btn btn-accent btn-sm rounded-pill mod-pill-btn">
+                                <i class="bi bi-hand-index-thumb" aria-hidden="true"></i>
+                                {{ _('ownership.claim_button') }}
+                            </button>
+                        </form>
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% else %}
+    <div class="sp-group">
+        <div class="sp-group-body text-muted">
+            <i class="bi bi-check-circle me-2" aria-hidden="true"></i>{{ _('ownership.unclaimed.empty') }}
+        </div>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

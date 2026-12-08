@@ -12,6 +12,7 @@ def kanban_user_and_board(app):
         last_name='Tester',
         is_active=True,
         is_admin=True,
+        has_full_access=True,
         is_email_confirmed=True,
     )
     user.set_password('Password123!@#')

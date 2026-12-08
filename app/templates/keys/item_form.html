@@ -1,0 +1,179 @@
+{% extends "base.html" %}
+{% from 'keys/_sidebar.html' import keys_sidebar_chrome, keys_mobile_topbar with context %}
+
+{% block title %}{{ _('keys.form.edit_title') if item else _('keys.form.new_title') }} · {{ _('keys.nav.title') }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/keys.css') }}">
+{% endblock %}
+
+{% block navbar_search %}
+<form method="GET" action="{{ url_for('keys.directory') }}" class="mod-search mod-search--icon" role="search">
+    <i class="bi bi-search mod-search-icon" aria-hidden="true"></i>
+    <input type="search"
+           name="q"
+           class="form-control mod-search-input"
+           placeholder="{{ _('keys.search.directory_placeholder') }}"
+           aria-label="{{ _('keys.search.directory_placeholder') }}"
+           autocomplete="off">
+</form>
+{% endblock %}
+
+{% block content %}
+<div class="keys-shell mod-shell--nav">
+    {{ keys_sidebar_chrome(_('keys.form.edit_title') if item else _('keys.form.new_title')) }}
+
+    <main class="mod-main">
+        {{ keys_mobile_topbar(_('keys.form.edit_title') if item else _('keys.form.new_title'), 'bi-key', show_new=false) }}
+        <div class="mb-2">
+            <a href="{{ url_for('keys.directory', folder_id=default_folder_id or none) }}" class="mod-back-link">
+                <i class="bi bi-arrow-left" aria-hidden="true"></i>
+                <span>{{ _('layout.nav.back') }}</span>
+            </a>
+        </div>
+
+        <div class="mod-toolbar d-none d-lg-flex mb-3">
+            <h1 class="h3 mb-0">{{ _('keys.form.edit_title') if item else _('keys.form.new_title') }}</h1>
+        </div>
+
+        <div class="card border-0 shadow-sm">
+            <div class="card-body p-3 p-md-4">
+                <form method="POST" action="{{ url_for('keys.item_save') }}" class="d-grid gap-3">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <input type="hidden" name="item_id" value="{{ item.id if item else '' }}">
+
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <label class="form-label" for="keySystemNumberInput">{{ _('keys.fields.locking_system_number') }}</label>
+                            <input type="text"
+                                   class="form-control mod-pill-input"
+                                   id="keySystemNumberInput"
+                                   name="locking_system_number"
+                                   value="{{ item.locking_system_number or '' if item else '' }}"
+                                   placeholder="{{ _('keys.placeholders.locking_system_number') }}">
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="keySerialInput">{{ _('keys.fields.serial_number') }} *</label>
+                            <input type="text"
+                                   class="form-control mod-pill-input"
+                                   id="keySerialInput"
+                                   name="serial_number"
+                                   value="{{ item.serial_number if item else '' }}"
+                                   placeholder="{{ _('keys.placeholders.serial_number') }}"
+                                   required>
+                        </div>
+                        <div class="col-md-4">
+                            <label class="form-label" for="keyTypeNumberInput">{{ _('keys.fields.type_number') }}</label>
+                            <input type="text"
+                                   class="form-control mod-pill-input"
+                                   id="keyTypeNumberInput"
+                                   name="type_number"
+                                   value="{{ item.type_number or '' if item else '' }}"
+                                   placeholder="{{ _('keys.placeholders.type_number') }}">
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="form-label" for="keyAuthorityInput">{{ _('keys.fields.locking_authority') }} *</label>
+                        <input type="text"
+                               class="form-control mod-pill-input"
+                               id="keyAuthorityInput"
+                               name="locking_authority"
+                               value="{{ item.locking_authority if item else '' }}"
+                               placeholder="{{ _('keys.placeholders.locking_authority') }}"
+                               required>
+                    </div>
+
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label" for="keyTagInput">{{ _('keys.fields.tag_number') }}</label>
+                            <input type="text"
+                                   class="form-control mod-pill-input"
+                                   id="keyTagInput"
+                                   name="tag_number"
+                                   value="{{ item.tag_number or '' if item else '' }}"
+                                   placeholder="{{ _('keys.placeholders.tag_number') }}">
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="keyVaultInput">{{ _('keys.fields.vault_location') }}</label>
+                            <input type="text"
+                                   class="form-control mod-pill-input"
+                                   id="keyVaultInput"
+                                   name="vault_location"
+                                   value="{{ item.vault_location or '' if item else '' }}"
+                                   placeholder="{{ _('keys.placeholders.vault_location') }}">
+                        </div>
+                    </div>
+
+                    <div class="row g-3">
+                        <div class="col-md-6">
+                            <label class="form-label" for="keyFolderSelect">{{ _('keys.fields.folder') }}</label>
+                            <select class="form-select mod-pill-input" id="keyFolderSelect" name="folder_id" data-mod-pill-select>
+                                <option value="">{{ _('keys.fields.no_folder') }}</option>
+                                {% for f in all_folders %}
+                                <option value="{{ f.id }}" {% if default_folder_id == f.id %}selected{% endif %}>{{ f.full_path }}</option>
+                                {% endfor %}
+                            </select>
+                        </div>
+                        <div class="col-md-6">
+                            <label class="form-label" for="keyNewFolderInput">{{ _('keys.fields.new_folder_name') }}</label>
+                            <input type="text"
+                                   class="form-control mod-pill-input"
+                                   id="keyNewFolderInput"
+                                   name="new_folder_name"
+                                   maxlength="120"
+                                   placeholder="{{ _('keys.placeholders.new_folder_name') }}">
+                        </div>
+                    </div>
+
+                    {% if item %}
+                    <div class="row g-3">
+                        <div class="col-md-4">
+                            <label class="form-label" for="keyStatusSelect">{{ _('keys.fields.status') }}</label>
+                            <select class="form-select mod-pill-input"
+                                    id="keyStatusSelect"
+                                    name="status"
+                                    data-mod-pill-select
+                                    {% if item.status == 'issued' %}disabled{% endif %}>
+                                <option value="in_vault" {% if item.status == 'in_vault' %}selected{% endif %}>{{ _('keys.status.in_vault') }}</option>
+                                {% if item.status == 'issued' %}
+                                <option value="issued" selected>{{ _('keys.status.issued') }}</option>
+                                {% endif %}
+                                <option value="lost" {% if item.status == 'lost' %}selected{% endif %}>{{ _('keys.status.lost') }}</option>
+                                <option value="defective" {% if item.status == 'defective' %}selected{% endif %}>{{ _('keys.status.defective') }}</option>
+                            </select>
+                        </div>
+                    </div>
+                    {% else %}
+                    <div class="small text-body-secondary">
+                        <i class="bi bi-info-circle me-1" aria-hidden="true"></i>{{ _('keys.form.status_default_hint') }}
+                    </div>
+                    {% endif %}
+
+                    <div>
+                        <label class="form-label" for="keyDescInput">{{ _('keys.fields.description') }}</label>
+                        <textarea class="form-control" id="keyDescInput" name="description" rows="3">{{ item.description or '' if item else '' }}</textarea>
+                    </div>
+
+                    <div class="d-flex justify-content-end gap-2 pt-2">
+                        <a href="{{ url_for('keys.directory', folder_id=default_folder_id or none) }}"
+                           class="btn btn-outline-secondary rounded-pill mod-pill-btn">
+                            {{ _('common.cancel') }}
+                        </a>
+                        <button type="submit" class="btn btn-accent rounded-pill mod-pill-btn">
+                            <i class="bi bi-check-lg me-1" aria-hidden="true"></i>{{ _('common.save') }}
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </main>
+</div>
+
+{% include 'keys/_modals.html' %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/keys.js') }}" defer></script>
+{% endblock %}

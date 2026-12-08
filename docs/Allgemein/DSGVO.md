@@ -97,8 +97,7 @@ Abgeschaltet am: […] (falls nicht mehr genutzt)
 - UI-Speicherung: `localStorage` (`prismateams_cookie_consent`)
 - Servernachweis: Tabelle `cookie_consent_logs` (append-only), Endpoint `POST /cookie-consent`
 - Notwendiges Cookie `prismateams_consent_id` (anonyme Zuordnung, HttpOnly)
-- **Status Produkt:** Es werden derzeit **keine** optionalen Analytics-/Marketing-Skripte
-  geladen; `hasCookieConsent()` ist für künftige Hooks vorgesehen
+- **Status Produkt:** UI-Bibliotheken (Bootstrap, Quill, SortableJS, jsQR, ZXing, ApexCharts, PDF.js, MathJax, Mermaid) werden lokal unter `app/static/vendor/` ausgeliefert. Excalidraw lädt React/ESM-Bundles per URL (`esm.sh` / `cdn.jsdelivr.net`). Optionale externe Bot-Protection-Skripte (reCAPTCHA / Turnstile) werden nur nach Einwilligung geladen; es werden keine optionalen Analytics-/Marketing-Skripte geladen.
 
 ## Application-Logs und E-Mail-Adressen
 
@@ -112,6 +111,7 @@ Abgeschaltet am: […] (falls nicht mehr genutzt)
 |---|---|---|
 | Session-IP/UA (`UserSession`) | 30 Tage | Admin → System / `SESSION_RECORD_RETENTION_DAYS` |
 | Share-Zugriffsprotokolle | 90 Tage | Admin → System / `SHARE_ACCESS_LOG_RETENTION_DAYS` |
+| Cookie-Consent-Nachweise (`CookieConsentLog`) | 365 Tage | `COOKIE_CONSENT_LOG_RETENTION_DAYS` |
 | Datei-Papierkorb | 30 Tage | Admin → Datei-Einstellungen / `FILES_TRASH_DAYS` |
 | Gastkonten nach Ablauf | +7 Tage Hard-Delete | `guest_cleanup` |
 | Media Downloader | kurz (Stunden) | `MEDIA_DOWNLOADER_RETENTION_HOURS` |
@@ -125,7 +125,7 @@ Abgeschaltet am: […] (falls nicht mehr genutzt)
 |---|---|
 | Berichtigung | Einstellungen → Profil |
 | Datenexport (Art. 20) | Einstellungen → Datenschutz |
-| Kontolöschung (Art. 17) | Einstellungen → Profil (E-Mail-Bestätigung; Super-Admin ausgenommen) |
+| Kontolöschung (Art. 17) | Einstellungen → Profil (E-Mail-Bestätigung; Super-Admin ausgenommen; geteilte Inhalte gehen an „Deleted User“ und sind über `/ownership/unclaimed` oder direkt am Objekt beanspruchbar) |
 | Admin-Löschung | Einstellungen → Benutzer (gleiche Erasure-Pipeline) |
 
 Bei Anfragen außerhalb des Self-Service: Ticket/E-Mail dokumentieren, Frist beachten,

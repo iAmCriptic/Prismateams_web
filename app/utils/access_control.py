@@ -142,8 +142,6 @@ def user_lacks_module_access(user):
     """True wenn Benutzer weder Vollzugriff noch Modulrollen hat."""
     if user is None or getattr(user, 'is_guest', False):
         return False
-    if getattr(user, 'is_super_admin', False) or getattr(user, 'is_admin', False):
-        return False
     if getattr(user, 'has_full_access', False):
         return False
     return not any(get_user_module_roles(user.id).values())
@@ -181,10 +179,6 @@ def has_module_access(user, module_key):
         from app.utils.mirotalk import mirotalk_configured
         if not mirotalk_configured():
             return False
-
-    # Admin/Superadmin: Vollzugriff auf aktivierte Module
-    if getattr(user, 'is_super_admin', False) or getattr(user, 'is_admin', False):
-        return True
 
     # Wenn der Benutzer in keinem Bereich (Public, Team, Private) dieses Moduls Zugriff hat,
     # wird das Modul komplett ausgeblendet / verwehrt.
@@ -268,11 +262,6 @@ def get_accessible_modules(user):
     Returns:
         Liste von Modul-Schlüsseln (z.B. ['module_chat', 'module_files'])
     """
-    # Hauptadministrator und Administrator haben Zugriff auf alle aktivierten Module
-    if getattr(user, 'is_super_admin', False) or getattr(user, 'is_admin', False):
-        from app.utils.common import AVAILABLE_MODULES
-        return _filter_runtime_modules([m for m in AVAILABLE_MODULES if is_module_enabled(m)])
-    
     # Gast-Accounts haben nie Vollzugriff und keinen Zugriff auf E-Mail und Credentials
     is_guest = hasattr(user, 'is_guest') and user.is_guest
     

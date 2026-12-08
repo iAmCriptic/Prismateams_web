@@ -1,0 +1,140 @@
+{% extends "base.html" %}
+{% from 'keys/_sidebar.html' import keys_sidebar_chrome, keys_mobile_topbar with context %}
+
+{% block title %}{{ _('keys.nav.handovers') }} · {{ _('keys.nav.title') }}{% endblock %}
+
+{% block extra_css %}
+<link rel="stylesheet" href="{{ url_for('static', filename='css/keys.css') }}">
+{% endblock %}
+
+{% block navbar_search %}
+<form method="GET" action="{{ url_for('keys.handovers') }}" class="mod-search mod-search--icon" role="search">
+    {% if type_filter %}<input type="hidden" name="type" value="{{ type_filter }}">{% endif %}
+    <i class="bi bi-search mod-search-icon" aria-hidden="true"></i>
+    <input type="search"
+           name="q"
+           value="{{ search_query|default('') }}"
+           class="form-control mod-search-input"
+           placeholder="{{ _('keys.search.handovers_placeholder') }}"
+           aria-label="{{ _('keys.search.handovers_placeholder') }}"
+           autocomplete="off">
+    {% if search_query %}
+    <a href="{{ url_for('keys.handovers', type=type_filter or none) }}" class="btn mod-search-clear" aria-label="{{ _('common.cancel') }}">
+        <i class="bi bi-x-lg"></i>
+    </a>
+    {% endif %}
+</form>
+{% endblock %}
+
+{% block content %}
+<div class="keys-shell mod-shell--nav">
+    {{ keys_sidebar_chrome(_('keys.nav.handovers')) }}
+
+    <main class="mod-main">
+        {{ keys_mobile_topbar(_('keys.nav.handovers'), 'bi-file-earmark-check') }}
+        <div class="mod-toolbar mb-3">
+            <h1 class="h3 mb-0 d-none d-lg-block">{{ _('keys.nav.handovers') }}</h1>
+            <form method="GET" action="{{ url_for('keys.handovers') }}" class="mod-search d-lg-none" role="search">
+                {% if type_filter %}<input type="hidden" name="type" value="{{ type_filter }}">{% endif %}
+                <label class="mod-search-field" for="keysHandoversSearchInputMobile">
+                    <i class="bi bi-search" aria-hidden="true"></i>
+                    <input type="search"
+                           id="keysHandoversSearchInputMobile"
+                           name="q"
+                           value="{{ search_query|default('') }}"
+                           class="mod-search-input"
+                           placeholder="{{ _('keys.search.handovers_placeholder') }}"
+                           aria-label="{{ _('keys.search.handovers_placeholder') }}"
+                           autocomplete="off"
+                           enterkeyhint="search">
+                </label>
+                {% if search_query %}
+                <a href="{{ url_for('keys.handovers', type=type_filter or none) }}" class="btn mod-search-clear" aria-label="{{ _('common.cancel') }}">
+                    <i class="bi bi-x-lg"></i>
+                </a>
+                {% endif %}
+            </form>
+            <div class="mod-toolbar-actions">
+                <form method="GET" action="{{ url_for('keys.handovers') }}" class="d-inline-flex">
+                    {% if search_query %}<input type="hidden" name="q" value="{{ search_query }}">{% endif %}
+                    <select name="type" class="form-select form-select-sm mod-pill-input" data-mod-pill-select onchange="this.form.submit()" aria-label="{{ _('keys.fields.handover_type') }}">
+                        <option value="">{{ _('keys.filter.all_types') }}</option>
+                        <option value="issue" {% if type_filter == 'issue' %}selected{% endif %}>{{ _('keys.handover.type_issue') }}</option>
+                        <option value="return" {% if type_filter == 'return' %}selected{% endif %}>{{ _('keys.handover.type_return') }}</option>
+                    </select>
+                </form>
+                <a href="{{ url_for('keys.handover_new') }}" class="btn btn-sm btn-accent rounded-pill mod-pill-btn d-none d-lg-inline-flex">
+                    <i class="bi bi-pen me-1" aria-hidden="true"></i>{{ _('keys.nav.new_handover') }}
+                </a>
+            </div>
+        </div>
+
+        {% if handovers %}
+        <div class="mod-list-table-wrap">
+            <table class="table mod-list-table align-middle mb-0">
+                <thead>
+                    <tr>
+                        <th>{{ _('keys.fields.protocol_number') }}</th>
+                        <th>{{ _('keys.fields.handover_type') }}</th>
+                        <th>{{ _('keys.fields.person') }}</th>
+                        <th>{{ _('keys.fields.keys') }}</th>
+                        <th>{{ _('keys.fields.date') }}</th>
+                        <th class="text-end">{{ _('keys.fields.pdf') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for h in handovers %}
+                    <tr>
+                        <td class="keys-serial-badge">{{ h.protocol_number }}</td>
+                        <td>
+                            {% if h.handover_type == 'return' %}
+                            <span class="badge text-bg-info text-dark">{{ _('keys.handover.type_return') }}</span>
+                            {% else %}
+                            <span class="badge text-bg-success">{{ _('keys.handover.type_issue') }}</span>
+                            {% endif %}
+                        </td>
+                        <td>
+                            <a href="{{ url_for('keys.person_detail', person_id=h.person_id) }}" class="text-decoration-none fw-medium">
+                                {{ h.person.full_name }}
+                            </a>
+                            <div class="small text-body-secondary">{{ h.person.phone }}</div>
+                        </td>
+                        <td>
+                            {% for item in h.items %}
+                            <span class="badge text-bg-secondary keys-serial-badge">{{ item.display_label }}</span>
+                            {% endfor %}
+                        </td>
+                        <td>{{ h.handover_date.strftime('%d.%m.%Y %H:%M') }}</td>
+                        <td class="text-end">
+                            {% if h.pdf_filename %}
+                            <a href="{{ url_for('keys.handover_pdf', handover_id=h.id) }}" target="_blank" class="btn btn-sm btn-outline-secondary rounded-pill mod-pill-btn">
+                                <i class="bi bi-file-earmark-pdf me-1" aria-hidden="true"></i>{{ _('keys.actions.open_pdf') }}
+                            </a>
+                            {% else %}
+                            <span class="text-body-secondary small">—</span>
+                            {% endif %}
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="mod-empty-state">
+            <i class="bi bi-file-earmark-check display-6 text-body-secondary mb-2" aria-hidden="true"></i>
+            <p class="mb-3">{{ _('keys.empty.handovers') }}</p>
+            <a href="{{ url_for('keys.handover_new') }}" class="btn btn-accent rounded-pill mod-pill-btn">
+                <i class="bi bi-pen me-1" aria-hidden="true"></i>{{ _('keys.nav.new_handover') }}
+            </a>
+        </div>
+        {% endif %}
+    </main>
+</div>
+
+{% include 'keys/_modals.html' %}
+{% endblock %}
+
+{% block extra_js %}
+<script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}" defer></script>
+<script src="{{ url_for('static', filename='js/keys.js') }}" defer></script>
+{% endblock %}

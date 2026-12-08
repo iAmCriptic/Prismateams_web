@@ -68,6 +68,7 @@ from app.blueprints.email.mailbox import (
     _resolve_request_mailbox,
     _restore_false_deleted_flags,
     check_email_permission,
+    user_can_access_email_message,
 )
 
 @email_bp.route('/')
@@ -357,6 +358,9 @@ def print_email_pdf(email_id):
         return redirect(url_for('dashboard.index'))
 
     email_msg = EmailMessage.query.get_or_404(email_id)
+    if not user_can_access_email_message(email_msg, 'read'):
+        flash(translate('email.flash.no_read_permission'), 'danger')
+        return redirect(url_for('email.index'))
     if email_msg.folder == 'Drafts':
         flash(translate('email.flash.draft_no_print'), 'warning')
         return redirect(url_for('email.compose', draft_id=email_id))
@@ -384,6 +388,9 @@ def download_attachment(attachment_id):
     email_msg = attachment.email
     if not email_msg:
         flash(translate('email.flash.attachment_not_found'), 'danger')
+        return redirect(url_for('email.index'))
+    if not user_can_access_email_message(email_msg, 'read'):
+        flash(translate('email.flash.no_read_permission'), 'danger')
         return redirect(url_for('email.index'))
     
     try:

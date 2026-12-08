@@ -1,6 +1,6 @@
 from flask import Blueprint, render_template, request, redirect, url_for, flash, send_from_directory, abort, current_app, send_file, g, after_this_request, jsonify
 from flask_login import login_required, current_user
-from app import db
+from app import db, limiter
 from app.models.user import User
 from app.models.email import EmailPermission
 from app.models.settings import SystemSettings
@@ -207,7 +207,10 @@ def security_passwords():
                 return redirect(url_for('settings.security_passwords'))
             
             # Validiere Passwort-Policy (einheitlich)
-            is_valid, error_msg = validate_password(new_password)
+            is_valid, error_msg = validate_password(
+                new_password,
+                user_inputs=[current_user.email.split('@')[0], current_user.first_name, current_user.last_name],
+            )
             if not is_valid:
                 flash(error_msg or translate('settings.security.password.invalid'), 'danger')
                 return redirect(url_for('settings.security_passwords'))
@@ -231,6 +234,7 @@ def security_passwords():
 
 @settings_bp.route('/security/enable-2fa', methods=['POST'])
 @login_required
+@limiter.limit("10 per 15 minutes", methods=["POST"])
 def enable_2fa():
     """Aktiviere 2FA für den Benutzer."""
     from flask import session as flask_session
@@ -242,7 +246,7 @@ def enable_2fa():
         return redirect(url_for('settings.security_passwords', setup=1))
     
     # Verifiziere TOTP-Code
-    if not verify_totp(secret, totp_code):
+    if not verify_totp(secret, totp_code, user=current_user):
         flash(translate('settings.security.2fa.invalid_code'), 'danger')
         return redirect(url_for('settings.security_passwords', setup=1))
     
@@ -275,6 +279,7 @@ def disable_2fa():
     
     current_user.totp_secret = None
     current_user.totp_enabled = False
+    current_user.totp_last_used_step = None
     db.session.commit()
     
     flash(translate('settings.security.2fa.disabled_success'), 'success')

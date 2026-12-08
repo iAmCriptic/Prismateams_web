@@ -16,6 +16,7 @@ def auth_user(client):
         last_name="Tester",
         is_active=True,
         is_admin=True,
+        has_full_access=True,
     )
     user.set_password("Secret1234!")
     db.session.add(user)
