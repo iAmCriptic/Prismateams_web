@@ -1030,13 +1030,22 @@ def set_hycanvas_asset_quota_mb(quota_mb: int) -> bool:
 
 def restart_hycanvas_container() -> tuple[bool, str]:
     """Startet den HyCanvas-Container per docker compose up -d --force-recreate hycanvas neu."""
+    import shutil
     import subprocess
+
+    docker_bin = shutil.which('docker') or ('/usr/bin/docker' if os.path.exists('/usr/bin/docker') else None)
+    if not docker_bin:
+        return False, 'Docker CLI nicht gefunden (läuft Prismateams im Container ohne Docker-Socket?)'
+
     project_root = os.path.dirname(current_app.root_path)
-    commands = [
-        ['docker', 'compose', 'up', '-d', '--force-recreate', 'hycanvas'],
-        ['sudo', '-n', 'docker', 'compose', 'up', '-d', '--force-recreate', 'hycanvas'],
+    commands: list[list[str]] = [
+        [docker_bin, 'compose', 'up', '-d', '--force-recreate', 'hycanvas'],
     ]
-    last_err = ''
+    sudo_bin = shutil.which('sudo') or ('/usr/bin/sudo' if os.path.exists('/usr/bin/sudo') else None)
+    if sudo_bin:
+        commands.append([sudo_bin, '-n', docker_bin, 'compose', 'up', '-d', '--force-recreate', 'hycanvas'])
+
+    errors: list[str] = []
     for cmd in commands:
         try:
             proc = subprocess.run(
@@ -1048,12 +1057,16 @@ def restart_hycanvas_container() -> tuple[bool, str]:
             )
             if proc.returncode == 0:
                 return True, ''
-            last_err = (proc.stderr or proc.stdout or f'Exit {proc.returncode}').strip()
-        except FileNotFoundError:
-            last_err = f'{cmd[0]} nicht gefunden'
+            msg = (proc.stderr or proc.stdout or f'Exit {proc.returncode}').strip()
+            if msg:
+                errors.append(msg)
         except Exception as exc:
-            last_err = str(exc)
-    return False, last_err
+            errors.append(str(exc))
+
+    combined = errors[0] if errors else 'Unbekannter Fehler'
+    if 'permission denied' in combined.lower():
+        combined += ' (Tipp: sudo usermod -aG docker <service-user> && sudo systemctl restart teamportal)'
+    return False, combined
 
 
 def get_hycanvas_blocked_emails() -> set[str]:
