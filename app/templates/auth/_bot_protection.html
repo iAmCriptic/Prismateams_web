@@ -8,7 +8,14 @@
 ) %}
 {% endif %}
 {% if show_bot and bot_config.provider != 'none' %}
-<div class="auth-bot-protection mb-3">
+{% set require_captcha_solve = (
+    bot_context in ['login', 'register']
+    and (
+        (bot_config.provider == 'turnstile' and bot_config.turnstile_site_key)
+        or (bot_config.provider == 'recaptcha' and bot_config.recaptcha_site_key and bot_config.recaptcha_version != 'v3')
+    )
+) %}
+<div class="auth-bot-protection mb-3" id="authBotProtection-{{ bot_context }}">
     {% if bot_config.provider == 'honeypot' and bot_config.honeypot_field %}
     <input type="text"
            name="{{ bot_config.honeypot_field }}"
@@ -21,10 +28,22 @@
         {% if bot_config.recaptcha_version == 'v3' %}
         <input type="hidden" name="g-recaptcha-response" id="g-recaptcha-response-{{ bot_context }}">
         {% else %}
-        <div class="g-recaptcha" data-sitekey="{{ bot_config.recaptcha_site_key }}"></div>
+        <div class="g-recaptcha"
+             data-sitekey="{{ bot_config.recaptcha_site_key }}"
+             {% if require_captcha_solve %}
+             data-callback="botCaptchaSuccess_{{ bot_context }}"
+             data-expired-callback="botCaptchaReset_{{ bot_context }}"
+             data-error-callback="botCaptchaReset_{{ bot_context }}"
+             {% endif %}></div>
         {% endif %}
     {% elif bot_config.provider == 'turnstile' and bot_config.turnstile_site_key %}
-    <div class="cf-turnstile" data-sitekey="{{ bot_config.turnstile_site_key }}"></div>
+    <div class="cf-turnstile"
+         data-sitekey="{{ bot_config.turnstile_site_key }}"
+         {% if require_captcha_solve %}
+         data-callback="botCaptchaSuccess_{{ bot_context }}"
+         data-expired-callback="botCaptchaReset_{{ bot_context }}"
+         data-error-callback="botCaptchaReset_{{ bot_context }}"
+         {% endif %}></div>
     {% endif %}
 </div>
 
@@ -40,31 +59,69 @@
 </style>
 
 {% if bot_config.provider in ['recaptcha', 'turnstile'] %}
-{% set provider_label = 'Google reCAPTCHA' if bot_config.provider == 'recaptcha' else 'Cloudflare Turnstile' %}
-<div class="border rounded p-2 small text-muted mb-2" id="botConsentGate-{{ bot_context }}" hidden>
-    <p class="mb-2">{{ _('auth.bot_protection.consent_notice', provider=provider_label) }}</p>
-    <button type="button" class="btn btn-sm btn-outline-secondary" id="botConsentBtn-{{ bot_context }}">
-        {{ _('auth.bot_protection.load_button') }}
-    </button>
-</div>
 <script>
 (function() {
     var provider = {{ bot_config.provider | tojson }};
     var recaptchaVersion = {{ (bot_config.recaptcha_version or 'v2') | tojson }};
     var siteKey = {{ (bot_config.recaptcha_site_key if bot_config.provider == 'recaptcha' else bot_config.turnstile_site_key) | tojson }};
     var botContext = {{ bot_context | tojson }};
-    var gate = document.getElementById('botConsentGate-' + botContext);
-    var btn = document.getElementById('botConsentBtn-' + botContext);
+    var requireCaptchaSolve = {{ require_captcha_solve | tojson }};
     var loaded = false;
+    var captchaSolved = false;
 
-    function hasConsent() {
-        return typeof window.hasCookieConsent === 'function' && window.hasCookieConsent('functional');
+    function getForm() {
+        var wrap = document.getElementById('authBotProtection-' + botContext);
+        return wrap ? wrap.closest('form') : null;
+    }
+
+    function getSubmitBtn() {
+        var form = getForm();
+        return form ? form.querySelector('button[type="submit"]') : null;
+    }
+
+    function setSubmitLocked(locked) {
+        var btn = getSubmitBtn();
+        if (!btn) return;
+        btn.disabled = !!locked;
+        if (locked) {
+            btn.setAttribute('aria-disabled', 'true');
+        } else {
+            btn.removeAttribute('aria-disabled');
+        }
+    }
+
+    if (requireCaptchaSolve) {
+        window['botCaptchaSuccess_' + botContext] = function() {
+            captchaSolved = true;
+            setSubmitLocked(false);
+        };
+        window['botCaptchaReset_' + botContext] = function() {
+            captchaSolved = false;
+            setSubmitLocked(true);
+        };
+        function lockOnReady() {
+            if (!captchaSolved) {
+                setSubmitLocked(true);
+            }
+            var form = getForm();
+            if (form) {
+                form.addEventListener('submit', function(e) {
+                    if (!captchaSolved) {
+                        e.preventDefault();
+                    }
+                });
+            }
+        }
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', lockOnReady);
+        } else {
+            lockOnReady();
+        }
     }
 
     function injectScript() {
         if (loaded || !siteKey) return;
         loaded = true;
-        if (gate) gate.hidden = true;
 
         var script = document.createElement('script');
         script.async = true;
@@ -99,21 +156,7 @@
         });
     }
 
-    if (hasConsent()) {
-        injectScript();
-    } else if (gate) {
-        gate.hidden = false;
-        if (btn) {
-            btn.addEventListener('click', function() {
-                injectScript();
-            });
-        }
-        window.addEventListener('cookieconsentchange', function(ev) {
-            if (ev && ev.detail && ev.detail.categories && ev.detail.categories.functional) {
-                injectScript();
-            }
-        });
-    }
+    injectScript();
 })();
 </script>
 {% endif %}

@@ -422,3 +422,12 @@ def avatar(token):
     if not os.path.isfile(path):
         abort(404)
     return send_file(path, max_age=3600, conditional=True)
+
+
+@canvas_bp.route('/hycanvas-register-guard')
+def hycanvas_register_guard():
+    """Interner Proxy-Guard (Nginx auth_request): 200 wenn öffentliche HyCanvas-Registrierung aktiv, sonst 403."""
+    from app.utils.canvas import is_hycanvas_registration_enabled
+    if is_hycanvas_registration_enabled():
+        return '', 200
+    return '', 403

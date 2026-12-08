@@ -240,7 +240,35 @@ def save_main_mail_config(data: dict[str, Any], commit: bool = True) -> dict[str
     if commit:
         db.session.commit()
     invalidate_system_settings_cache()
-    return get_main_mail_config()
+    cfg = get_main_mail_config()
+    sync_hycanvas_smtp_to_env(cfg)
+    return cfg
+
+
+def sync_hycanvas_smtp_to_env(cfg: Optional[dict[str, Any]] = None) -> bool:
+    """Synchronisiert die Portal-SMTP-Einstellungen als HYCANVAS_SMTP_* in die .env."""
+    try:
+        from app.utils.env_file import update_env_vars
+        mail_cfg = cfg or get_main_mail_config()
+        smtp_server = (mail_cfg.get('smtp_server') or '').strip()
+        if not smtp_server:
+            return False
+        smtp_port = str(_to_int(mail_cfg.get('smtp_port'), 587))
+        smtp_user = (mail_cfg.get('smtp_username') or '').strip()
+        smtp_pw = mail_cfg.get('smtp_password') or ''
+        default_sender = (mail_cfg.get('default_sender') or smtp_user or '').strip()
+        smtp_secure = 'true' if _to_bool(mail_cfg.get('smtp_use_ssl'), False) else 'false'
+        return update_env_vars({
+            'HYCANVAS_SMTP_HOST': smtp_server,
+            'HYCANVAS_SMTP_PORT': smtp_port,
+            'HYCANVAS_SMTP_USER': smtp_user,
+            'HYCANVAS_SMTP_PASS': smtp_pw,
+            'HYCANVAS_SMTP_FROM': default_sender,
+            'HYCANVAS_SMTP_SECURE': smtp_secure,
+        })
+    except Exception as exc:
+        logging.warning('HyCanvas-SMTP-Synchronisation in .env fehlgeschlagen: %s', exc)
+        return False
 
 
 def migrate_main_mail_from_env_if_needed() -> bool:

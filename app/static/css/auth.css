@@ -1060,6 +1060,15 @@ body:has(.auth-container) .pwa-install-prompt {
     transform: translateY(-1px);
 }
 
+.auth-card .btn-accent:disabled,
+.auth-card .btn.btn-accent:disabled {
+    opacity: 0.5;
+    filter: grayscale(0.5);
+    box-shadow: none;
+    transform: none;
+    cursor: not-allowed;
+}
+
 /* Pill outline / secondary actions (resend etc.) */
 .auth-card .btn-outline-secondary,
 .auth-card .btn-outline-primary,
