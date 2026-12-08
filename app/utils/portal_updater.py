@@ -148,11 +148,29 @@ def finalize_pending_update_on_boot(instance_path: str) -> None:
             pass
 
 
+def _find_git_binary() -> str | None:
+    found = shutil.which('git')
+    if found:
+        return found
+    for candidate in ('/usr/bin/git', '/usr/local/bin/git', '/bin/git'):
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
 def _run_git(project_root: str, args: list[str], timeout: int = 30) -> subprocess.CompletedProcess:
-    cmd = ['git', '-c', f'safe.directory={project_root}', *args]
+    git_bin = _find_git_binary() or 'git'
+    cmd = [git_bin, '-c', f'safe.directory={project_root}', *args]
+    env = os.environ.copy()
+    path_val = env.get('PATH', '')
+    for extra_dir in ('/usr/local/bin', '/usr/bin', '/bin'):
+        if extra_dir not in path_val.split(os.pathsep):
+            path_val = f'{path_val}{os.pathsep}{extra_dir}' if path_val else extra_dir
+    env['PATH'] = path_val
     return subprocess.run(
         cmd,
         cwd=project_root,
+        env=env,
         capture_output=True,
         text=True,
         encoding='utf-8',
@@ -164,7 +182,7 @@ def _run_git(project_root: str, args: list[str], timeout: int = 30) -> subproces
 def get_updater_environment(project_root: str) -> dict:
     """Prüft, ob In-App-Updates in dieser Laufzeitumgebung möglich sind."""
     in_docker = os.path.exists('/.dockerenv') or os.environ.get('PRISMATEAMS_IN_DOCKER') == '1'
-    git_bin = shutil.which('git')
+    git_bin = _find_git_binary()
     has_git_dir = os.path.isdir(os.path.join(project_root, '.git'))
 
     reason = None
