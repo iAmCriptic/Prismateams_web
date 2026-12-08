@@ -1662,12 +1662,7 @@ def admin_modules():
         is_global_team_enabled,
     )
     from app.utils.mirotalk import mirotalk_configured
-    from app.utils.canvas import (
-        get_hycanvas_asset_quota_mb,
-        is_hycanvas_installed,
-        is_hycanvas_registration_enabled,
-        list_hycanvas_accounts,
-    )
+    from app.utils.canvas import is_hycanvas_installed
     from app.utils.pdf_letterhead import (
         PDF_LETTERHEAD_MODULES,
         get_portal_letterhead_path,
@@ -1686,15 +1681,6 @@ def admin_modules():
         }
         for mod_key, icon, label_key in PDF_LETTERHEAD_MODULES
     ]
-    hycanvas_installed = is_hycanvas_installed()
-    if hycanvas_installed:
-        hycanvas_registration_enabled = is_hycanvas_registration_enabled()
-        hycanvas_asset_quota_mb = get_hycanvas_asset_quota_mb()
-        hycanvas_accounts, hycanvas_accounts_error = list_hycanvas_accounts()
-    else:
-        hycanvas_registration_enabled = False
-        hycanvas_asset_quota_mb = 0
-        hycanvas_accounts, hycanvas_accounts_error = [], None
 
     return render_template(
         'settings/admin_modules.html',
@@ -1702,14 +1688,34 @@ def admin_modules():
         modules_allow_team=is_global_team_enabled(),
         modules_allow_public=is_global_public_enabled(),
         mirotalk_ready=mirotalk_configured(),
-        hycanvas_installed=hycanvas_installed,
-        hycanvas_registration_enabled=hycanvas_registration_enabled,
-        hycanvas_asset_quota_mb=hycanvas_asset_quota_mb,
-        hycanvas_accounts=hycanvas_accounts,
-        hycanvas_accounts_error=hycanvas_accounts_error,
+        hycanvas_installed=is_hycanvas_installed(),
         pdf_letterhead_modules=pdf_letterhead_modules,
         has_portal_letterhead=bool(get_portal_letterhead_path()),
         **module_flags,
+    )
+
+
+@settings_bp.route('/admin/canvas')
+@login_required
+def admin_canvas_settings():
+    """Canvas- / HyCanvas-Moduleinstellungen (Benutzer, Registrierung & Speicher)."""
+    if not has_admin_card_access(current_user, 'admin_canvas'):
+        flash(translate('settings.admin.flash_unauthorized'), 'danger')
+        return redirect(url_for('settings.index'))
+
+    from app.utils.canvas import (
+        get_hycanvas_asset_quota_mb,
+        is_hycanvas_registration_enabled,
+        list_hycanvas_accounts,
+    )
+
+    hycanvas_accounts, hycanvas_accounts_error = list_hycanvas_accounts()
+    return render_template(
+        'settings/admin_canvas.html',
+        hycanvas_registration_enabled=is_hycanvas_registration_enabled(),
+        hycanvas_asset_quota_mb=get_hycanvas_asset_quota_mb(),
+        hycanvas_accounts=hycanvas_accounts,
+        hycanvas_accounts_error=hycanvas_accounts_error,
     )
 
 
@@ -1717,7 +1723,7 @@ def admin_modules():
 @login_required
 def admin_hycanvas_settings():
     """Speichert HyCanvas-Registrierungs- und Speicherplatz-Einstellungen."""
-    if not has_admin_card_access(current_user, 'admin_modules'):
+    if not has_admin_card_access(current_user, 'admin_canvas'):
         flash(translate('settings.admin.flash_unauthorized'), 'danger')
         return redirect(url_for('settings.index'))
 
@@ -1741,14 +1747,14 @@ def admin_hycanvas_settings():
         flash(translate('settings.admin.admin_modules.hycanvas.settings_saved_env'), 'success')
     else:
         flash(translate('settings.admin.admin_modules.hycanvas.settings_saved'), 'success')
-    return redirect(url_for('settings.admin_modules') + '#modules-hycanvas')
+    return redirect(url_for('settings.admin_canvas_settings'))
 
 
 @settings_bp.route('/admin/modules/hycanvas/accounts/<hycanvas_user_id>/toggle', methods=['POST'])
 @login_required
 def admin_hycanvas_account_toggle(hycanvas_user_id):
     """Sperrt oder entsperrt einen HyCanvas-Benutzeraccount."""
-    if not has_admin_card_access(current_user, 'admin_modules'):
+    if not has_admin_card_access(current_user, 'admin_canvas'):
         flash(translate('settings.admin.flash_unauthorized'), 'danger')
         return redirect(url_for('settings.index'))
 
@@ -1765,14 +1771,14 @@ def admin_hycanvas_account_toggle(hycanvas_user_id):
         flash(translate(key), 'success')
     else:
         flash(translate('settings.admin.admin_modules.hycanvas.account_action_failed'), 'danger')
-    return redirect(url_for('settings.admin_modules') + '#modules-hycanvas')
+    return redirect(url_for('settings.admin_canvas_settings'))
 
 
 @settings_bp.route('/admin/modules/hycanvas/accounts/<hycanvas_user_id>/delete', methods=['POST'])
 @login_required
 def admin_hycanvas_account_delete(hycanvas_user_id):
     """Löscht einen HyCanvas-Benutzeraccount aus der HyCanvas-Datenbank."""
-    if not has_admin_card_access(current_user, 'admin_modules'):
+    if not has_admin_card_access(current_user, 'admin_canvas'):
         flash(translate('settings.admin.flash_unauthorized'), 'danger')
         return redirect(url_for('settings.index'))
 
@@ -1783,7 +1789,7 @@ def admin_hycanvas_account_delete(hycanvas_user_id):
         flash(translate('settings.admin.admin_modules.hycanvas.account_deleted_flash'), 'success')
     else:
         flash(translate('settings.admin.admin_modules.hycanvas.account_action_failed'), 'danger')
-    return redirect(url_for('settings.admin_modules') + '#modules-hycanvas')
+    return redirect(url_for('settings.admin_canvas_settings'))
 
 
 @settings_bp.route('/admin/integrations', methods=['GET', 'POST'])

@@ -1078,6 +1078,10 @@
         },
         "keys": {
           "short": "Avisos e cabeçalho"
+        },
+        "canvas": {
+          "title": "Canvas (HyCanvas)",
+          "short": "Usuários, registro e armazenamento"
         }
       },
       "email_module": {

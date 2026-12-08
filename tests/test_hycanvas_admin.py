@@ -111,3 +111,29 @@ def test_admin_hycanvas_settings_updates_registration_and_quota(app, client, tmp
         assert canvas_mod.is_hycanvas_registration_enabled() is True
         assert canvas_mod.get_hycanvas_asset_quota_mb() == 2048
         assert env_file_mod.read_env_var('HYCANVAS_ASSET_QUOTA_BYTES', env_path=env_path) == str(2048 * 1024 * 1024)
+
+
+def test_settings_hub_and_canvas_page_visible_when_module_enabled(app, client):
+    from app.models.settings import SystemSettings
+
+    with app.app_context():
+        admin = _create_admin()
+        db.session.add(SystemSettings(key='module_canvas', value='True', description='test'))
+        db.session.commit()
+        cache_mod.invalidate_system_settings_cache(bump_remote=False)
+
+        login_resp = client.post(
+            '/login',
+            data={'email': admin.email, 'password': 'SecretPass123!'},
+            follow_redirects=True,
+        )
+        assert login_resp.status_code == 200
+
+        hub_resp = client.get('/settings/')
+        assert hub_resp.status_code == 200
+        assert b'/settings/admin/canvas' in hub_resp.data
+
+        canvas_page = client.get('/settings/admin/canvas')
+        assert canvas_page.status_code == 200
+        assert b'hycanvas_registration_enabled' in canvas_page.data
+        assert b'hycanvas_asset_quota_mb' in canvas_page.data

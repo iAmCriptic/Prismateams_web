@@ -1942,6 +1942,10 @@
         },
         "keys": {
           "short": "Уведомления и бланк"
+        },
+        "canvas": {
+          "title": "Canvas (HyCanvas)",
+          "short": "Пользователи, регистрация и хранилище"
         }
       },
       "registration": {

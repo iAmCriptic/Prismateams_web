@@ -1989,6 +1989,10 @@
         },
         "keys": {
           "short": "Notices & letterhead"
+        },
+        "canvas": {
+          "title": "Canvas (HyCanvas)",
+          "short": "Users, registration & storage"
         }
       },
       "registration": {

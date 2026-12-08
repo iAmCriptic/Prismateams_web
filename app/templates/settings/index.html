@@ -88,7 +88,7 @@
     </section>
     {% endif %}
 
-    {% set show_admin_modules_hub = (is_module_enabled('module_booking') and has_admin_card('admin_booking')) or (is_module_enabled('module_music') and has_admin_card('admin_music')) or (is_module_enabled('module_email') and has_admin_card('admin_email')) or (is_module_enabled('module_inventory') and has_admin_card('admin_inventory')) or (is_module_enabled('module_calendar') and has_admin_card('admin_calendar')) or (is_module_enabled('module_events') and has_admin_card('admin_events')) or (is_module_enabled('module_helpers') and has_admin_card('admin_helpers')) or (is_module_enabled('module_protocols') and has_admin_card('admin_protocols')) or (is_module_enabled('module_duty_roster') and has_admin_card('admin_duty_roster')) or (is_module_enabled('module_booking_personal') and has_admin_card('admin_booking_personal')) or has_admin_card('admin_files') %}
+    {% set show_admin_modules_hub = (is_module_enabled('module_booking') and has_admin_card('admin_booking')) or (is_module_enabled('module_music') and has_admin_card('admin_music')) or (is_module_enabled('module_email') and has_admin_card('admin_email')) or (is_module_enabled('module_inventory') and has_admin_card('admin_inventory')) or (is_module_enabled('module_calendar') and has_admin_card('admin_calendar')) or (is_module_enabled('module_events') and has_admin_card('admin_events')) or (is_module_enabled('module_helpers') and has_admin_card('admin_helpers')) or (is_module_enabled('module_protocols') and has_admin_card('admin_protocols')) or (is_module_enabled('module_duty_roster') and has_admin_card('admin_duty_roster')) or (is_module_enabled('module_booking_personal') and has_admin_card('admin_booking_personal')) or (is_module_enabled('module_canvas') and has_admin_card('admin_canvas')) or has_admin_card('admin_files') %}
     {% if show_admin_modules_hub %}
     <section class="sp-hub-section" aria-labelledby="hub-admin-modules">
       <h2 id="hub-admin-modules" class="sp-hub-section-title">{{ _('settings.sidebar.sections.modules') }}</h2>
@@ -125,6 +125,9 @@
         {% endif %}
         {% if is_module_enabled('module_booking_personal') and has_admin_card('admin_booking_personal') %}
         {{ sp_hub_tile(url_for('settings.admin_module_pdf_settings', module_key='module_booking_personal'), 'bi-person-badge', _('settings.admin.admin_modules.module_booking_personal'), _('settings.admin.admin_modules.section_pdf_letterhead')) }}
+        {% endif %}
+        {% if is_module_enabled('module_canvas') and has_admin_card('admin_canvas') %}
+        {{ sp_hub_tile(url_for('settings.admin_canvas_settings'), 'bi-easel2', _('settings.admin.cards.canvas.title'), _('settings.admin.cards.canvas.short')) }}
         {% endif %}
         {% if has_admin_card('admin_files') %}
         {{ sp_hub_tile(url_for('settings.admin_file_settings'), 'bi-folder', _('settings.admin.cards.file_settings.title'), _('settings.admin.cards.file_settings.short')) }}

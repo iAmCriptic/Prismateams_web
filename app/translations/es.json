@@ -1942,6 +1942,10 @@
         },
         "keys": {
           "short": "Avisos y membrete"
+        },
+        "canvas": {
+          "title": "Canvas (HyCanvas)",
+          "short": "Usuarios, registro y almacenamiento"
         }
       },
       "registration": {

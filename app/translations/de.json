@@ -2576,6 +2576,10 @@
         },
         "keys": {
           "short": "Hinweise & Briefkopf"
+        },
+        "canvas": {
+          "title": "Canvas (HyCanvas)",
+          "short": "Benutzer, Registrierung & Speicher"
         }
       },
       "registration": {

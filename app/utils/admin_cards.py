@@ -41,6 +41,7 @@ ADMIN_CARD_SECTIONS = [
             {'key': 'admin_protocols', 'title_key': 'settings.admin.admin_modules.module_protocols', 'module_key': 'module_protocols'},
             {'key': 'admin_duty_roster', 'title_key': 'settings.admin.admin_modules.module_duty_roster', 'module_key': 'module_duty_roster'},
             {'key': 'admin_booking_personal', 'title_key': 'settings.admin.admin_modules.module_booking_personal', 'module_key': 'module_booking_personal'},
+            {'key': 'admin_canvas', 'title_key': 'settings.admin.cards.canvas.title', 'module_key': 'module_canvas'},
             {'key': 'admin_files', 'title_key': 'settings.admin.cards.file_settings.title', 'module_key': None},
         ],
     },

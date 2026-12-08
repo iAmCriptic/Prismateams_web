@@ -1,0 +1,145 @@
+{% extends "settings/base_settings.html" %}
+{% from 'settings/_macros.html' import sp_info %}
+
+{% block title %}{{ _('settings.admin.cards.canvas.title') }} - {{ _('settings.admin.title') }}{% endblock %}
+{% block settings_mobile_title %}{{ _('settings.admin.cards.canvas.title') }}{% endblock %}
+
+{% block settings_content %}
+<div class="sp-page sp-page--fluid">
+  <header class="sp-page-header">
+    <h1 class="sp-page-title"><i class="bi bi-easel2" aria-hidden="true"></i><span>{{ _('settings.admin.admin_modules.hycanvas.section_title') }}</span></h1>
+    <p class="sp-page-lead">{{ _('settings.admin.admin_modules.hycanvas.section_description') }}</p>
+  </header>
+
+  <section class="sp-group" id="modules-hycanvas-settings" data-settings-search-id="modules-hycanvas-settings" aria-labelledby="modules-hycanvas-settings-heading">
+    <div class="sp-group-head">
+      <h2 id="modules-hycanvas-settings-heading" class="sp-group-title"><i class="bi bi-sliders" aria-hidden="true"></i>{{ _('settings.admin.cards.canvas.title') }}</h2>
+      {{ sp_info(_('settings.admin.admin_modules.hycanvas.section_description')) }}
+    </div>
+    <div class="sp-group-body">
+      <form method="POST" action="{{ url_for('settings.admin_hycanvas_settings') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="sp-row">
+          <div class="sp-row-label">
+            <label class="sp-row-label-text" for="hycanvas_registration_enabled">
+              <i class="bi bi-person-plus" aria-hidden="true"></i>
+              <span>{{ _('settings.admin.admin_modules.hycanvas.registration_label') }}</span>
+            </label>
+            <p class="sp-row-meta mb-0">{{ _('settings.admin.admin_modules.hycanvas.registration_help') }}</p>
+          </div>
+          <div class="sp-row-control">
+            <div class="form-check form-switch mb-0">
+              <input class="form-check-input" type="checkbox" role="switch" id="hycanvas_registration_enabled" name="hycanvas_registration_enabled" {% if hycanvas_registration_enabled %}checked{% endif %}>
+            </div>
+          </div>
+        </div>
+
+        <div class="sp-row">
+          <div class="sp-row-label">
+            <label class="sp-row-label-text" for="hycanvas_asset_quota_mb">
+              <i class="bi bi-hdd" aria-hidden="true"></i>
+              <span>{{ _('settings.admin.admin_modules.hycanvas.quota_label') }}</span>
+            </label>
+            <p class="sp-row-meta mb-0">{{ _('settings.admin.admin_modules.hycanvas.quota_help') }}</p>
+          </div>
+          <div class="sp-row-control">
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+              <input type="number" min="0" step="1" class="form-control mod-pill-input" id="hycanvas_asset_quota_mb" name="hycanvas_asset_quota_mb" value="{{ hycanvas_asset_quota_mb }}">
+              <span class="small text-body-secondary">{{ _('settings.admin.admin_modules.hycanvas.quota_unit_mb') }}</span>
+              <button type="submit" class="btn mod-pill-btn mod-pill-btn--primary">
+                <i class="bi bi-check2" aria-hidden="true"></i>
+                <span>{{ _('common.save') }}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <section class="sp-group mt-4" id="modules-hycanvas-accounts" data-settings-search-id="modules-hycanvas-accounts" aria-labelledby="modules-hycanvas-accounts-heading">
+    <div class="sp-group-head">
+      <h2 id="modules-hycanvas-accounts-heading" class="sp-group-title"><i class="bi bi-people" aria-hidden="true"></i>{{ _('settings.admin.admin_modules.hycanvas.accounts_heading') }}</h2>
+    </div>
+    <div class="sp-group-body">
+      {% if hycanvas_accounts_error %}
+      <div class="alert alert-warning mb-0" role="status">
+        <i class="bi bi-exclamation-triangle me-2" aria-hidden="true"></i>{{ _('settings.admin.admin_modules.hycanvas.accounts_db_unavailable') }}
+      </div>
+      {% elif not hycanvas_accounts %}
+      <p class="sp-row-meta mb-0 px-0">{{ _('settings.admin.admin_modules.hycanvas.accounts_empty') }}</p>
+      {% else %}
+      <div class="mod-list-table-wrap">
+        <table class="table mod-list-table align-middle mb-0">
+          <thead>
+            <tr>
+              <th>{{ _('settings.admin.admin_modules.hycanvas.col_user') }}</th>
+              <th>{{ _('settings.admin.admin_modules.hycanvas.col_origin') }}</th>
+              <th>{{ _('settings.admin.admin_modules.hycanvas.col_usage') }}</th>
+              <th>{{ _('settings.admin.admin_modules.hycanvas.col_status') }}</th>
+              <th class="text-end">{{ _('settings.admin.admin_modules.hycanvas.col_actions') }}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for acc in hycanvas_accounts %}
+            <tr>
+              <td>
+                <div class="fw-medium">{{ acc.name or acc.email }}</div>
+                <div class="small text-body-secondary">{{ acc.email }}</div>
+              </td>
+              <td>
+                {% if acc.is_portal_user %}
+                <span class="badge rounded-pill text-bg-primary">{{ _('settings.admin.admin_modules.hycanvas.origin_portal') }}</span>
+                {% else %}
+                <span class="badge rounded-pill text-bg-warning text-dark">{{ _('settings.admin.admin_modules.hycanvas.origin_external') }}</span>
+                {% endif %}
+              </td>
+              <td>
+                <span class="small">{{ acc.design_count }} {{ _('settings.admin.admin_modules.hycanvas.designs_unit') }}</span>
+                {% if acc.used_bytes %}
+                <span class="small text-body-secondary">· {{ acc.used_mb }} MB</span>
+                {% endif %}
+              </td>
+              <td>
+                {% if acc.is_blocked %}
+                <span class="badge rounded-pill text-bg-danger">{{ _('settings.admin.admin_modules.hycanvas.status_blocked') }}</span>
+                {% else %}
+                <span class="badge rounded-pill text-bg-success">{{ _('settings.admin.admin_modules.hycanvas.status_active') }}</span>
+                {% endif %}
+              </td>
+              <td class="text-end">
+                <div class="d-inline-flex align-items-center gap-1">
+                  <form method="POST" action="{{ url_for('settings.admin_hycanvas_account_toggle', hycanvas_user_id=acc.id) }}" class="d-inline">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    {% if acc.is_blocked %}
+                    <input type="hidden" name="action" value="unblock">
+                    <button type="submit" class="btn btn-sm mod-pill-btn mod-pill-btn--outline-muted">
+                      <i class="bi bi-unlock" aria-hidden="true"></i>
+                      <span>{{ _('settings.admin.admin_modules.hycanvas.btn_unblock') }}</span>
+                    </button>
+                    {% else %}
+                    <input type="hidden" name="action" value="block">
+                    <button type="submit" class="btn btn-sm mod-pill-btn mod-pill-btn--outline-muted">
+                      <i class="bi bi-lock" aria-hidden="true"></i>
+                      <span>{{ _('settings.admin.admin_modules.hycanvas.btn_block') }}</span>
+                    </button>
+                    {% endif %}
+                  </form>
+                  <form method="POST" action="{{ url_for('settings.admin_hycanvas_account_delete', hycanvas_user_id=acc.id) }}" class="d-inline" onsubmit="return confirm(this.dataset.confirm);" data-confirm="{{ _('settings.admin.admin_modules.hycanvas.confirm_delete', email=acc.email) }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="btn btn-sm mod-pill-btn mod-pill-btn--danger" aria-label="{{ _('common.delete') }}">
+                      <i class="bi bi-trash" aria-hidden="true"></i>
+                    </button>
+                  </form>
+                </div>
+              </td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% endif %}
+    </div>
+  </section>
+</div>
+{% endblock %}
