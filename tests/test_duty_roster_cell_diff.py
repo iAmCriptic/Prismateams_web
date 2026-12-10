@@ -85,7 +85,7 @@ def _setup_roster_with_entries():
 def test_roster_view_renders_compact_daily_diffs_against_plan(client, app):
     with app.app_context():
         roster_id, col_id, day1_id, team_id, admin_id = _setup_roster_with_entries()
-        # d4 is planned but unlogged -> incomplete week, so no negative overtime is shown
+        # d4 is planned but unlogged -> incomplete week uses interim Dienstplan diff (0 + 1.5 - 1.5 = 0.0)
         assert overtime_hours(admin_id, 38.0, date(2026, 5, 1), date(2026, 5, 31), team_id=team_id) == pytest.approx(0.0)
         assert overtime_hours(admin_id, None, date(2026, 5, 1), date(2026, 5, 31), team_id=team_id) is None
 
