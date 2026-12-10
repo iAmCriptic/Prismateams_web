@@ -701,7 +701,7 @@ def admin_system_update_status():
 @settings_bp.route('/admin/updates/docker/containers', methods=['GET'])
 @login_required
 def admin_updates_docker_containers():
-    """Listet alle Docker-Container und den Docker-Daemon-Status (nur Voll-Admin)."""
+    """Listet relevante Docker-Container und den Docker-Daemon-Status (nur Voll-Admin)."""
     if not getattr(current_user, 'is_admin', False):
         return jsonify({'ok': False, 'error': 'forbidden'}), 403
     from app.utils.docker_manager import get_docker_environment, list_containers
@@ -710,6 +710,20 @@ def admin_updates_docker_containers():
         return jsonify({'ok': False, 'env': env, 'containers': [], 'error': env.get('reason')})
     ok, containers, err = list_containers()
     return jsonify({'ok': ok, 'env': env, 'containers': containers, 'error': err}), (200 if ok else 500)
+
+
+@settings_bp.route('/admin/updates/docker/check-updates', methods=['GET'])
+@login_required
+def admin_updates_docker_check_updates():
+    """Prüft für alle relevanten Container, ob Image-Updates in der Registry vorliegen (nur Voll-Admin)."""
+    if not getattr(current_user, 'is_admin', False):
+        return jsonify({'ok': False, 'error': 'forbidden'}), 403
+    from app.utils.docker_manager import check_container_updates, get_docker_environment
+    env = get_docker_environment()
+    if not env.get('available'):
+        return jsonify({'ok': False, 'updates': {}, 'error': env.get('reason')})
+    res = check_container_updates()
+    return jsonify(res), (200 if res.get('ok') else 500)
 
 
 @settings_bp.route('/admin/updates/docker/container/<container_id>/restart', methods=['POST'])

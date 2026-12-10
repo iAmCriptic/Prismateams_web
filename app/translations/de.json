@@ -3026,7 +3026,11 @@
           "self_restart_title": "Portal-Container wird neu gestartet",
           "unavailable_socket": "Docker-Socket (/var/run/docker.sock) ist nicht eingebunden oder nicht erreichbar.",
           "unavailable_permission": "Kein Zugriff auf den Docker-Socket (/var/run/docker.sock). Berechtigungen prüfen.",
-          "unavailable_unsupported": "Docker-Unix-Socket wird auf diesem Betriebssystem nicht unterstützt."
+          "unavailable_unsupported": "Docker-Unix-Socket wird auf diesem Betriebssystem nicht unterstützt.",
+          "checking_updates": "Prüfe…",
+          "up_to_date_badge": "Aktuell",
+          "update_available_badge": "Update verfügbar",
+          "check_unknown_badge": "Status unbekannt"
         }
       }
     },

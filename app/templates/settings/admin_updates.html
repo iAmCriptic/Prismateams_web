@@ -137,7 +137,7 @@
               <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>
               {{ _('settings.admin.updates.docker.restart_all_btn') }}
             </button>
-            <button type="button" class="btn btn-accent rounded-pill mod-pill-btn" id="dockerUpdateAllBtn">
+            <button type="button" class="btn btn-accent rounded-pill mod-pill-btn d-none" id="dockerUpdateAllBtn">
               <i class="bi bi-cloud-arrow-down me-1" aria-hidden="true"></i>
               {{ _('settings.admin.updates.docker.update_all_btn') }}
             </button>
@@ -193,6 +193,7 @@
                   {% else %}
                   <span class="badge bg-secondary-subtle text-secondary-emphasis">{{ c.state }}</span>
                   {% endif %}
+                    <span class="badge bg-secondary-subtle text-secondary-emphasis ms-1" data-docker-update-badge="{{ c.id }}">{{ _('settings.admin.updates.docker.checking_updates') }}</span>
                   {% if c.status %}
                   <div class="docker-container-meta">{{ c.status }}</div>
                   {% endif %}
@@ -202,7 +203,7 @@
                     <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill mod-pill-btn" data-docker-action="restart" data-container-id="{{ c.id }}" data-container-name="{{ c.name }}" data-is-self="{{ '1' if c.is_self else '0' }}">
                       <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>{{ _('settings.admin.updates.docker.restart_btn') }}
                     </button>
-                    <button type="button" class="btn btn-sm btn-accent rounded-pill mod-pill-btn" data-docker-action="update" data-container-id="{{ c.id }}" data-container-name="{{ c.name }}" data-is-self="{{ '1' if c.is_self else '0' }}">
+                    <button type="button" class="btn btn-sm btn-accent rounded-pill mod-pill-btn d-none" data-docker-action="update" data-container-id="{{ c.id }}" data-container-name="{{ c.name }}" data-is-self="{{ '1' if c.is_self else '0' }}">
                       <i class="bi bi-cloud-arrow-down me-1" aria-hidden="true"></i>{{ _('settings.admin.updates.docker.update_btn') }}
                     </button>
                   </div>
@@ -224,7 +225,10 @@
         <div class="alert alert-secondary mb-0" role="status">
           <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
           {% if docker_env and docker_env.reason == 'permission_denied' %}
-            {{ _('settings.admin.updates.docker.unavailable_permission') }}
+            <div>{{ _('settings.admin.updates.docker.unavailable_permission') }}</div>
+            <div class="mt-2">
+              <code class="d-inline-block px-2 py-1 rounded bg-body border font-monospace small">sudo usermod -aG docker {{ docker_env.process_user or 'www-data' }} && sudo systemctl restart teamportal</code>
+            </div>
           {% elif docker_env and docker_env.reason == 'unsupported_os' %}
             {{ _('settings.admin.updates.docker.unavailable_unsupported') }}
           {% else %}
@@ -731,6 +735,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
     var dUrls = {
       list: {{ url_for('settings.admin_updates_docker_containers')|tojson }},
+      checkUpdates: {{ url_for('settings.admin_updates_docker_check_updates')|tojson }},
       restartBase: '/settings/admin/updates/docker/container/',
       batch: {{ url_for('settings.admin_updates_docker_batch')|tojson }},
       status: {{ url_for('settings.admin_updates_docker_status')|tojson }}
@@ -741,6 +746,10 @@ document.addEventListener('DOMContentLoaded', function () {
       selfBadge: {{ _('settings.admin.updates.docker.self_badge')|tojson }},
       restartBtn: {{ _('settings.admin.updates.docker.restart_btn')|tojson }},
       updateBtn: {{ _('settings.admin.updates.docker.update_btn')|tojson }},
+      checkingUpdates: {{ _('settings.admin.updates.docker.checking_updates')|tojson }},
+      upToDateBadge: {{ _('settings.admin.updates.docker.up_to_date_badge')|tojson }},
+      updateAvailableBadge: {{ _('settings.admin.updates.docker.update_available_badge')|tojson }},
+      checkUnknownBadge: {{ _('settings.admin.updates.docker.check_unknown_badge')|tojson }},
       noContainers: {{ _('settings.admin.updates.docker.no_containers')|tojson }},
       confirmRestart: {{ _('settings.admin.updates.docker.confirm_restart')|tojson }},
       confirmUpdate: {{ _('settings.admin.updates.docker.confirm_update')|tojson }},
@@ -754,6 +763,55 @@ document.addEventListener('DOMContentLoaded', function () {
 
     var batchPollTimer = null;
     var dockerSelfRestarting = false;
+    var dockerUpdateState = {};
+
+    function applyUpdateButtonVisibility() {
+      var forceOn = !!(forceSwitch && forceSwitch.checked);
+      var anyUpdatable = false;
+      tableBody.querySelectorAll('button[data-docker-action="update"]').forEach(function (btn) {
+        var cid = btn.getAttribute('data-container-id');
+        var info = dockerUpdateState[cid];
+        var hasUpdate = !!(info && info.update_available === true);
+        if (hasUpdate || forceOn) {
+          btn.classList.remove('d-none');
+          anyUpdatable = true;
+        } else {
+          btn.classList.add('d-none');
+        }
+      });
+      if (updateAllBtn) {
+        updateAllBtn.classList.toggle('d-none', !anyUpdatable);
+      }
+    }
+
+    function checkDockerUpdates() {
+      fetch(dUrls.checkUpdates, {
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        credentials: 'same-origin'
+      })
+      .then(function (resp) { return resp.json(); })
+      .then(function (data) {
+        if (!data || !data.ok) return;
+        dockerUpdateState = data.updates || {};
+        tableBody.querySelectorAll('[data-docker-update-badge]').forEach(function (badge) {
+          var cid = badge.getAttribute('data-docker-update-badge');
+          var info = dockerUpdateState[cid];
+          badge.className = 'badge ms-1';
+          if (info && info.update_available === true) {
+            badge.classList.add('bg-info-subtle', 'text-info-emphasis');
+            badge.textContent = dTxt.updateAvailableBadge;
+          } else if (info && info.update_available === false) {
+            badge.classList.add('bg-success-subtle', 'text-success-emphasis');
+            badge.textContent = dTxt.upToDateBadge;
+          } else {
+            badge.classList.add('bg-secondary-subtle', 'text-secondary-emphasis');
+            badge.textContent = dTxt.checkUnknownBadge;
+          }
+        });
+        applyUpdateButtonVisibility();
+      })
+      .catch(function () {});
+    }
 
     function showDockerAlert(msg, kind) {
       if (!actionAlert) return;
@@ -825,6 +883,11 @@ document.addEventListener('DOMContentLoaded', function () {
         }
         stBadge.textContent = c.state;
         tdState.appendChild(stBadge);
+        var updBadge = document.createElement('span');
+        updBadge.className = 'badge bg-secondary-subtle text-secondary-emphasis ms-1';
+        updBadge.setAttribute('data-docker-update-badge', c.id);
+        updBadge.textContent = dTxt.checkingUpdates;
+        tdState.appendChild(updBadge);
         if (c.status) {
           var stMeta = document.createElement('div');
           stMeta.className = 'docker-container-meta';
@@ -849,7 +912,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
         var uBtn = document.createElement('button');
         uBtn.type = 'button';
-        uBtn.className = 'btn btn-sm btn-accent rounded-pill mod-pill-btn';
+        uBtn.className = 'btn btn-sm btn-accent rounded-pill mod-pill-btn d-none';
         uBtn.setAttribute('data-docker-action', 'update');
         uBtn.setAttribute('data-container-id', c.id);
         uBtn.setAttribute('data-container-name', c.name);
@@ -879,6 +942,7 @@ document.addEventListener('DOMContentLoaded', function () {
       .then(function (data) {
         if (data && data.ok) {
           renderContainers(data.containers || []);
+          checkDockerUpdates();
         } else if (data && data.error) {
           showDockerAlert(dTxt.errorPrefix + ' ' + data.error, 'danger');
         }
@@ -1120,6 +1184,12 @@ document.addEventListener('DOMContentLoaded', function () {
         });
       });
     });
+
+    if (forceSwitch) {
+      forceSwitch.addEventListener('change', applyUpdateButtonVisibility);
+    }
+
+    checkDockerUpdates();
 
     var initialDockerState = {{ (docker_job_status.state if docker_job_status else 'idle')|tojson }};
     if (initialDockerState === 'running') {

@@ -2852,7 +2852,11 @@
           "self_restart_title": "Перезапуск контейнера портала",
           "unavailable_socket": "Сокет Docker (/var/run/docker.sock) не подключен или недоступен.",
           "unavailable_permission": "Нет прав доступа к сокету Docker (/var/run/docker.sock).",
-          "unavailable_unsupported": "Unix-сокет Docker не поддерживается в этой операционной системе."
+          "unavailable_unsupported": "Unix-сокет Docker не поддерживается в этой операционной системе.",
+          "checking_updates": "Проверка…",
+          "up_to_date_badge": "Актуально",
+          "update_available_badge": "Доступно обновление",
+          "check_unknown_badge": "Статус неизвестен"
         }
       }
     },

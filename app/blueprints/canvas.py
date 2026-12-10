@@ -428,6 +428,7 @@ def avatar(token):
 def hycanvas_register_guard():
     """Interner Proxy-Guard (Nginx auth_request): 200 wenn öffentliche HyCanvas-Registrierung aktiv, sonst 403."""
     from app.utils.canvas import is_hycanvas_registration_enabled
-    if is_hycanvas_registration_enabled():
-        return '', 200
-    return '', 403
+    status = 200 if is_hycanvas_registration_enabled() else 403
+    resp = make_response('', status)
+    resp.headers['Cache-Control'] = 'no-store'
+    return resp

@@ -75,10 +75,14 @@ def test_save_main_mail_config_syncs_hycanvas_smtp_to_env(app, tmp_path, monkeyp
 def test_hycanvas_register_guard_reflects_setting(app, client):
     with app.app_context():
         cache_mod.invalidate_system_settings_cache(bump_remote=False)
-        assert client.get('/canvas/hycanvas-register-guard').status_code == 403
+        resp_blocked = client.get('/canvas/hycanvas-register-guard')
+        assert resp_blocked.status_code == 403
+        assert 'no-store' in (resp_blocked.headers.get('Cache-Control') or '')
 
         canvas_mod.set_hycanvas_registration_enabled(True)
-        assert client.get('/canvas/hycanvas-register-guard').status_code == 200
+        resp_open = client.get('/canvas/hycanvas-register-guard')
+        assert resp_open.status_code == 200
+        assert 'no-store' in (resp_open.headers.get('Cache-Control') or '')
 
         canvas_mod.set_hycanvas_registration_enabled(False)
         assert client.get('/canvas/hycanvas-register-guard').status_code == 403
@@ -157,3 +161,131 @@ def test_get_hycanvas_db_url_strips_schema_and_maps_docker_host(app, monkeypatch
     with app.app_context():
         url = canvas_mod.get_hycanvas_db_url()
         assert url == 'postgresql+pg8000://hycanvas:changeme-hycanvas-db@127.0.0.1:5433/hycanvas'
+
+
+def test_list_hycanvas_accounts_handles_portal_user_without_username_attr(app, monkeypatch):
+    from datetime import datetime
+
+    class _FakeRow:
+        def __init__(self, data: dict):
+            self._mapping = data
+            for k, v in data.items():
+                setattr(self, k, v)
+
+    class _FakeResult:
+        def __init__(self, rows):
+            self._rows = rows
+
+        def fetchall(self):
+            return self._rows
+
+    class _FakeConn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, stmt, params=None):
+            sql = str(stmt)
+            if 'FROM users ORDER BY' in sql:
+                return _FakeResult([
+                    _FakeRow({
+                        'id': '11111111-1111-1111-1111-111111111111',
+                        'email': 'admin_hycanvas@example.com',
+                        'name': 'Admin Canvas',
+                        'email_verified': True,
+                        'created_at': datetime(2026, 4, 1, 12, 0),
+                    }),
+                    _FakeRow({
+                        'id': '22222222-2222-2222-2222-222222222222',
+                        'email': 'external@example.com',
+                        'name': 'External User',
+                        'email_verified': True,
+                        'created_at': datetime(2026, 4, 2, 12, 0),
+                    }),
+                ])
+            if 'FROM designs' in sql:
+                return _FakeResult([
+                    _FakeRow({'uid': '11111111-1111-1111-1111-111111111111', 'cnt': 3}),
+                ])
+            if 'FROM assets' in sql:
+                return _FakeResult([
+                    _FakeRow({'uid': '11111111-1111-1111-1111-111111111111', 'total': 2 * 1024 * 1024}),
+                ])
+            return _FakeResult([])
+
+    class _FakeEngine:
+        def connect(self):
+            return _FakeConn()
+
+    with app.app_context():
+        _create_admin()
+        monkeypatch.setattr(canvas_mod, '_get_hycanvas_db_engine', lambda: _FakeEngine())
+        monkeypatch.setattr(canvas_mod, '_hycanvas_tables', lambda conn: {'users', 'designs', 'assets'})
+        monkeypatch.setattr(
+            canvas_mod,
+            '_hycanvas_table_columns',
+            lambda conn, table: {
+                'users': {'id', 'email', 'name', 'email_verified', 'created_at'},
+                'designs': {'user_id'},
+                'assets': {'user_id', 'size_bytes'},
+            }[table],
+        )
+
+        accounts, err = canvas_mod.list_hycanvas_accounts()
+        assert err is None
+        assert len(accounts) == 2
+
+        portal_acc = accounts[0]
+        assert portal_acc['email'] == 'admin_hycanvas@example.com'
+        assert portal_acc['is_portal_user'] is True
+        assert portal_acc['portal_username'] == 'Admin Canvas'
+        assert portal_acc['portal_is_admin'] is True
+        assert portal_acc['design_count'] == 3
+        assert portal_acc['used_mb'] == 2.0
+
+        ext_acc = accounts[1]
+        assert ext_acc['email'] == 'external@example.com'
+        assert ext_acc['is_portal_user'] is False
+        assert ext_acc['portal_username'] == ''
+
+
+def test_nginx_configs_guard_hycanvas_registration_without_hijacking_portal_register():
+    import pathlib
+    import re
+
+    project_root = pathlib.Path(__file__).resolve().parent.parent
+    docker_nginx = (project_root / 'docker' / 'nginx' / 'default.conf').read_text(encoding='utf-8')
+    migrate_script = (project_root / 'migrations' / 'migrate_hycanvas.sh').read_text(encoding='utf-8')
+
+    expected_pattern = r'^/(?:hycanvas/(?:register|signup|auth/register|auth/signup|api/v1/auth/(?:register|signup))|signup|auth/register|auth/signup|api/v1/auth/(?:register|signup))(/|$)'
+
+    for content in (docker_nginx, migrate_script):
+        assert 'location = /_hycanvas_register_guard' in content
+        assert 'proxy_method GET;' in content
+        assert 'auth_request /_hycanvas_register_guard;' in content
+        assert expected_pattern in content
+        assert 'location ~ ^/(verify-email|magic-link|forgot-password|invitations)(/|$)' in content
+
+    assert 'location ~ ^/(signup|verify-email' not in docker_nginx
+
+    rx = re.compile(expected_pattern)
+    for blocked_path in (
+        '/hycanvas/register',
+        '/hycanvas/register/',
+        '/hycanvas/signup',
+        '/signup',
+        '/hycanvas/auth/register',
+        '/hycanvas/auth/signup',
+        '/auth/register',
+        '/auth/signup',
+        '/api/v1/auth/signup',
+        '/api/v1/auth/register',
+        '/hycanvas/api/v1/auth/signup',
+        '/hycanvas/api/v1/auth/register',
+    ):
+        assert rx.search(blocked_path), f'Expected guard regex to match {blocked_path}'
+
+    for portal_path in ('/register', '/register/confirm', '/login', '/hycanvas/login'):
+        assert not rx.search(portal_path), f'Guard regex must not match {portal_path}'

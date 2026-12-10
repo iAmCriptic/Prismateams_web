@@ -1229,7 +1229,11 @@ def list_hycanvas_accounts() -> tuple[list[dict], str | None]:
                     'email_verified': bool(mapping.get('email_verified', True)),
                     'created_at': created_str,
                     'is_portal_user': portal_user is not None,
-                    'portal_username': portal_user.username if portal_user else '',
+                    'portal_username': (
+                        getattr(portal_user, 'full_name', None)
+                        or getattr(portal_user, 'guest_username', None)
+                        or getattr(portal_user, 'email', '')
+                    ) if portal_user else '',
                     'portal_is_admin': bool(getattr(portal_user, 'is_admin', False)) if portal_user else False,
                     'is_blocked': is_blocked,
                     'design_count': design_counts.get(uid, 0),

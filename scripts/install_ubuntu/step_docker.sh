@@ -34,6 +34,15 @@ _docker_start_daemon() {
     return 1
 }
 
+_docker_grant_socket_access() {
+    if getent group docker >/dev/null 2>&1 && id www-data >/dev/null 2>&1; then
+        if ! id -nG www-data 2>/dev/null | tr ' ' '\n' | grep -qx docker; then
+            usermod -aG docker www-data >/dev/null 2>&1 || true
+            log_info "Benutzer www-data zur Gruppe 'docker' hinzugefügt (Web-Container-Verwaltung)"
+        fi
+    fi
+}
+
 step_docker() {
     if ! is_yes "$INSTALL_ONLYOFFICE" && ! is_yes "$INSTALL_EXCALIDRAW" && ! is_yes "$INSTALL_MIROTALK" && ! is_yes "$INSTALL_DOCKER"; then
         log_info "Docker nicht benötigt"
@@ -44,6 +53,7 @@ step_docker() {
         local docker_ver
         docker_ver="$(docker version --format '{{.Server.Version}}' 2>/dev/null || echo unbekannt)"
         log_info "Docker ist bereits installiert und läuft (Server ${docker_ver})"
+        _docker_grant_socket_access
         return 0
     fi
 
@@ -51,6 +61,7 @@ step_docker() {
         log_info "Docker installiert, Daemon startet..."
         if _docker_start_daemon; then
             log_success "Docker-Daemon läuft"
+            _docker_grant_socket_access
             return 0
         fi
         log_error "Docker installiert, aber Daemon nicht erreichbar"
@@ -106,6 +117,7 @@ step_docker() {
 
     local docker_ver
     docker_ver="$(docker version --format '{{.Server.Version}}' 2>/dev/null || echo '?')"
+    _docker_grant_socket_access
     log_success "Docker installiert (Server ${docker_ver})"
     return 0
 }

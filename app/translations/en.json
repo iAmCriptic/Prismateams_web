@@ -3026,7 +3026,11 @@
           "self_restart_title": "Portal container is restarting",
           "unavailable_socket": "Docker socket (/var/run/docker.sock) is not mounted or unreachable.",
           "unavailable_permission": "Permission denied accessing Docker socket (/var/run/docker.sock).",
-          "unavailable_unsupported": "Docker Unix socket is not supported on this operating system."
+          "unavailable_unsupported": "Docker Unix socket is not supported on this operating system.",
+          "checking_updates": "Checking…",
+          "up_to_date_badge": "Up to date",
+          "update_available_badge": "Update available",
+          "check_unknown_badge": "Status unknown"
         }
       }
     },

@@ -2852,7 +2852,11 @@
           "self_restart_title": "Reiniciando el contenedor del portal",
           "unavailable_socket": "El socket de Docker (/var/run/docker.sock) no está montado o no es accesible.",
           "unavailable_permission": "Permiso denegado al acceder al socket de Docker (/var/run/docker.sock).",
-          "unavailable_unsupported": "El socket Unix de Docker no es compatible con este sistema operativo."
+          "unavailable_unsupported": "El socket Unix de Docker no es compatible con este sistema operativo.",
+          "checking_updates": "Comprobando…",
+          "up_to_date_badge": "Actualizado",
+          "update_available_badge": "Actualización disponible",
+          "check_unknown_badge": "Estado desconocido"
         }
       }
     },

@@ -201,6 +201,7 @@ def test_docker_manager_list_restart_and_update(monkeypatch):
 
     monkeypatch.setattr(docker_manager, '_docker_request', fake_request)
     monkeypatch.setattr(docker_manager, '_detect_self_container_id', lambda: None)
+    monkeypatch.setattr(docker_manager, 'is_in_docker', lambda: True)
 
     ok, containers, err = docker_manager.list_containers()
     assert ok is True
@@ -217,3 +218,52 @@ def test_docker_manager_list_restart_and_update(monkeypatch):
     assert res_u['ok'] is True
     assert res_u['updated'] is True
     assert res_u['new_id'] == 'newid1234567'
+
+
+def test_docker_manager_filters_sidecars_and_checks_updates(monkeypatch):
+    from app.utils import docker_manager
+
+    sample_containers = [
+        {'Id': '1', 'Names': ['/eurooffice-documentserver'], 'Image': 'ghcr.io/euro-office/documentserver:latest', 'State': 'running', 'Status': 'Up 4m', 'Labels': {}},
+        {'Id': '2', 'Names': ['/excalidraw-room'], 'Image': 'excalidraw/excalidraw-room:latest', 'State': 'running', 'Status': 'Up 4m', 'Labels': {}},
+        {'Id': '3', 'Names': ['/prismateams-hycanvas-1'], 'Image': 'hycanvas/hycanvas:latest', 'State': 'running', 'Status': 'Up 4m', 'Labels': {'com.docker.compose.service': 'hycanvas'}},
+        {'Id': '4', 'Names': ['/prismateams-mirotalk-1'], 'Image': 'mirotalk/sfu:latest', 'State': 'running', 'Status': 'Up 4m', 'Labels': {'com.docker.compose.service': 'mirotalk'}},
+        {'Id': '5', 'Names': ['/prismateams-app-1'], 'Image': 'iamcriptic/prismateams:latest', 'State': 'created', 'Status': 'Created', 'Labels': {'com.docker.compose.service': 'app'}},
+        {'Id': '6', 'Names': ['/prismateams-db-1'], 'Image': 'mysql:8.0', 'State': 'running', 'Status': 'Up 4m', 'Labels': {'com.docker.compose.service': 'db'}},
+        {'Id': '7', 'Names': ['/prismateams-hycanvas-db-1'], 'Image': 'postgres:16-alpine', 'State': 'running', 'Status': 'Up 4m', 'Labels': {'com.docker.compose.service': 'hycanvas-db'}},
+        {'Id': '8', 'Names': ['/prismateams-redis-1'], 'Image': 'redis:7-alpine', 'State': 'running', 'Status': 'Up 4m', 'Labels': {'com.docker.compose.service': 'redis'}},
+        {'Id': '9', 'Names': ['/prismateams-eurooffice-1'], 'Image': 'ghcr.io/euro-office/documentserver:latest', 'State': 'created', 'Status': 'Created', 'Labels': {'com.docker.compose.service': 'eurooffice'}},
+    ]
+
+    def fake_request(method, path, *, body=None, timeout=30, stream_json_lines=False):
+        if method == 'GET' and path == '/containers/json?all=1':
+            return 200, sample_containers
+        if method == 'GET' and 'euro-office' in path and path.startswith('/images/'):
+            return 200, {'RepoDigests': ['ghcr.io/euro-office/documentserver@sha256:same']}
+        if method == 'GET' and 'euro-office' in path and path.startswith('/distribution/'):
+            return 200, {'Descriptor': {'digest': 'sha256:same'}}
+        if method == 'GET' and 'excalidraw' in path and path.startswith('/images/'):
+            return 200, {'RepoDigests': ['excalidraw/excalidraw-room@sha256:old']}
+        if method == 'GET' and 'excalidraw' in path and path.startswith('/distribution/'):
+            return 200, {'Descriptor': {'digest': 'sha256:new'}}
+        return 404, {}
+
+    monkeypatch.setattr(docker_manager, '_docker_request', fake_request)
+    monkeypatch.setattr(docker_manager, 'is_in_docker', lambda: False)
+    monkeypatch.setattr(docker_manager, '_detect_self_container_id', lambda: None)
+
+    ok, containers, err = docker_manager.list_containers()
+    assert ok is True
+    assert err is None
+    assert [c['name'] for c in containers] == [
+        'eurooffice-documentserver',
+        'excalidraw-room',
+        'prismateams-hycanvas-1',
+        'prismateams-mirotalk-1',
+    ]
+
+    upd = docker_manager.check_container_updates(containers)
+    assert upd['ok'] is True
+    assert upd['updates']['1']['update_available'] is False
+    assert upd['updates']['2']['update_available'] is True
+    assert upd['updates']['3']['update_available'] is None

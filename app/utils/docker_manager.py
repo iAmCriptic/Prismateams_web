@@ -10,6 +10,7 @@ import re
 import socket
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from urllib.parse import quote, urlencode, urlparse
 
@@ -134,10 +135,13 @@ def _docker_request(
             pass
 
 
+def is_in_docker() -> bool:
+    return os.path.exists('/.dockerenv') or os.environ.get('PRISMATEAMS_IN_DOCKER') == '1'
+
+
 def _detect_self_container_id() -> str | None:
     """Versucht die eigene Container-ID zu ermitteln, wenn die App im Docker-Container läuft."""
-    in_docker = os.path.exists('/.dockerenv') or os.environ.get('PRISMATEAMS_IN_DOCKER') == '1'
-    if not in_docker:
+    if not is_in_docker():
         return None
     for proc_file in ('/proc/self/mountinfo', '/proc/self/cgroup'):
         try:
@@ -217,11 +221,17 @@ def get_docker_environment() -> dict:
             'error': f'HTTP {status}',
         }
     except PermissionError as exc:
+        import getpass
+        try:
+            proc_user = getpass.getuser()
+        except Exception:
+            proc_user = 'www-data'
         return {
             'available': False,
             'reason': 'permission_denied',
             'transport': transport,
             'endpoint': target,
+            'process_user': proc_user,
             'error': str(exc),
         }
     except OSError as exc:
@@ -234,8 +244,25 @@ def get_docker_environment() -> dict:
         }
 
 
-def list_containers() -> tuple[bool, list[dict], str | None]:
-    """Listet alle Docker-Container (inkl. gestoppter) auf."""
+_SIDECAR_KEYWORDS = ('eurooffice', 'onlyoffice', 'documentserver', 'excalidraw', 'hycanvas', 'mirotalk')
+
+
+def _is_relevant_sidecar_container(c: dict) -> bool:
+    """True, wenn der Container ein relevanter Prismateams-Sidecar ist (ohne DB-/Proxy-Altlasten)."""
+    if c.get('state') == 'created':
+        return False
+    haystack = ' '.join([
+        (c.get('name') or '').lower(),
+        (c.get('compose_service') or '').lower(),
+        (c.get('image') or '').lower(),
+    ])
+    if 'hycanvas-db' in haystack or 'postgres' in haystack:
+        return False
+    return any(kw in haystack for kw in _SIDECAR_KEYWORDS)
+
+
+def list_containers(*, include_all: bool = False) -> tuple[bool, list[dict], str | None]:
+    """Listet relevante Docker-Container auf (bei nativer Installation nur Sidecars)."""
     try:
         status, data = _docker_request('GET', '/containers/json?all=1', timeout=10)
     except OSError as exc:
@@ -245,6 +272,7 @@ def list_containers() -> tuple[bool, list[dict], str | None]:
         msg = data.get('message') if isinstance(data, dict) else f'HTTP {status}'
         return False, [], str(msg)
 
+    in_docker = is_in_docker()
     self_id = _detect_self_container_id()
     containers: list[dict] = []
     for item in data:
@@ -271,7 +299,7 @@ def list_containers() -> tuple[bool, list[dict], str | None]:
             and (cid == self_id or cid.startswith(self_id) or self_id.startswith(cid[:12]))
         )
 
-        containers.append({
+        entry = {
             'id': cid,
             'short_id': cid[:12],
             'name': name,
@@ -284,10 +312,68 @@ def list_containers() -> tuple[bool, list[dict], str | None]:
             'compose_service': compose_service,
             'is_self': is_self,
             'created': item.get('Created') or 0,
-        })
+        }
+        if not include_all and not in_docker and not _is_relevant_sidecar_container(entry):
+            continue
+        containers.append(entry)
 
     containers.sort(key=lambda c: (0 if c['is_self'] else 1, c['compose_project'], c['name'].lower()))
     return True, containers, None
+
+
+def _check_single_container_update(container: dict) -> tuple[str, dict]:
+    """Prüft per Docker Distribution-API, ob für das Container-Image ein neuerer Digest existiert."""
+    cid = container['id']
+    image_ref = (container.get('image') or '').strip()
+    if not image_ref:
+        return cid, {'update_available': None, 'error': 'no_image'}
+
+    try:
+        st_img, img_info = _docker_request('GET', f'/images/{quote(image_ref, safe="")}/json', timeout=8)
+        if st_img != 200 or not isinstance(img_info, dict):
+            return cid, {'update_available': None, 'error': f'local_http_{st_img}'}
+
+        repo_digests = img_info.get('RepoDigests') or []
+        local_digests = {
+            str(d).split('@', 1)[1]
+            for d in repo_digests
+            if '@' in str(d)
+        }
+        if not local_digests:
+            return cid, {'update_available': None, 'error': 'no_local_digest'}
+
+        st_dist, dist_info = _docker_request('GET', f'/distribution/{quote(image_ref, safe="/:")}/json', timeout=12)
+        if st_dist != 200 or not isinstance(dist_info, dict):
+            return cid, {'update_available': None, 'error': f'remote_http_{st_dist}'}
+
+        remote_digest = str(((dist_info.get('Descriptor') or {}).get('digest')) or '')
+        if not remote_digest:
+            return cid, {'update_available': None, 'error': 'no_remote_digest'}
+
+        return cid, {
+            'update_available': remote_digest not in local_digests,
+            'remote_digest': remote_digest,
+        }
+    except Exception as exc:
+        return cid, {'update_available': None, 'error': str(exc)}
+
+
+def check_container_updates(containers: list[dict] | None = None) -> dict:
+    """Prüft für alle übergebenen (oder gelisteten) Container, ob Image-Updates vorliegen."""
+    if containers is None:
+        ok, containers, err = list_containers()
+        if not ok:
+            return {'ok': False, 'error': err or 'list_failed', 'updates': {}}
+
+    updates: dict[str, dict] = {}
+    if not containers:
+        return {'ok': True, 'updates': updates}
+
+    with ThreadPoolExecutor(max_workers=min(4, len(containers))) as pool:
+        for cid, info in pool.map(_check_single_container_update, containers):
+            updates[cid] = info
+
+    return {'ok': True, 'updates': updates}
 
 
 def _is_self_container(container_id: str, inspect_data: dict | None = None) -> bool:
