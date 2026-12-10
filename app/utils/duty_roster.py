@@ -1450,12 +1450,14 @@ def weekly_overtime_breakdown(
             return []
 
     ist_by_week: dict[tuple[int, int], float] = {}
+    logged_dates_by_week: dict[tuple[int, int], set[date]] = {}
     credit_by_week_date: dict[tuple[int, int], dict[date, float]] = {}
     active_weeks: set[tuple[int, int]] = set()
 
     for e in q.all():
         iso = e.date.isocalendar()
         wk = (iso[0], iso[1])
+        logged_dates_by_week.setdefault(wk, set()).add(e.date)
         if e.entry_type == TIME_ENTRY_WORK:
             active_weeks.add(wk)
             ist_by_week[wk] = ist_by_week.get(wk, 0.0) + e.duration_hours()
@@ -1463,7 +1465,7 @@ def weekly_overtime_breakdown(
             active_weeks.add(wk)
             credit_by_week_date.setdefault(wk, {})[e.date] = 1.0
 
-    # Urlaub / Krank / ÜA aus dem Dienstplan berücksichtigen (Owner-Plan bevorzugt)
+    # Urlaub / Krank / ÜA / geplante Schichten aus dem Dienstplan berücksichtigen (Owner-Plan bevorzugt)
     rq = (
         db.session.query(DutyRosterEntry, DutyRosterDay, DutyRoster)
         .join(DutyRosterDay, DutyRosterDay.id == DutyRosterEntry.day_id)
@@ -1474,7 +1476,7 @@ def weekly_overtime_breakdown(
             DutyRosterDay.date >= start,
             DutyRosterDay.date <= end,
             DutyRosterEntry.entry_type.in_(
-                (ENTRY_TYPE_OVERTIME_REDUCTION, ENTRY_TYPE_VACATION, ENTRY_TYPE_SICK)
+                (ENTRY_TYPE_SHIFT, ENTRY_TYPE_OVERTIME_REDUCTION, ENTRY_TYPE_VACATION, ENTRY_TYPE_SICK)
             ),
         )
     )
@@ -1486,6 +1488,7 @@ def weekly_overtime_breakdown(
         else:
             rq = None
 
+    planned_shift_dates_by_week: dict[tuple[int, int], set[date]] = {}
     if rq is not None:
         best_roster_entries: dict[tuple[int, date], tuple[bool, DutyRosterEntry]] = {}
         for entry, day, roster in rq.all():
@@ -1497,9 +1500,13 @@ def weekly_overtime_breakdown(
             best_roster_entries[key] = (is_owner, entry)
 
         for (_tid, d), (_is_owner, entry) in best_roster_entries.items():
+            iso = d.isocalendar()
+            wk = (iso[0], iso[1])
             if entry.entry_type == ENTRY_TYPE_OVERTIME_REDUCTION:
-                iso = d.isocalendar()
-                active_weeks.add((iso[0], iso[1]))
+                active_weeks.add(wk)
+                logged_dates_by_week.setdefault(wk, set()).add(d)
+            elif entry.entry_type == ENTRY_TYPE_SHIFT and entry.duration_hours() > 0:
+                planned_shift_dates_by_week.setdefault(wk, set()).add(d)
 
         for (_tid, d), (_is_owner, entry) in best_roster_entries.items():
             iso = d.isocalendar()
@@ -1509,10 +1516,12 @@ def weekly_overtime_breakdown(
             if entry.entry_type == ENTRY_TYPE_VACATION:
                 val = entry.vacation_days_value()
                 if val > 0:
+                    logged_dates_by_week.setdefault(wk, set()).add(d)
                     wk_credits = credit_by_week_date.setdefault(wk, {})
                     if d not in wk_credits:
                         wk_credits[d] = min(1.0, val)
             elif entry.entry_type == ENTRY_TYPE_SICK:
+                logged_dates_by_week.setdefault(wk, set()).add(d)
                 wk_credits = credit_by_week_date.setdefault(wk, {})
                 if d not in wk_credits:
                     wk_credits[d] = 1.0
@@ -1549,10 +1558,27 @@ def weekly_overtime_breakdown(
         if base_soll is not None:
             daily = float(base_soll) / 5.0
             effective_soll = round(max(0.0, float(base_soll) - credit_days * daily), 2)
-            diff = round(ist_hours - effective_soll, 2)
+            raw_diff = round(ist_hours - effective_soll, 2)
+            logged_dates = logged_dates_by_week.get((iso_year, iso_week), set())
+            planned_dates = planned_shift_dates_by_week.get((iso_year, iso_week), set())
+            if week_end > end:
+                is_complete = False
+            elif planned_dates:
+                is_complete = planned_dates.issubset(logged_dates)
+            else:
+                is_complete = len(logged_dates) >= 5
+
+            # Solange die Woche noch nicht abgeschlossen ist, keine Minusstunden ausweisen
+            if raw_diff < 0 and not is_complete:
+                diff = None
+                is_pending = True
+            else:
+                diff = raw_diff
+                is_pending = False
         else:
             effective_soll = None
             diff = None
+            is_pending = False
 
         rows.append({
             'iso_year': iso_year,
@@ -1564,6 +1590,7 @@ def weekly_overtime_breakdown(
             'soll_hours': effective_soll,
             'credit_days': credit_days,
             'overtime_hours': diff,
+            'is_pending': is_pending,
         })
     return rows
 
@@ -1589,7 +1616,7 @@ def overtime_hours(
         return 0.0
     vals = [w['overtime_hours'] for w in weeks if w['overtime_hours'] is not None]
     if not vals:
-        return None
+        return 0.0 if any(w.get('is_pending') for w in weeks) else None
     return round(sum(vals), 2)
 
 

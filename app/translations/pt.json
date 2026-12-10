@@ -3365,7 +3365,8 @@
       "weekly_kw": "Sem.",
       "weekly_period": "Período",
       "weekly_ist": "Real",
-      "weekly_soll": "Meta"
+      "weekly_soll": "Meta",
+      "weekly_pending": "Semana em aberto"
     },
     "table": {
       "cell_hint": "ex. 09:00-17:30, URLAUB, 0,5U, -4 (ÜA) ou texto livre"

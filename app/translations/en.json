@@ -8694,7 +8694,8 @@
       "weekly_kw": "Week",
       "weekly_period": "Period",
       "weekly_ist": "Actual",
-      "weekly_soll": "Target"
+      "weekly_soll": "Target",
+      "weekly_pending": "Week open"
     },
     "public": {
       "heading": "Published rosters",

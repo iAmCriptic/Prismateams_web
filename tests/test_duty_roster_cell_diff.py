@@ -85,8 +85,8 @@ def _setup_roster_with_entries():
 def test_roster_view_renders_compact_daily_diffs_against_plan(client, app):
     with app.app_context():
         roster_id, col_id, day1_id, team_id, admin_id = _setup_roster_with_entries()
-        # Weekly overtime vs weekly_hours_soll: 24.0h worked - 38.0h weekly target = -14.0h
-        assert overtime_hours(admin_id, 38.0, date(2026, 5, 1), date(2026, 5, 31), team_id=team_id) == pytest.approx(-14.0)
+        # d4 is planned but unlogged -> incomplete week, so no negative overtime is shown
+        assert overtime_hours(admin_id, 38.0, date(2026, 5, 1), date(2026, 5, 31), team_id=team_id) == pytest.approx(0.0)
         assert overtime_hours(admin_id, None, date(2026, 5, 1), date(2026, 5, 31), team_id=team_id) is None
 
     client.post('/login', data={'email': 'diff_admin@example.com', 'password': 'Secret123!@#'})

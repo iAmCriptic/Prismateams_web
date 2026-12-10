@@ -8694,7 +8694,8 @@
       "weekly_kw": "KW",
       "weekly_period": "Zeitraum",
       "weekly_ist": "Ist",
-      "weekly_soll": "Soll"
+      "weekly_soll": "Soll",
+      "weekly_pending": "Woche offen"
     },
     "public": {
       "heading": "Freigegebene Dienstpläne",

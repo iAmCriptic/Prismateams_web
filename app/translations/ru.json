@@ -8361,7 +8361,8 @@
       "weekly_kw": "Нед.",
       "weekly_period": "Период",
       "weekly_ist": "Факт",
-      "weekly_soll": "Норма"
+      "weekly_soll": "Норма",
+      "weekly_pending": "Неделя открыта"
     },
     "public": {
       "heading": "Опубликованные графики",
