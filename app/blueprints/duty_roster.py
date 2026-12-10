@@ -109,6 +109,21 @@ def _denied(redirect_endpoint='duty_roster.index'):
     return redirect(url_for(redirect_endpoint))
 
 
+def _send_pdf_no_cache(buf, filename: str):
+    """Send dynamically generated PDF without browser/proxy caching."""
+    resp = send_file(
+        buf,
+        mimetype='application/pdf',
+        as_attachment=True,
+        download_name=filename,
+        max_age=0,
+    )
+    resp.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+    resp.headers['Pragma'] = 'no-cache'
+    resp.headers['Expires'] = '0'
+    return resp
+
+
 def _team_surface_guard(*, as_json=False):
     """Modul + globale Team-Sektion — gleiche Guards für Index, View und Mutationen."""
     if not _module_on():
@@ -828,7 +843,7 @@ def team_pdf(roster_id):
         return _denied()
     buf = generate_duty_roster_pdf(roster)
     filename = f'dienstplan_{roster.year}-{roster.month:02d}.pdf'
-    return send_file(buf, mimetype='application/pdf', as_attachment=True, download_name=filename)
+    return _send_pdf_no_cache(buf, filename)
 
 
 # ---------------------------------------------------------------------------
@@ -1192,7 +1207,7 @@ def public_pdf(roster_id):
         return _denied('duty_roster.public_index')
     buf = generate_duty_roster_pdf(roster)
     filename = f'dienstplan_{roster.year}-{roster.month:02d}.pdf'
-    return send_file(buf, mimetype='application/pdf', as_attachment=True, download_name=filename)
+    return _send_pdf_no_cache(buf, filename)
 
 
 # ---------------------------------------------------------------------------
@@ -1687,12 +1702,7 @@ def private_pdf():
         sick_days_year=summary.get('sick_days_year', 0),
         team_filter_label=team_label,
     )
-    return send_file(
-        buf,
-        mimetype='application/pdf',
-        as_attachment=True,
-        download_name=f'Zeiterfassung_{year}_{month:02d}.pdf',
-    )
+    return _send_pdf_no_cache(buf, f'Zeiterfassung_{year}_{month:02d}.pdf')
 
 
 @duty_roster_bp.route('/private/preferences', methods=['POST'])

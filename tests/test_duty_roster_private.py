@@ -1520,6 +1520,75 @@ def test_future_ua_deduction_holidays_sick_kpi_and_zeiterfassung_widget(client, 
     assert 'dutyDiffPopover' in r_team.get_data(as_text=True)
 
 
+def test_private_pdf_includes_planned_shift_and_disables_caching(app, client, monkeypatch):
+    """PDF export must include planned shifts and never send long-lived Cache-Control headers."""
+    import app.utils.duty_roster_pdf as pdf_mod
+
+    user = _create_user('pdf-planned@example.com')
+    team = Team(name='Test')
+    db.session.add(team)
+    db.session.commit()
+    db.session.add(TeamMember(team_id=team.id, user_id=user.id))
+
+    target_date = date(2026, 12, 10)
+    roster = DutyRoster(team_id=team.id, year=target_date.year, month=target_date.month)
+    db.session.add(roster)
+    db.session.flush()
+    day = DutyRosterDay(roster_id=roster.id, date=target_date)
+    col = DutyRosterColumn(roster_id=roster.id, user_id=user.id)
+    db.session.add_all([day, col])
+    db.session.flush()
+    db.session.add(
+        DutyRosterEntry(
+            day_id=day.id,
+            column_id=col.id,
+            start_time=time(10, 0),
+            end_time=time(11, 0),
+            entry_type=ENTRY_TYPE_SHIFT,
+        )
+    )
+    db.session.add(
+        DutyTimeEntry(
+            user_id=user.id,
+            team_id=team.id,
+            date=target_date,
+            start_time=time(21, 38),
+            end_time=time(23, 38),
+            entry_type=TIME_ENTRY_WORK,
+        )
+    )
+    db.session.commit()
+
+    captured = {}
+    orig_generate = pdf_mod.generate_private_times_pdf
+
+    def _spy(*args, **kwargs):
+        captured['rows'] = args[4]
+        captured['kwargs'] = kwargs
+        return orig_generate(*args, **kwargs)
+
+    monkeypatch.setattr(pdf_mod, 'generate_private_times_pdf', _spy)
+
+    assert _login(client, 'pdf-planned@example.com').status_code == 302
+    r_pdf = client.get('/duty-roster/private/pdf?period=2026-12')
+    assert r_pdf.status_code == 200
+    assert r_pdf.mimetype == 'application/pdf'
+    assert r_pdf.data.startswith(b'%PDF-')
+
+    cache_control = r_pdf.headers.get('Cache-Control', '')
+    assert 'no-store' in cache_control
+    assert 'public' not in cache_control
+    assert r_pdf.headers.get('Pragma') == 'no-cache'
+
+    row = next(r for r in captured['rows'] if r['date'] == target_date)
+    assert row['planned_text'] == '10:00 - 11:00'
+    assert row['actual_text'] == '21:38–23:38'
+    assert row['net_text'] == '2h'
+    assert row['diff_text'] == '+1:00'
+    assert captured['kwargs']['month_overtime'] == pytest.approx(1.0)
+
+
+
 
 
 
