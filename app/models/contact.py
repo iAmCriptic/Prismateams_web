@@ -3,6 +3,38 @@ from app import db
 import re
 
 
+class ContactFolder(db.Model):
+    """Nested folder for organizing contacts."""
+
+    __tablename__ = 'contact_folders'
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(120), nullable=False)
+    color = db.Column(db.String(16), nullable=False, default='#6c757d')
+    parent_id = db.Column(
+        db.Integer,
+        db.ForeignKey('contact_folders.id', ondelete='SET NULL'),
+        nullable=True,
+        index=True,
+    )
+    position = db.Column(db.Integer, nullable=False, default=0)
+    visibility = db.Column(db.String(20), nullable=False, default='public')
+    team_id = db.Column(db.Integer, db.ForeignKey('teams.id', ondelete='SET NULL'), nullable=True, index=True)
+    created_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    parent = db.relationship(
+        'ContactFolder',
+        remote_side=[id],
+        backref=db.backref('children', order_by='ContactFolder.position, ContactFolder.name'),
+    )
+    contacts = db.relationship('Contact', back_populates='folder')
+
+    def __repr__(self):
+        return f'<ContactFolder {self.name}>'
+
+
 class Contact(db.Model):
     __tablename__ = 'contacts'
     
@@ -13,6 +45,12 @@ class Contact(db.Model):
     email = db.Column(db.String(255), nullable=True, index=True)
     phone = db.Column(db.String(50), nullable=True)
     notes = db.Column(db.Text, nullable=True)
+    folder_id = db.Column(
+        db.Integer,
+        db.ForeignKey('contact_folders.id', ondelete='SET NULL'),
+        nullable=True,
+        index=True,
+    )
     visibility = db.Column(db.String(20), nullable=False, default='public')
     team_id = db.Column(db.Integer, db.ForeignKey('teams.id', ondelete='SET NULL'), nullable=True, index=True)
     
@@ -23,6 +61,7 @@ class Contact(db.Model):
     
     # Relationships
     creator = db.relationship('User', foreign_keys=[created_by])
+    folder = db.relationship('ContactFolder', back_populates='contacts')
     
     def __repr__(self):
         return f'<Contact {self.name} ({self.email})>'
@@ -45,6 +84,7 @@ class Contact(db.Model):
             'email': self.email or '',
             'phone': self.phone or '',
             'notes': self.notes or '',
+            'folder_id': self.folder_id,
             'created_at': self.created_at.isoformat() if self.created_at else None,
             'updated_at': self.updated_at.isoformat() if self.updated_at else None
         }

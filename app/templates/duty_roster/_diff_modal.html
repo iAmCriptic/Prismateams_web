@@ -1,0 +1,119 @@
+<div class="modal fade" id="dutyDiffDetailModal" tabindex="-1" aria-labelledby="dutyDiffDetailTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <div class="modal-content">
+            <div class="modal-header py-2">
+                <h5 class="modal-title fs-6" id="dutyDiffDetailTitle">{{ _('duty_roster.private.daily_diff_label') }}</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('common.close') }}"></button>
+            </div>
+            <div class="modal-body small"
+                 id="dutyDiffDetailBody"
+                 data-i18n-planned="{{ _('duty_roster.private.planned_short') }}"
+                 data-i18n-actual="{{ _('duty_roster.private.actual_short') }}"
+                 data-i18n-total="{{ _('duty_roster.private.weekly_ist') }}"
+                 data-i18n-diff="{{ _('duty_roster.private.daily_diff_label') }}"
+                 data-i18n-break="{{ _('duty_roster.private.break_deducted', minutes='{minutes}') }}"
+                 data-i18n-none="{{ _('duty_roster.private.no_entries') }}">
+            </div>
+        </div>
+    </div>
+</div>
+<script>
+(function () {
+    if (window.__dutyDiffModalBound) return;
+    window.__dutyDiffModalBound = true;
+
+    function fmtHours(val) {
+        var n = Number(val);
+        if (isNaN(n)) return '0';
+        var s = n.toFixed(2);
+        if (s.endsWith('.00')) return s.slice(0, -3);
+        if (s.endsWith('0')) return s.slice(0, -1);
+        return s;
+    }
+
+    function fmtDiff(diff) {
+        if (!diff) return '0';
+        if (diff.total_minutes === 0) return '0';
+        var prefix = diff.sign === '+' ? '+' : '-';
+        var mins = String(diff.minutes || 0);
+        if (mins.length < 2) mins = '0' + mins;
+        return prefix + (diff.hours || 0) + ':' + mins;
+    }
+
+    function esc(str) {
+        return String(str || '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    document.addEventListener('click', function (ev) {
+        var pill = ev.target && ev.target.closest ? ev.target.closest('.duty-diff-pill--table') : null;
+        if (!pill) return;
+        ev.preventDefault();
+        ev.stopPropagation();
+
+        var raw = pill.getAttribute('data-diff-details');
+        if (!raw) return;
+        var data;
+        try {
+            data = JSON.parse(raw);
+        } catch (_e) {
+            return;
+        }
+        var modalEl = document.getElementById('dutyDiffDetailModal');
+        var titleEl = document.getElementById('dutyDiffDetailTitle');
+        var bodyEl = document.getElementById('dutyDiffDetailBody');
+        if (!modalEl || !titleEl || !bodyEl) return;
+
+        titleEl.textContent = (data.person ? data.person + ' · ' : '') + (data.date_label || '');
+
+        var lblPlanned = bodyEl.getAttribute('data-i18n-planned') || 'Geplant';
+        var lblActual = bodyEl.getAttribute('data-i18n-actual') || 'Tatsächlich';
+        var lblTotal = bodyEl.getAttribute('data-i18n-total') || 'Ist';
+        var lblDiff = bodyEl.getAttribute('data-i18n-diff') || 'Differenz';
+        var tplBreak = bodyEl.getAttribute('data-i18n-break') || '{minutes} Min. Pause';
+        var lblNone = bodyEl.getAttribute('data-i18n-none') || '—';
+
+        var html = '';
+        if (data.planned) {
+            var pExtra = data.planned_hours !== null && data.planned_hours !== undefined
+                ? ' (' + fmtHours(data.planned_hours) + 'h)'
+                : '';
+            html += '<div class="mb-2"><div class="text-muted fw-semibold">' + esc(lblPlanned) + '</div>'
+                 + '<div>' + esc(data.planned) + esc(pExtra) + '</div></div>';
+        }
+
+        html += '<div class="mb-2"><div class="text-muted fw-semibold">' + esc(lblActual) + '</div>';
+        if (data.actual && data.actual.length) {
+            html += '<ul class="list-unstyled mb-0">';
+            data.actual.forEach(function (item) {
+                var brk = item.break_minutes > 0
+                    ? ' · ' + tplBreak.replace('{minutes}', String(item.break_minutes))
+                    : '';
+                html += '<li class="mb-1"><span class="fw-semibold">' + esc(item.text) + '</span>'
+                     + ' <span class="text-muted">(' + fmtHours(item.net_hours) + 'h' + esc(brk) + ')</span>';
+                if (item.note) {
+                    html += '<div class="text-muted">' + esc(item.note) + '</div>';
+                }
+                html += '</li>';
+            });
+            html += '</ul>';
+        } else {
+            html += '<div class="text-muted">' + esc(lblNone) + '</div>';
+        }
+        html += '</div>';
+
+        html += '<div class="d-flex justify-content-between pt-2 border-top">'
+             + '<span>' + esc(lblTotal) + ': <strong>' + fmtHours(data.ist_hours) + 'h</strong></span>'
+             + '<span>' + esc(lblDiff) + ': <strong>' + esc(fmtDiff(data.diff)) + '</strong></span>'
+             + '</div>';
+
+        bodyEl.innerHTML = html;
+        if (window.bootstrap && window.bootstrap.Modal) {
+            window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
+        }
+    }, true);
+})();
+</script>

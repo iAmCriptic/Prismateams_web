@@ -28,10 +28,12 @@ from app.models.duty_roster import (
     DutyRosterEntry,
     DutyRosterPlanner,
     DutyTimeEntry,
+    ENTRY_TYPE_HOLIDAY,
     ENTRY_TYPE_OVERTIME_REDUCTION,
     ENTRY_TYPE_SHIFT,
     ENTRY_TYPE_SICK,
     ENTRY_TYPE_VACATION,
+    TIME_ENTRY_HOLIDAY,
     TIME_ENTRY_SICK,
     TIME_ENTRY_VACATION,
     TIME_ENTRY_WORK,
@@ -921,6 +923,15 @@ def parse_cell_value(raw: str, day_date: date | None = None) -> dict:
             'end_time': None,
             'ends_next_day': False,
         }
+    if key_compact in ('FEIERTAG', 'FT', 'FEIER'):
+        return {
+            'entry_type': ENTRY_TYPE_HOLIDAY,
+            'label': 'FEIERTAG',
+            'hours_value': None,
+            'start_time': None,
+            'end_time': None,
+            'ends_next_day': False,
+        }
 
     # Admin-konfigurierte Arbeitszeit-Kürzel (z. B. TJP -> 8.0 Std.)
     work_codes = get_duty_roster_work_codes()
@@ -1341,7 +1352,7 @@ def signed_hours_minutes_parts(diff_hours: float) -> dict:
 def _overtime_reduction_hours(
     user_id: int,
     start: date,
-    end: date,
+    end: date | None = None,
     team_id: int | None = None,
 ) -> float:
     """Summe der ÜA-Stunden (Überstundenabbau) im Zeitraum, dedupliziert über Monatsgrenzen."""
@@ -1354,9 +1365,10 @@ def _overtime_reduction_hours(
             DutyRosterColumn.user_id == user_id,
             DutyRosterEntry.entry_type == ENTRY_TYPE_OVERTIME_REDUCTION,
             DutyRosterDay.date >= start,
-            DutyRosterDay.date <= end,
         )
     )
+    if end is not None:
+        q = q.filter(DutyRosterDay.date <= end)
     if team_id:
         q = q.filter(DutyRoster.team_id == team_id)
 
@@ -1466,7 +1478,7 @@ def weekly_overtime_breakdown(
             wk_td = ist_by_week_team_date.setdefault(wk, {})
             td_key = (e.team_id or team_id, e.date)
             wk_td[td_key] = wk_td.get(td_key, 0.0) + dur
-        elif e.entry_type in (TIME_ENTRY_VACATION, TIME_ENTRY_SICK):
+        elif e.entry_type in (TIME_ENTRY_VACATION, TIME_ENTRY_SICK, TIME_ENTRY_HOLIDAY):
             active_weeks.add(wk)
             credit_by_week_date.setdefault(wk, {})[e.date] = 1.0
 
@@ -1481,7 +1493,13 @@ def weekly_overtime_breakdown(
             DutyRosterDay.date >= start,
             DutyRosterDay.date <= end,
             DutyRosterEntry.entry_type.in_(
-                (ENTRY_TYPE_SHIFT, ENTRY_TYPE_OVERTIME_REDUCTION, ENTRY_TYPE_VACATION, ENTRY_TYPE_SICK)
+                (
+                    ENTRY_TYPE_SHIFT,
+                    ENTRY_TYPE_OVERTIME_REDUCTION,
+                    ENTRY_TYPE_VACATION,
+                    ENTRY_TYPE_SICK,
+                    ENTRY_TYPE_HOLIDAY,
+                )
             ),
         )
     )
@@ -1544,7 +1562,7 @@ def weekly_overtime_breakdown(
                     wk_credits = credit_by_week_date.setdefault(wk, {})
                     if d not in wk_credits:
                         wk_credits[d] = min(1.0, val)
-            elif entry.entry_type == ENTRY_TYPE_SICK:
+            elif entry.entry_type in (ENTRY_TYPE_SICK, ENTRY_TYPE_HOLIDAY):
                 logged_dates_by_week.setdefault(wk, set()).add(d)
                 wk_credits = credit_by_week_date.setdefault(wk, {})
                 if d not in wk_credits:
@@ -1666,6 +1684,68 @@ def overtime_hours(
     return round(sum(vals), 2)
 
 
+def count_sick_days(
+    user_id: int,
+    year: int,
+    *,
+    team_id: int | None = None,
+    team_ids: list[int] | None = None,
+    include_unassigned: bool = False,
+) -> int:
+    """Anzahl eindeutiger Krankheitstage im Jahr (Zeiterfassung + Dienstplan, dedupliziert nach Datum)."""
+    from sqlalchemy import or_
+
+    year_start = date(int(year), 1, 1)
+    year_end = date(int(year), 12, 31)
+    sick_dates: set[date] = set()
+
+    tq = DutyTimeEntry.query.filter(
+        DutyTimeEntry.user_id == user_id,
+        DutyTimeEntry.entry_type == TIME_ENTRY_SICK,
+        DutyTimeEntry.date >= year_start,
+        DutyTimeEntry.date <= year_end,
+    )
+    if team_id is not None:
+        tq = tq.filter(DutyTimeEntry.team_id == team_id)
+    elif team_ids is not None:
+        if team_ids and include_unassigned:
+            tq = tq.filter(or_(DutyTimeEntry.team_id.in_(team_ids), DutyTimeEntry.team_id.is_(None)))
+        elif team_ids:
+            tq = tq.filter(DutyTimeEntry.team_id.in_(team_ids))
+        elif include_unassigned:
+            tq = tq.filter(DutyTimeEntry.team_id.is_(None))
+        else:
+            tq = None
+    if tq is not None:
+        for e in tq.all():
+            sick_dates.add(e.date)
+
+    rq = (
+        db.session.query(DutyRosterDay.date)
+        .join(DutyRosterEntry, DutyRosterEntry.day_id == DutyRosterDay.id)
+        .join(DutyRosterColumn, DutyRosterEntry.column_id == DutyRosterColumn.id)
+        .join(DutyRoster, DutyRosterDay.roster_id == DutyRoster.id)
+        .filter(
+            DutyRosterColumn.user_id == user_id,
+            DutyRosterEntry.entry_type == ENTRY_TYPE_SICK,
+            DutyRosterDay.date >= year_start,
+            DutyRosterDay.date <= year_end,
+        )
+    )
+    if team_id is not None:
+        rq = rq.filter(DutyRoster.team_id == team_id)
+    elif team_ids is not None:
+        if team_ids:
+            rq = rq.filter(DutyRoster.team_id.in_(team_ids))
+        else:
+            rq = None
+    if rq is not None:
+        for (d,) in rq.all():
+            sick_dates.add(d)
+
+    return len(sick_dates)
+
+
 def person_stats_for_team(
     team_id: int,
     user_id: int,
@@ -1712,6 +1792,18 @@ def person_stats_for_team(
     elif adj != 0.0:
         ot = round(adj, 2)
 
+    future_ua = _overtime_reduction_hours(
+        user_id,
+        ref + timedelta(days=1),
+        None,
+        team_id=team_id,
+    )
+    if future_ua > 0:
+        if ot is not None:
+            ot = round(ot - future_ua, 2)
+        else:
+            ot = round(-future_ua, 2)
+
     return {
         'weekly_hours_soll': weekly_soll,
         'vacation_year': vac['year'],
@@ -1728,6 +1820,7 @@ def person_stats_for_team(
         'available_for_roster': cfg.available_for_roster if cfg else True,
         'overtime_ytd': ot,
         'overtime_adjustment': adj,
+        'sick_days_year': count_sick_days(user_id, ref.year, team_id=team_id),
         'ist_week': work_hours_ist(user_id, week_start, week_end, team_id=team_id),
         'ist_month': work_hours_ist(user_id, month_start, month_end, team_id=team_id),
         'ist_year': work_hours_ist(user_id, year_start, year_end, team_id=team_id),
@@ -1834,6 +1927,7 @@ def private_overview_summary(
         'worked_total': work_hours_ist(user_id, **filter_kwargs),
         'worked_year': work_hours_ist(user_id, year_start, year_end, **filter_kwargs),
         'worked_month': work_hours_ist(user_id, month_start, month_end, **filter_kwargs),
+        'sick_days_year': count_sick_days(user_id, ref.year, **filter_kwargs),
     }
 
 

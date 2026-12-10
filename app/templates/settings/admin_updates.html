@@ -1,0 +1,1133 @@
+{% extends "settings/base_settings.html" %}
+{% from 'settings/_macros.html' import sp_info %}
+
+{% block title %}{{ _('settings.admin.updates.page_title') }}{% endblock %}
+{% block settings_mobile_title %}{{ _('settings.admin.cards.updates.title') }}{% endblock %}
+
+{% block settings_content %}
+<div class="sp-page sp-page--fluid settings-admin-updates">
+  <header class="sp-page-header">
+    <h1 class="sp-page-title"><i class="bi bi-cloud-arrow-down" aria-hidden="true"></i><span>{{ _('settings.admin.updates.heading') }}</span></h1>
+    <p class="sp-page-lead">{{ _('settings.admin.updates.lead_short') }}</p>
+  </header>
+
+  {% if not is_full_admin %}
+  <div class="alert alert-info" role="status">
+    <i class="bi bi-shield-lock me-1" aria-hidden="true"></i>
+    {{ _('settings.admin.updates.full_admin_required') }}
+  </div>
+  {% else %}
+
+  <div class="sp-card-grid">
+    {# 1. Portal-Updates #}
+    <section class="sp-group sp-group--span2" id="system-updater" data-settings-search-id="system-updater" aria-labelledby="system-updater-title">
+      <div class="sp-group-head">
+        <h2 id="system-updater-title" class="sp-group-title"><i class="bi bi-cloud-arrow-down" aria-hidden="true"></i>{{ _('settings.admin.system.updater.section_title') }}</h2>
+        {{ sp_info(_('settings.admin.system.updater.section_help')) }}
+      </div>
+      <div class="sp-group-body">
+        <div class="sp-row">
+          <div class="sp-row-label">
+            <span class="sp-row-label-text">{{ _('settings.admin.system.updater.current_version_label') }}</span>
+          </div>
+          <div class="sp-row-control">
+            <span class="badge bg-secondary-subtle text-secondary-emphasis">{{ release_version or '—' }}</span>
+            {% if build_number %}
+            <span class="text-body-secondary small font-monospace">{{ build_number }}</span>
+            {% endif %}
+          </div>
+        </div>
+
+        {% if updater_env and updater_env.available %}
+        <div class="sp-row">
+          <div class="sp-row-label">
+            <span class="sp-row-label-text">{{ _('settings.admin.system.updater.branch_label') }}</span>
+          </div>
+          <div class="sp-row-control">
+            <span class="badge bg-primary-subtle text-primary-emphasis font-monospace">{{ updater_env.branch }}</span>
+            <span class="text-body-secondary small font-monospace">{{ updater_env.commit }}</span>
+          </div>
+        </div>
+
+        <div id="updaterControlsWrap">
+          <div class="sp-row">
+            <div class="sp-row-label">
+              <span class="sp-row-label-text">{{ _('settings.admin.system.updater.force_replace_label') }}</span>
+              {{ sp_info(_('settings.admin.system.updater.force_replace_help')) }}
+            </div>
+            <div class="sp-row-control">
+              <div class="form-check form-switch m-0">
+                <input class="form-check-input" type="checkbox" role="switch" id="updaterForceReplace">
+              </div>
+            </div>
+          </div>
+
+          <div class="sp-row">
+            <div class="settings-updater-actions">
+              <button type="button" class="btn btn-outline-secondary rounded-pill mod-pill-btn" id="updaterCheckBtn">
+                <i class="bi bi-arrow-repeat me-1" aria-hidden="true"></i>
+                {{ _('settings.admin.system.updater.check_btn') }}
+              </button>
+              <button type="button" class="btn btn-accent rounded-pill mod-pill-btn d-none" id="updaterStartBtn">
+                <i class="bi bi-download me-1" aria-hidden="true"></i>
+                {{ _('settings.admin.system.updater.start_btn') }}
+              </button>
+            </div>
+          </div>
+
+          <div id="updaterCheckResult" class="mt-3 d-none" aria-live="polite"></div>
+        </div>
+
+        {% else %}
+        <div class="alert alert-secondary mb-0 mt-2" role="status">
+          <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
+          {% if updater_env and updater_env.reason == 'docker' %}
+            {{ _('settings.admin.system.updater.unavailable_docker') }}
+          {% elif updater_env and updater_env.reason == 'no_git_binary' %}
+            {{ _('settings.admin.system.updater.unavailable_no_git_binary') }}
+          {% else %}
+            {{ _('settings.admin.system.updater.unavailable_no_git') }}
+          {% endif %}
+        </div>
+        {% endif %}
+      </div>
+    </section>
+
+    {# 2. Docker-Container-Verwaltung #}
+    <section class="sp-group sp-group--span2" id="docker-containers" data-settings-search-id="docker-containers" aria-labelledby="docker-containers-title">
+      <div class="sp-group-head">
+        <h2 id="docker-containers-title" class="sp-group-title"><i class="bi bi-box-seam" aria-hidden="true"></i>{{ _('settings.admin.updates.docker.section_title') }}</h2>
+        {{ sp_info(_('settings.admin.updates.docker.section_help')) }}
+      </div>
+      <div class="sp-group-body">
+        {% if docker_env and docker_env.available %}
+        <div class="sp-row">
+          <div class="sp-row-label">
+            <span class="sp-row-label-text">{{ _('settings.admin.updates.docker.engine_label') }}</span>
+          </div>
+          <div class="sp-row-control">
+            <span class="badge bg-success-subtle text-success-emphasis">
+              <i class="bi bi-check-circle me-1" aria-hidden="true"></i>{{ _('settings.admin.updates.docker.connected') }}
+            </span>
+            {% if docker_env.docker_version %}
+            <span class="text-body-secondary small font-monospace">v{{ docker_env.docker_version }}</span>
+            {% endif %}
+          </div>
+        </div>
+
+        <div class="sp-row">
+          <div class="sp-row-label">
+            <span class="sp-row-label-text">{{ _('settings.admin.updates.docker.force_recreate_label') }}</span>
+            {{ sp_info(_('settings.admin.updates.docker.force_recreate_help')) }}
+          </div>
+          <div class="sp-row-control">
+            <div class="form-check form-switch m-0">
+              <input class="form-check-input" type="checkbox" role="switch" id="dockerForceUpdate">
+            </div>
+          </div>
+        </div>
+
+        <div class="sp-row">
+          <div class="docker-toolbar-actions w-100">
+            <button type="button" class="btn btn-outline-secondary rounded-pill mod-pill-btn" id="dockerRefreshBtn">
+              <i class="bi bi-arrow-repeat me-1" aria-hidden="true"></i>
+              {{ _('settings.admin.updates.docker.refresh_btn') }}
+            </button>
+            <button type="button" class="btn btn-outline-secondary rounded-pill mod-pill-btn" id="dockerRestartAllBtn">
+              <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>
+              {{ _('settings.admin.updates.docker.restart_all_btn') }}
+            </button>
+            <button type="button" class="btn btn-accent rounded-pill mod-pill-btn" id="dockerUpdateAllBtn">
+              <i class="bi bi-cloud-arrow-down me-1" aria-hidden="true"></i>
+              {{ _('settings.admin.updates.docker.update_all_btn') }}
+            </button>
+          </div>
+        </div>
+
+        <div id="dockerActionAlert" class="mt-3 d-none" aria-live="polite"></div>
+
+        <div id="dockerBatchProgressWrap" class="mt-3 pt-3 border-top d-none" aria-live="polite">
+          <div class="d-flex align-items-center justify-content-between mb-1">
+            <strong id="dockerBatchTitle">{{ _('settings.admin.updates.docker.batch_running_title') }}</strong>
+            <span id="dockerBatchPercent" class="text-body-secondary small font-monospace">0%</span>
+          </div>
+          <div class="progress mb-2" role="progressbar" aria-label="{{ _('settings.admin.updates.docker.batch_running_title') }}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="dockerBatchBarWrap">
+            <div class="progress-bar progress-bar-striped progress-bar-animated" id="dockerBatchBar" style="width: 0%"></div>
+          </div>
+          <div class="small text-body-secondary mb-2" id="dockerBatchMessage"></div>
+          <pre class="font-monospace settings-updater-log d-none" id="dockerBatchLog"></pre>
+        </div>
+
+        <div class="mod-list-table-wrap mt-3">
+          <table class="table mod-list-table align-middle mb-0" id="dockerContainersTable">
+            <thead>
+              <tr>
+                <th scope="col">{{ _('settings.admin.updates.docker.col_container') }}</th>
+                <th scope="col">{{ _('settings.admin.updates.docker.col_image') }}</th>
+                <th scope="col">{{ _('settings.admin.updates.docker.col_status') }}</th>
+                <th scope="col" class="text-end">{{ _('settings.admin.updates.docker.col_actions') }}</th>
+              </tr>
+            </thead>
+            <tbody id="dockerContainersBody">
+              {% if docker_containers %}
+              {% for c in docker_containers %}
+              <tr data-container-id="{{ c.id }}" data-is-self="{{ '1' if c.is_self else '0' }}">
+                <td>
+                  <div class="docker-container-name">
+                    {{ c.name }}
+                    {% if c.is_self %}
+                    <span class="badge bg-primary-subtle text-primary-emphasis ms-1">{{ _('settings.admin.updates.docker.self_badge') }}</span>
+                    {% endif %}
+                  </div>
+                  <div class="docker-container-meta font-monospace">
+                    {{ c.short_id }}
+                    {% if c.compose_service %} · {{ c.compose_project }}/{{ c.compose_service }}{% endif %}
+                  </div>
+                </td>
+                <td><span class="font-monospace small">{{ c.image }}</span></td>
+                <td>
+                  {% if c.state == 'running' %}
+                  <span class="badge bg-success-subtle text-success-emphasis">{{ c.state }}</span>
+                  {% elif c.state in ['restarting', 'created'] %}
+                  <span class="badge bg-warning-subtle text-warning-emphasis">{{ c.state }}</span>
+                  {% else %}
+                  <span class="badge bg-secondary-subtle text-secondary-emphasis">{{ c.state }}</span>
+                  {% endif %}
+                  {% if c.status %}
+                  <div class="docker-container-meta">{{ c.status }}</div>
+                  {% endif %}
+                </td>
+                <td class="text-end">
+                  <div class="docker-row-actions">
+                    <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill mod-pill-btn" data-docker-action="restart" data-container-id="{{ c.id }}" data-container-name="{{ c.name }}" data-is-self="{{ '1' if c.is_self else '0' }}">
+                      <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>{{ _('settings.admin.updates.docker.restart_btn') }}
+                    </button>
+                    <button type="button" class="btn btn-sm btn-accent rounded-pill mod-pill-btn" data-docker-action="update" data-container-id="{{ c.id }}" data-container-name="{{ c.name }}" data-is-self="{{ '1' if c.is_self else '0' }}">
+                      <i class="bi bi-cloud-arrow-down me-1" aria-hidden="true"></i>{{ _('settings.admin.updates.docker.update_btn') }}
+                    </button>
+                  </div>
+                </td>
+              </tr>
+              {% endfor %}
+              {% else %}
+              <tr>
+                <td colspan="4" class="text-center text-body-secondary py-4">
+                  {{ docker_error or _('settings.admin.updates.docker.no_containers') }}
+                </td>
+              </tr>
+              {% endif %}
+            </tbody>
+          </table>
+        </div>
+
+        {% else %}
+        <div class="alert alert-secondary mb-0" role="status">
+          <i class="bi bi-info-circle me-1" aria-hidden="true"></i>
+          {% if docker_env and docker_env.reason == 'permission_denied' %}
+            {{ _('settings.admin.updates.docker.unavailable_permission') }}
+          {% elif docker_env and docker_env.reason == 'unsupported_os' %}
+            {{ _('settings.admin.updates.docker.unavailable_unsupported') }}
+          {% else %}
+            {{ _('settings.admin.updates.docker.unavailable_socket') }}
+          {% endif %}
+        </div>
+        {% endif %}
+      </div>
+    </section>
+  </div>
+  {% endif %}
+</div>
+{% endblock %}
+
+{% block settings_modals %}
+{% if is_full_admin %}
+{# Vollbild-Sperr-Overlay im Portaldesign während Portal-Update oder Self-Container-Neustart #}
+<div id="portalUpdateOverlay" class="pt-update-overlay d-none" role="alertdialog" aria-modal="true" aria-labelledby="ptOverlayTitle" aria-describedby="ptOverlaySubtitle" data-locked="1">
+  <div class="pt-update-overlay__card">
+    <div class="pt-update-overlay__accent-bar"></div>
+    <div class="pt-update-overlay__body">
+      <div class="pt-update-overlay__header">
+        <div class="pt-update-overlay__icon is-spinning" id="ptOverlayIconWrap">
+          <i class="bi bi-arrow-repeat" id="ptOverlayIcon" aria-hidden="true"></i>
+        </div>
+        <div>
+          <h2 class="pt-update-overlay__title" id="ptOverlayTitle">{{ _('settings.admin.system.updater.updating_title') }}</h2>
+          <p class="pt-update-overlay__subtitle" id="ptOverlaySubtitle">{{ _('settings.admin.updates.overlay_locked_subtitle') }}</p>
+        </div>
+      </div>
+
+      <div class="pt-update-overlay__steps" id="ptOverlaySteps">
+        <div class="pt-update-step" data-step="prepare">
+          <i class="bi bi-circle" aria-hidden="true"></i>
+          <span>{{ _('settings.admin.updates.steps.prepare') }}</span>
+        </div>
+        <div class="pt-update-step" data-step="fetch">
+          <i class="bi bi-circle" aria-hidden="true"></i>
+          <span>{{ _('settings.admin.updates.steps.fetch') }}</span>
+        </div>
+        <div class="pt-update-step" data-step="pull">
+          <i class="bi bi-circle" aria-hidden="true"></i>
+          <span>{{ _('settings.admin.updates.steps.pull') }}</span>
+        </div>
+        <div class="pt-update-step" data-step="migrations">
+          <i class="bi bi-circle" aria-hidden="true"></i>
+          <span>{{ _('settings.admin.updates.steps.migrations') }}</span>
+        </div>
+        <div class="pt-update-step" data-step="restart">
+          <i class="bi bi-circle" aria-hidden="true"></i>
+          <span>{{ _('settings.admin.updates.steps.restart') }}</span>
+        </div>
+      </div>
+
+      <div class="d-flex align-items-center justify-content-between mb-1">
+        <span class="small fw-semibold" id="ptOverlayMessage"></span>
+        <span class="small text-body-secondary font-monospace" id="ptOverlayPercent">0%</span>
+      </div>
+      <div class="progress pt-update-overlay__progress mb-3" role="progressbar" aria-label="{{ _('settings.admin.system.updater.updating_title') }}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="ptOverlayBarWrap">
+        <div class="progress-bar" id="ptOverlayBar" style="width: 0%"></div>
+      </div>
+
+      <pre class="font-monospace settings-updater-log d-none" id="ptOverlayLog"></pre>
+
+      <div class="pt-update-overlay__lock-note" id="ptOverlayLockNote">
+        <i class="bi bi-lock-fill" aria-hidden="true"></i>
+        <span>{{ _('settings.admin.updates.overlay_lock_note') }}</span>
+      </div>
+
+      <div class="mt-3 d-flex justify-content-end gap-2 d-none" id="ptOverlayActions">
+        <button type="button" class="btn btn-outline-secondary rounded-pill mod-pill-btn" id="ptOverlayCloseBtn">
+          {{ _('common.close') }}
+        </button>
+        <button type="button" class="btn btn-accent rounded-pill mod-pill-btn" id="ptOverlayReloadBtn">
+          <i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>{{ _('settings.admin.system.updater.maintenance_retry') }}
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block extra_js %}
+{% if is_full_admin %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var overlay = document.getElementById('portalUpdateOverlay');
+  var overlayIconWrap = document.getElementById('ptOverlayIconWrap');
+  var overlayIcon = document.getElementById('ptOverlayIcon');
+  var overlayTitle = document.getElementById('ptOverlayTitle');
+  var overlaySubtitle = document.getElementById('ptOverlaySubtitle');
+  var overlaySteps = document.getElementById('ptOverlaySteps');
+  var overlayMsg = document.getElementById('ptOverlayMessage');
+  var overlayPercent = document.getElementById('ptOverlayPercent');
+  var overlayBarWrap = document.getElementById('ptOverlayBarWrap');
+  var overlayBar = document.getElementById('ptOverlayBar');
+  var overlayLog = document.getElementById('ptOverlayLog');
+  var overlayLockNote = document.getElementById('ptOverlayLockNote');
+  var overlayActions = document.getElementById('ptOverlayActions');
+  var overlayCloseBtn = document.getElementById('ptOverlayCloseBtn');
+  var overlayReloadBtn = document.getElementById('ptOverlayReloadBtn');
+
+  var isUiLocked = false;
+  var stepOrder = ['prepare', 'fetch', 'pull', 'migrations', 'restart'];
+
+  function blockKeyHandler(e) {
+    if (!isUiLocked) return;
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
+  function beforeUnloadHandler(e) {
+    if (!isUiLocked) return;
+    e.preventDefault();
+    e.returnValue = '';
+  }
+
+  function setPageInert(inertVal) {
+    document.querySelectorAll('.settings-shell, header.navbar, nav.navbar, .toast-container').forEach(function (el) {
+      if (inertVal) {
+        el.setAttribute('inert', '');
+        el.setAttribute('aria-hidden', 'true');
+      } else {
+        el.removeAttribute('inert');
+        el.removeAttribute('aria-hidden');
+      }
+    });
+  }
+
+  function lockUiForOverlay(showSteps) {
+    if (!overlay) return;
+    isUiLocked = true;
+    document.body.classList.add('pt-update-locked');
+    setPageInert(true);
+    overlay.setAttribute('data-locked', '1');
+    overlay.classList.remove('d-none');
+    if (overlaySteps) {
+      overlaySteps.classList.toggle('d-none', !showSteps);
+    }
+    if (overlayLockNote) overlayLockNote.classList.remove('d-none');
+    if (overlayActions) overlayActions.classList.add('d-none');
+    document.addEventListener('keydown', blockKeyHandler, true);
+    window.addEventListener('beforeunload', beforeUnloadHandler);
+    if (document.activeElement && typeof document.activeElement.blur === 'function') {
+      document.activeElement.blur();
+    }
+  }
+
+  function unlockUiOverlay(allowClose) {
+    isUiLocked = false;
+    document.body.classList.remove('pt-update-locked');
+    setPageInert(false);
+    if (overlay) overlay.setAttribute('data-locked', '0');
+    document.removeEventListener('keydown', blockKeyHandler, true);
+    window.removeEventListener('beforeunload', beforeUnloadHandler);
+    if (overlayLockNote) overlayLockNote.classList.add('d-none');
+    if (overlayActions && allowClose) {
+      overlayActions.classList.remove('d-none');
+    } else if (overlay && !allowClose) {
+      overlay.classList.add('d-none');
+    }
+  }
+
+  function updateOverlaySteps(currentStep, state) {
+    if (!overlaySteps) return;
+    var mappedStep = currentStep === 'dependencies' ? 'pull' : currentStep;
+    var activeIdx = stepOrder.indexOf(mappedStep);
+    overlaySteps.querySelectorAll('.pt-update-step').forEach(function (el) {
+      var s = el.getAttribute('data-step');
+      var idx = stepOrder.indexOf(s);
+      var icon = el.querySelector('i');
+      el.classList.remove('is-active', 'is-done', 'is-error');
+      if (state === 'completed' || state === 'completed_restart_required') {
+        el.classList.add('is-done');
+        if (icon) icon.className = 'bi bi-check-circle-fill';
+      } else if (state === 'error' && idx === activeIdx) {
+        el.classList.add('is-error');
+        if (icon) icon.className = 'bi bi-x-circle-fill';
+      } else if (idx >= 0 && activeIdx >= 0) {
+        if (idx < activeIdx) {
+          el.classList.add('is-done');
+          if (icon) icon.className = 'bi bi-check-circle-fill';
+        } else if (idx === activeIdx) {
+          el.classList.add('is-active');
+          if (icon) icon.className = 'bi bi-arrow-repeat';
+        } else {
+          if (icon) icon.className = 'bi bi-circle';
+        }
+      }
+    });
+  }
+
+  function setOverlayProgress(pct, message, logLines, state, step) {
+    var clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+    overlayBar.style.width = clamped + '%';
+    overlayBarWrap.setAttribute('aria-valuenow', String(clamped));
+    overlayPercent.textContent = clamped + '%';
+    overlayMsg.textContent = message || '';
+
+    overlayBar.classList.remove('bg-danger', 'bg-success');
+    overlayIconWrap.classList.remove('is-spinning');
+
+    if (state === 'error') {
+      overlayBar.classList.add('bg-danger');
+      overlayIcon.className = 'bi bi-exclamation-triangle-fill';
+    } else if (state === 'completed' || state === 'completed_restart_required') {
+      overlayBar.classList.add('bg-success');
+      overlayIcon.className = 'bi bi-check-lg';
+    } else {
+      overlayIconWrap.classList.add('is-spinning');
+      overlayIcon.className = 'bi bi-arrow-repeat';
+    }
+
+    updateOverlaySteps(step || 'prepare', state);
+
+    if (Array.isArray(logLines) && logLines.length > 0) {
+      overlayLog.textContent = logLines.join('\n');
+      overlayLog.classList.remove('d-none');
+      overlayLog.scrollTop = overlayLog.scrollHeight;
+    }
+  }
+
+  if (overlayCloseBtn) {
+    overlayCloseBtn.addEventListener('click', function () {
+      if (isUiLocked) return;
+      overlay.classList.add('d-none');
+    });
+  }
+  if (overlayReloadBtn) {
+    overlayReloadBtn.addEventListener('click', function () {
+      if (isUiLocked) return;
+      window.location.reload();
+    });
+  }
+
+  // =========================================================================
+  // 1. Portal-Updater (Git)
+  // =========================================================================
+  {% if updater_env and updater_env.available %}
+  (function () {
+    var checkBtn = document.getElementById('updaterCheckBtn');
+    var startBtn = document.getElementById('updaterStartBtn');
+    var forceSwitch = document.getElementById('updaterForceReplace');
+    var checkResult = document.getElementById('updaterCheckResult');
+
+    if (!checkBtn || !startBtn) return;
+
+    var urls = {
+      check: {{ url_for('settings.admin_system_update_check')|tojson }},
+      start: {{ url_for('settings.admin_system_update_start')|tojson }},
+      status: {{ url_for('settings.admin_system_update_status')|tojson }}
+    };
+    var txt = {
+      checking: {{ _('settings.admin.system.updater.checking')|tojson }},
+      upToDate: {{ _('settings.admin.system.updater.up_to_date')|tojson }},
+      updatesAvailable: {{ _('settings.admin.system.updater.updates_available')|tojson }},
+      migrationsIncluded: {{ _('settings.admin.system.updater.migrations_included')|tojson }},
+      requirementsIncluded: {{ _('settings.admin.system.updater.requirements_included')|tojson }},
+      dirtyWarning: {{ _('settings.admin.system.updater.dirty_warning')|tojson }},
+      confirmStart: {{ _('settings.admin.system.updater.confirm_start')|tojson }},
+      sectionTitle: {{ _('settings.admin.system.updater.section_title')|tojson }},
+      startBtn: {{ _('settings.admin.system.updater.start_btn')|tojson }},
+      updatingTitle: {{ _('settings.admin.system.updater.updating_title')|tojson }},
+      lockedSubtitle: {{ _('settings.admin.updates.overlay_locked_subtitle')|tojson }},
+      restartingHint: {{ _('settings.admin.system.updater.restarting_hint')|tojson }},
+      completedMsg: {{ _('settings.admin.system.updater.completed_message')|tojson }},
+      restartReqMsg: {{ _('settings.admin.system.updater.restart_required_message')|tojson }},
+      errorPrefix: {{ _('settings.admin.system.updater.error_prefix')|tojson }}
+    };
+
+    var pollTimer = null;
+    var wasRestarting = false;
+
+    function stopPolling() {
+      if (pollTimer) {
+        clearInterval(pollTimer);
+        pollTimer = null;
+      }
+    }
+
+    function pollStatus() {
+      fetch(urls.status, {
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        credentials: 'same-origin'
+      })
+      .then(function (resp) {
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        return resp.json();
+      })
+      .then(function (data) {
+        if (!data) return;
+        var st = data.state || 'idle';
+        if (st === 'running') {
+          overlayTitle.textContent = txt.updatingTitle;
+          overlaySubtitle.textContent = txt.lockedSubtitle;
+          lockUiForOverlay(true);
+          setOverlayProgress(data.progress || 10, data.message || '', data.log, 'running', data.step);
+        } else if (st === 'restarting') {
+          wasRestarting = true;
+          overlayTitle.textContent = txt.updatingTitle;
+          overlaySubtitle.textContent = txt.lockedSubtitle;
+          lockUiForOverlay(true);
+          setOverlayProgress(95, txt.restartingHint, data.log, 'restarting', 'restart');
+        } else if (st === 'completed' || (wasRestarting && st === 'idle')) {
+          stopPolling();
+          setOverlayProgress(100, txt.completedMsg, data.log, 'completed', 'done');
+          setTimeout(function () {
+            unlockUiOverlay(false);
+            window.location.reload();
+          }, 1400);
+        } else if (st === 'completed_restart_required') {
+          stopPolling();
+          setOverlayProgress(100, txt.restartReqMsg, data.log, 'completed_restart_required', 'done');
+          unlockUiOverlay(true);
+        } else if (st === 'error') {
+          stopPolling();
+          setOverlayProgress(100, txt.errorPrefix + ' ' + (data.error || ''), data.log, 'error', data.step);
+          unlockUiOverlay(true);
+        }
+      })
+      .catch(function () {
+        if (wasRestarting) {
+          setOverlayProgress(95, txt.restartingHint, null, 'restarting', 'restart');
+        }
+      });
+    }
+
+    function startPolling() {
+      stopPolling();
+      pollStatus();
+      pollTimer = setInterval(pollStatus, 1200);
+    }
+
+    function renderCheckResult(data) {
+      checkResult.innerHTML = '';
+      checkResult.classList.remove('d-none');
+
+      if (!data.ok) {
+        var errAlert = document.createElement('div');
+        errAlert.className = 'alert alert-danger mb-0';
+        errAlert.textContent = txt.errorPrefix + ' ' + (data.error || 'Unknown error');
+        checkResult.appendChild(errAlert);
+        startBtn.classList.add('d-none');
+        return;
+      }
+
+      if (data.up_to_date) {
+        var okAlert = document.createElement('div');
+        okAlert.className = 'alert alert-success mb-0';
+        okAlert.textContent = txt.upToDate + (data.current_commit ? ' (' + data.current_commit + ')' : '');
+        checkResult.appendChild(okAlert);
+        startBtn.classList.add('d-none');
+        return;
+      }
+
+      var box = document.createElement('div');
+      box.className = 'alert alert-info mb-0';
+
+      var header = document.createElement('div');
+      header.className = 'fw-semibold mb-1';
+      header.textContent = txt.updatesAvailable.replace('{count}', String(data.commits_behind || 0))
+        + ' (' + (data.current_commit || '?') + ' → ' + (data.remote_commit || '?') + ')';
+      box.appendChild(header);
+
+      if (data.has_migrations || data.has_requirements) {
+        var badges = document.createElement('div');
+        badges.className = 'd-flex flex-wrap gap-1 mb-2';
+        if (data.has_migrations) {
+          var bMig = document.createElement('span');
+          bMig.className = 'badge text-bg-warning';
+          bMig.textContent = txt.migrationsIncluded;
+          badges.appendChild(bMig);
+        }
+        if (data.has_requirements) {
+          var bReq = document.createElement('span');
+          bReq.className = 'badge text-bg-secondary';
+          bReq.textContent = txt.requirementsIncluded;
+          badges.appendChild(bReq);
+        }
+        box.appendChild(badges);
+      }
+
+      if (data.dirty) {
+        var dirtyNote = document.createElement('div');
+        dirtyNote.className = 'small text-warning-emphasis mb-2';
+        dirtyNote.textContent = txt.dirtyWarning;
+        box.appendChild(dirtyNote);
+      }
+
+      if (Array.isArray(data.commits) && data.commits.length > 0) {
+        var list = document.createElement('ul');
+        list.className = 'mb-0 ps-3 small';
+        data.commits.forEach(function (c) {
+          var li = document.createElement('li');
+          var code = document.createElement('code');
+          code.textContent = c.hash;
+          li.appendChild(code);
+          li.appendChild(document.createTextNode(' ' + c.subject + ' (' + c.author + ', ' + c.date + ')'));
+          list.appendChild(li);
+        });
+        box.appendChild(list);
+      }
+
+      checkResult.appendChild(box);
+      startBtn.classList.remove('d-none');
+    }
+
+    checkBtn.addEventListener('click', function () {
+      checkBtn.disabled = true;
+      checkResult.classList.remove('d-none');
+      checkResult.innerHTML = '';
+      var loadingDiv = document.createElement('div');
+      loadingDiv.className = 'small text-body-secondary';
+      loadingDiv.textContent = txt.checking;
+      checkResult.appendChild(loadingDiv);
+
+      fetch(urls.check, {
+        method: 'POST',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        credentials: 'same-origin'
+      })
+      .then(function (resp) { return resp.json(); })
+      .then(function (data) { renderCheckResult(data); })
+      .catch(function (err) { renderCheckResult({ ok: false, error: String(err) }); })
+      .finally(function () { checkBtn.disabled = false; });
+    });
+
+    startBtn.addEventListener('click', function () {
+      var confirmFn = (typeof window.ptConfirm === 'function')
+        ? function (msg) {
+            return window.ptConfirm(msg, {
+              title: txt.sectionTitle,
+              confirmLabel: txt.startBtn,
+              danger: false
+            });
+          }
+        : function (msg) { return Promise.resolve(window.confirm(msg)); };
+
+      confirmFn(txt.confirmStart).then(function (confirmed) {
+        if (!confirmed) return;
+        overlayTitle.textContent = txt.updatingTitle;
+        overlaySubtitle.textContent = txt.lockedSubtitle;
+        lockUiForOverlay(true);
+        setOverlayProgress(5, '', null, 'running', 'prepare');
+
+        fetch(urls.start, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest'
+          },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            force_replace: !!(forceSwitch && forceSwitch.checked)
+          })
+        })
+        .then(function (resp) { return resp.json(); })
+        .then(function (data) {
+          if (!data || !data.ok) {
+            setOverlayProgress(100, txt.errorPrefix + ' ' + ((data && data.status) || 'error'), null, 'error', 'prepare');
+            unlockUiOverlay(true);
+            return;
+          }
+          startPolling();
+        })
+        .catch(function (err) {
+          setOverlayProgress(100, txt.errorPrefix + ' ' + String(err), null, 'error', 'prepare');
+          unlockUiOverlay(true);
+        });
+      });
+    });
+
+    var initialState = {{ (updater_status.state if updater_status else 'idle')|tojson }};
+    if (initialState === 'running' || initialState === 'restarting') {
+      wasRestarting = (initialState === 'restarting');
+      overlayTitle.textContent = txt.updatingTitle;
+      overlaySubtitle.textContent = txt.lockedSubtitle;
+      lockUiForOverlay(true);
+      startPolling();
+    }
+  })();
+  {% endif %}
+
+  // =========================================================================
+  // 2. Docker-Container-Verwaltung
+  // =========================================================================
+  {% if docker_env and docker_env.available %}
+  (function () {
+    var refreshBtn = document.getElementById('dockerRefreshBtn');
+    var restartAllBtn = document.getElementById('dockerRestartAllBtn');
+    var updateAllBtn = document.getElementById('dockerUpdateAllBtn');
+    var forceSwitch = document.getElementById('dockerForceUpdate');
+    var tableBody = document.getElementById('dockerContainersBody');
+    var actionAlert = document.getElementById('dockerActionAlert');
+    var batchWrap = document.getElementById('dockerBatchProgressWrap');
+    var batchBar = document.getElementById('dockerBatchBar');
+    var batchBarWrap = document.getElementById('dockerBatchBarWrap');
+    var batchPercent = document.getElementById('dockerBatchPercent');
+    var batchMsg = document.getElementById('dockerBatchMessage');
+    var batchLog = document.getElementById('dockerBatchLog');
+
+    if (!tableBody) return;
+
+    var dUrls = {
+      list: {{ url_for('settings.admin_updates_docker_containers')|tojson }},
+      restartBase: '/settings/admin/updates/docker/container/',
+      batch: {{ url_for('settings.admin_updates_docker_batch')|tojson }},
+      status: {{ url_for('settings.admin_updates_docker_status')|tojson }}
+    };
+
+    var dTxt = {
+      sectionTitle: {{ _('settings.admin.updates.docker.section_title')|tojson }},
+      selfBadge: {{ _('settings.admin.updates.docker.self_badge')|tojson }},
+      restartBtn: {{ _('settings.admin.updates.docker.restart_btn')|tojson }},
+      updateBtn: {{ _('settings.admin.updates.docker.update_btn')|tojson }},
+      noContainers: {{ _('settings.admin.updates.docker.no_containers')|tojson }},
+      confirmRestart: {{ _('settings.admin.updates.docker.confirm_restart')|tojson }},
+      confirmUpdate: {{ _('settings.admin.updates.docker.confirm_update')|tojson }},
+      confirmRestartAll: {{ _('settings.admin.updates.docker.confirm_restart_all')|tojson }},
+      confirmUpdateAll: {{ _('settings.admin.updates.docker.confirm_update_all')|tojson }},
+      selfRestartTitle: {{ _('settings.admin.updates.docker.self_restart_title')|tojson }},
+      selfRestartMsg: {{ _('settings.admin.system.updater.restarting_hint')|tojson }},
+      lockedSubtitle: {{ _('settings.admin.updates.overlay_locked_subtitle')|tojson }},
+      errorPrefix: {{ _('settings.admin.system.updater.error_prefix')|tojson }}
+    };
+
+    var batchPollTimer = null;
+    var dockerSelfRestarting = false;
+
+    function showDockerAlert(msg, kind) {
+      if (!actionAlert) return;
+      actionAlert.innerHTML = '';
+      actionAlert.classList.remove('d-none');
+      var div = document.createElement('div');
+      div.className = 'alert alert-' + (kind || 'info') + ' mb-0';
+      div.textContent = msg;
+      actionAlert.appendChild(div);
+    }
+
+    function setButtonsDisabled(disabled) {
+      [refreshBtn, restartAllBtn, updateAllBtn].forEach(function (b) {
+        if (b) b.disabled = disabled;
+      });
+      tableBody.querySelectorAll('button[data-docker-action]').forEach(function (b) {
+        b.disabled = disabled;
+      });
+    }
+
+    function renderContainers(containers) {
+      tableBody.innerHTML = '';
+      if (!Array.isArray(containers) || containers.length === 0) {
+        var emptyTr = document.createElement('tr');
+        var emptyTd = document.createElement('td');
+        emptyTd.colSpan = 4;
+        emptyTd.className = 'text-center text-body-secondary py-4';
+        emptyTd.textContent = dTxt.noContainers;
+        emptyTr.appendChild(emptyTd);
+        tableBody.appendChild(emptyTr);
+        return;
+      }
+
+      containers.forEach(function (c) {
+        var tr = document.createElement('tr');
+        tr.setAttribute('data-container-id', c.id);
+        tr.setAttribute('data-is-self', c.is_self ? '1' : '0');
+
+        var tdName = document.createElement('td');
+        var nameDiv = document.createElement('div');
+        nameDiv.className = 'docker-container-name';
+        nameDiv.textContent = c.name;
+        if (c.is_self) {
+          var sb = document.createElement('span');
+          sb.className = 'badge bg-primary-subtle text-primary-emphasis ms-1';
+          sb.textContent = dTxt.selfBadge;
+          nameDiv.appendChild(sb);
+        }
+        var metaDiv = document.createElement('div');
+        metaDiv.className = 'docker-container-meta font-monospace';
+        metaDiv.textContent = c.short_id + (c.compose_service ? ' · ' + c.compose_project + '/' + c.compose_service : '');
+        tdName.appendChild(nameDiv);
+        tdName.appendChild(metaDiv);
+
+        var tdImg = document.createElement('td');
+        var imgSpan = document.createElement('span');
+        imgSpan.className = 'font-monospace small';
+        imgSpan.textContent = c.image;
+        tdImg.appendChild(imgSpan);
+
+        var tdState = document.createElement('td');
+        var stBadge = document.createElement('span');
+        if (c.state === 'running') {
+          stBadge.className = 'badge bg-success-subtle text-success-emphasis';
+        } else if (c.state === 'restarting' || c.state === 'created') {
+          stBadge.className = 'badge bg-warning-subtle text-warning-emphasis';
+        } else {
+          stBadge.className = 'badge bg-secondary-subtle text-secondary-emphasis';
+        }
+        stBadge.textContent = c.state;
+        tdState.appendChild(stBadge);
+        if (c.status) {
+          var stMeta = document.createElement('div');
+          stMeta.className = 'docker-container-meta';
+          stMeta.textContent = c.status;
+          tdState.appendChild(stMeta);
+        }
+
+        var tdAct = document.createElement('td');
+        tdAct.className = 'text-end';
+        var actWrap = document.createElement('div');
+        actWrap.className = 'docker-row-actions';
+
+        var rBtn = document.createElement('button');
+        rBtn.type = 'button';
+        rBtn.className = 'btn btn-sm btn-outline-secondary rounded-pill mod-pill-btn';
+        rBtn.setAttribute('data-docker-action', 'restart');
+        rBtn.setAttribute('data-container-id', c.id);
+        rBtn.setAttribute('data-container-name', c.name);
+        rBtn.setAttribute('data-is-self', c.is_self ? '1' : '0');
+        rBtn.innerHTML = '<i class="bi bi-arrow-clockwise me-1" aria-hidden="true"></i>';
+        rBtn.appendChild(document.createTextNode(dTxt.restartBtn));
+
+        var uBtn = document.createElement('button');
+        uBtn.type = 'button';
+        uBtn.className = 'btn btn-sm btn-accent rounded-pill mod-pill-btn';
+        uBtn.setAttribute('data-docker-action', 'update');
+        uBtn.setAttribute('data-container-id', c.id);
+        uBtn.setAttribute('data-container-name', c.name);
+        uBtn.setAttribute('data-is-self', c.is_self ? '1' : '0');
+        uBtn.innerHTML = '<i class="bi bi-cloud-arrow-down me-1" aria-hidden="true"></i>';
+        uBtn.appendChild(document.createTextNode(dTxt.updateBtn));
+
+        actWrap.appendChild(rBtn);
+        actWrap.appendChild(uBtn);
+        tdAct.appendChild(actWrap);
+
+        tr.appendChild(tdName);
+        tr.appendChild(tdImg);
+        tr.appendChild(tdState);
+        tr.appendChild(tdAct);
+        tableBody.appendChild(tr);
+      });
+    }
+
+    function refreshContainers() {
+      if (refreshBtn) refreshBtn.disabled = true;
+      fetch(dUrls.list, {
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        credentials: 'same-origin'
+      })
+      .then(function (resp) { return resp.json(); })
+      .then(function (data) {
+        if (data && data.ok) {
+          renderContainers(data.containers || []);
+        } else if (data && data.error) {
+          showDockerAlert(dTxt.errorPrefix + ' ' + data.error, 'danger');
+        }
+      })
+      .catch(function (err) {
+        showDockerAlert(dTxt.errorPrefix + ' ' + String(err), 'danger');
+      })
+      .finally(function () {
+        if (refreshBtn) refreshBtn.disabled = false;
+      });
+    }
+
+    function waitForServerComeback() {
+      overlayTitle.textContent = dTxt.selfRestartTitle;
+      overlaySubtitle.textContent = dTxt.lockedSubtitle;
+      lockUiForOverlay(false);
+      setOverlayProgress(95, dTxt.selfRestartMsg, null, 'restarting', 'restart');
+
+      var probe = setInterval(function () {
+        fetch(dUrls.status, {
+          headers: { 'X-Requested-With': 'XMLHttpRequest' },
+          credentials: 'same-origin',
+          cache: 'no-store'
+        })
+        .then(function (resp) {
+          if (resp && resp.ok) {
+            clearInterval(probe);
+            setOverlayProgress(100, dTxt.selfRestartTitle, null, 'completed', 'done');
+            setTimeout(function () {
+              unlockUiOverlay(false);
+              window.location.reload();
+            }, 1200);
+          }
+        })
+        .catch(function () {});
+      }, 2000);
+    }
+
+    function setBatchProgress(pct, msg, logLines, state) {
+      batchWrap.classList.remove('d-none');
+      var clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+      batchBar.style.width = clamped + '%';
+      batchBarWrap.setAttribute('aria-valuenow', String(clamped));
+      batchPercent.textContent = clamped + '%';
+      batchMsg.textContent = msg || '';
+
+      batchBar.classList.remove('bg-danger', 'bg-success');
+      if (state === 'error') {
+        batchBar.classList.add('bg-danger');
+        batchBar.classList.remove('progress-bar-animated');
+      } else if (clamped >= 100) {
+        batchBar.classList.add('bg-success');
+        batchBar.classList.remove('progress-bar-animated');
+      } else {
+        batchBar.classList.add('progress-bar-animated');
+      }
+
+      if (Array.isArray(logLines) && logLines.length > 0) {
+        batchLog.textContent = logLines.join('\n');
+        batchLog.classList.remove('d-none');
+        batchLog.scrollTop = batchLog.scrollHeight;
+      }
+    }
+
+    function stopBatchPolling() {
+      if (batchPollTimer) {
+        clearInterval(batchPollTimer);
+        batchPollTimer = null;
+      }
+    }
+
+    function pollBatchStatus() {
+      fetch(dUrls.status, {
+        headers: { 'X-Requested-With': 'XMLHttpRequest' },
+        credentials: 'same-origin'
+      })
+      .then(function (resp) {
+        if (!resp.ok) throw new Error('HTTP ' + resp.status);
+        return resp.json();
+      })
+      .then(function (data) {
+        if (!data) return;
+        var st = data.state || 'idle';
+        if (st === 'running') {
+          setButtonsDisabled(true);
+          setBatchProgress(data.progress || 10, data.message || '', data.log, 'running');
+        } else if (st === 'restarting' || data.self_restarting) {
+          stopBatchPolling();
+          dockerSelfRestarting = true;
+          waitForServerComeback();
+        } else if (st === 'completed') {
+          stopBatchPolling();
+          setBatchProgress(100, data.message || '', data.log, 'completed');
+          setButtonsDisabled(false);
+          refreshContainers();
+        } else if (st === 'error') {
+          stopBatchPolling();
+          setBatchProgress(100, data.error || data.message || '', data.log, 'error');
+          setButtonsDisabled(false);
+          refreshContainers();
+        }
+      })
+      .catch(function () {
+        if (dockerSelfRestarting) {
+          setOverlayProgress(95, dTxt.selfRestartMsg, null, 'restarting', 'restart');
+        }
+      });
+    }
+
+    function startBatchPolling() {
+      stopBatchPolling();
+      pollBatchStatus();
+      batchPollTimer = setInterval(pollBatchStatus, 1400);
+    }
+
+    function confirmDialog(msg, confirmLabel, danger) {
+      if (typeof window.ptConfirm === 'function') {
+        return window.ptConfirm(msg, {
+          title: dTxt.sectionTitle,
+          confirmLabel: confirmLabel,
+          danger: !!danger
+        });
+      }
+      return Promise.resolve(window.confirm(msg));
+    }
+
+    if (refreshBtn) {
+      refreshBtn.addEventListener('click', refreshContainers);
+    }
+
+    if (restartAllBtn) {
+      restartAllBtn.addEventListener('click', function () {
+        confirmDialog(dTxt.confirmRestartAll, restartAllBtn.textContent.trim(), false).then(function (ok) {
+          if (!ok) return;
+          setButtonsDisabled(true);
+          fetch(dUrls.batch, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Requested-With': 'XMLHttpRequest'
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify({ action: 'restart_all' })
+          })
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            if (!data || !data.ok) {
+              setButtonsDisabled(false);
+              showDockerAlert(dTxt.errorPrefix + ' ' + ((data && data.status) || 'error'), 'danger');
+              return;
+            }
+            startBatchPolling();
+          })
+          .catch(function (err) {
+            setButtonsDisabled(false);
+            showDockerAlert(dTxt.errorPrefix + ' ' + String(err), 'danger');
+          });
+        });
+      });
+    }
+
+    if (updateAllBtn) {
+      updateAllBtn.addEventListener('click', function () {
+        confirmDialog(dTxt.confirmUpdateAll, updateAllBtn.textContent.trim(), false).then(function (ok) {
+          if (!ok) return;
+          setButtonsDisabled(true);
+          fetch(dUrls.batch, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'X-Requested-With': 'XMLHttpRequest'
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify({
+              action: 'update_all',
+              force: !!(forceSwitch && forceSwitch.checked)
+            })
+          })
+          .then(function (r) { return r.json(); })
+          .then(function (data) {
+            if (!data || !data.ok) {
+              setButtonsDisabled(false);
+              showDockerAlert(dTxt.errorPrefix + ' ' + ((data && data.status) || 'error'), 'danger');
+              return;
+            }
+            startBatchPolling();
+          })
+          .catch(function (err) {
+            setButtonsDisabled(false);
+            showDockerAlert(dTxt.errorPrefix + ' ' + String(err), 'danger');
+          });
+        });
+      });
+    }
+
+    tableBody.addEventListener('click', function (e) {
+      var btn = e.target.closest('button[data-docker-action]');
+      if (!btn) return;
+      var action = btn.getAttribute('data-docker-action');
+      var cid = btn.getAttribute('data-container-id');
+      var cname = btn.getAttribute('data-container-name') || cid;
+      var msgTpl = action === 'update' ? dTxt.confirmUpdate : dTxt.confirmRestart;
+      var msg = msgTpl.replace('{name}', cname);
+
+      confirmDialog(msg, btn.textContent.trim(), false).then(function (ok) {
+        if (!ok) return;
+        setButtonsDisabled(true);
+        var endpoint = dUrls.restartBase + encodeURIComponent(cid) + '/' + action;
+        fetch(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'XMLHttpRequest'
+          },
+          credentials: 'same-origin',
+          body: JSON.stringify({
+            force: !!(forceSwitch && forceSwitch.checked)
+          })
+        })
+        .then(function (r) { return r.json(); })
+        .then(function (data) {
+          if (!data || !data.ok) {
+            showDockerAlert(dTxt.errorPrefix + ' ' + ((data && data.error) || 'error'), 'danger');
+            setButtonsDisabled(false);
+            return;
+          }
+          if (data.self_restarting) {
+            dockerSelfRestarting = true;
+            waitForServerComeback();
+            return;
+          }
+          showDockerAlert(data.message || 'OK', data.updated === false ? 'info' : 'success');
+          setButtonsDisabled(false);
+          refreshContainers();
+        })
+        .catch(function (err) {
+          showDockerAlert(dTxt.errorPrefix + ' ' + String(err), 'danger');
+          setButtonsDisabled(false);
+        });
+      });
+    });
+
+    var initialDockerState = {{ (docker_job_status.state if docker_job_status else 'idle')|tojson }};
+    if (initialDockerState === 'running') {
+      startBatchPolling();
+    }
+  })();
+  {% endif %}
+});
+</script>
+{% endif %}
+{% endblock %}

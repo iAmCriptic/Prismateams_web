@@ -233,6 +233,13 @@ def build_settings_catalog(user) -> list[dict]:
             'admin',
             'backup import export sicherung',
         ))
+    if has_admin_card_access(user, 'admin_updates'):
+        catalog.append(_entry(
+            translate('settings.admin.cards.updates.title'),
+            'settings.admin_updates',
+            'admin',
+            'updates portal update docker container neustart aktualisieren',
+        ))
     if has_admin_card_access(user, 'admin_registration'):
         catalog.append(_entry(
             translate('settings.admin.cards.registration_options.title'),

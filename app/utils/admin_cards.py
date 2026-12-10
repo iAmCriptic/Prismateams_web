@@ -24,6 +24,7 @@ ADMIN_CARD_SECTIONS = [
             {'key': 'admin_modules', 'title_key': 'settings.admin.cards.modules.title', 'module_key': None},
             {'key': 'admin_integrations', 'title_key': 'settings.integrations.heading', 'module_key': None},
             {'key': 'admin_backup', 'title_key': 'settings.admin.cards.backup.title', 'module_key': None},
+            {'key': 'admin_updates', 'title_key': 'settings.admin.cards.updates.title', 'module_key': None},
             {'key': 'admin_registration', 'title_key': 'settings.admin.cards.registration_options.title', 'module_key': None},
         ],
     },

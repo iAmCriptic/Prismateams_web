@@ -45,7 +45,8 @@ def register_request_hooks(app):
             from flask_login import current_user
             if current_user.is_authenticated and getattr(current_user, 'is_admin', False):
                 if (
-                    request.path.startswith('/settings/admin/system/update')
+                    request.path.startswith('/settings/admin/updates')
+                    or request.path.startswith('/settings/admin/system/update')
                     or request.path == '/settings/admin/system'
                 ):
                     return

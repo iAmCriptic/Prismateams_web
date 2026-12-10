@@ -85,19 +85,27 @@ def test_stale_maintenance_lock_auto_clears(tmp_path):
 def test_updater_endpoints_require_full_admin(app, client):
     limited = _make_user('limited_sys@example.com', is_admin=False)
     db.session.add(UserAdminCardPermission(user_id=limited.id, card_key='admin_system'))
+    db.session.add(UserAdminCardPermission(user_id=limited.id, card_key='admin_updates'))
     db.session.commit()
 
     _login(client, limited)
 
-    # Darf System-Einstellungen sehen, aber ohne Updater-Karte
-    resp = client.get('/settings/admin/system')
+    # Darf Updates-Seite sehen, aber ohne Updater-/Docker-Aktionen
+    resp = client.get('/settings/admin/updates')
     assert resp.status_code == 200
     assert b'id="system-updater"' not in resp.data
+    assert b'id="docker-containers"' not in resp.data
 
-    # Updater-Endpunkte sind strikt auf Voll-Admins beschränkt
+    # Updater- und Docker-Endpunkte sind strikt auf Voll-Admins beschränkt
     assert client.post('/settings/admin/system/update/check').status_code == 403
     assert client.post('/settings/admin/system/update/start').status_code == 403
     assert client.get('/settings/admin/system/update/status').status_code == 403
+    assert client.post('/settings/admin/updates/portal/check').status_code == 403
+    assert client.post('/settings/admin/updates/portal/start').status_code == 403
+    assert client.get('/settings/admin/updates/portal/status').status_code == 403
+    assert client.get('/settings/admin/updates/docker/containers').status_code == 403
+    assert client.post('/settings/admin/updates/docker/batch').status_code == 403
+    assert client.get('/settings/admin/updates/docker/status').status_code == 403
 
 
 def test_admin_sees_updater_card_and_maintenance_screen_blocks_users(app, client):
@@ -105,18 +113,24 @@ def test_admin_sees_updater_card_and_maintenance_screen_blocks_users(app, client
     normal = _make_user('normal_user@example.com', is_admin=False)
 
     _login(client, admin)
-    resp = client.get('/settings/admin/system')
+    hub_resp = client.get('/settings/')
+    assert hub_resp.status_code == 200
+    assert b'/settings/admin/updates' in hub_resp.data
+
+    resp = client.get('/settings/admin/updates')
     assert resp.status_code == 200
     assert b'id="system-updater"' in resp.data
+    assert b'id="docker-containers"' in resp.data
+    assert b'id="portalUpdateOverlay"' in resp.data
 
     lock_path = os.path.join(app.instance_path, MAINTENANCE_LOCK_FILE)
     try:
         with open(lock_path, 'w', encoding='utf-8') as fh:
             fh.write('{}')
 
-        # Voll-Admin kommt während Update noch auf System-Einstellungen & Status
-        assert client.get('/settings/admin/system').status_code == 200
-        status_resp = client.get('/settings/admin/system/update/status')
+        # Voll-Admin kommt während Update noch auf Updates-Seite & Status
+        assert client.get('/settings/admin/updates').status_code == 200
+        status_resp = client.get('/settings/admin/updates/portal/status')
         assert status_resp.status_code == 200
         assert status_resp.get_json()['maintenance'] is True
 
@@ -137,3 +151,69 @@ def test_admin_sees_updater_card_and_maintenance_screen_blocks_users(app, client
     # Nach Aufheben des Locks funktioniert Login & Startseite für normale Nutzer wieder
     _login(client, normal)
     assert client.get('/', follow_redirects=True).status_code == 200
+
+
+def test_docker_manager_list_restart_and_update(monkeypatch):
+    from app.utils import docker_manager
+
+    calls = []
+
+    def fake_request(method, path, *, body=None, timeout=30, stream_json_lines=False):
+        calls.append((method, path, body))
+        if method == 'GET' and path == '/containers/json?all=1':
+            return 200, [
+                {
+                    'Id': 'abcdef1234567890',
+                    'Names': ['/prismateams-redis-1'],
+                    'Image': 'redis:7-alpine',
+                    'ImageID': 'sha256:old',
+                    'State': 'running',
+                    'Status': 'Up 2 hours (healthy)',
+                    'Labels': {'com.docker.compose.project': 'prismateams', 'com.docker.compose.service': 'redis'},
+                    'Created': 1700000000,
+                }
+            ]
+        if method == 'GET' and path == '/containers/abcdef1234567890/json':
+            return 200, {
+                'Id': 'abcdef1234567890',
+                'Name': '/prismateams-redis-1',
+                'Image': 'sha256:old',
+                'State': {'Running': True},
+                'Config': {'Image': 'redis:7-alpine', 'Env': []},
+                'HostConfig': {'RestartPolicy': {'Name': 'unless-stopped'}},
+                'NetworkSettings': {'Networks': {'portal': {'Aliases': ['redis']}}},
+            }
+        if method == 'POST' and path.startswith('/containers/abcdef1234567890/restart'):
+            return 204, None
+        if method == 'POST' and path.startswith('/images/create'):
+            return 200, [{'status': 'Downloaded newer image'}]
+        if method == 'GET' and path.startswith('/images/') and path.endswith('/json'):
+            return 200, {'Id': 'sha256:new'}
+        if method == 'POST' and path.startswith('/containers/abcdef1234567890/stop'):
+            return 204, None
+        if method == 'DELETE' and path == '/containers/abcdef1234567890':
+            return 204, None
+        if method == 'POST' and path.startswith('/containers/create'):
+            return 201, {'Id': 'newid1234567890'}
+        if method == 'POST' and path == '/containers/newid1234567890/start':
+            return 204, None
+        return 404, {'message': 'not found'}
+
+    monkeypatch.setattr(docker_manager, '_docker_request', fake_request)
+    monkeypatch.setattr(docker_manager, '_detect_self_container_id', lambda: None)
+
+    ok, containers, err = docker_manager.list_containers()
+    assert ok is True
+    assert err is None
+    assert len(containers) == 1
+    assert containers[0]['name'] == 'prismateams-redis-1'
+    assert containers[0]['health'] == 'healthy'
+
+    res_r = docker_manager.restart_container('abcdef1234567890')
+    assert res_r['ok'] is True
+    assert res_r['self_restarting'] is False
+
+    res_u = docker_manager.update_container('abcdef1234567890')
+    assert res_u['ok'] is True
+    assert res_u['updated'] is True
+    assert res_u['new_id'] == 'newid1234567'

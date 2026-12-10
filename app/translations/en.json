@@ -719,6 +719,11 @@
         "empty": "No open ToDos for today",
         "overdue": "Overdue",
         "today": "Today"
+      },
+      "zeiterfassung": {
+        "title": "Time tracking",
+        "save": "Save time",
+        "empty": "Private time tracking is not available."
       }
     },
     "module_bar": {
@@ -877,6 +882,10 @@
           "todos": {
             "label": "ToDos",
             "description": "Open and overdue checklist tasks for today"
+          },
+          "zeiterfassung": {
+            "label": "Time tracking (Today)",
+            "description": "Log start and end time for today directly from the home dashboard."
           }
         },
         "add": "Add widget",
@@ -1998,6 +2007,11 @@
         "canvas": {
           "title": "Canvas (HyCanvas)",
           "short": "Users, registration & storage"
+        },
+        "updates": {
+          "title": "Updates",
+          "description": "Manage portal updates & Docker containers",
+          "short": "Portal & Docker"
         }
       },
       "registration": {
@@ -2971,6 +2985,49 @@
         "work_code_hours": "Working hours (h)",
         "work_code_add": "Add code",
         "work_codes_saved": "Duty roster work codes saved."
+      },
+      "updates": {
+        "page_title": "Updates - Administration",
+        "heading": "Updates & Containers",
+        "lead_short": "Update the portal directly and manage all Docker containers centrally.",
+        "full_admin_required": "Portal updates and Docker container management are only available to full administrators.",
+        "overlay_locked_subtitle": "Please do not close this window. All interactions are locked so the update is not interrupted.",
+        "overlay_lock_note": "Interface locked during update",
+        "steps": {
+          "prepare": "Enable maintenance mode & prepare",
+          "fetch": "Fetch changes from repository",
+          "pull": "Update files & packages",
+          "migrations": "Run database migrations",
+          "restart": "Restart server"
+        },
+        "docker": {
+          "section_title": "Docker Containers",
+          "section_help": "View, restart, or update all Docker containers to their latest image via the web interface.",
+          "engine_label": "Docker Engine",
+          "connected": "Connected",
+          "force_recreate_label": "Force recreate",
+          "force_recreate_help": "Recreate containers even if the local image is already up to date.",
+          "refresh_btn": "Refresh list",
+          "restart_all_btn": "Restart all",
+          "update_all_btn": "Update all",
+          "batch_running_title": "Docker operation running",
+          "col_container": "Container",
+          "col_image": "Image",
+          "col_status": "Status",
+          "col_actions": "Actions",
+          "self_badge": "This Portal",
+          "restart_btn": "Restart",
+          "update_btn": "Update",
+          "no_containers": "No Docker containers found.",
+          "confirm_restart": "Restart container \"{name}\" now?",
+          "confirm_update": "Pull latest image for \"{name}\" and recreate container?",
+          "confirm_restart_all": "Really restart all Docker containers one by one?",
+          "confirm_update_all": "Really update all Docker containers to their latest image and restart them?",
+          "self_restart_title": "Portal container is restarting",
+          "unavailable_socket": "Docker socket (/var/run/docker.sock) is not mounted or unreachable.",
+          "unavailable_permission": "Permission denied accessing Docker socket (/var/run/docker.sock).",
+          "unavailable_unsupported": "Docker Unix socket is not supported on this operating system."
+        }
       }
     },
     "mailboxes": {
@@ -5365,19 +5422,67 @@
       "deleted": "Contact deleted successfully.",
       "create_error": "Error creating contact.",
       "update_error": "Error updating contact.",
-      "delete_error": "Error deleting contact."
+      "delete_error": "Error deleting contact.",
+      "folder_name_required": "Please enter a folder name.",
+      "folder_not_found": "Folder not found.",
+      "folder_invalid_parent": "Invalid parent folder.",
+      "folder_created": "Folder “{folder_name}” created.",
+      "folder_updated": "Folder “{folder_name}” updated.",
+      "folder_deleted": "Folder “{folder_name}” deleted."
     },
     "index": {
       "page_title": "Contacts - Team Portal",
       "heading": "Contacts",
       "new_button": "New",
+      "new_contact": "New contact",
+      "new_folder": "New folder",
+      "new_subfolder": "New subfolder",
       "nav": {
         "menu": "Contacts menu"
       },
       "folders": {
         "all": "All",
         "favorites": "Favorites",
-        "favorites_empty": "No favorites set."
+        "favorites_empty": "No favorites set.",
+        "empty": "No contacts in this folder.",
+        "name": "Folder name",
+        "name_placeholder": "e.g. Vendors",
+        "parent": "Parent folder",
+        "parent_none": "— None (Top level) —",
+        "color": "Folder color",
+        "create": "Create",
+        "save": "Save",
+        "edit": "Edit folder",
+        "add_subfolder": "Add subfolder",
+        "move_up": "Move up",
+        "move_down": "Move down",
+        "delete_confirm": "Really delete this folder? Subfolders and contacts will move up one level.",
+        "move_to": "Move to folder",
+        "move_title": "Move contact(s)",
+        "move_target": "Target folder",
+        "move_none": "— No folder (Root) —",
+        "move_submit": "Move",
+        "move_ok": "Moved.",
+        "move_error": "Move failed."
+      },
+      "filter": {
+        "title": "Sort & Filter",
+        "button_title": "Sort & Filter",
+        "active": "Filter active",
+        "reset": "Reset",
+        "sort_by": "Sort by",
+        "sort_name_asc": "Name (A–Z)",
+        "sort_name_desc": "Name (Z–A)",
+        "sort_salutation_asc": "Salutation (A–Z)",
+        "sort_salutation_desc": "Salutation (Z–A)",
+        "sort_email_asc": "Email (A–Z)",
+        "sort_email_desc": "Email (Z–A)",
+        "sort_phone_asc": "Phone (A–Z)",
+        "sort_phone_desc": "Phone (Z–A)",
+        "sort_notes_asc": "Notes (A–Z)",
+        "sort_notes_desc": "Notes (Z–A)",
+        "sort_newest": "Newest first",
+        "sort_oldest": "Oldest first"
       },
       "filters": {
         "menu_button": "Filter",
@@ -5474,6 +5579,8 @@
       "delete_ok": "Deleted.",
       "delete_error": "Delete failed.",
       "deleted": "{count} contact(s) deleted.",
+      "move": "Move",
+      "moved": "{count} contact(s) moved.",
       "errors": {
         "none_selected": "No contacts selected.",
         "none_accessible": "No accessible contacts found."
@@ -5490,6 +5597,7 @@
         "sort_name": "Sort name",
         "email": "Email Address",
         "phone": "Phone Number",
+        "folder": "Folder",
         "notes": "Notes"
       },
       "placeholders": {
@@ -8695,7 +8803,13 @@
       "weekly_period": "Period",
       "weekly_ist": "Actual",
       "weekly_soll": "Target",
-      "weekly_pending": "Week open"
+      "weekly_pending": "Week open",
+      "kpi_sick_days": "Sick days",
+      "kpi_sick_days_sub": "Year {year}",
+      "type_holiday": "Public holiday",
+      "show_more_future_weeks": "Show {count} more upcoming weeks",
+      "show_more_past_weeks": "Show {count} more past weeks",
+      "download_month_pdf": "Month PDF"
     },
     "public": {
       "heading": "Published rosters",

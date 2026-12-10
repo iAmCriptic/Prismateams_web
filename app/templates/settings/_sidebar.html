@@ -84,6 +84,7 @@
 {% set modules_active = ep == 'settings.admin_modules' %}
 {% set integrations_active = ep == 'settings.admin_integrations' %}
 {% set backup_active = ep == 'settings.admin_backup' %}
+{% set updates_active = ep == 'settings.admin_updates' %}
 {% set registration_active = ep == 'settings.admin_registration' %}
 {% set booking_active = ep.startswith('settings.booking_') %}
 {% set music_active = ep == 'settings.admin_music' %}
@@ -173,7 +174,7 @@
     {% endif %}
     {% endif %}
 
-    {% if has_admin_card('admin_system') or has_admin_card('admin_legal') or has_admin_card('admin_modules') or has_admin_card('admin_integrations') or has_admin_card('admin_backup') or has_admin_card('admin_registration') %}
+    {% if has_admin_card('admin_system') or has_admin_card('admin_legal') or has_admin_card('admin_modules') or has_admin_card('admin_integrations') or has_admin_card('admin_backup') or has_admin_card('admin_updates') or has_admin_card('admin_registration') %}
     <div class="settings-nav-section">
         <div class="settings-nav-section-title">{{ _('settings.admin.sections.system.title') }}</div>
     </div>
@@ -200,6 +201,11 @@
     {% if has_admin_card('admin_backup') %}
     <a href="{{ url_for('settings.admin_backup') }}" class="nav-link mod-nav-link{% if backup_active %} active{% endif %}"{% if dismiss_offcanvas %} data-settings-dismiss-offcanvas="1"{% endif %}>
         <i class="bi bi-archive me-2"></i>{{ _('settings.admin.cards.backup.title') }}
+    </a>
+    {% endif %}
+    {% if has_admin_card('admin_updates') %}
+    <a href="{{ url_for('settings.admin_updates') }}" class="nav-link mod-nav-link{% if updates_active %} active{% endif %}"{% if dismiss_offcanvas %} data-settings-dismiss-offcanvas="1"{% endif %}>
+        <i class="bi bi-cloud-arrow-down me-2"></i>{{ _('settings.admin.cards.updates.title') }}
     </a>
     {% endif %}
     {% if has_admin_card('admin_registration') %}

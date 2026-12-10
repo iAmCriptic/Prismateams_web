@@ -121,17 +121,23 @@
         return prefix + (diff.hours || 0) + ':' + mins;
     }
 
-    function updateCellDiff(cell, diff) {
+    function updateCellDiff(cell, diff, details) {
         if (!cell) return;
         var pill = cell.querySelector('.duty-diff-pill--table');
         if (!pill) return;
         pill.classList.remove('duty-diff-pill--pos', 'duty-diff-pill--neg', 'duty-diff-pill--zero', 'd-none');
         if (!diff) {
             pill.textContent = '';
+            pill.removeAttribute('data-diff-details');
             pill.classList.add('d-none');
             return;
         }
         pill.textContent = formatCellDiff(diff);
+        if (details) {
+            pill.setAttribute('data-diff-details', JSON.stringify(details));
+        } else {
+            pill.removeAttribute('data-diff-details');
+        }
         if (diff.sign === '+') {
             pill.classList.add('duty-diff-pill--pos');
         } else if (diff.sign === '-') {
@@ -292,7 +298,7 @@
                     updateOvertimePill(columnId, res.overtime_ytd);
                 }
                 if (Object.prototype.hasOwnProperty.call(res, 'cell_diff')) {
-                    updateCellDiff(cell, res.cell_diff);
+                    updateCellDiff(cell, res.cell_diff, res.cell_diff_details);
                 }
             }).catch(function () {
                 input.value = last;

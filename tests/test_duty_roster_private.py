@@ -1330,7 +1330,7 @@ def test_work_codes_soll_history_and_weekly_overtime(client, app):
     r_priv = client.get('/duty-roster/private')
     assert r_priv.status_code == 200
     html_priv = r_priv.get_data(as_text=True)
-    assert 'dutyPrivateWeeklyPanel' in html_priv
+    assert 'duty-week-block' in html_priv
     assert '33h' in html_priv
     assert '36h' in html_priv
     assert 'Woche offen' in html_priv
@@ -1357,6 +1357,167 @@ def test_work_codes_soll_history_and_weekly_overtime(client, app):
         from app.utils.duty_roster import get_weekly_soll_for_date
         assert get_weekly_soll_for_date(team_id, admin_id, today) == pytest.approx(36.0)
         assert get_weekly_soll_for_date(team_id, admin_id, date(next_year, 1, 15)) == pytest.approx(32.0)
+
+
+def test_future_ua_deduction_holidays_sick_kpi_and_zeiterfassung_widget(client, app):
+    with app.app_context():
+        user = User(
+            email='ua_holiday@example.com',
+            first_name='Enrico',
+            last_name='R.',
+            is_admin=True,
+            has_full_access=True,
+            is_active=True,
+            is_email_confirmed=True,
+        )
+        user.set_password('Secret123!@#')
+        db.session.add(user)
+        db.session.flush()
+
+        team = Team(name='UA Holiday Team', leader_id=user.id)
+        db.session.add(team)
+        db.session.flush()
+        db.session.add(TeamMember(team_id=team.id, user_id=user.id))
+        db.session.add(DutyPersonConfig(
+            team_id=team.id,
+            user_id=user.id,
+            weekly_hours_soll=40.0,
+            vacation_days_total=30.0,
+            vacation_days_used=0.0,
+            overtime_adjustment=20.0,
+        ))
+
+        today = date.today()
+        next_week_d1 = today + timedelta(days=7)
+        next_week_d2 = today + timedelta(days=14)
+        past_mon = today - timedelta(days=today.weekday() + 7)
+
+        # Past week: 4 work days (8h net each = 32h) + 1 holiday (Feiertag = 8h Soll credit) -> 0 overtime
+        for offset in range(4):
+            db.session.add(DutyTimeEntry(
+                user_id=user.id,
+                team_id=team.id,
+                date=past_mon + timedelta(days=offset),
+                start_time=time(8, 0),
+                end_time=time(16, 30),  # 8.5h gross - 0.5h break = 8.0h net
+                entry_type=TIME_ENTRY_WORK,
+            ))
+        db.session.add(DutyTimeEntry(
+            user_id=user.id,
+            team_id=team.id,
+            date=past_mon + timedelta(days=4),
+            entry_type='holiday',
+        ))
+
+        # 2 sick days
+        sick_d1 = date(today.year, 1, 5)
+        sick_d2 = date(today.year, 1, 6)
+        db.session.add(DutyTimeEntry(
+            user_id=user.id,
+            team_id=team.id,
+            date=sick_d1,
+            entry_type=TIME_ENTRY_SICK,
+        ))
+        db.session.add(DutyTimeEntry(
+            user_id=user.id,
+            team_id=team.id,
+            date=sick_d2,
+            entry_type=TIME_ENTRY_SICK,
+        ))
+
+        # Future roster with 2x -8 (ÜA) and 1x FEIERTAG
+        roster = DutyRoster(
+            team_id=team.id,
+            year=next_week_d2.year,
+            month=next_week_d2.month,
+            is_published=True,
+        )
+        db.session.add(roster)
+        db.session.flush()
+        d_ua1 = DutyRosterDay(roster_id=roster.id, date=next_week_d1)
+        d_ua2 = DutyRosterDay(roster_id=roster.id, date=next_week_d2)
+        d_ft = DutyRosterDay(roster_id=roster.id, date=next_week_d1 + timedelta(days=1))
+        col = DutyRosterColumn(roster_id=roster.id, user_id=user.id, sort_order=0, show_in_plan=True)
+        db.session.add_all([d_ua1, d_ua2, d_ft, col])
+        db.session.commit()
+
+        roster_id = roster.id
+        col_id = col.id
+        d_ua1_id = d_ua1.id
+        d_ua2_id = d_ua2.id
+        d_ft_id = d_ft.id
+
+    _login(client, 'ua_holiday@example.com')
+
+    # Enter 2x -8 (ÜA) on future dates -> 20.0h adjustment - 16.0h ÜA = +4.0h
+    r1 = client.post(
+        f'/duty-roster/team/{roster_id}/cell',
+        data={'day_id': d_ua1_id, 'column_id': col_id, 'value': '-8'},
+    )
+    assert r1.status_code == 200
+    assert r1.get_json()['display'] == 'ÜA'
+    assert r1.get_json()['overtime_ytd'] == pytest.approx(12.0)
+
+    r2 = client.post(
+        f'/duty-roster/team/{roster_id}/cell',
+        data={'day_id': d_ua2_id, 'column_id': col_id, 'value': '-8'},
+    )
+    assert r2.status_code == 200
+    assert r2.get_json()['overtime_ytd'] == pytest.approx(4.0)
+
+    # Enter FT (Feiertag) on roster cell -> displays FEIERTAG, cell_diff is None
+    r_ft = client.post(
+        f'/duty-roster/team/{roster_id}/cell',
+        data={'day_id': d_ft_id, 'column_id': col_id, 'value': 'FT'},
+    )
+    assert r_ft.status_code == 200
+    assert r_ft.get_json()['display'] == 'FEIERTAG'
+    assert r_ft.get_json()['cell_diff'] is None
+
+    # Private view shows +4h overtime, 2 sick days KPI, Feiertag option, and week blocks
+    r_priv = client.get('/duty-roster/private')
+    assert r_priv.status_code == 200
+    html = r_priv.get_data(as_text=True)
+    assert '+4h' in html
+    assert 'Krankheitstage' in html
+    assert 'FEIERTAG' in html
+    assert 'value="holiday"' in html
+    assert 'duty-week-block' in html
+
+    # Dashboard widget zeiterfassung: enable & submit start/end for today -> redirects to /
+    r_dash_cfg = client.post(
+        '/api/dashboard/config',
+        json={'widgets': [{'id': 'ze1', 'type': 'zeiterfassung', 'x': 0, 'y': 0, 'w': 2, 'h': 2}]},
+    )
+    assert r_dash_cfg.status_code == 200
+    r_dash = client.get('/', follow_redirects=True)
+    assert r_dash.status_code == 200
+    assert 'data-widget-type="zeiterfassung"' in r_dash.get_data(as_text=True)
+
+    r_quick = client.post(
+        '/duty-roster/private/entry',
+        data={
+            'next': '/',
+            'date': today.isoformat(),
+            'entry_type': 'work',
+            'start_time': '09:00',
+            'end_time': '17:30',
+        },
+        follow_redirects=False,
+    )
+    assert r_quick.status_code == 302
+    assert r_quick.headers['Location'].endswith('/')
+
+    # Monthly PDF download (both ?period=YYYY-MM and ?year=...&month=...)
+    r_pdf = client.get(f'/duty-roster/private/pdf?period={today.year}-{today.month:02d}')
+    assert r_pdf.status_code == 200
+    assert r_pdf.mimetype == 'application/pdf'
+    assert r_pdf.data.startswith(b'%PDF-')
+
+    # Team view includes clickable diff modal and data-diff-details when time entry exists
+    r_team = client.get(f'/duty-roster/team/{roster_id}')
+    assert r_team.status_code == 200
+    assert 'dutyDiffDetailModal' in r_team.get_data(as_text=True)
 
 
 

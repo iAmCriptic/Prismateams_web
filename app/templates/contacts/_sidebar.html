@@ -1,5 +1,29 @@
 {# Shared sidebar for contacts create/edit (nav only). #}
 {% from 'partials/visibility_nav.html' import visibility_space_links with context %}
+{% macro contacts_form_folder_tree(nodes, depth=0, dismiss_offcanvas=false) %}
+{% for folder in nodes %}
+{% if folder.visibility == 'team' and folder.team_id %}
+{% set f_href = url_for('contacts.index', folder_id=folder.id, view='team', team_id=folder.team_id) %}
+{% elif folder.visibility == 'private' %}
+{% set f_href = url_for('contacts.index', folder_id=folder.id, view='private') %}
+{% else %}
+{% set f_href = url_for('contacts.index', folder_id=folder.id, view='public') %}
+{% endif %}
+<div class="contacts-folder-node contacts-folder-node--nested">
+    <a class="nav-link mod-nav-link {% if selected_folder_id == folder.id %}active{% endif %}"
+       href="{{ f_href }}"
+       {% if dismiss_offcanvas %}data-contacts-dismiss-offcanvas="1"{% endif %}>
+        <span class="contacts-color-dot" style="background: {{ folder.color }};"></span>
+        <span class="text-truncate">{{ folder.name }}</span>
+    </a>
+    {% set child_nodes = children_by_parent.get(folder.id, []) if children_by_parent is defined else [] %}
+    {% if child_nodes %}
+        {{ contacts_form_folder_tree(child_nodes, depth + 1, dismiss_offcanvas) }}
+    {% endif %}
+</div>
+{% endfor %}
+{% endmacro %}
+
 {% macro contacts_form_sidebar(create_url, active_nav='all', show_favorites_nav=false) %}
 <aside class="mod-sidebar d-none d-lg-flex flex-column">
     <div class="mod-sidebar-brand">
@@ -21,6 +45,19 @@
         </a>
         {% endif %}
         {{ visibility_space_links('contacts.index', {}, '', allowed_visibilities, visibility_teams, active_nav) }}
+        {% if folders_by_scope is defined %}
+            {% for folder in folders_by_scope.private %}
+                {{ contacts_form_folder_tree([folder], 0, false) }}
+            {% endfor %}
+            {% for t in visibility_teams %}
+                {% for folder in folders_by_scope.teams.get(t.id, []) %}
+                    {{ contacts_form_folder_tree([folder], 0, false) }}
+                {% endfor %}
+            {% endfor %}
+            {% for folder in folders_by_scope.public %}
+                {{ contacts_form_folder_tree([folder], 0, false) }}
+            {% endfor %}
+        {% endif %}
     </nav>
 </aside>
 

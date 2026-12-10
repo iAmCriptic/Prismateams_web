@@ -347,6 +347,11 @@
         "empty": "Sem tarefas pendentes para hoje",
         "overdue": "Atrasada",
         "today": "Hoje"
+      },
+      "zeiterfassung": {
+        "title": "Registo de tempo",
+        "save": "Guardar tempo",
+        "empty": "O registo de tempo privado não está disponível."
       }
     },
     "quick_access": {
@@ -411,6 +416,10 @@
           "todos": {
             "label": "ToDos",
             "description": "Tarefas abertas e atrasadas para hoje"
+          },
+          "zeiterfassung": {
+            "label": "Registo de tempo (Hoje)",
+            "description": "Registar hora de início e fim de hoje diretamente na página inicial."
           }
         }
       }
@@ -1082,6 +1091,11 @@
         "canvas": {
           "title": "Canvas (HyCanvas)",
           "short": "Usuários, registro e armazenamento"
+        },
+        "updates": {
+          "title": "Atualizações",
+          "description": "Gerenciar atualizações do portal e contêineres Docker",
+          "short": "Portal & Docker"
         }
       },
       "email_module": {
@@ -1284,6 +1298,49 @@
         "work_code_hours": "Horas de trabalho (h)",
         "work_code_add": "Adicionar código",
         "work_codes_saved": "Códigos da escala salvos."
+      },
+      "updates": {
+        "page_title": "Atualizações - Administração",
+        "heading": "Atualizações e Contêineres",
+        "lead_short": "Atualize o portal diretamente e gerencie todos os contêineres Docker pela web.",
+        "full_admin_required": "Atualizações do portal e gerenciamento de Docker estão disponíveis apenas para administradores completos.",
+        "overlay_locked_subtitle": "Por favor, não feche esta janela. Todas as interações estão bloqueadas para não interromper a atualização.",
+        "overlay_lock_note": "Interface bloqueada durante a atualização",
+        "steps": {
+          "prepare": "Ativar modo de manutenção e preparar",
+          "fetch": "Buscar alterações do repositório",
+          "pull": "Atualizar arquivos e pacotes",
+          "migrations": "Executar migrações do banco de dados",
+          "restart": "Reiniciar servidor"
+        },
+        "docker": {
+          "section_title": "Contêineres Docker",
+          "section_help": "Visualizar, reiniciar ou atualizar todos os contêineres Docker para a imagem mais recente pela interface web.",
+          "engine_label": "Docker Engine",
+          "connected": "Conectado",
+          "force_recreate_label": "Forçar recriação",
+          "force_recreate_help": "Recriar contêineres mesmo se a imagem local já estiver atualizada.",
+          "refresh_btn": "Atualizar lista",
+          "restart_all_btn": "Reiniciar todos",
+          "update_all_btn": "Atualizar todos",
+          "batch_running_title": "Operação Docker em andamento",
+          "col_container": "Contêiner",
+          "col_image": "Imagem",
+          "col_status": "Status",
+          "col_actions": "Ações",
+          "self_badge": "Este Portal",
+          "restart_btn": "Reiniciar",
+          "update_btn": "Atualizar",
+          "no_containers": "Nenhum contêiner Docker encontrado.",
+          "confirm_restart": "Reiniciar o contêiner \"{name}\" agora?",
+          "confirm_update": "Baixar a imagem mais recente para \"{name}\" e recriar o contêiner?",
+          "confirm_restart_all": "Reiniciar realmente todos os contêineres Docker um por um?",
+          "confirm_update_all": "Atualizar realmente todos os contêineres Docker e reiniciá-los?",
+          "self_restart_title": "Reiniciando o contêiner do portal",
+          "unavailable_socket": "O socket do Docker (/var/run/docker.sock) não está montado ou inacessível.",
+          "unavailable_permission": "Permissão negada ao acessar o socket do Docker (/var/run/docker.sock).",
+          "unavailable_unsupported": "Socket Unix do Docker não é suportado neste sistema operacional."
+        }
       }
     },
     "notifications": {
@@ -3366,7 +3423,13 @@
       "weekly_period": "Período",
       "weekly_ist": "Real",
       "weekly_soll": "Meta",
-      "weekly_pending": "Semana em aberto"
+      "weekly_pending": "Semana em aberto",
+      "kpi_sick_days": "Dias de doença",
+      "kpi_sick_days_sub": "Ano {year}",
+      "type_holiday": "Feriado",
+      "show_more_future_weeks": "Mostrar mais {count} semanas futuras",
+      "show_more_past_weeks": "Mostrar mais {count} semanas passadas",
+      "download_month_pdf": "PDF do mês"
     },
     "table": {
       "cell_hint": "ex. 09:00-17:30, URLAUB, 0,5U, -4 (ÜA) ou texto livre"

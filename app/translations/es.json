@@ -687,6 +687,11 @@
         "empty": "No hay tareas pendientes para hoy",
         "overdue": "Vencida",
         "today": "Hoy"
+      },
+      "zeiterfassung": {
+        "title": "Registro horario",
+        "save": "Guardar tiempo",
+        "empty": "El registro horario privado no está disponible."
       }
     },
     "module_bar": {
@@ -833,6 +838,10 @@
           "todos": {
             "label": "ToDos",
             "description": "Tareas pendientes y vencidas para hoy"
+          },
+          "zeiterfassung": {
+            "label": "Registro horario (Hoy)",
+            "description": "Registra la hora de inicio y fin de hoy directamente en la página principal."
           }
         },
         "add": "Añadir widget",
@@ -1951,6 +1960,11 @@
         "canvas": {
           "title": "Canvas (HyCanvas)",
           "short": "Usuarios, registro y almacenamiento"
+        },
+        "updates": {
+          "title": "Actualizaciones",
+          "description": "Gestionar actualizaciones del portal y contenedores Docker",
+          "short": "Portal y Docker"
         }
       },
       "registration": {
@@ -2797,6 +2811,49 @@
         "work_code_hours": "Horas de trabajo (h)",
         "work_code_add": "Añadir código",
         "work_codes_saved": "Códigos del cuadrante guardados."
+      },
+      "updates": {
+        "page_title": "Actualizaciones - Administración",
+        "heading": "Actualizaciones y Contenedores",
+        "lead_short": "Actualiza el portal directamente y gestiona todos los contenedores Docker desde la web.",
+        "full_admin_required": "Las actualizaciones del portal y la gestión de Docker solo están disponibles para administradores completos.",
+        "overlay_locked_subtitle": "Por favor, no cierres esta ventana. Todas las interacciones están bloqueadas para no interrumpir la actualización.",
+        "overlay_lock_note": "Interfaz bloqueada durante la actualización",
+        "steps": {
+          "prepare": "Activar modo mantenimiento y preparar",
+          "fetch": "Obtener cambios del repositorio",
+          "pull": "Actualizar archivos y paquetes",
+          "migrations": "Ejecutar migraciones de base de datos",
+          "restart": "Reiniciar servidor"
+        },
+        "docker": {
+          "section_title": "Contenedores Docker",
+          "section_help": "Ver, reiniciar o actualizar todos los contenedores Docker a su última imagen desde la interfaz web.",
+          "engine_label": "Docker Engine",
+          "connected": "Conectado",
+          "force_recreate_label": "Forzar recreación",
+          "force_recreate_help": "Recrear contenedores incluso si la imagen local ya está actualizada.",
+          "refresh_btn": "Actualizar lista",
+          "restart_all_btn": "Reiniciar todos",
+          "update_all_btn": "Actualizar todos",
+          "batch_running_title": "Operación Docker en curso",
+          "col_container": "Contenedor",
+          "col_image": "Imagen",
+          "col_status": "Estado",
+          "col_actions": "Acciones",
+          "self_badge": "Este Portal",
+          "restart_btn": "Reiniciar",
+          "update_btn": "Actualizar",
+          "no_containers": "No se encontraron contenedores Docker.",
+          "confirm_restart": "¿Reiniciar ahora el contenedor \"{name}\"?",
+          "confirm_update": "¿Descargar la última imagen para \"{name}\" y recrear el contenedor?",
+          "confirm_restart_all": "¿Reiniciar realmente todos los contenedores Docker uno por uno?",
+          "confirm_update_all": "¿Actualizar realmente todos los contenedores Docker y reiniciarlos?",
+          "self_restart_title": "Reiniciando el contenedor del portal",
+          "unavailable_socket": "El socket de Docker (/var/run/docker.sock) no está montado o no es accesible.",
+          "unavailable_permission": "Permiso denegado al acceder al socket de Docker (/var/run/docker.sock).",
+          "unavailable_unsupported": "El socket Unix de Docker no es compatible con este sistema operativo."
+        }
       }
     },
     "mailboxes": {
@@ -8367,7 +8424,13 @@
       "weekly_period": "Período",
       "weekly_ist": "Real",
       "weekly_soll": "Objetivo",
-      "weekly_pending": "Semana abierta"
+      "weekly_pending": "Semana abierta",
+      "kpi_sick_days": "Días de enfermedad",
+      "kpi_sick_days_sub": "Año {year}",
+      "type_holiday": "Festivo",
+      "show_more_future_weeks": "Mostrar {count} semanas futuras más",
+      "show_more_past_weeks": "Mostrar {count} semanas pasadas más",
+      "download_month_pdf": "PDF del mes"
     },
     "public": {
       "heading": "Horarios publicados",
