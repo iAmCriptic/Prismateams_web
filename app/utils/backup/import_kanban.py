@@ -21,6 +21,7 @@ from app.models.kanban import (
     KanbanCardVote,
     KanbanChecklist,
     KanbanChecklistItem,
+    KanbanChecklistItemAssignee,
     KanbanCustomField,
     KanbanCustomFieldCategory,
     KanbanLabel,
@@ -275,14 +276,26 @@ def import_kanban_bundle(
         chid = checklist_map.get(row.get("old_checklist_id"))
         if not chid:
             continue
-        db.session.add(KanbanChecklistItem(
+        raw_emails = row.get("assignee_emails") or []
+        if not raw_emails and row.get("assignee_email"):
+            raw_emails = [row.get("assignee_email")]
+        resolved_uids = []
+        for em in raw_emails:
+            uid = resolve_user_id(em, user_map)
+            if uid and uid not in resolved_uids:
+                resolved_uids.append(uid)
+        it = KanbanChecklistItem(
             checklist_id=chid,
             text=row.get("text") or "",
             done=bool(row.get("done", False)),
             position=row.get("position", 0),
             due_date=parse_dt(row.get("due_date")),
-            assignee_id=resolve_user_id(row.get("assignee_email"), user_map),
-        ))
+            assignee_id=resolved_uids[0] if resolved_uids else None,
+        )
+        db.session.add(it)
+        db.session.flush()
+        for uid in resolved_uids:
+            db.session.add(KanbanChecklistItemAssignee(item_id=it.id, user_id=uid))
 
     for row in backup_data.get("kanban_attachments") or []:
         cid = card_map.get(row.get("old_card_id"))

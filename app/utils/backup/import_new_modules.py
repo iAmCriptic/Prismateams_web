@@ -18,6 +18,9 @@ from app.models.canvas import CanvasDocument
 from app.models.duty_roster import (
     DutyExternalPerson,
     DutyPersonConfig,
+    DutyPersonVacationYear,
+    DutyTeamVacationYear,
+    DutyPrivatePreference,
     DutyRoster,
     DutyRosterColumn,
     DutyRosterDay,
@@ -458,6 +461,37 @@ def import_duty_roster_bundle(
                 valid_until=parse_date(row.get("valid_until")),
             ))
 
+    for row in backup_data.get("duty_team_vacation_years") or []:
+        tid = resolve_team_id(row.get("team_name"), team_map)
+        year = row.get("year")
+        if not tid or year is None:
+            continue
+        if not DutyTeamVacationYear.query.filter_by(team_id=tid, year=int(year)).first():
+            db.session.add(DutyTeamVacationYear(
+                team_id=tid,
+                year=int(year),
+                carryover_deadline=parse_date(row.get("carryover_deadline")),
+                updated_at=parse_dt(row.get("updated_at")),
+            ))
+
+    for row in backup_data.get("duty_person_vacation_years") or []:
+        tid = resolve_team_id(row.get("team_name"), team_map)
+        uid = resolve_user_id(row.get("user_email"), user_map)
+        year = row.get("year")
+        if not tid or not uid or year is None:
+            continue
+        if not DutyPersonVacationYear.query.filter_by(team_id=tid, user_id=uid, year=int(year)).first():
+            db.session.add(DutyPersonVacationYear(
+                team_id=tid,
+                user_id=uid,
+                year=int(year),
+                vacation_days_total=row.get("vacation_days_total"),
+                vacation_days_carryover=float(row.get("vacation_days_carryover") or 0.0),
+                carryover_deadline_override=parse_date(row.get("carryover_deadline_override")),
+                vacation_days_used=float(row.get("vacation_days_used") or 0.0),
+                updated_at=parse_dt(row.get("updated_at")),
+            ))
+
     for row in backup_data.get("duty_roster_planners") or []:
         tid = resolve_team_id(row.get("team_name"), team_map)
         uid = resolve_user_id(row.get("user_email"), user_map)
@@ -545,6 +579,7 @@ def import_duty_roster_bundle(
                 ends_next_day=bool(row.get("ends_next_day", False)),
                 entry_type=row.get("entry_type") or "shift",
                 label=row.get("label"),
+                hours_value=row.get("hours_value"),
             ))
 
     for row in backup_data.get("duty_time_entries") or []:
@@ -564,6 +599,25 @@ def import_duty_roster_bundle(
             created_at=parse_dt(row.get("created_at")),
             updated_at=parse_dt(row.get("updated_at")),
         ))
+
+    for row in backup_data.get("duty_private_preferences") or []:
+        uid = resolve_user_id(row.get("user_email"), user_map)
+        if not uid:
+            continue
+        pref = DutyPrivatePreference.query.filter_by(user_id=uid).first()
+        if not pref:
+            pref = DutyPrivatePreference(user_id=uid)
+            db.session.add(pref)
+        names = row.get("visible_team_names")
+        if names is None:
+            pref.set_visible_team_ids(None)
+        else:
+            resolved_ids = [
+                tid for name in names
+                for tid in (resolve_team_id(name, team_map),)
+                if tid
+            ]
+            pref.set_visible_team_ids(resolved_ids or None)
 
 
 def import_booking_personal_bundle(

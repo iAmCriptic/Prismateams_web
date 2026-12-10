@@ -279,6 +279,37 @@ class KanbanChecklistItem(db.Model):
 
     checklist = db.relationship('KanbanChecklist', back_populates='items')
     assignee = db.relationship('User', foreign_keys=[assignee_id])
+    assignees = db.relationship(
+        'KanbanChecklistItemAssignee',
+        back_populates='item',
+        cascade='all, delete-orphan',
+        order_by='KanbanChecklistItemAssignee.id',
+    )
+
+
+class KanbanChecklistItemAssignee(db.Model):
+    __tablename__ = 'kanban_checklist_item_assignees'
+
+    id = db.Column(db.Integer, primary_key=True)
+    item_id = db.Column(
+        db.Integer,
+        db.ForeignKey('kanban_checklist_items.id', ondelete='CASCADE'),
+        nullable=False,
+        index=True,
+    )
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey('users.id', ondelete='CASCADE'),
+        nullable=False,
+        index=True,
+    )
+
+    item = db.relationship('KanbanChecklistItem', back_populates='assignees')
+    user = db.relationship('User', backref='kanban_checklist_item_assignments')
+
+    __table_args__ = (
+        db.UniqueConstraint('item_id', 'user_id', name='unique_kanban_checklist_item_assignee'),
+    )
 
 
 class KanbanAttachment(db.Model):

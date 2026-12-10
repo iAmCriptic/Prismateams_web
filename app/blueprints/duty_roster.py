@@ -18,6 +18,8 @@ from flask_login import current_user, login_required
 
 from app import db
 from app.models.duty_roster import (
+    ENTRY_TYPE_OVERTIME_REDUCTION,
+    ENTRY_TYPE_SHIFT,
     ENTRY_TYPE_VACATION,
     TIME_ENTRY_OTHER,
     TIME_ENTRY_SICK,
@@ -26,6 +28,8 @@ from app.models.duty_roster import (
     WEEKDAY_NAMES_DE,
     DutyExternalPerson,
     DutyPersonConfig,
+    DutyPersonVacationYear,
+    DutyPrivatePreference,
     DutyRoster,
     DutyRosterColumn,
     DutyRosterDay,
@@ -46,11 +50,18 @@ from app.utils.duty_roster import (
     can_view_team_roster,
     column_active_on,
     create_monthly_roster,
+    daily_soll_hours,
     ensure_duty_schema,
     ensure_person_config,
+    ensure_person_vacation_year,
+    ensure_team_vacation_year,
     entry_map_for_roster,
     filter_days_by_view,
     get_or_create_person_configs,
+    get_person_vacation_summary,
+    get_private_visible_teams,
+    get_team_carryover_deadline,
+    get_team_vacation_years,
     get_user_teams,
     parse_cell_value,
     parse_time,
@@ -59,9 +70,11 @@ from app.utils.duty_roster import (
     person_stats_for_team,
     planned_hours_by_column_week,
     planned_hours_for_column,
+    private_overview_summary,
     pull_boundary_days_from_owners,
     push_day_to_peer_rosters,
     resolve_pager_target,
+    signed_hours_minutes_parts,
     user_team_ids,
     visible_columns,
     week_boundary_rows,
@@ -169,6 +182,16 @@ def _parse_float(raw, default=None):
         return default
 
 
+def _cell_diff_for_day(entry: DutyRosterEntry | None, ist_hours: float | None) -> dict | None:
+    """Tagesdifferenz (Ist-Arbeitszeit vs. Dienstplan-Schicht) oder ÜA-Abzug."""
+    if entry and entry.entry_type == ENTRY_TYPE_OVERTIME_REDUCTION and entry.overtime_reduction_hours() > 0:
+        return signed_hours_minutes_parts(-entry.overtime_reduction_hours())
+    if ist_hours is None:
+        return None
+    planned = entry.duration_hours() if (entry and entry.entry_type == ENTRY_TYPE_SHIFT) else 0.0
+    return signed_hours_minutes_parts(ist_hours - planned)
+
+
 def _get_roster_or_404(roster_id: int) -> DutyRoster:
     return DutyRoster.query.get_or_404(roster_id)
 
@@ -216,18 +239,48 @@ def _table_context(
         for col in cols:
             if col.user_id:
                 person_stats[col.id] = person_stats_for_team(
-                    roster.team_id, col.user_id, stats_ref
+                    roster.team_id,
+                    col.user_id,
+                    stats_ref,
+                    vacation_year=roster.year,
+                    vacation_as_of=today,
                 )
 
     person_configs = {
         c.user_id: c
         for c in DutyPersonConfig.query.filter_by(team_id=roster.team_id).all()
     }
-    # (day_id, column_id) -> aktiv an dem Tag
+    col_user_ids = [col.user_id for col in cols if col.user_id]
+    ist_by_user_date: dict[tuple[int, date], float] = {}
+    if days and col_user_ids:
+        min_d = min(d.date for d in days)
+        max_d = max(d.date for d in days)
+        time_entries = (
+            DutyTimeEntry.query.filter(
+                DutyTimeEntry.user_id.in_(col_user_ids),
+                DutyTimeEntry.team_id == roster.team_id,
+                DutyTimeEntry.date >= min_d,
+                DutyTimeEntry.date <= max_d,
+                DutyTimeEntry.entry_type == TIME_ENTRY_WORK,
+            ).all()
+        )
+        for te in time_entries:
+            key = (te.user_id, te.date)
+            ist_by_user_date[key] = ist_by_user_date.get(key, 0.0) + te.duration_hours()
+
+    # (day_id, column_id) -> aktiv an dem Tag / Tagesdifferenz (Ist vs. Dienstplan)
     cell_active = {}
+    cell_diffs = {}
     for day in days:
         for col in cols:
             cell_active[(day.id, col.id)] = column_active_on(col, day.date, person_configs)
+            if not col.user_id:
+                continue
+            entry = entries.get((day.id, col.id))
+            ist_hours = ist_by_user_date.get((col.user_id, day.date))
+            diff = _cell_diff_for_day(entry, ist_hours)
+            if diff is not None:
+                cell_diffs[(day.id, col.id)] = diff
 
     return {
         'roster': roster,
@@ -241,6 +294,7 @@ def _table_context(
         'week_column_hours': week_column_hours,
         'person_stats': person_stats,
         'cell_active': cell_active,
+        'cell_diffs': cell_diffs,
         'can_plan': can_plan_team(current_user, roster.team_id),
     }
 
@@ -533,35 +587,39 @@ def team_update_cell(roster_id):
             'message': translate('duty_roster.flash.cell_inactive'),
         }), 400
 
-    parsed = parse_cell_value(raw)
+    parsed = parse_cell_value(raw, day_date=day.date)
     entry = DutyRosterEntry.query.filter_by(day_id=day.id, column_id=col.id).first()
-    was_vacation = bool(entry and entry.entry_type == ENTRY_TYPE_VACATION)
+    old_vac_days = entry.vacation_days_value() if entry else 0.0
 
     if parsed.get('clear'):
-        is_vacation = False
+        new_vac_days = 0.0
         if entry:
             db.session.delete(entry)
             entry = None
         display = ''
         hours = 0.0
     else:
-        is_vacation = parsed.get('entry_type') == ENTRY_TYPE_VACATION
         if not entry:
             entry = DutyRosterEntry(day_id=day.id, column_id=col.id)
             db.session.add(entry)
         entry.entry_type = parsed['entry_type']
         entry.label = parsed.get('label')
+        entry.hours_value = parsed.get('hours_value')
         entry.start_time = parsed.get('start_time')
         entry.end_time = parsed.get('end_time')
         entry.ends_next_day = bool(parsed.get('ends_next_day'))
         display = entry.display_text()
         hours = entry.duration_hours()
+        new_vac_days = entry.vacation_days_value()
 
+    today = date.today()
     vacation_remaining = adjust_vacation_days_for_entry_change(
         roster.team_id,
         col.user_id,
-        was_vacation=was_vacation,
-        is_vacation=is_vacation,
+        old_days=old_vac_days,
+        new_days=new_vac_days,
+        year=day.date.year,
+        as_of=today,
     )
 
     roster.updated_at = datetime.utcnow()
@@ -570,6 +628,27 @@ def team_update_cell(roster_id):
     db.session.commit()
 
     week_hours = planned_hours_for_column(roster, col.id, week=day.iso_week)
+    overtime_ytd = None
+    cell_diff = None
+    if col.user_id:
+        stats_ref = roster.month_end if (roster.year, roster.month) < (today.year, today.month) else today
+        col_stats = person_stats_for_team(
+            roster.team_id,
+            col.user_id,
+            stats_ref,
+            vacation_year=roster.year,
+            vacation_as_of=today,
+        )
+        overtime_ytd = col_stats.get('overtime_ytd')
+        vacation_remaining = col_stats.get('vacation_days_remaining')
+        time_entries = DutyTimeEntry.query.filter_by(
+            user_id=col.user_id,
+            team_id=roster.team_id,
+            date=day.date,
+            entry_type=TIME_ENTRY_WORK,
+        ).all()
+        ist_hours = sum(te.duration_hours() for te in time_entries) if time_entries else None
+        cell_diff = _cell_diff_for_day(entry, ist_hours)
     return jsonify({
         'ok': True,
         'display': display,
@@ -577,6 +656,8 @@ def team_update_cell(roster_id):
         'column_id': col.id,
         'week': day.iso_week,
         'vacation_remaining': vacation_remaining,
+        'overtime_ytd': overtime_ytd,
+        'cell_diff': cell_diff,
     })
 
 
@@ -719,22 +800,47 @@ def team_settings(team_id):
     get_or_create_person_configs(team_id)
     db.session.commit()
 
+    today_year = date.today().year
+    raw_year = request.form.get('year') if request.method == 'POST' else request.args.get('year')
+    selected_year = _parse_int(raw_year, today_year)
+    if not selected_year or selected_year < 2000 or selected_year > 2100:
+        selected_year = today_year
+    prev_year = selected_year - 1
+
     if request.method == 'POST':
         action = (request.form.get('action') or 'save_configs').strip()
+        redirect_hash = ''
         if action == 'save_configs':
             for m in members:
                 cfg = ensure_person_config(team_id, m.user_id)
                 prefix = f'user_{m.user_id}_'
                 soll = _parse_float(request.form.get(prefix + 'soll'))
-                vac_total = _parse_float(request.form.get(prefix + 'vac_total'))
-                vac_used = _parse_float(request.form.get(prefix + 'vac_used'), 0.0)
                 available = request.form.get(prefix + 'available') == 'on'
                 cfg.weekly_hours_soll = soll
-                cfg.vacation_days_total = vac_total
-                cfg.vacation_days_used = vac_used if vac_used is not None else 0.0
                 cfg.available_for_roster = available
                 cfg.valid_from = _parse_date_field(request.form.get(prefix + 'from'))
                 cfg.valid_until = _parse_date_field(request.form.get(prefix + 'until'))
+
+                # Abwärtskompatibel: falls Urlaubsfelder im selben Formular mitgesendet wurden
+                if (
+                    (prefix + 'vac_total') in request.form
+                    or (prefix + 'vac_used') in request.form
+                    or (prefix + 'vac_carryover') in request.form
+                ):
+                    vac_total = _parse_float(request.form.get(prefix + 'vac_total'))
+                    if vac_total is not None:
+                        vac_total = max(0.0, vac_total)
+                    vac_carryover = max(0.0, _parse_float(request.form.get(prefix + 'vac_carryover'), 0.0) or 0.0)
+                    vac_used = max(0.0, _parse_float(request.form.get(prefix + 'vac_used'), 0.0) or 0.0)
+                    vac_row = ensure_person_vacation_year(
+                        team_id, m.user_id, selected_year, seed_from_legacy=False
+                    )
+                    vac_row.vacation_days_total = vac_total
+                    vac_row.vacation_days_carryover = round(vac_carryover, 2)
+                    vac_row.vacation_days_used = round(vac_used, 2)
+                    if selected_year == today_year:
+                        cfg.vacation_days_total = vac_total
+                        cfg.vacation_days_used = vac_row.vacation_days_used
             for ext in DutyExternalPerson.query.filter_by(team_id=team_id).all():
                 prefix = f'ext_{ext.id}_'
                 if request.form.get(prefix + 'delete') == 'on':
@@ -748,6 +854,77 @@ def team_settings(team_id):
                 ext.is_active = request.form.get(prefix + 'active') == 'on'
             db.session.commit()
             flash(translate('duty_roster.flash.settings_saved'), 'success')
+        elif action == 'save_vacation':
+            team_vac_year = ensure_team_vacation_year(team_id, selected_year)
+            team_vac_year.carryover_deadline = _parse_date_field(
+                request.form.get('carryover_deadline')
+            )
+            for m in members:
+                prefix = f'user_{m.user_id}_'
+                vac_total = _parse_float(request.form.get(prefix + 'vac_total'))
+                if vac_total is not None:
+                    vac_total = max(0.0, vac_total)
+                vac_carryover = max(0.0, _parse_float(request.form.get(prefix + 'vac_carryover'), 0.0) or 0.0)
+                vac_used = max(0.0, _parse_float(request.form.get(prefix + 'vac_used'), 0.0) or 0.0)
+                vac_deadline_override = _parse_date_field(
+                    request.form.get(prefix + 'vac_carryover_deadline')
+                )
+                vac_row = ensure_person_vacation_year(
+                    team_id, m.user_id, selected_year, seed_from_legacy=False
+                )
+                vac_row.vacation_days_total = vac_total
+                vac_row.vacation_days_carryover = round(vac_carryover, 2)
+                vac_row.carryover_deadline_override = vac_deadline_override
+                vac_row.vacation_days_used = round(vac_used, 2)
+                if selected_year == today_year:
+                    cfg = ensure_person_config(team_id, m.user_id)
+                    cfg.vacation_days_total = vac_total
+                    cfg.vacation_days_used = vac_row.vacation_days_used
+            db.session.commit()
+            flash(translate('duty_roster.flash.vacation_saved', year=selected_year), 'success')
+            redirect_hash = '#dutyVacationPanel'
+        elif action == 'carryover_from_prev_year':
+            existing_cfgs = {
+                c.user_id: c
+                for c in DutyPersonConfig.query.filter_by(team_id=team_id).all()
+            }
+            carried_count = 0
+            for m in members:
+                prev_sum = get_person_vacation_summary(
+                    team_id,
+                    m.user_id,
+                    prev_year,
+                    cfg=existing_cfgs.get(m.user_id),
+                    allow_legacy_fallback=(prev_year == today_year),
+                )
+                if prev_sum['remaining'] is None:
+                    continue
+                vac_row = ensure_person_vacation_year(
+                    team_id,
+                    m.user_id,
+                    selected_year,
+                    seed_from_legacy=True,
+                )
+                if vac_row.vacation_days_total is None and prev_sum.get('total') is not None:
+                    vac_row.vacation_days_total = float(prev_sum['total'])
+                vac_row.vacation_days_carryover = round(max(0.0, float(prev_sum['remaining'])), 2)
+                carried_count += 1
+            db.session.commit()
+            if carried_count > 0:
+                flash(
+                    translate(
+                        'duty_roster.flash.carryover_applied',
+                        prev_year=prev_year,
+                        year=selected_year,
+                    ),
+                    'success',
+                )
+            else:
+                flash(
+                    translate('duty_roster.flash.carryover_none', prev_year=prev_year),
+                    'info',
+                )
+            redirect_hash = '#dutyVacationPanel'
         elif action == 'add_external':
             name = (request.form.get('external_name') or '').strip()[:120]
             if name:
@@ -781,7 +958,7 @@ def team_settings(team_id):
                 db.session.delete(row)
                 db.session.commit()
                 flash(translate('duty_roster.flash.planner_removed'), 'info')
-        return redirect(url_for('duty_roster.team_settings', team_id=team_id))
+        return redirect(url_for('duty_roster.team_settings', team_id=team_id, year=selected_year) + redirect_hash)
 
     configs = {
         c.user_id: c
@@ -794,7 +971,41 @@ def team_settings(team_id):
     )
     planners = DutyRosterPlanner.query.filter_by(team_id=team_id).all()
     planner_ids = {p.user_id for p in planners}
-    stats = {m.user_id: person_stats_for_team(team_id, m.user_id) for m in members}
+    stats = {
+        m.user_id: person_stats_for_team(team_id, m.user_id, vacation_year=selected_year)
+        for m in members
+    }
+    vacation_years = get_team_vacation_years(team_id, selected_year)
+    team_carryover_deadline = get_team_carryover_deadline(team_id, selected_year)
+    prev_team_carryover_deadline = get_team_carryover_deadline(team_id, prev_year)
+    today = date.today()
+    vacation_summaries = {
+        m.user_id: get_person_vacation_summary(
+            team_id,
+            m.user_id,
+            selected_year,
+            cfg=configs.get(m.user_id),
+            allow_legacy_fallback=(selected_year == today_year),
+            as_of=today,
+            team_deadline=team_carryover_deadline,
+        )
+        for m in members
+    }
+    prev_vacation_summaries = {
+        m.user_id: get_person_vacation_summary(
+            team_id,
+            m.user_id,
+            prev_year,
+            cfg=configs.get(m.user_id),
+            allow_legacy_fallback=(prev_year == today_year),
+            as_of=today,
+            team_deadline=prev_team_carryover_deadline,
+        )
+        for m in members
+    }
+    has_prev_year_carryover_data = any(
+        v['remaining'] is not None for v in prev_vacation_summaries.values()
+    )
 
     return render_template(
         'duty_roster/team_settings.html',
@@ -805,6 +1016,14 @@ def team_settings(team_id):
         planners=planners,
         planner_ids=planner_ids,
         stats=stats,
+        selected_year=selected_year,
+        prev_year=prev_year,
+        today_iso=today.isoformat(),
+        vacation_years=vacation_years,
+        team_carryover_deadline=team_carryover_deadline,
+        vacation_summaries=vacation_summaries,
+        prev_vacation_summaries=prev_vacation_summaries,
+        has_prev_year_carryover_data=has_prev_year_carryover_data,
         **_nav_context('team', team_id),
     )
 
@@ -891,12 +1110,26 @@ def public_pdf(roster_id):
 def private_index():
     if not _module_on() or not is_global_private_enabled() or not user_may_access_private(current_user):
         return _denied()
+    blocked = _schema_guard()
+    if blocked:
+        return blocked
 
     today = date.today()
+    all_member_teams, visible_teams, is_team_filtered = get_private_visible_teams(current_user)
+    visible_team_ids = [t.id for t in visible_teams]
+    visible_team_id_set = set(visible_team_ids)
+
     # Ist-Zeiten (genug Historie für „Vergangen“)
+    time_q = DutyTimeEntry.query.filter_by(user_id=current_user.id)
+    if is_team_filtered:
+        time_q = time_q.filter(
+            db.or_(
+                DutyTimeEntry.team_id.in_(visible_team_ids),
+                DutyTimeEntry.team_id.is_(None),
+            )
+        )
     time_entries = (
-        DutyTimeEntry.query.filter_by(user_id=current_user.id)
-        .order_by(DutyTimeEntry.date.desc(), DutyTimeEntry.id.desc())
+        time_q.order_by(DutyTimeEntry.date.desc(), DutyTimeEntry.id.desc())
         .limit(200)
         .all()
     )
@@ -904,35 +1137,118 @@ def private_index():
     for e in time_entries:
         actual_by_date.setdefault(e.date, []).append(e)
 
-    # Geplante Schichten (Vergangenheit + Zukunft)
+    # Geplante Schichten (Vergangenheit + Zukunft), gefiltert nach gewählten Teams
+    # Bei Überschneidungen an Monatsgrenzen bevorzugen wir den Eigentümer-Monat.
     my_cols = DutyRosterColumn.query.filter_by(user_id=current_user.id).all()
-    planned_by_date: dict[date, list] = {}
-    seen = set()
+    planned_best: dict[tuple[date, int], tuple[bool, dict]] = {}
     for col in my_cols:
         roster = col.roster
         if not roster:
+            continue
+        if is_team_filtered and roster.team_id not in visible_team_id_set:
             continue
         for day in roster.days:
             e = DutyRosterEntry.query.filter_by(day_id=day.id, column_id=col.id).first()
             if not e:
                 continue
-            key = (day.date, col.id)
-            if key in seen:
+            is_owner = day.date.year == roster.year and day.date.month == roster.month
+            key = (day.date, roster.team_id)
+            prev = planned_best.get(key)
+            if prev is not None and prev[0] and not is_owner:
                 continue
-            seen.add(key)
-            planned_by_date.setdefault(day.date, []).append({
-                'team': roster.team,
-                'roster': roster,
-                'entry': e,
-                'whats_happening': day.whats_happening,
-            })
+            planned_best[key] = (
+                is_owner,
+                {
+                    'team': roster.team,
+                    'roster': roster,
+                    'entry': e,
+                    'whats_happening': day.whats_happening,
+                },
+            )
+
+    planned_by_date: dict[date, list] = {}
+    for (d, _tid), (_is_owner, payload) in sorted(
+        planned_best.items(),
+        key=lambda item: (item[0][0], (item[1][1]['team'].name if item[1][1]['team'] else '')),
+    ):
+        planned_by_date.setdefault(d, []).append(payload)
+
+    overtime_blocks = []
+    for team in visible_teams:
+        cfg = DutyPersonConfig.query.filter_by(team_id=team.id, user_id=current_user.id).first()
+        stats = person_stats_for_team(team.id, current_user.id, today)
+        overtime_blocks.append({
+            'team': team,
+            'config': cfg,
+            'stats': stats,
+        })
+
+    daily_soll_by_team: dict[int, float] = {}
+    for block in overtime_blocks:
+        tid = block['team'].id if block.get('team') else None
+        soll = block['stats'].get('weekly_hours_soll') if block.get('stats') else None
+        d_soll = daily_soll_hours(soll)
+        if tid is not None and d_soll is not None:
+            daily_soll_by_team[tid] = d_soll
+
+    fallback_daily_soll = (
+        next(iter(daily_soll_by_team.values()))
+        if len(daily_soll_by_team) == 1
+        else None
+    )
+
+    def _planned_net_for_team(planned_list: list[dict], tid: int | None) -> float | None:
+        matched = [
+            p for p in planned_list
+            if (tid is not None and p.get('team') and p['team'].id == tid)
+            or (tid is None and len(planned_list) == 1)
+        ]
+        total_net = 0.0
+        for p in matched:
+            net = p['entry'].duration_hours()
+            if net > 0:
+                total_net += net
+        return round(total_net, 4) if total_net > 0 else None
 
     def _day_row(d: date) -> dict:
+        planned = planned_by_date.get(d, [])
+        actual = actual_by_date.get(d, [])
+
+        work_buckets: dict[int | None, list[DutyTimeEntry]] = {}
+        for e in actual:
+            if e.entry_type == TIME_ENTRY_WORK and e.start_time and e.end_time:
+                work_buckets.setdefault(e.team_id, []).append(e)
+
+        entry_diffs: dict[int, dict] = {}
+        day_diffs: list[dict] = []
+        for tid, bucket in work_buckets.items():
+            net_sum = sum(e.duration_hours() for e in bucket)
+            target = _planned_net_for_team(planned, tid)
+            if target is None:
+                if tid in daily_soll_by_team:
+                    target = daily_soll_by_team[tid]
+                elif tid is None and fallback_daily_soll is not None:
+                    target = fallback_daily_soll
+            if target is None:
+                continue
+            diff_parts = signed_hours_minutes_parts(net_sum - target)
+            if len(bucket) == 1:
+                entry_diffs[bucket[0].id] = diff_parts
+            else:
+                team_obj = bucket[0].team
+                day_diffs.append({
+                    'team': team_obj,
+                    'net_hours': round(net_sum, 2),
+                    'diff': diff_parts,
+                })
+
         return {
             'date': d,
             'weekday': WEEKDAY_NAMES_DE[d.weekday()],
-            'planned': planned_by_date.get(d, []),
-            'actual': actual_by_date.get(d, []),
+            'planned': planned,
+            'actual': actual,
+            'entry_diffs': entry_diffs,
+            'day_diffs': day_diffs,
         }
 
     all_dates = set(planned_by_date) | set(actual_by_date)
@@ -945,20 +1261,23 @@ def private_index():
     future_more = [_day_row(d) for d in future_dates[5:]]
     past_rows = [_day_row(d) for d in past_dates]
 
-    team_ids = user_team_ids(current_user)
-    overtime_blocks = []
-    for tid in team_ids:
-        cfg = DutyPersonConfig.query.filter_by(team_id=tid, user_id=current_user.id).first()
-        stats = person_stats_for_team(tid, current_user.id, today)
-        team = Team.query.get(tid)
-        overtime_blocks.append({
-            'team': team,
-            'config': cfg,
-            'stats': stats,
-        })
+    summary = private_overview_summary(
+        current_user.id,
+        visible_team_ids,
+        overtime_blocks,
+        today,
+        is_team_filtered=is_team_filtered,
+    )
 
-    teams = get_user_teams(current_user)
-    default_team_id = teams[0].id if len(teams) == 1 else None
+    default_team_id = None
+    if len(visible_teams) == 1:
+        default_team_id = visible_teams[0].id
+    elif visible_teams:
+        configured_block = next(
+            (b for b in overtime_blocks if b['stats'].get('weekly_hours_soll') is not None),
+            None,
+        )
+        default_team_id = configured_block['team'].id if configured_block else visible_teams[0].id
 
     return render_template(
         'duty_roster/private_index.html',
@@ -968,9 +1287,50 @@ def private_index():
         future_more=future_more,
         past_rows=past_rows,
         overtime_blocks=overtime_blocks,
+        summary=summary,
+        all_member_teams=all_member_teams,
+        visible_teams=visible_teams,
+        visible_team_ids=visible_team_ids,
+        is_team_filtered=is_team_filtered,
         default_team_id=default_team_id,
         **_nav_context('private'),
     )
+
+
+@duty_roster_bp.route('/private/preferences', methods=['POST'])
+@login_required
+@check_module_access(MODULE_KEY)
+def private_update_preferences():
+    if not _module_on() or not is_global_private_enabled() or not user_may_access_private(current_user):
+        return _denied()
+    blocked = _schema_guard('duty_roster.private_index')
+    if blocked:
+        return blocked
+
+    member_ids = set(user_team_ids(current_user))
+    mode = (request.form.get('team_filter_mode') or 'custom').strip()
+
+    pref = DutyPrivatePreference.query.filter_by(user_id=current_user.id).first()
+    if not pref:
+        pref = DutyPrivatePreference(user_id=current_user.id)
+        db.session.add(pref)
+
+    if mode == 'all':
+        pref.set_visible_team_ids(None)
+    else:
+        chosen: list[int] = []
+        for raw in request.form.getlist('team_ids'):
+            tid = _parse_int(raw)
+            if tid and tid in member_ids and tid not in chosen:
+                chosen.append(tid)
+        if not chosen or set(chosen) == member_ids:
+            pref.set_visible_team_ids(None)
+        else:
+            pref.set_visible_team_ids(chosen)
+
+    db.session.commit()
+    flash(translate('duty_roster.flash.preferences_saved'), 'success')
+    return redirect(url_for('duty_roster.private_index'))
 
 
 @duty_roster_bp.route('/private/entry', methods=['POST'])
@@ -999,11 +1359,19 @@ def private_add_entry():
     note = (request.form.get('note') or '').strip()[:500] or None
 
     team_ids = user_team_ids(current_user)
-    team_id = _parse_int(request.form.get('team_id'))
+    raw_team_id = request.form.get('team_id')
+    team_id = _parse_int(raw_team_id)
     if team_id and team_id not in team_ids:
         team_id = None
-    if team_id is None and len(team_ids) == 1:
-        team_id = team_ids[0]
+    if team_id is None and (raw_team_id is None or raw_team_id == ''):
+        if raw_team_id is None:
+            _all_teams, visible_teams, _filtered = get_private_visible_teams(current_user)
+            if len(visible_teams) == 1:
+                team_id = visible_teams[0].id
+            elif len(team_ids) == 1:
+                team_id = team_ids[0]
+        elif len(team_ids) == 1:
+            team_id = team_ids[0]
 
     if entry_type == TIME_ENTRY_WORK and (not start or not end):
         flash(translate('duty_roster.flash.times_required'), 'danger')

@@ -507,3 +507,70 @@ def test_checklist_item_assignee_adds_card_member(app, client):
     )
     assert resp3.status_code == 200
     assert KanbanCardAssignee.query.filter_by(card_id=card.id, user_id=bob.id).count() == 1
+
+
+def test_checklist_item_multiple_assignees_and_todos(app, client):
+    alice = _make_user('alice_multi@example.com', 'Alice', 'Owner')
+    bob = _make_user('bob_multi@example.com', 'Bob', 'Member')
+    carol = _make_user('carol_multi@example.com', 'Carol', 'Member')
+    board = KanbanBoard(title='Multi Checklist Assignee Board', created_by=alice.id, visibility='private')
+    db.session.add(board)
+    db.session.flush()
+    db.session.add_all([
+        KanbanBoardMember(board_id=board.id, user_id=alice.id, role='owner'),
+        KanbanBoardMember(board_id=board.id, user_id=bob.id, role='member'),
+        KanbanBoardMember(board_id=board.id, user_id=carol.id, role='member'),
+    ])
+    lst = KanbanList(board_id=board.id, title='To Do', position=0)
+    db.session.add(lst)
+    db.session.flush()
+    card = KanbanCard(list_id=lst.id, title='Multi Card', position=0, created_by=alice.id)
+    db.session.add(card)
+    db.session.flush()
+    cl = KanbanChecklist(card_id=card.id, title='Checkliste', position=0)
+    db.session.add(cl)
+    db.session.flush()
+    it1 = KanbanChecklistItem(checklist_id=cl.id, text='Gemeinsame Aufgabe', position=0)
+    db.session.add(it1)
+    db.session.commit()
+
+    _login(client, 'alice_multi@example.com')
+
+    # Assign Bob via toggle_assignee_id
+    r1 = client.patch(f'/kanban/api/checklist-items/{it1.id}', json={'toggle_assignee_id': bob.id})
+    assert r1.status_code == 200
+    item_data = r1.get_json()['card']['checklists'][0]['items'][0]
+    assert item_data['assignee_ids'] == [bob.id]
+
+    # Assign Carol via toggle_assignee_id -> both Bob and Carol are assigned
+    r2 = client.patch(f'/kanban/api/checklist-items/{it1.id}', json={'toggle_assignee_id': carol.id})
+    assert r2.status_code == 200
+    item_data2 = r2.get_json()['card']['checklists'][0]['items'][0]
+    assert item_data2['assignee_ids'] == [bob.id, carol.id]
+    assert [a['id'] for a in item_data2['assignees']] == [bob.id, carol.id]
+    assert KanbanCardAssignee.query.filter_by(card_id=card.id, user_id=bob.id).count() == 1
+    assert KanbanCardAssignee.query.filter_by(card_id=card.id, user_id=carol.id).count() == 1
+
+    # Both Bob and Carol see the checklist item in /todos/api/items?section=private&view=all
+    client.post('/logout', follow_redirects=True)
+    _login(client, 'carol_multi@example.com')
+    todos_resp = client.get('/todos/api/items?section=private&view=all')
+    assert todos_resp.status_code == 200
+    todos_items = todos_resp.get_json()['open_items']
+    assert any(t.get('title') == 'Gemeinsame Aufgabe' for t in todos_items)
+
+    # Toggle Bob off via toggle_assignee_id -> Carol remains
+    client.post('/logout', follow_redirects=True)
+    _login(client, 'alice_multi@example.com')
+    r3 = client.patch(f'/kanban/api/checklist-items/{it1.id}', json={'toggle_assignee_id': bob.id})
+    assert r3.status_code == 200
+    item_data3 = r3.get_json()['card']['checklists'][0]['items'][0]
+    assert item_data3['assignee_ids'] == [carol.id]
+    assert item_data3['assignee_id'] == carol.id
+
+    # Clear all via assignee_ids: []
+    r4 = client.patch(f'/kanban/api/checklist-items/{it1.id}', json={'assignee_ids': []})
+    assert r4.status_code == 200
+    item_data4 = r4.get_json()['card']['checklists'][0]['items'][0]
+    assert item_data4['assignee_ids'] == []
+    assert item_data4['assignee_id'] is None

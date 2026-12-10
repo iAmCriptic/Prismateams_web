@@ -24,7 +24,7 @@
                 <a href="{{ url_for('duty_roster.public_index') }}" class="btn mod-pill-btn mod-pill-btn--ghost mod-pill-btn--icon">
                     <i class="bi bi-arrow-left"></i>
                 </a>
-                <a href="{{ url_for('duty_roster.public_pdf', roster_id=roster.id) }}" class="btn mod-pill-btn">
+                <a href="{{ url_for('duty_roster.public_pdf', roster_id=roster.id) }}" download="dienstplan_{{ roster.year }}-{{ '%02d'|format(roster.month) }}.pdf" class="btn mod-pill-btn">
                     <i class="bi bi-filetype-pdf"></i> {{ _('duty_roster.nav.pdf') }}
                 </a>
             </div>

@@ -2129,22 +2129,31 @@
               </button>`;
           }
 
+          const assignees = Array.isArray(it.assignees) && it.assignees.length
+            ? it.assignees
+            : (it.assignee ? [it.assignee] : []);
           let assigneeHtml = '';
-          if (it.assignee) {
-            const aName = it.assignee.name || '';
-            const aUrl = it.assignee.avatar_url || it.assignee.profile_picture;
-            if (aUrl) {
-              const aInitials = it.assignee.initials || '?';
-              assigneeHtml = `
-                <button type="button" class="kanban-checklist-item__avatar" data-item-assignee="${it.id}" title="${esc(aName)}" ${canEdit ? '' : 'disabled'}>
-                  <img src="${esc(aUrl)}" alt="${esc(aName)}" data-initials="${esc(aInitials)}" onerror="var p=this.parentElement;if(p){p.classList.add('kanban-checklist-item__avatar--initials');p.innerHTML='<span></span>';p.querySelector('span').textContent=this.dataset.initials||'?';}">
-                </button>`;
-            } else {
-              assigneeHtml = `
-                <button type="button" class="kanban-checklist-item__avatar kanban-checklist-item__avatar--initials" data-item-assignee="${it.id}" title="${esc(aName)}" ${canEdit ? '' : 'disabled'}>
-                  <span>${esc(it.assignee.initials || '?')}</span>
-                </button>`;
-            }
+          if (assignees.length) {
+            const maxVisible = 3;
+            const visibleAssignees = assignees.slice(0, maxVisible);
+            const extraCount = assignees.length - visibleAssignees.length;
+            const namesTitle = assignees.map((a) => a.name || '').filter(Boolean).join(', ');
+            const avatarsMarkup = visibleAssignees.map((a) => {
+              const aName = a.name || '';
+              const aUrl = a.avatar_url || a.profile_picture;
+              const aInitials = a.initials || '?';
+              if (aUrl) {
+                return `<span class="kanban-checklist-item__avatar"><img src="${esc(aUrl)}" alt="${esc(aName)}" data-initials="${esc(aInitials)}" onerror="var p=this.parentElement;if(p){p.classList.add('kanban-checklist-item__avatar--initials');p.innerHTML='<span></span>';p.querySelector('span').textContent=this.dataset.initials||'?';}"></span>`;
+              }
+              return `<span class="kanban-checklist-item__avatar kanban-checklist-item__avatar--initials"><span>${esc(aInitials)}</span></span>`;
+            }).join('');
+            const extraMarkup = extraCount > 0
+              ? `<span class="kanban-checklist-item__avatar kanban-checklist-item__avatar--more">+${extraCount}</span>`
+              : '';
+            assigneeHtml = `
+              <button type="button" class="kanban-checklist-item__assignees" data-item-assignee="${it.id}" title="${esc(namesTitle)}" ${canEdit ? '' : 'disabled'}>
+                ${avatarsMarkup}${extraMarkup}
+              </button>`;
           } else if (canEdit) {
             assigneeHtml = `
               <button type="button" class="kanban-checklist-item__icon-btn kanban-checklist-item__icon-btn--assign" data-item-assignee="${it.id}" title="${esc(i18n.assignMember || 'Person zuweisen')}">
@@ -2154,7 +2163,7 @@
 
           return `
           <div class="kanban-checklist-item${it.done ? ' is-done' : ''}${isHiddenByFilter ? ' is-filtered-hidden' : ''}" data-item-id="${it.id}" data-item-done="${it.done ? '1' : '0'}">
-            ${canEdit ? `<button type="button" class="kanban-checklist-item__drag" aria-label="${esc(i18n.reorderItem || 'Zum Verschieben ziehen')}" title="${esc(i18n.reorderItem || 'Zum Verschieben ziehen')}"><i class="bi bi-grip-vertical" aria-hidden="true"></i></button>` : ''}
+            ${canEdit ? `<span class="kanban-checklist-item__drag" role="button" tabindex="0" aria-label="${esc(i18n.reorderItem || 'Zum Verschieben ziehen')}" title="${esc(i18n.reorderItem || 'Zum Verschieben ziehen')}"><i class="bi bi-grip-vertical" aria-hidden="true"></i></span>` : ''}
             <input type="checkbox" class="form-check-input kanban-checklist-item__check" data-item-id="${it.id}" ${it.done ? 'checked' : ''} ${canEdit ? '' : 'disabled'}>
             <div class="kanban-checklist-item__body">
               <span class="kanban-checklist-item__text${canEdit ? ' is-editable' : ''}" data-item-text="${it.id}">${esc(it.text)}</span>
@@ -2175,7 +2184,7 @@
                   </li>
                   <li>
                     <button type="button" class="dropdown-item" data-item-assignee="${it.id}">
-                      <i class="bi bi-person${it.assignee ? '' : '-plus'} me-2"></i>${it.assignee ? esc(i18n.changeAssignee || 'Zuweisung ändern') : esc(i18n.assignMember || 'Person zuweisen')}
+                      <i class="bi bi-person${assignees.length ? '' : '-plus'} me-2"></i>${assignees.length ? esc(i18n.changeAssignee || 'Zuweisung ändern') : esc(i18n.assignMember || 'Person zuweisen')}
                     </button>
                   </li>
                   ${it.due_date ? `
@@ -2184,7 +2193,7 @@
                       <i class="bi bi-calendar-x me-2"></i>${esc(i18n.clearDue || 'Fälligkeitsdatum entfernen')}
                     </button>
                   </li>` : ''}
-                  ${it.assignee ? `
+                  ${assignees.length ? `
                   <li>
                     <button type="button" class="dropdown-item" data-item-clear-assignee="${it.id}">
                       <i class="bi bi-person-x me-2"></i>${esc(i18n.clearAssignee || 'Zuweisung entfernen')}
@@ -2270,7 +2279,7 @@
           const itemId = btn.getAttribute('data-item-clear-assignee');
           const r = await api(`/kanban/api/checklist-items/${itemId}`, {
             method: 'PATCH',
-            body: { assignee_id: null },
+            body: { assignee_ids: [] },
           });
           if (r.card) upsertCardLocal(r.card);
           renderBoard();
@@ -2484,6 +2493,7 @@
             draggable: '.kanban-checklist-item',
             filter: '.is-editing',
             preventOnFilter: false,
+            forceFallback: true,
             ghostClass: 'kanban-checklist-item--ghost',
             chosenClass: 'kanban-checklist-item--chosen',
             dragClass: 'kanban-checklist-item--drag',
@@ -3469,8 +3479,11 @@
       const card = options.card || currentCardDetail;
       (card && card.checklists || []).forEach((cl) => {
         (cl.items || []).forEach((it) => {
-          if (it.id === itemId && it.assignee_id) assigned.add(it.assignee_id);
-          if (it.id === itemId && it.assignee && it.assignee.id) assigned.add(it.assignee.id);
+          if (it.id !== itemId) return;
+          (it.assignee_ids || []).forEach((uid) => assigned.add(uid));
+          (it.assignees || []).forEach((a) => { if (a && a.id) assigned.add(a.id); });
+          if (it.assignee_id) assigned.add(it.assignee_id);
+          if (it.assignee && it.assignee.id) assigned.add(it.assignee.id);
         });
       });
     } else {
@@ -3488,18 +3501,16 @@
         const userId = Number(btn.dataset.userId);
         try {
           if (itemId) {
-            const nextId = assigned.has(userId) ? null : userId;
             const r = await api(`/kanban/api/checklist-items/${itemId}`, {
               method: 'PATCH',
-              body: { assignee_id: nextId },
+              body: { toggle_assignee_id: userId },
             });
             if (r.card) {
               upsertCardLocal(r.card);
               currentCardDetail = r.card;
-              checklistItemAssigneeTarget = null;
-              getModal('kanbanMembersModal')?.hide();
               renderBoard();
-              openCard(currentCardId);
+              renderMembersPicker({ checklistItemId: itemId, card: r.card });
+              openCard(currentCardId, r.card);
             }
           } else {
             const r = await api(`/kanban/api/cards/${currentCardId}/assignees`, {

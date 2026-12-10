@@ -47,6 +47,8 @@ app/static/vendor/*
 !app/static/vendor/bootstrap/**
 !app/static/vendor/bootstrap-icons/
 !app/static/vendor/bootstrap-icons/**
+!app/static/vendor/sortablejs/
+!app/static/vendor/sortablejs/**
 
 # IDE
 .vscode/

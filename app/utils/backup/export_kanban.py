@@ -151,14 +151,20 @@ def export_kanban_bundle() -> Dict:
         "position": ch.position,
     } for ch in KanbanChecklist.query.order_by(KanbanChecklist.id).all()]
 
-    checklist_items_out = [{
-        "old_checklist_id": it.checklist_id,
-        "text": it.text,
-        "done": it.done,
-        "position": it.position,
-        "due_date": it.due_date.isoformat() if it.due_date else None,
-        "assignee_email": lookup_user_email(it.assignee_id) if it.assignee_id else None,
-    } for it in KanbanChecklistItem.query.order_by(KanbanChecklistItem.id).all()]
+    checklist_items_out = []
+    for it in KanbanChecklistItem.query.order_by(KanbanChecklistItem.id).all():
+        emails = [lookup_user_email(a.user_id) for a in (it.assignees or []) if a.user_id]
+        emails = [e for e in emails if e]
+        primary_email = emails[0] if emails else (lookup_user_email(it.assignee_id) if it.assignee_id else None)
+        checklist_items_out.append({
+            "old_checklist_id": it.checklist_id,
+            "text": it.text,
+            "done": it.done,
+            "position": it.position,
+            "due_date": it.due_date.isoformat() if it.due_date else None,
+            "assignee_email": primary_email,
+            "assignee_emails": emails or ([primary_email] if primary_email else []),
+        })
 
     attachments_out = []
     for att in KanbanAttachment.query.order_by(KanbanAttachment.id).all():

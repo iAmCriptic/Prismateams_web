@@ -14,6 +14,7 @@ from app.models.kanban import (
     KanbanCardFieldValue,
     KanbanChecklist,
     KanbanChecklistItem,
+    KanbanChecklistItemAssignee,
     KanbanCustomField,
     KanbanCustomFieldCategory,
     KanbanLabel,
@@ -455,32 +456,83 @@ def api_checklist_item(item_id):
                 item.due_date = datetime.fromisoformat(str(raw_due).replace('Z', '+00:00')).replace(tzinfo=None)
             except (TypeError, ValueError):
                 return jsonify({'error': 'Invalid due_date'}), 400
-    assigned_checklist_user_id = None
-    if 'assignee_id' in data:
-        raw_assignee = data.get('assignee_id')
-        cl_title = item.checklist.title if item.checklist else 'Checkliste'
-        if raw_assignee in (None, ''):
-            if item.assignee_id:
-                prev_user = User.query.get(item.assignee_id)
-                pname = (prev_user.full_name or prev_user.email) if prev_user else str(item.assignee_id)
-                _log_activity(board.id, 'checklist_assignee_removed', detail=f"{item.assignee_id}::{pname}::{cl_title}::{item.text}", card_id=card.id)
-            item.assignee_id = None
-        else:
+    assigned_checklist_user_ids: set[int] = set()
+    if any(k in data for k in ('assignee_ids', 'toggle_assignee_id', 'assignee_id')):
+        current_ids = [a.user_id for a in (item.assignees or [])]
+        if not current_ids and item.assignee_id:
+            current_ids = [item.assignee_id]
+
+        target_ids: list[int] = []
+        if 'assignee_ids' in data:
+            raw_list = data.get('assignee_ids')
+            if raw_list is None:
+                target_ids = []
+            elif not isinstance(raw_list, list):
+                return jsonify({'error': 'Invalid assignee_ids'}), 400
+            else:
+                seen_in_req: set[int] = set()
+                for raw_uid in raw_list:
+                    try:
+                        uid = int(raw_uid)
+                    except (TypeError, ValueError):
+                        return jsonify({'error': 'Invalid assignee_ids'}), 400
+                    if uid not in seen_in_req:
+                        seen_in_req.add(uid)
+                        target_ids.append(uid)
+        elif 'toggle_assignee_id' in data:
             try:
-                assignee_id = int(raw_assignee)
+                uid = int(data.get('toggle_assignee_id'))
             except (TypeError, ValueError):
-                return jsonify({'error': 'Invalid assignee_id'}), 400
-            if not is_effective_board_member(board, assignee_id):
+                return jsonify({'error': 'Invalid toggle_assignee_id'}), 400
+            if uid in current_ids:
+                target_ids = [i for i in current_ids if i != uid]
+            else:
+                target_ids = [*current_ids, uid]
+        else:
+            raw_assignee = data.get('assignee_id')
+            if raw_assignee in (None, ''):
+                target_ids = []
+            else:
+                try:
+                    uid = int(raw_assignee)
+                except (TypeError, ValueError):
+                    return jsonify({'error': 'Invalid assignee_id'}), 400
+                target_ids = [uid]
+
+        for uid in target_ids:
+            if not is_effective_board_member(board, uid):
                 return jsonify({'error': 'Assignee is not a board member'}), 400
-            if item.assignee_id != assignee_id:
-                item.assignee_id = assignee_id
-                assigned_checklist_user_id = assignee_id
-                target_user = db.session.get(User, assignee_id)
-                uname = (target_user.full_name or target_user.name or target_user.email) if target_user else str(assignee_id)
-                _log_activity(board.id, 'checklist_assignee_added', detail=f"{assignee_id}::{uname}::{cl_title}::{item.text}", card_id=card.id)
-                if not KanbanCardAssignee.query.filter_by(card_id=card.id, user_id=assignee_id).first():
-                    db.session.add(KanbanCardAssignee(card_id=card.id, user_id=assignee_id))
-                    _log_activity(board.id, 'assignee_added', detail=f"{assignee_id}::{uname}", card_id=card.id)
+
+        cl_title = item.checklist.title if item.checklist else 'Checkliste'
+        target_set = set(target_ids)
+        current_set = set(current_ids)
+        removed_ids = [uid for uid in current_ids if uid not in target_set]
+        added_ids = [uid for uid in target_ids if uid not in current_set]
+
+        for uid in removed_ids:
+            prev_user = db.session.get(User, uid)
+            pname = (prev_user.full_name or prev_user.email) if prev_user else str(uid)
+            _log_activity(board.id, 'checklist_assignee_removed', detail=f"{uid}::{pname}::{cl_title}::{item.text}", card_id=card.id)
+
+        existing_rows = {a.user_id: a for a in (item.assignees or [])}
+        for uid, row in list(existing_rows.items()):
+            if uid not in target_set:
+                db.session.delete(row)
+
+        for uid in target_ids:
+            if uid not in existing_rows:
+                db.session.add(KanbanChecklistItemAssignee(item_id=item.id, user_id=uid))
+
+        for uid in added_ids:
+            assigned_checklist_user_ids.add(uid)
+            target_user = db.session.get(User, uid)
+            uname = (target_user.full_name or target_user.name or target_user.email) if target_user else str(uid)
+            _log_activity(board.id, 'checklist_assignee_added', detail=f"{uid}::{uname}::{cl_title}::{item.text}", card_id=card.id)
+            if not KanbanCardAssignee.query.filter_by(card_id=card.id, user_id=uid).first():
+                db.session.add(KanbanCardAssignee(card_id=card.id, user_id=uid))
+                _log_activity(board.id, 'assignee_added', detail=f"{uid}::{uname}", card_id=card.id)
+
+        item.assignee_id = target_ids[0] if target_ids else None
     db.session.commit()
     payload = _serialize_card_detail(card, share_token=_share_token_from_request())
     _emit_board(board.id, 'card_updated', payload)
@@ -492,14 +544,15 @@ def api_checklist_item(item_id):
             detail=item.text,
             push_suffix=f'checklist-upd:{item.id}:{int(portal_now_naive().timestamp())}',
         )
-    if assigned_checklist_user_id:
+    if assigned_checklist_user_ids:
+        uid_tag = '-'.join(str(u) for u in sorted(assigned_checklist_user_ids))
         _enqueue_kanban_notify(
             board,
             card.id,
             'checklist',
             detail=item.text,
-            push_suffix=f'checklist-assign:{item.id}:{assigned_checklist_user_id}:{int(portal_now_naive().timestamp())}',
-            target_user_ids={assigned_checklist_user_id},
+            push_suffix=f'checklist-assign:{item.id}:{uid_tag}:{int(portal_now_naive().timestamp())}',
+            target_user_ids=assigned_checklist_user_ids,
             is_checklist_assignment=True,
         )
     return jsonify({'success': True, 'card': payload})

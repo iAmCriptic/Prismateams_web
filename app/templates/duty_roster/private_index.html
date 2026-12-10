@@ -24,57 +24,249 @@
 </div>
 {% endblock %}
 
+{% macro fmt_num(val) -%}
+    {%- set s = '%.2f'|format(val) -%}
+    {%- if s.endswith('.00') -%}{{ s[:-3] }}
+    {%- elif s.endswith('0') -%}{{ s[:-1] }}
+    {%- else -%}{{ s }}
+    {%- endif -%}
+{%- endmacro %}
+
+{% macro fmt_signed(val) -%}
+    {%- if val == 0 -%}±0
+    {%- elif val > 0 -%}+{{ fmt_num(val) }}
+    {%- else -%}{{ fmt_num(val) }}
+    {%- endif -%}
+{%- endmacro %}
+
+{% macro fmt_diff(d) -%}
+    {%- set h_unit = _('duty_roster.private.unit_hour_short') -%}
+    {%- set m_unit = _('duty_roster.private.unit_min_short') -%}
+    {%- if d.total_minutes == 0 -%}
+        ±0 {{ m_unit }}
+    {%- else -%}
+        {%- set prefix = '+' if d.sign == '+' else '−' -%}
+        {%- if d.hours > 0 and d.minutes > 0 -%}
+            {{ prefix }}{{ d.hours }} {{ h_unit }} {{ d.minutes }} {{ m_unit }}
+        {%- elif d.hours > 0 -%}
+            {{ prefix }}{{ d.hours }} {{ h_unit }}
+        {%- else -%}
+            {{ prefix }}{{ d.minutes }} {{ m_unit }}
+        {%- endif -%}
+    {%- endif -%}
+{%- endmacro %}
+
 {% block content %}
 {% set heading = _('duty_roster.private.heading') %}
 {% set heading_icon = 'bi-lock' %}
 {% include 'duty_roster/_layout_start.html' %}
 
-        <div class="mod-toolbar align-items-center gap-2 mb-3">
-            <h1 class="h4 mb-0 d-none d-lg-block">{{ _('duty_roster.private.heading') }}</h1>
-            <div class="mod-search d-lg-none" role="search">
-                <label class="mod-search-field" for="dutyPrivateSearchInputMobile">
-                    <i class="bi bi-search" aria-hidden="true"></i>
-                    <input type="text"
-                           id="dutyPrivateSearchInputMobile"
-                           class="mod-search-input"
-                           placeholder="{{ _('common.search') }}…"
-                           autocomplete="off"
-                           spellcheck="false"
-                           enterkeyhint="search">
-                </label>
-                <button type="button" class="btn mod-search-clear d-none" id="dutyPrivateSearchClearMobile" aria-label="{{ _('common.cancel') }}">
-                    <i class="bi bi-x-lg"></i>
+        <div class="mod-toolbar align-items-center justify-content-between gap-2 mb-3 flex-wrap">
+            <div class="d-flex align-items-center gap-2 min-width-0">
+                <h1 class="h4 mb-0 d-none d-lg-block">{{ _('duty_roster.private.heading') }}</h1>
+                <div class="mod-search d-lg-none" role="search">
+                    <label class="mod-search-field" for="dutyPrivateSearchInputMobile">
+                        <i class="bi bi-search" aria-hidden="true"></i>
+                        <input type="text"
+                               id="dutyPrivateSearchInputMobile"
+                               class="mod-search-input"
+                               placeholder="{{ _('common.search') }}…"
+                               autocomplete="off"
+                               spellcheck="false"
+                               enterkeyhint="search">
+                    </label>
+                    <button type="button" class="btn mod-search-clear d-none" id="dutyPrivateSearchClearMobile" aria-label="{{ _('common.cancel') }}">
+                        <i class="bi bi-x-lg"></i>
+                    </button>
+                </div>
+            </div>
+            {% if all_member_teams|length > 1 %}
+            <div class="d-flex align-items-center gap-2">
+                <button type="button"
+                        class="btn mod-pill-btn mod-pill-btn--outline"
+                        data-bs-toggle="collapse"
+                        data-bs-target="#dutyPrivateTeamFilter"
+                        aria-expanded="false"
+                        aria-controls="dutyPrivateTeamFilter">
+                    <i class="bi bi-sliders2" aria-hidden="true"></i>
+                    <span>{{ _('duty_roster.private.filter_teams_btn') }}</span>
+                    {% if is_team_filtered %}
+                    <span class="duty-filter-count">{{ visible_teams|length }}/{{ all_member_teams|length }}</span>
+                    {% endif %}
                 </button>
+            </div>
+            {% endif %}
+        </div>
+
+        {% if all_member_teams|length > 1 %}
+        <div class="collapse mb-3" id="dutyPrivateTeamFilter">
+            <div class="duty-panel duty-private-filter-panel mt-0">
+                <h2 class="h6 mb-1">{{ _('duty_roster.private.filter_teams_title') }}</h2>
+                <p class="small text-muted mb-3">{{ _('duty_roster.private.filter_teams_help') }}</p>
+                <form method="post" action="{{ url_for('duty_roster.private_update_preferences') }}">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <div class="duty-team-pill-group mb-3">
+                        {% for t in all_member_teams %}
+                        <label class="duty-team-pill-check">
+                            <input type="checkbox"
+                                   name="team_ids"
+                                   value="{{ t.id }}"
+                                   {% if t.id in visible_team_ids %}checked{% endif %}>
+                            <span class="duty-team-pill-check__label">
+                                {% if t.color %}
+                                <span class="duty-team-dot" style="background:{{ t.color }};" aria-hidden="true"></span>
+                                {% else %}
+                                <i class="bi bi-people" aria-hidden="true"></i>
+                                {% endif %}
+                                <span>{{ t.name }}</span>
+                            </span>
+                        </label>
+                        {% endfor %}
+                    </div>
+                    <div class="d-flex flex-wrap gap-2">
+                        <button type="submit" name="team_filter_mode" value="custom" class="btn mod-pill-btn mod-pill-btn--accent">
+                            <i class="bi bi-check2" aria-hidden="true"></i>
+                            <span>{{ _('duty_roster.settings.save') }}</span>
+                        </button>
+                        <button type="submit" name="team_filter_mode" value="all" class="btn mod-pill-btn mod-pill-btn--outline">
+                            <span>{{ _('duty_roster.public.all_teams') }}</span>
+                        </button>
+                    </div>
+                </form>
             </div>
         </div>
 
-        {% if overtime_blocks %}
-        <div class="row g-2 mb-4">
+        {% if is_team_filtered %}
+        <div class="duty-private-active-filter mb-3">
+            <span class="small text-muted">{{ _('duty_roster.private.active_teams_label') }}</span>
+            {% for t in visible_teams %}
+            <span class="duty-active-team-chip">
+                {% if t.color %}
+                <span class="duty-team-dot" style="background:{{ t.color }};" aria-hidden="true"></span>
+                {% endif %}
+                <span>{{ t.name }}</span>
+            </span>
+            {% endfor %}
+        </div>
+        {% endif %}
+        {% endif %}
+
+        {# ——— Übersicht (Überstunden, Resturlaub, Gearbeitete Stunden) ——— #}
+        <div class="row g-3 mb-3">
+            <div class="col-12 col-md-4">
+                <div class="duty-kpi-card h-100">
+                    <div class="duty-kpi-card__head">
+                        <span class="duty-kpi-card__label">{{ _('duty_roster.private.kpi_overtime') }}</span>
+                        <i class="bi bi-clock-history duty-kpi-card__icon" aria-hidden="true"></i>
+                    </div>
+                    <div class="duty-kpi-card__value {% if summary.overtime_ytd is not none and summary.overtime_ytd < 0 %}text-danger{% elif summary.overtime_ytd is not none and summary.overtime_ytd > 0 %}text-success{% endif %}">
+                        {% if summary.overtime_ytd is not none %}
+                        {{ fmt_signed(summary.overtime_ytd) }}h
+                        {% else %}
+                        —
+                        {% endif %}
+                    </div>
+                    <div class="duty-kpi-card__sub">
+                        {% if summary.overtime_ytd is not none %}
+                        {{ _('duty_roster.private.kpi_overtime_sub', year=today.year) }}
+                        {% else %}
+                        {{ _('duty_roster.private.not_configured') }}
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-12 col-md-4">
+                <div class="duty-kpi-card h-100">
+                    <div class="duty-kpi-card__head">
+                        <span class="duty-kpi-card__label">{{ _('duty_roster.private.kpi_vacation') }}</span>
+                        <i class="bi bi-sun duty-kpi-card__icon" aria-hidden="true"></i>
+                    </div>
+                    <div class="duty-kpi-card__value">
+                        {% if summary.vacation_days_remaining is not none %}
+                        {{ fmt_num(summary.vacation_days_remaining) }} <span class="duty-kpi-card__unit">{{ _('duty_roster.private.days_short') }}</span>
+                        {% else %}
+                        —
+                        {% endif %}
+                    </div>
+                    <div class="duty-kpi-card__sub">
+                        {% set vac_avail = summary.vacation_days_available if summary.vacation_days_available is not none else summary.vacation_days_total %}
+                        {% if vac_avail is not none %}
+                        {{ _('duty_roster.private.kpi_vacation_sub', used=fmt_num(summary.vacation_days_used or 0), total=fmt_num(vac_avail)) }}
+                        {% if summary.vacation_days_carryover and summary.vacation_days_carryover > 0 %}
+                        · {{ _('duty_roster.private.kpi_vacation_carryover', carryover=fmt_num(summary.vacation_days_carryover), prev_year=today.year - 1) }}
+                        {% endif %}
+                        {% if summary.vacation_carryover_deadline and summary.vacation_days_carryover_open and summary.vacation_days_carryover_open > 0 %}
+                        <div class="mt-1">{{ _('duty_roster.private.kpi_vacation_deadline', days=fmt_num(summary.vacation_days_carryover_open), date=summary.vacation_carryover_deadline.strftime('%d.%m.%Y')) }}</div>
+                        {% endif %}
+                        {% if summary.vacation_days_carryover_expired and summary.vacation_days_carryover_expired > 0 %}
+                        <div class="text-danger mt-1">{{ _('duty_roster.private.kpi_vacation_expired', days=fmt_num(summary.vacation_days_carryover_expired)) }}</div>
+                        {% endif %}
+                        {% else %}
+                        {{ _('duty_roster.private.not_configured') }}
+                        {% endif %}
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-12 col-md-4">
+                <div class="duty-kpi-card h-100">
+                    <div class="duty-kpi-card__head">
+                        <span class="duty-kpi-card__label">{{ _('duty_roster.private.kpi_worked') }}</span>
+                        <i class="bi bi-hourglass-split duty-kpi-card__icon" aria-hidden="true"></i>
+                    </div>
+                    <div class="duty-kpi-card__value">{{ fmt_num(summary.worked_total) }}h</div>
+                    <div class="duty-kpi-card__sub">
+                        {{ _('duty_roster.private.kpi_worked_sub', month=fmt_num(summary.worked_month), year=fmt_num(summary.worked_year)) }}
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        {% if overtime_blocks|length > 1 %}
+        <div class="row g-2 mb-3">
             {% for block in overtime_blocks %}
             <div class="col-md-4">
-                <div class="card h-100">
+                <div class="card h-100 duty-team-stat-card">
                     <div class="card-body py-2">
-                        <div class="fw-semibold">{{ block.team.name if block.team else '—' }}</div>
+                        <div class="fw-semibold d-flex align-items-center gap-2 mb-1">
+                            {% if block.team and block.team.color %}
+                            <span class="duty-team-dot" style="background:{{ block.team.color }};" aria-hidden="true"></span>
+                            {% endif %}
+                            <span>{{ block.team.name if block.team else '—' }}</span>
+                        </div>
                         <div class="small text-muted">{{ _('duty_roster.private.overtime') }}:
                             {% if block.stats.overtime_ytd is not none %}
-                            <span class="{% if block.stats.overtime_ytd < 0 %}text-danger{% elif block.stats.overtime_ytd > 0 %}text-success{% endif %}">
-                                {{ '%+.1f'|format(block.stats.overtime_ytd) }}h
+                            <span class="fw-semibold {% if block.stats.overtime_ytd < 0 %}text-danger{% elif block.stats.overtime_ytd > 0 %}text-success{% endif %}">
+                                {{ fmt_signed(block.stats.overtime_ytd) }}h
                             </span>
                             {% else %}—{% endif %}
                         </div>
+                        <div class="small text-muted">{{ _('duty_roster.private.worked_total_short') }}:
+                            <span class="fw-semibold">{{ fmt_num(block.stats.ist_total) }}h</span>
+                        </div>
                         {% if block.stats.vacation_days_remaining is not none %}
-                        <div class="small text-muted">{{ _('duty_roster.table.vacation_remaining') }}: {{ block.stats.vacation_days_remaining }}</div>
+                        <div class="small text-muted">{{ _('duty_roster.table.vacation_remaining') }}: {{ fmt_num(block.stats.vacation_days_remaining) }} {{ _('duty_roster.private.days_short') }}</div>
+                        {% if block.stats.vacation_carryover_deadline and block.stats.vacation_days_carryover_open and block.stats.vacation_days_carryover_open > 0 %}
+                        <div class="small text-muted">{{ _('duty_roster.private.kpi_vacation_deadline', days=fmt_num(block.stats.vacation_days_carryover_open), date=block.stats.vacation_carryover_deadline.strftime('%d.%m.%Y')) }}</div>
+                        {% endif %}
+                        {% if block.stats.vacation_days_carryover_expired and block.stats.vacation_days_carryover_expired > 0 %}
+                        <div class="small text-danger">{{ _('duty_roster.private.kpi_vacation_expired', days=fmt_num(block.stats.vacation_days_carryover_expired)) }}</div>
+                        {% endif %}
                         {% endif %}
                         {% if block.stats.weekly_hours_soll is not none %}
-                        <div class="small text-muted">{{ _('duty_roster.table.soll') }}: {{ block.stats.weekly_hours_soll }}h</div>
+                        <div class="small text-muted">{{ _('duty_roster.table.soll') }}: {{ fmt_num(block.stats.weekly_hours_soll) }}h</div>
                         {% endif %}
                     </div>
                 </div>
             </div>
             {% endfor %}
         </div>
-        <p class="small text-muted">{{ _('duty_roster.private.sick_hint') }}</p>
         {% endif %}
+
+        <p class="small text-muted mb-4">
+            {{ _('duty_roster.private.sick_hint') }} {{ _('duty_roster.private.break_hint') }}
+        </p>
 
         <div class="row g-4">
             <div class="col-lg-7">
@@ -109,6 +301,23 @@
                                 <div class="duty-private-day__line d-flex justify-content-between align-items-start gap-2">
                                     <div>
                                         <span class="fw-semibold">{{ e.display_text() }}</span>
+                                        {% if e.entry_type == 'work' and e.start_time and e.end_time %}
+                                        {% set net_h = e.duration_hours() %}
+                                        {% set brk_m = e.break_minutes() %}
+                                        <span class="duty-private-hours-meta">
+                                            {{ fmt_num(net_h) }}h{% if brk_m > 0 %} ({{ _('duty_roster.private.break_deducted', minutes=brk_m) }}){% endif %}
+                                        </span>
+                                        {% set ediff = row.entry_diffs.get(e.id) if row.entry_diffs else none %}
+                                        {% if ediff %}
+                                        <span class="duty-diff-pill {% if ediff.sign == '+' %}duty-diff-pill--pos{% elif ediff.sign == '-' %}duty-diff-pill--neg{% else %}duty-diff-pill--zero{% endif %}"
+                                              title="{{ _('duty_roster.private.daily_diff_label') }}">
+                                            {{ fmt_diff(ediff) }}
+                                        </span>
+                                        {% endif %}
+                                        {% endif %}
+                                        {% if e.team and visible_teams|length > 1 %}
+                                        <span class="small text-muted"> · {{ e.team.name }}</span>
+                                        {% endif %}
                                         {% if e.note %}<div class="small text-muted">{{ e.note }}</div>{% endif %}
                                     </div>
                                     <form method="post" action="{{ url_for('duty_roster.private_delete_entry', entry_id=e.id) }}" class="flex-shrink-0">
@@ -119,6 +328,17 @@
                                     </form>
                                 </div>
                                 {% endfor %}
+                                {% if row.day_diffs %}
+                                    {% for dd in row.day_diffs %}
+                                    <div class="duty-private-day__diff-summary">
+                                        <span>{{ _('duty_roster.private.daily_diff_label') }}{% if dd.team and visible_teams|length > 1 %} ({{ dd.team.name }}){% endif %}: {{ fmt_num(dd.net_hours) }}h</span>
+                                        <span class="duty-diff-pill {% if dd.diff.sign == '+' %}duty-diff-pill--pos{% elif dd.diff.sign == '-' %}duty-diff-pill--neg{% else %}duty-diff-pill--zero{% endif %}"
+                                              title="{{ _('duty_roster.private.daily_diff_label') }}">
+                                            {{ fmt_diff(dd.diff) }}
+                                        </span>
+                                    </div>
+                                    {% endfor %}
+                                {% endif %}
                             {% else %}
                                 <div class="duty-private-day__empty">—</div>
                             {% endif %}
@@ -164,10 +384,25 @@
                 <h2 class="h6 mb-3">{{ _('duty_roster.private.add_entry') }}</h2>
                 <div class="card">
                     <div class="card-body">
-                        <form method="post" action="{{ url_for('duty_roster.private_add_entry') }}" class="row g-2">
+                        <form method="post"
+                              action="{{ url_for('duty_roster.private_add_entry') }}"
+                              class="row g-2"
+                              id="privateTimeEntryForm"
+                              data-i18n-preview-net="{{ _('duty_roster.private.preview_net', hours='{hours}') }}"
+                              data-i18n-preview-net-break="{{ _('duty_roster.private.preview_net_break', hours='{hours}', minutes='{minutes}') }}">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                            {% if default_team_id %}
-                            <input type="hidden" name="team_id" value="{{ default_team_id }}">
+                            {% if visible_teams|length == 1 %}
+                            <input type="hidden" name="team_id" value="{{ visible_teams[0].id }}">
+                            {% elif visible_teams|length > 1 %}
+                            <div class="col-12">
+                                <label class="form-label small mb-0" for="privateEntryTeam">{{ _('duty_roster.private.team') }}</label>
+                                <select name="team_id" id="privateEntryTeam" class="form-select form-select-sm">
+                                    {% for t in visible_teams %}
+                                    <option value="{{ t.id }}" {% if default_team_id == t.id %}selected{% endif %}>{{ t.name }}</option>
+                                    {% endfor %}
+                                    <option value="">{{ _('duty_roster.private.no_team_option') }}</option>
+                                </select>
+                            </div>
                             {% endif %}
                             <div class="col-6">
                                 <label class="form-label small mb-0">{{ _('duty_roster.private.date') }}</label>
@@ -185,11 +420,15 @@
                             </div>
                             <div class="col-6 private-time-fields">
                                 <label class="form-label small mb-0">{{ _('duty_roster.private.start') }}</label>
-                                <input type="time" name="start_time" class="form-control form-control-sm">
+                                <input type="time" name="start_time" id="privateStartTime" class="form-control form-control-sm">
                             </div>
                             <div class="col-6 private-time-fields">
                                 <label class="form-label small mb-0">{{ _('duty_roster.private.end') }}</label>
-                                <input type="time" name="end_time" class="form-control form-control-sm">
+                                <input type="time" name="end_time" id="privateEndTime" class="form-control form-control-sm">
+                            </div>
+                            <div class="col-12 private-time-fields">
+                                <div id="privateDurationPreview" class="duty-duration-preview d-none"></div>
+                                <div class="form-text mt-1">{{ _('duty_roster.private.break_hint') }}</div>
                             </div>
                             <div class="col-12">
                                 <label class="form-label small mb-0">{{ _('duty_roster.private.note') }}</label>
@@ -209,14 +448,65 @@
 <script>
 (function () {
     var sel = document.getElementById('privateEntryType');
+    var form = document.getElementById('privateTimeEntryForm');
+    var startEl = document.getElementById('privateStartTime');
+    var endEl = document.getElementById('privateEndTime');
+    var previewEl = document.getElementById('privateDurationPreview');
     if (!sel) return;
+
+    function parseMin(val) {
+        if (!val || val.indexOf(':') === -1) return null;
+        var parts = val.split(':');
+        var h = parseInt(parts[0], 10);
+        var m = parseInt(parts[1], 10);
+        if (isNaN(h) || isNaN(m)) return null;
+        return h * 60 + m;
+    }
+
+    function fmtHours(h) {
+        var s = h.toFixed(2);
+        if (s.endsWith('.00')) return s.slice(0, -3);
+        if (s.endsWith('0')) return s.slice(0, -1);
+        return s;
+    }
+
+    function updatePreview() {
+        if (!previewEl || !startEl || !endEl || !form) return;
+        if (sel.value !== 'work') {
+            previewEl.classList.add('d-none');
+            return;
+        }
+        var sMin = parseMin(startEl.value);
+        var eMin = parseMin(endEl.value);
+        if (sMin === null || eMin === null) {
+            previewEl.classList.add('d-none');
+            return;
+        }
+        var diffMin = eMin - sMin;
+        if (diffMin <= 0) diffMin += 24 * 60;
+        var grossH = diffMin / 60;
+        var breakMin = grossH >= 9 ? 45 : (grossH >= 6 ? 30 : 0);
+        var netH = Math.max(0, (diffMin - breakMin) / 60);
+        var tpl = breakMin > 0
+            ? (form.getAttribute('data-i18n-preview-net-break') || '')
+            : (form.getAttribute('data-i18n-preview-net') || '');
+        previewEl.textContent = tpl
+            .replace('{hours}', fmtHours(netH))
+            .replace('{minutes}', String(breakMin));
+        previewEl.classList.remove('d-none');
+    }
+
     function sync() {
         var work = sel.value === 'work';
         document.querySelectorAll('.private-time-fields').forEach(function (el) {
-            el.style.display = work ? '' : 'none';
+            el.classList.toggle('d-none', !work);
         });
+        updatePreview();
     }
+
     sel.addEventListener('change', sync);
+    if (startEl) startEl.addEventListener('input', updatePreview);
+    if (endEl) endEl.addEventListener('input', updatePreview);
     sync();
 })();
 (function () {

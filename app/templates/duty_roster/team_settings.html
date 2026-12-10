@@ -6,6 +6,14 @@
 <link rel="stylesheet" href="{{ url_for('static', filename='css/duty_roster.css') }}">
 {% endblock %}
 
+{% macro fmt_vac(val) -%}
+    {%- set s = '%.2f'|format(val) -%}
+    {%- if s.endswith('.00') -%}{{ s[:-3] }}
+    {%- elif s.endswith('0') -%}{{ s[:-1] }}
+    {%- else -%}{{ s }}
+    {%- endif -%}
+{%- endmacro %}
+
 {% block content %}
 {% set heading = _('duty_roster.nav.settings') %}
 {% set heading_icon = 'bi-gear' %}
@@ -16,8 +24,9 @@
                 <h1>{{ _('duty_roster.settings.heading') }} – {{ team.name }}</h1>
             </div>
             <div class="duty-toolbar__actions">
-                <a href="{{ url_for('duty_roster.team_index', team_id=team.id) }}" class="btn mod-pill-btn mod-pill-btn--ghost mod-pill-btn--icon">
-                    <i class="bi bi-arrow-left"></i>
+                <a href="{{ url_for('duty_roster.team_index', team_id=team.id) }}" class="btn mod-pill-btn mod-pill-btn--outline-muted">
+                    <i class="bi bi-arrow-left" aria-hidden="true"></i>
+                    <span>{{ _('layout.nav.back') }}</span>
                 </a>
             </div>
         </div>
@@ -30,6 +39,7 @@
             <form method="post" id="dutyPeopleForm">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="save_configs">
+                <input type="hidden" name="year" value="{{ selected_year }}">
 
                 <div class="table-responsive mb-3">
                     <table class="table table-sm align-middle duty-settings-table">
@@ -39,8 +49,6 @@
                                 <th>{{ _('duty_roster.settings.weekly_soll') }}</th>
                                 <th>{{ _('duty_roster.settings.valid_from') }}</th>
                                 <th>{{ _('duty_roster.settings.valid_until') }}</th>
-                                <th>{{ _('duty_roster.settings.vac_total') }}</th>
-                                <th>{{ _('duty_roster.settings.vac_used') }}</th>
                                 <th>{{ _('duty_roster.table.overtime') }}</th>
                                 <th>{{ _('duty_roster.settings.available') }}</th>
                                 <th></th>
@@ -74,16 +82,6 @@
                                            value="{{ cfg.valid_until.isoformat() if cfg and cfg.valid_until else '' }}"
                                            placeholder="{{ _('duty_roster.settings.indefinite') }}">
                                 </td>
-                                <td>
-                                    <input type="number" step="0.5" min="0" class="form-control form-control-sm duty-pill-input"
-                                           name="user_{{ m.user_id }}_vac_total"
-                                           value="{{ cfg.vacation_days_total if cfg and cfg.vacation_days_total is not none else '' }}">
-                                </td>
-                                <td>
-                                    <input type="number" step="0.5" min="0" class="form-control form-control-sm duty-pill-input"
-                                           name="user_{{ m.user_id }}_vac_used"
-                                           value="{{ cfg.vacation_days_used if cfg else 0 }}">
-                                </td>
                                 <td class="{% if st.overtime_ytd is not none and st.overtime_ytd < 0 %}text-danger{% elif st.overtime_ytd is not none and st.overtime_ytd > 0 %}text-success{% endif %}">
                                     {% if st.overtime_ytd is not none %}{{ '%+.1f'|format(st.overtime_ytd) }}h{% else %}—{% endif %}
                                 </td>
@@ -113,7 +111,7 @@
                                            name="ext_{{ ext.id }}_until"
                                            value="{{ ext.valid_until.isoformat() if ext.valid_until else '' }}">
                                 </td>
-                                <td colspan="3" class="text-muted small">—</td>
+                                <td class="text-muted small">—</td>
                                 <td class="text-center">
                                     <input type="checkbox" class="form-check-input" name="ext_{{ ext.id }}_active"
                                            {% if ext.is_active %}checked{% endif %}>
@@ -137,6 +135,7 @@
             <form method="post" class="row g-2 align-items-end">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="add_external">
+                <input type="hidden" name="year" value="{{ selected_year }}">
                 <div class="col-md-3">
                     <label class="form-label small mb-0">{{ _('duty_roster.table.external_name') }}</label>
                     <input type="text" name="external_name" class="form-control form-control-sm duty-pill-input" maxlength="120" required placeholder="…">
@@ -151,10 +150,181 @@
                 </div>
                 <div class="col-auto">
                     <button type="submit" class="btn mod-pill-btn mod-pill-btn--accent">
-                        <i class="bi bi-plus-lg"></i> {{ _('duty_roster.settings.add_external') }}
+                        <i class="bi bi-plus-lg" aria-hidden="true"></i> {{ _('duty_roster.settings.add_external') }}
                     </button>
                 </div>
             </form>
+        </div>
+
+        {# ——— Urlaubsverwaltung (nach Jahr inkl. Resturlaub aus Vorjahr) ——— #}
+        <div class="duty-panel mb-4" id="dutyVacationPanel">
+            <div class="duty-vacation-head">
+                <div>
+                    <h2 class="mb-1">
+                        <i class="bi bi-sun me-1 duty-vacation-head__icon" aria-hidden="true"></i>
+                        {{ _('duty_roster.settings.vacation_heading') }}
+                    </h2>
+                    <p class="small text-muted mb-0">
+                        {{ _('duty_roster.settings.vacation_help', year=selected_year, prev_year=prev_year) }}
+                    </p>
+                </div>
+                <div class="duty-year-switcher" role="group" aria-label="{{ _('duty_roster.settings.vacation_year') }}">
+                    <a href="{{ url_for('duty_roster.team_settings', team_id=team.id, year=selected_year - 1) }}#dutyVacationPanel"
+                       class="btn mod-pill-btn mod-pill-btn--outline mod-pill-btn--icon"
+                       aria-label="{{ _('duty_roster.settings.vacation_prev_year') }}"
+                       title="{{ selected_year - 1 }}">
+                        <i class="bi bi-chevron-left" aria-hidden="true"></i>
+                    </a>
+                    <label for="dutyVacationYearSelect" class="visually-hidden">{{ _('duty_roster.settings.vacation_year') }}</label>
+                    <select id="dutyVacationYearSelect"
+                            class="form-select form-select-sm mod-pill-input duty-year-switcher__select"
+                            data-settings-url="{{ url_for('duty_roster.team_settings', team_id=team.id) }}">
+                        {% for y in vacation_years %}
+                        <option value="{{ y }}" {% if y == selected_year %}selected{% endif %}>{{ y }}</option>
+                        {% endfor %}
+                    </select>
+                    <a href="{{ url_for('duty_roster.team_settings', team_id=team.id, year=selected_year + 1) }}#dutyVacationPanel"
+                       class="btn mod-pill-btn mod-pill-btn--outline mod-pill-btn--icon"
+                       aria-label="{{ _('duty_roster.settings.vacation_next_year') }}"
+                       title="{{ selected_year + 1 }}">
+                        <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                    </a>
+                </div>
+            </div>
+
+            <form method="post" id="dutyVacationForm"
+                  data-today="{{ today_iso }}"
+                  data-i18n-expired="{{ _('duty_roster.settings.vac_carryover_expired_short', days='{days}') }}"
+                  data-i18n-deadline-default="{{ _('duty_roster.settings.vac_deadline_default_hint', date='{date}') }}"
+                  data-i18n-deadline-override="{{ _('duty_roster.settings.vac_deadline_override_hint') }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="save_vacation">
+                <input type="hidden" name="year" value="{{ selected_year }}">
+
+                <div class="duty-vacation-deadline-bar mb-3">
+                    <div class="duty-vacation-deadline-bar__field">
+                        <label for="dutyCarryoverDeadline" class="form-label small fw-semibold mb-1">
+                            {{ _('duty_roster.settings.vac_carryover_deadline', prev_year=prev_year) }}
+                        </label>
+                        <input type="date"
+                               id="dutyCarryoverDeadline"
+                               name="carryover_deadline"
+                               class="form-control form-control-sm duty-pill-input"
+                               value="{{ team_carryover_deadline.isoformat() if team_carryover_deadline else '' }}">
+                    </div>
+                    <p class="small text-muted mb-0 duty-vacation-deadline-bar__help">
+                        {{ _('duty_roster.settings.vac_carryover_deadline_help') }}
+                    </p>
+                </div>
+
+                <div class="table-responsive mb-3">
+                    <table class="table table-sm align-middle duty-settings-table duty-vacation-table">
+                        <thead>
+                            <tr>
+                                <th>{{ _('duty_roster.settings.person') }}</th>
+                                <th>{{ _('duty_roster.settings.vac_carryover', prev_year=prev_year) }}</th>
+                                <th>{{ _('duty_roster.settings.vac_carryover_deadline_override') }}</th>
+                                <th>{{ _('duty_roster.settings.vac_total_year', year=selected_year) }}</th>
+                                <th>{{ _('duty_roster.settings.vac_used') }}</th>
+                                <th>{{ _('duty_roster.settings.vac_remaining') }}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for m in members %}
+                            {% set vac = vacation_summaries.get(m.user_id, {}) %}
+                            {% set prev_vac = prev_vacation_summaries.get(m.user_id, {}) %}
+                            <tr data-vac-row="{{ m.user_id }}"
+                                data-roster-before="{{ vac.roster_used_before_deadline if vac else 0 }}"
+                                data-roster-total="{{ vac.roster_used_total if vac else 0 }}">
+                                <td>
+                                    {{ m.user.full_name if m.user else m.user_id }}
+                                    {% if team.leader_id == m.user_id %}
+                                    <span class="duty-badge duty-badge--published">{{ _('duty_roster.settings.leader') }}</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <input type="number" step="0.5" min="0"
+                                           class="form-control form-control-sm duty-pill-input"
+                                           name="user_{{ m.user_id }}_vac_carryover"
+                                           data-vac-field="carryover"
+                                           placeholder="0"
+                                           value="{{ vac.carryover if vac.has_year_record or (vac.carryover and vac.carryover > 0) else '' }}">
+                                    {% if prev_vac.remaining is not none %}
+                                    <div class="small text-muted mt-1">
+                                        {{ _('duty_roster.settings.vac_prev_hint', prev_year=prev_year, days=fmt_vac(prev_vac.remaining)) }}
+                                    </div>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <input type="date"
+                                           class="form-control form-control-sm duty-pill-input"
+                                           name="user_{{ m.user_id }}_vac_carryover_deadline"
+                                           data-vac-field="deadline_override"
+                                           value="{{ vac.carryover_deadline_override.isoformat() if vac and vac.carryover_deadline_override else '' }}">
+                                    <div class="small text-muted mt-1" data-vac-deadline-hint>
+                                        {% if vac and vac.carryover_deadline_override %}
+                                        {{ _('duty_roster.settings.vac_deadline_override_hint') }}
+                                        {% elif team_carryover_deadline %}
+                                        {{ _('duty_roster.settings.vac_deadline_default_hint', date=team_carryover_deadline.strftime('%d.%m.%Y')) }}
+                                        {% endif %}
+                                    </div>
+                                </td>
+                                <td>
+                                    <input type="number" step="0.5" min="0"
+                                           class="form-control form-control-sm duty-pill-input"
+                                           name="user_{{ m.user_id }}_vac_total"
+                                           data-vac-field="total"
+                                           value="{{ vac.total if vac.total is not none else '' }}">
+                                </td>
+                                <td>
+                                    <input type="number" step="0.5" min="0"
+                                           class="form-control form-control-sm duty-pill-input"
+                                           name="user_{{ m.user_id }}_vac_used"
+                                           data-vac-field="used"
+                                           value="{{ vac.used if vac else 0 }}">
+                                </td>
+                                <td>
+                                    <span class="fw-semibold duty-vacation-remaining"
+                                          data-vac-remaining
+                                          data-days-short="{{ _('duty_roster.private.days_short') }}">
+                                        {% if vac.remaining is not none %}
+                                        {{ fmt_vac(vac.remaining) }} {{ _('duty_roster.private.days_short') }}
+                                        {% else %}
+                                        —
+                                        {% endif %}
+                                    </span>
+                                    <div class="small text-danger mt-1 {% if not (vac and vac.carryover_expired and vac.carryover_expired > 0) %}d-none{% endif %}"
+                                         data-vac-expired>
+                                        {% if vac and vac.carryover_expired and vac.carryover_expired > 0 %}
+                                        {{ _('duty_roster.settings.vac_carryover_expired_short', days=fmt_vac(vac.carryover_expired)) }}
+                                        {% endif %}
+                                    </div>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <button type="submit" class="btn mod-pill-btn mod-pill-btn--accent">
+                        {{ _('duty_roster.settings.save') }}
+                    </button>
+                    {% if has_prev_year_carryover_data %}
+                    <button type="submit" form="dutyCarryoverForm" class="btn mod-pill-btn mod-pill-btn--outline">
+                        <i class="bi bi-arrow-return-right" aria-hidden="true"></i>
+                        <span>{{ _('duty_roster.settings.vac_carryover_apply', prev_year=prev_year) }}</span>
+                    </button>
+                    {% endif %}
+                </div>
+            </form>
+
+            {% if has_prev_year_carryover_data %}
+            <form method="post" id="dutyCarryoverForm" class="d-none">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="carryover_from_prev_year">
+                <input type="hidden" name="year" value="{{ selected_year }}">
+            </form>
+            {% endif %}
         </div>
 
         <div class="duty-panel">
@@ -167,6 +337,7 @@
                     <form method="post" class="d-inline">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="action" value="remove_planner">
+                        <input type="hidden" name="year" value="{{ selected_year }}">
                         <input type="hidden" name="planner_user_id" value="{{ p.user_id }}">
                         <button type="submit" class="btn mod-pill-btn mod-pill-btn--ghost btn-sm text-danger">{{ _('duty_roster.settings.remove') }}</button>
                     </form>
@@ -178,6 +349,7 @@
             <form method="post" class="row g-2 align-items-end">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="add_planner">
+                <input type="hidden" name="year" value="{{ selected_year }}">
                 <div class="col-md-6">
                     <select name="planner_user_id" class="form-select form-select-sm duty-pill-input" required>
                         <option value="">—</option>
@@ -196,4 +368,126 @@
 
     </div>
 </div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    'use strict';
+    var yearSelect = document.getElementById('dutyVacationYearSelect');
+    if (yearSelect) {
+        yearSelect.addEventListener('change', function () {
+            var baseUrl = yearSelect.getAttribute('data-settings-url') || '';
+            var yearVal = encodeURIComponent(yearSelect.value || '');
+            if (baseUrl && yearVal) {
+                window.location.href = baseUrl + '?year=' + yearVal + '#dutyVacationPanel';
+            }
+        });
+    }
+
+    function parseNum(raw) {
+        var s = String(raw == null ? '' : raw).trim().replace(',', '.');
+        if (!s) return null;
+        var n = Number(s);
+        return Number.isFinite(n) ? n : null;
+    }
+
+    function fmtNum(val) {
+        var rounded = Math.round(val * 100) / 100;
+        var s = rounded.toFixed(2);
+        if (s.endsWith('.00')) return s.slice(0, -3);
+        if (s.endsWith('0')) return s.slice(0, -1);
+        return s;
+    }
+
+    var vacForm = document.getElementById('dutyVacationForm');
+    var teamDeadlineInput = document.getElementById('dutyCarryoverDeadline');
+    var todayIso = (vacForm && vacForm.getAttribute('data-today')) || '';
+    var i18nExpiredTpl = (vacForm && vacForm.getAttribute('data-i18n-expired')) || '';
+    var i18nDefaultTpl = (vacForm && vacForm.getAttribute('data-i18n-deadline-default')) || '';
+    var i18nOverrideTxt = (vacForm && vacForm.getAttribute('data-i18n-deadline-override')) || '';
+
+    function fmtIsoDe(iso) {
+        if (!iso || iso.length < 10) return '';
+        var parts = iso.slice(0, 10).split('-');
+        if (parts.length !== 3) return iso;
+        return parts[2] + '.' + parts[1] + '.' + parts[0];
+    }
+
+    var rowUpdaters = [];
+    document.querySelectorAll('tr[data-vac-row]').forEach(function (row) {
+        var carryInput = row.querySelector('[data-vac-field="carryover"]');
+        var overrideInput = row.querySelector('[data-vac-field="deadline_override"]');
+        var totalInput = row.querySelector('[data-vac-field="total"]');
+        var usedInput = row.querySelector('[data-vac-field="used"]');
+        var remEl = row.querySelector('[data-vac-remaining]');
+        var expEl = row.querySelector('[data-vac-expired]');
+        var hintEl = row.querySelector('[data-vac-deadline-hint]');
+        if (!remEl) return;
+        var unit = remEl.getAttribute('data-days-short') || '';
+        var rosterBefore = parseNum(row.getAttribute('data-roster-before')) || 0;
+        var rosterTotal = parseNum(row.getAttribute('data-roster-total')) || 0;
+
+        function updateRemaining() {
+            var carry = Math.max(0, parseNum(carryInput && carryInput.value) || 0);
+            var total = parseNum(totalInput && totalInput.value);
+            if (total !== null) total = Math.max(0, total);
+            var used = Math.max(0, parseNum(usedInput && usedInput.value) || 0);
+            var overrideIso = (overrideInput && overrideInput.value || '').trim();
+            var teamIso = (teamDeadlineInput && teamDeadlineInput.value || '').trim();
+            var effIso = overrideIso || teamIso;
+
+            if (hintEl) {
+                if (overrideIso) {
+                    hintEl.textContent = i18nOverrideTxt;
+                } else if (teamIso) {
+                    hintEl.textContent = i18nDefaultTpl.replace('{date}', fmtIsoDe(teamIso));
+                } else {
+                    hintEl.textContent = '';
+                }
+            }
+
+            var expired = 0;
+            if (carry > 0 && effIso && todayIso && todayIso > effIso) {
+                var manualExtra = Math.max(0, used - rosterTotal);
+                var usedInTime = Math.min(used, rosterBefore + manualExtra);
+                var carryUsed = Math.min(carry, usedInTime);
+                expired = Math.max(0, Math.round((carry - carryUsed) * 100) / 100);
+            }
+            var effCarry = Math.max(0, carry - expired);
+
+            if (expEl) {
+                if (expired > 0) {
+                    expEl.textContent = i18nExpiredTpl.replace('{days}', fmtNum(expired));
+                    expEl.classList.remove('d-none');
+                } else {
+                    expEl.textContent = '';
+                    expEl.classList.add('d-none');
+                }
+            }
+
+            if (total === null && carry <= 0) {
+                remEl.textContent = '—';
+                return;
+            }
+            var remaining = Math.max(0, (total || 0) + effCarry - used);
+            remEl.textContent = unit ? (fmtNum(remaining) + ' ' + unit) : fmtNum(remaining);
+        }
+
+        rowUpdaters.push(updateRemaining);
+        [carryInput, overrideInput, totalInput, usedInput].forEach(function (el) {
+            if (el) {
+                el.addEventListener('input', updateRemaining);
+                el.addEventListener('change', updateRemaining);
+            }
+        });
+    });
+
+    if (teamDeadlineInput) {
+        var syncAll = function () { rowUpdaters.forEach(function (fn) { fn(); }); };
+        teamDeadlineInput.addEventListener('input', syncAll);
+        teamDeadlineInput.addEventListener('change', syncAll);
+    }
+})();
+</script>
 {% endblock %}

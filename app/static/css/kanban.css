@@ -1912,6 +1912,31 @@ main:has(.kanban-board-page) .kanban-board-page {
   border-color: var(--kanban-border, rgba(255, 255, 255, 0.15));
 }
 
+.kanban-checklist-item__assignees {
+  display: inline-flex;
+  align-items: center;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.kanban-checklist-item__assignees .kanban-checklist-item__avatar {
+  border: 2px solid var(--kanban-card-bg, var(--bs-body-bg));
+}
+
+.kanban-checklist-item__assignees .kanban-checklist-item__avatar + .kanban-checklist-item__avatar {
+  margin-left: -6px;
+}
+
+.kanban-checklist-item__avatar--more {
+  background: var(--bs-tertiary-bg);
+  color: var(--bs-body-color);
+  font-size: 0.65rem;
+  font-weight: 700;
+}
+
 .kanban-checklist-item__avatar {
   width: 26px;
   height: 26px;

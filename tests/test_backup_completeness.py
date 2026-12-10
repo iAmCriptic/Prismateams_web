@@ -24,6 +24,8 @@ from app.models import (
     CredentialFolder,
     DutyExternalPerson,
     DutyPersonConfig,
+    DutyPersonVacationYear,
+    DutyTeamVacationYear,
     DutyRoster,
     DutyRosterColumn,
     DutyRosterDay,
@@ -290,6 +292,20 @@ def test_full_backup_roundtrip_all_modules_and_kanban(app, tmp_path):
         db.session.add(ext_p)
         db.session.flush()
         db.session.add(DutyPersonConfig(team_id=team.id, user_id=admin.id, weekly_hours_soll=40.0))
+        db.session.add(DutyTeamVacationYear(
+            team_id=team.id,
+            year=2026,
+            carryover_deadline=date(2026, 3, 31),
+        ))
+        db.session.add(DutyPersonVacationYear(
+            team_id=team.id,
+            user_id=admin.id,
+            year=2026,
+            vacation_days_total=30.0,
+            vacation_days_carryover=3.5,
+            carryover_deadline_override=date(2026, 6, 30),
+            vacation_days_used=4.0,
+        ))
         db.session.add(DutyRosterPlanner(team_id=team.id, user_id=admin.id))
         roster = DutyRoster(team_id=team.id, year=2026, month=11, is_published=True, created_by_id=admin.id)
         db.session.add(roster)
@@ -406,6 +422,15 @@ def test_full_backup_roundtrip_all_modules_and_kanban(app, tmp_path):
         assert Meeting.query.filter_by(room_id='room-sync-1').first() is not None
         assert DutyRosterEntry.query.count() == 1
         assert DutyTimeEntry.query.count() == 1
+        r_team_vac = DutyTeamVacationYear.query.filter_by(year=2026).first()
+        assert r_team_vac is not None
+        assert r_team_vac.carryover_deadline == date(2026, 3, 31)
+        r_vac_year = DutyPersonVacationYear.query.filter_by(year=2026).first()
+        assert r_vac_year is not None
+        assert r_vac_year.vacation_days_total == 30.0
+        assert r_vac_year.vacation_days_carryover == 3.5
+        assert r_vac_year.carryover_deadline_override == date(2026, 6, 30)
+        assert r_vac_year.vacation_days_used == 4.0
         r_bp_file = BookingPersonalFile.query.filter_by(file_name='rider.pdf').first()
         assert r_bp_file is not None
         assert os.path.isfile(os.path.join(upload_dir, r_bp_file.file_path.replace('/uploads/', '', 1)))

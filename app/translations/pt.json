@@ -3319,5 +3319,59 @@
       "key_not_in_vault": "Mindestens ein Schlüssel ist nicht im Tresor.",
       "key_not_held_by_person": "Mindestens ein Schlüssel ist nicht bei dieser Person gebucht."
     }
+  },
+  "duty_roster": {
+    "flash": {
+      "preferences_saved": "Seleção de equipes salva.",
+      "vacation_saved": "Dados de férias de {year} salvos.",
+      "carryover_applied": "Férias restantes de {prev_year} transferidas para {year}.",
+      "carryover_none": "Não há saldo de férias em {prev_year} para transferir."
+    },
+    "private": {
+      "kpi_overtime": "Horas extras",
+      "kpi_overtime_sub": "Ano {year}",
+      "kpi_vacation": "Férias restantes",
+      "kpi_vacation_sub": "{used} de {total} dias usados",
+      "kpi_worked": "Horas trabalhadas (total)",
+      "kpi_worked_sub": "Mês: {month}h · Ano: {year}h",
+      "worked_total_short": "Trabalhado",
+      "days_short": "dias",
+      "not_configured": "Não configurado",
+      "break_hint": "Pausa automática: 30 min a partir de 6 h, 45 min a partir de 9 h.",
+      "break_deducted": "−{minutes} min pausa",
+      "preview_net": "Tempo líquido: {hours}h",
+      "preview_net_break": "Tempo líquido: {hours}h (incl. {minutes} min de pausa)",
+      "filter_teams_btn": "Personalizar equipes",
+      "filter_teams_title": "Selecionar equipes exibidas",
+      "filter_teams_help": "Escolha de quais equipes os turnos, horas extras e férias restantes aparecem na sua visão privada.",
+      "active_teams_label": "Equipes exibidas:",
+      "no_team_option": "Sem equipe",
+      "daily_diff_label": "Diferença diária",
+      "unit_hour_short": "h",
+      "unit_min_short": "min",
+      "kpi_vacation_carryover": "incl. {carryover} de {prev_year}",
+      "kpi_vacation_deadline": "Saldo ({days} d) para usar até {date}",
+      "kpi_vacation_expired": "{days} dias de saldo expirados"
+    },
+    "table": {
+      "cell_hint": "ex. 09:00-17:30, URLAUB, 0,5U, -4 (ÜA) ou texto livre"
+    },
+    "settings": {
+      "vacation_heading": "Gestão de férias",
+      "vacation_help": "Direito anual de férias, saldo restante de {prev_year} e dias usados em {year}. Entradas na escala de {year} são descontadas automaticamente.",
+      "vacation_year": "Ano",
+      "vacation_prev_year": "Ano anterior",
+      "vacation_next_year": "Próximo ano",
+      "vac_total_year": "Dias de férias no total ({year})",
+      "vac_carryover": "Saldo de {prev_year}",
+      "vac_prev_hint": "Restante {prev_year}: {days}",
+      "vac_carryover_apply": "Transferir saldo restante de {prev_year}",
+      "vac_carryover_deadline": "Saldo de {prev_year} – Usar até (geral)",
+      "vac_carryover_deadline_help": "Aplica-se a todos sem data de exceção individual. O saldo não usado expira automaticamente após esta data.",
+      "vac_carryover_deadline_override": "Exceção (Usar até)",
+      "vac_deadline_default_hint": "Geral: {date}",
+      "vac_deadline_override_hint": "Exceção individual ativa",
+      "vac_carryover_expired_short": "−{days} expirados"
+    }
   }
 }

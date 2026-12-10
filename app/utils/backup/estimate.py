@@ -101,6 +101,9 @@ from app.models.booking_personal import (
 from app.models.duty_roster import (
     DutyExternalPerson,
     DutyPersonConfig,
+    DutyPersonVacationYear,
+    DutyTeamVacationYear,
+    DutyPrivatePreference,
     DutyRoster,
     DutyRosterColumn,
     DutyRosterDay,
@@ -532,8 +535,11 @@ def _estimate_duty_roster() -> int:
         (DutyRosterEntry, (DutyRosterEntry.notes,), 240),
         (DutyRosterPlanner, (), 180),
         (DutyPersonConfig, (), 220),
+        (DutyTeamVacationYear, (), 140),
+        (DutyPersonVacationYear, (), 180),
         (DutyExternalPerson, (), 220),
         (DutyTimeEntry, (DutyTimeEntry.notes,), 240),
+        (DutyPrivatePreference, (DutyPrivatePreference.visible_team_ids_json,), 180),
     ])
 
 

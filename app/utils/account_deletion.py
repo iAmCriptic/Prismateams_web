@@ -353,11 +353,13 @@ def _cleanup_remaining_user_fks(user_id: int) -> None:
         ('app.models.calendar', 'CalendarSyncSource', 'created_by'),
         ('app.models.kanban', 'KanbanBoardMember', 'user_id'),
         ('app.models.kanban', 'KanbanCardAssignee', 'user_id'),
+        ('app.models.kanban', 'KanbanChecklistItemAssignee', 'user_id'),
         ('app.models.kanban', 'KanbanCardVote', 'user_id'),
         ('app.models.kanban', 'KanbanActivityRead', 'user_id'),
         ('app.models.kanban', 'KanbanBoardView', 'user_id'),
         ('app.models.kanban', 'KanbanBoardNotificationPreference', 'user_id'),
         ('app.models.duty_roster', 'DutyPersonConfig', 'user_id'),
+        ('app.models.duty_roster', 'DutyPersonVacationYear', 'user_id'),
         ('app.models.duty_roster', 'DutyRosterPlanner', 'user_id'),
         ('app.models.duty_roster', 'DutyTimeEntry', 'user_id'),
     ]
