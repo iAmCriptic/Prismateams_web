@@ -21,6 +21,7 @@ from app.models.duty_roster import (
     ENTRY_TYPE_OVERTIME_REDUCTION,
     ENTRY_TYPE_SHIFT,
     ENTRY_TYPE_VACATION,
+    MONTH_NAMES_DE,
     TIME_ENTRY_OTHER,
     TIME_ENTRY_SICK,
     TIME_ENTRY_VACATION,
@@ -73,11 +74,13 @@ from app.utils.duty_roster import (
     private_overview_summary,
     pull_boundary_days_from_owners,
     push_day_to_peer_rosters,
+    record_weekly_soll_change,
     resolve_pager_target,
     signed_hours_minutes_parts,
     user_team_ids,
     visible_columns,
     week_boundary_rows,
+    weekly_overtime_breakdown,
 )
 from app.utils.duty_roster_pdf import generate_duty_roster_pdf
 from app.utils.i18n import translate
@@ -146,8 +149,8 @@ def _allowed_sections(user):
 
 
 def _visible_team_list(user):
-    """Teams the user is a member of and permitted to view or plan in Dienstplan."""
-    teams = get_user_teams(user)
+    """Teams the user is a member of, permitted to view/plan, and not hidden by private team preferences."""
+    _all_teams, teams, _is_filtered = get_private_visible_teams(user)
     return [
         t for t in teams
         if can_view_team_roster(user, t.id) or can_plan_team(user, t.id)
@@ -245,6 +248,16 @@ def _table_context(
                     vacation_year=roster.year,
                     vacation_as_of=today,
                 )
+            elif (
+                col.external_person_id
+                and col.external_person
+                and col.external_person.weekly_hours_soll is not None
+            ):
+                person_stats[col.id] = {
+                    'weekly_hours_soll': col.external_person.weekly_hours_soll,
+                    'overtime_ytd': None,
+                    'vacation_days_remaining': None,
+                }
 
     person_configs = {
         c.user_id: c
@@ -815,8 +828,17 @@ def team_settings(team_id):
                 cfg = ensure_person_config(team_id, m.user_id)
                 prefix = f'user_{m.user_id}_'
                 soll = _parse_float(request.form.get(prefix + 'soll'))
+                overtime_adj = _parse_float(request.form.get(prefix + 'overtime_adj'), 0.0)
                 available = request.form.get(prefix + 'available') == 'on'
+                old_soll = cfg.weekly_hours_soll
+                record_weekly_soll_change(
+                    team_id,
+                    m.user_id,
+                    soll,
+                    previous_soll=old_soll,
+                )
                 cfg.weekly_hours_soll = soll
+                cfg.overtime_adjustment = round(overtime_adj if overtime_adj is not None else 0.0, 2)
                 cfg.available_for_roster = available
                 cfg.valid_from = _parse_date_field(request.form.get(prefix + 'from'))
                 cfg.valid_until = _parse_date_field(request.form.get(prefix + 'until'))
@@ -849,6 +871,7 @@ def team_settings(team_id):
                 name = (request.form.get(prefix + 'name') or '').strip()[:120]
                 if name:
                     ext.name = name
+                ext.weekly_hours_soll = _parse_float(request.form.get(prefix + 'soll'))
                 ext.valid_from = _parse_date_field(request.form.get(prefix + 'from'))
                 ext.valid_until = _parse_date_field(request.form.get(prefix + 'until'))
                 ext.is_active = request.form.get(prefix + 'active') == 'on'
@@ -935,6 +958,7 @@ def team_settings(team_id):
                 db.session.add(DutyExternalPerson(
                     team_id=team_id,
                     name=name,
+                    weekly_hours_soll=_parse_float(request.form.get('external_soll')),
                     valid_from=_parse_date_field(request.form.get('external_from')),
                     valid_until=_parse_date_field(request.form.get('external_until')),
                     sort_order=max_order + 1,
@@ -1019,6 +1043,7 @@ def team_settings(team_id):
         selected_year=selected_year,
         prev_year=prev_year,
         today_iso=today.isoformat(),
+        current_month_label=f'{MONTH_NAMES_DE[today.month - 1]} {today.year}',
         vacation_years=vacation_years,
         team_carryover_deadline=team_carryover_deadline,
         vacation_summaries=vacation_summaries,
@@ -1269,6 +1294,14 @@ def private_index():
         is_team_filtered=is_team_filtered,
     )
 
+    weekly_rows = list(reversed(weekly_overtime_breakdown(
+        current_user.id,
+        date(today.year, 1, 1),
+        today,
+        team_ids=visible_team_ids,
+        include_unassigned=is_team_filtered,
+    )))
+
     default_team_id = None
     if len(visible_teams) == 1:
         default_team_id = visible_teams[0].id
@@ -1287,6 +1320,7 @@ def private_index():
         future_more=future_more,
         past_rows=past_rows,
         overtime_blocks=overtime_blocks,
+        weekly_rows=weekly_rows,
         summary=summary,
         all_member_teams=all_member_teams,
         visible_teams=visible_teams,

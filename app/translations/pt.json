@@ -1276,6 +1276,14 @@
         "imap_username_label": "IMAP username (optional)",
         "imap_username_placeholder": "Empty = same as email above",
         "test_result_hint": "Review and adjust your main mailbox settings directly in your browser:"
+      },
+      "duty_roster": {
+        "work_codes_title": "Códigos de horário na escala",
+        "work_codes_desc": "Defina palavras ou códigos (ex.: TJP) que contabilizam automaticamente as horas de trabalho ao serem inseridos na escala.",
+        "work_code_label": "Código / Palavra",
+        "work_code_hours": "Horas de trabalho (h)",
+        "work_code_add": "Adicionar código",
+        "work_codes_saved": "Códigos da escala salvos."
       }
     },
     "notifications": {
@@ -3351,7 +3359,13 @@
       "unit_min_short": "min",
       "kpi_vacation_carryover": "incl. {carryover} de {prev_year}",
       "kpi_vacation_deadline": "Saldo ({days} d) para usar até {date}",
-      "kpi_vacation_expired": "{days} dias de saldo expirados"
+      "kpi_vacation_expired": "{days} dias de saldo expirados",
+      "weekly_heading": "Visão semanal (Horas extras pela meta semanal)",
+      "weekly_help": "Calculado por semana com base na meta semanal correspondente.",
+      "weekly_kw": "Sem.",
+      "weekly_period": "Período",
+      "weekly_ist": "Real",
+      "weekly_soll": "Meta"
     },
     "table": {
       "cell_hint": "ex. 09:00-17:30, URLAUB, 0,5U, -4 (ÜA) ou texto livre"
@@ -3371,7 +3385,10 @@
       "vac_carryover_deadline_override": "Exceção (Usar até)",
       "vac_deadline_default_hint": "Geral: {date}",
       "vac_deadline_override_hint": "Exceção individual ativa",
-      "vac_carryover_expired_short": "−{days} expirados"
+      "vac_carryover_expired_short": "−{days} expirados",
+      "overtime_adjustment": "Ajustar horas extras",
+      "overtime_adjustment_help": "Saldo inicial ou correção manual (h)",
+      "soll_effective_hint": "Alterações na meta semanal valem a partir do mês atual ({month}); meses anteriores permanecem inalterados."
     }
   }
 }

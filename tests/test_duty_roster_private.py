@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, time
+from datetime import date, time, timedelta
 
 import pytest
 
@@ -203,13 +203,13 @@ def test_overtime_and_worked_hours_use_auto_break(app):
             date(today.year, 12, 31),
             team_id=team.id,
         )
-        assert ot == pytest.approx(0.25)
+        assert ot == pytest.approx(-15.75)  # 24.25h worked in week - 40.0h weekly target
 
         total_all = work_hours_ist(user.id, team_id=team.id)
         assert total_all == pytest.approx(29.25)  # 8.0 + 8.25 + 8.0 + 5.0
 
         stats = person_stats_for_team(team.id, user.id, ref_date=date(today.year, 1, 20))
-        assert stats['overtime_ytd'] == pytest.approx(0.25)
+        assert stats['overtime_ytd'] == pytest.approx(-15.75)
         assert stats['ist_year'] == pytest.approx(24.25)
         assert stats['ist_total'] == pytest.approx(29.25)
         assert stats['vacation_days_remaining'] == pytest.approx(24.0)
@@ -320,7 +320,7 @@ def test_private_view_overview_and_team_filter_preferences(client, app):
     assert 'Alpha-Arbeit' in body_filtered
     assert 'Beta-Arbeit' not in body_filtered
     assert '8.25h' in body_filtered
-    assert '+0.25h' in body_filtered
+    assert '-31.75h' in body_filtered
     assert '20' in body_filtered  # Team A remaining vacation only (28 - 8)
 
     with app.app_context():
@@ -544,7 +544,7 @@ def test_roster_cell_overtime_reduction_and_half_vacation_integration(client, ap
 
     _login(client, 'planner_special@example.com')
 
-    # 1. Enter -4 (ÜA) on Dec 10 -> displays ÜA and deducts 4.0h from overtime (+1.25 - 4.0 = -2.75)
+    # 1. Enter -4 (ÜA) on Dec 10 -> displays ÜA; Jan 10 week (-30.75h) + Dec 10 week (-40.0h) = -70.75h
     r1 = client.post(
         f'/duty-roster/team/{roster_id}/cell',
         data={'day_id': day_reg_id, 'column_id': col_id, 'value': '-4'},
@@ -553,7 +553,7 @@ def test_roster_cell_overtime_reduction_and_half_vacation_integration(client, ap
     j1 = r1.get_json()
     assert j1['ok'] is True
     assert j1['display'] == 'ÜA'
-    assert j1['overtime_ytd'] == pytest.approx(-2.75)
+    assert j1['overtime_ytd'] == pytest.approx(-70.75)
 
     # 2. Enter URLAUB on Dec 24 and Dec 31 -> each counts as 0.5 day (30 - 0.5 - 0.5 = 29.0)
     r2 = client.post(
@@ -574,7 +574,7 @@ def test_roster_cell_overtime_reduction_and_half_vacation_integration(client, ap
     assert j3['display'] == '0,5 URLAUB'
     assert j3['vacation_remaining'] == pytest.approx(29.0)
 
-    # 3. Replace ÜA on Dec 10 with 0,5U -> overtime restored to +1.25h, vacation_remaining = 28.5
+    # 3. Replace ÜA on Dec 10 with 0,5U -> Dec 10 week no longer has ÜA, only Jan 10 week (-30.75h) counts
     r4 = client.post(
         f'/duty-roster/team/{roster_id}/cell',
         data={'day_id': day_reg_id, 'column_id': col_id, 'value': '0,5U'},
@@ -582,7 +582,7 @@ def test_roster_cell_overtime_reduction_and_half_vacation_integration(client, ap
     assert r4.status_code == 200
     j4 = r4.get_json()
     assert j4['display'] == '0,5 URLAUB'
-    assert j4['overtime_ytd'] == pytest.approx(1.25)
+    assert j4['overtime_ytd'] == pytest.approx(-30.75)
     assert j4['vacation_remaining'] == pytest.approx(28.5)
 
     with app.app_context():
@@ -1116,6 +1116,225 @@ def test_carryover_deadline_and_individual_exception_auto_expiry(client, app):
         assert s_split['carryover_effective'] == pytest.approx(2.0)
         assert s_split['available'] == pytest.approx(32.0)
         assert s_split['remaining'] == pytest.approx(26.0)
+
+
+def test_overtime_adjustment_external_soll_and_portal_pickers(client, app):
+    with app.app_context():
+        planner = User(
+            email='planner_adj@example.com',
+            first_name='Adj',
+            last_name='Tester',
+            is_admin=True,
+            has_full_access=True,
+            is_active=True,
+            is_email_confirmed=True,
+        )
+        planner.set_password('Secret123!@#')
+        db.session.add(planner)
+        db.session.flush()
+
+        team = Team(name='Stammdaten Team', leader_id=planner.id)
+        db.session.add(team)
+        db.session.flush()
+        db.session.add(TeamMember(team_id=team.id, user_id=planner.id))
+
+        roster = DutyRoster(team_id=team.id, year=2026, month=12, is_published=True)
+        db.session.add(roster)
+        db.session.commit()
+
+        team_id = team.id
+        planner_id = planner.id
+        roster_id = roster.id
+
+    _login(client, 'planner_adj@example.com')
+
+    # Add external person with weekly_hours_soll
+    r_add_ext = client.post(
+        f'/duty-roster/team/{team_id}/settings',
+        data={
+            'action': 'add_external',
+            'year': '2026',
+            'external_name': 'Zeitarbeit Max',
+            'external_soll': '24.5',
+        },
+    )
+    assert r_add_ext.status_code in (200, 302)
+
+    with app.app_context():
+        from app.models import DutyExternalPerson
+        ext = DutyExternalPerson.query.filter_by(team_id=team_id, name='Zeitarbeit Max').first()
+        assert ext is not None
+        assert ext.weekly_hours_soll == pytest.approx(24.5)
+        ext_id = ext.id
+
+    # Save overtime_adjustment for member and update external weekly_hours_soll
+    r_save = client.post(
+        f'/duty-roster/team/{team_id}/settings',
+        data={
+            'action': 'save_configs',
+            'year': '2026',
+            f'user_{planner_id}_soll': '40',
+            f'user_{planner_id}_overtime_adj': '12.5',
+            f'user_{planner_id}_available': 'on',
+            f'ext_{ext_id}_name': 'Zeitarbeit Max',
+            f'ext_{ext_id}_soll': '30',
+            f'ext_{ext_id}_active': 'on',
+        },
+    )
+    assert r_save.status_code in (200, 302)
+
+    with app.app_context():
+        from app.models import DutyExternalPerson
+        cfg = DutyPersonConfig.query.filter_by(team_id=team_id, user_id=planner_id).first()
+        assert cfg.overtime_adjustment == pytest.approx(12.5)
+        ext = DutyExternalPerson.query.get(ext_id)
+        assert ext.weekly_hours_soll == pytest.approx(30.0)
+        stats = person_stats_for_team(team_id, planner_id, date(2026, 12, 10))
+        assert stats['overtime_ytd'] == pytest.approx(12.5)
+
+    # Verify team_view renders external Soll pill and portal date picker
+    r_view = client.get(f'/duty-roster/team/{roster_id}')
+    assert r_view.status_code == 200
+    html_view = r_view.get_data(as_text=True)
+    assert 'Soll 30.0' in html_view
+    assert 'data-mod-pill-datetime' in html_view
+    assert 'type="date"' not in html_view
+
+    # Verify private_index uses portal date/time/select pickers
+    r_priv = client.get('/duty-roster/private')
+    assert r_priv.status_code == 200
+    html_priv = r_priv.get_data(as_text=True)
+    assert 'data-mod-pill-datetime' in html_priv
+    assert 'data-mod-pill-select' in html_priv
+    assert 'type="date"' not in html_priv
+    assert 'type="time"' not in html_priv
+
+    # Verify team_settings uses portal date/select pickers and overtime_adjustment field
+    r_set = client.get(f'/duty-roster/team/{team_id}/settings')
+    assert r_set.status_code == 200
+    html_set = r_set.get_data(as_text=True)
+    assert f'name="user_{planner_id}_overtime_adj"' in html_set
+    assert f'name="ext_{ext_id}_soll"' in html_set
+    assert 'data-mod-pill-datetime' in html_set
+    assert 'data-mod-pill-select' in html_set
+    assert 'type="date"' not in html_set
+
+
+def test_work_codes_soll_history_and_weekly_overtime(client, app):
+    with app.app_context():
+        admin = User(
+            email='admin_wc@example.com',
+            first_name='Admin',
+            last_name='WC',
+            is_admin=True,
+            has_full_access=True,
+            is_active=True,
+            is_email_confirmed=True,
+        )
+        admin.set_password('Secret123!@#')
+        db.session.add(admin)
+        db.session.flush()
+
+        team = Team(name='Kürzel Team', leader_id=admin.id)
+        db.session.add(team)
+        db.session.flush()
+        db.session.add(TeamMember(team_id=team.id, user_id=admin.id))
+
+        today = date.today()
+        prev_year, prev_month = (today.year - 1, 12) if today.month == 1 else (today.year, today.month - 1)
+
+        # Seed initial weekly_hours_soll = 40.0
+        db.session.add(DutyPersonConfig(
+            team_id=team.id,
+            user_id=admin.id,
+            weekly_hours_soll=40.0,
+            available_for_roster=True,
+        ))
+        r_prev = DutyRoster(team_id=team.id, year=prev_year, month=prev_month, is_published=True)
+        r_curr = DutyRoster(team_id=team.id, year=today.year, month=today.month, is_published=True)
+        db.session.add_all([r_prev, r_curr])
+        db.session.flush()
+
+        d_curr = DutyRosterDay(roster_id=r_curr.id, date=today)
+        col_curr = DutyRosterColumn(roster_id=r_curr.id, user_id=admin.id, sort_order=0, show_in_plan=True)
+        db.session.add_all([d_curr, col_curr])
+        db.session.commit()
+
+        admin_id = admin.id
+        team_id = team.id
+        r_prev_id = r_prev.id
+        r_curr_id = r_curr.id
+        d_curr_id = d_curr.id
+        col_curr_id = col_curr.id
+
+    _login(client, 'admin_wc@example.com')
+
+    # 1. Admin configures work code TJP -> 8.0h
+    r_wc = client.post(
+        '/settings/admin/duty-roster-work-codes',
+        data={'code[]': ['TJP', 'SEMINAR'], 'hours[]': ['8', '6.5']},
+        follow_redirects=True,
+    )
+    assert r_wc.status_code == 200
+    assert 'TJP' in r_wc.get_data(as_text=True)
+
+    # 2. Enter TJP in roster cell -> counts as 8.0h shift and preserves label 'TJP'
+    r_cell = client.post(
+        f'/duty-roster/team/{r_curr_id}/cell',
+        data={'day_id': d_curr_id, 'column_id': col_curr_id, 'value': 'TJP'},
+    )
+    assert r_cell.status_code == 200
+    j_cell = r_cell.get_json()
+    assert j_cell['ok'] is True
+    assert j_cell['display'] == 'TJP'
+    assert j_cell['week_hours'] == pytest.approx(8.0)
+
+    # 3. Change weekly_hours_soll in current month from 40.0 -> 36.0 via team_settings
+    r_save = client.post(
+        f'/duty-roster/team/{team_id}/settings',
+        data={
+            'action': 'save_configs',
+            'year': str(today.year),
+            f'user_{admin_id}_soll': '36',
+            f'user_{admin_id}_available': 'on',
+        },
+    )
+    assert r_save.status_code in (200, 302)
+
+    # Past month roster must still show Soll 40.0, current month shows Soll 36.0
+    html_prev = client.get(f'/duty-roster/team/{r_prev_id}').get_data(as_text=True)
+    html_curr = client.get(f'/duty-roster/team/{r_curr_id}').get_data(as_text=True)
+    assert 'Soll 40.0' in html_prev
+    assert 'Soll 36.0' in html_curr
+
+    # 4. Log 42h in current week (planned shift was only 8h TJP, weekly soll is 36h -> +6.0h weekly OT)
+    week_mon = today - timedelta(days=today.weekday())
+    with app.app_context():
+        for i in range(5):
+            day_d = week_mon + timedelta(days=i)
+            # 08:00 - 17:00 = 9h gross - 45m break = 8.25h net; 5 * 8.25 = 41.25h
+            db.session.add(DutyTimeEntry(
+                user_id=admin_id,
+                team_id=team_id,
+                date=day_d,
+                start_time=time(8, 0),
+                end_time=time(17, 0),
+                entry_type=TIME_ENTRY_WORK,
+            ))
+        db.session.commit()
+        stats = person_stats_for_team(team_id, admin_id, ref_date=week_mon + timedelta(days=6))
+        assert stats['overtime_ytd'] == pytest.approx(5.25)  # 41.25h - 36.0h = +5.25h
+
+    # 5. Private view renders Wochenansicht panel with weekly overtime (Mo..Do up to today = 33h - 36h = -3h)
+    r_priv = client.get('/duty-roster/private')
+    assert r_priv.status_code == 200
+    html_priv = r_priv.get_data(as_text=True)
+    assert 'dutyPrivateWeeklyPanel' in html_priv
+    assert '33h' in html_priv
+    assert '36h' in html_priv
+    assert '-3h' in html_priv
+
+
 
 
 

@@ -268,6 +268,49 @@
             {{ _('duty_roster.private.sick_hint') }} {{ _('duty_roster.private.break_hint') }}
         </p>
 
+        {% if weekly_rows %}
+        <div class="duty-panel mb-4" id="dutyPrivateWeeklyPanel">
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
+                <h2 class="h6 mb-0">
+                    <i class="bi bi-calendar-week me-2" aria-hidden="true"></i>{{ _('duty_roster.private.weekly_heading') }}
+                </h2>
+                <span class="small text-muted">{{ _('duty_roster.private.weekly_help') }}</span>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>{{ _('duty_roster.private.weekly_kw') }}</th>
+                            <th>{{ _('duty_roster.private.weekly_period') }}</th>
+                            <th class="text-end">{{ _('duty_roster.private.weekly_ist') }}</th>
+                            <th class="text-end">{{ _('duty_roster.private.weekly_soll') }}</th>
+                            <th class="text-end">{{ _('duty_roster.private.overtime') }}</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for w in weekly_rows %}
+                        <tr>
+                            <td class="fw-semibold">{{ _('duty_roster.table.kw', week=w.iso_week) }}</td>
+                            <td class="small text-muted">{{ w.week_start.strftime('%d.%m.') }} – {{ w.week_end.strftime('%d.%m.%Y') }}</td>
+                            <td class="text-end">{{ fmt_num(w.ist_hours) }}h</td>
+                            <td class="text-end">
+                                {% if w.soll_hours is not none %}
+                                {{ fmt_num(w.soll_hours) }}h
+                                {% else %}—{% endif %}
+                            </td>
+                            <td class="text-end fw-semibold {% if w.overtime_hours is not none and w.overtime_hours < 0 %}text-danger{% elif w.overtime_hours is not none and w.overtime_hours > 0 %}text-success{% endif %}">
+                                {% if w.overtime_hours is not none %}
+                                {{ fmt_signed(w.overtime_hours) }}h
+                                {% else %}—{% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% endif %}
+
         <div class="row g-4">
             <div class="col-lg-7">
                 <h2 class="h6 mb-3">{{ _('duty_roster.private.timeline') }}</h2>
@@ -396,7 +439,7 @@
                             {% elif visible_teams|length > 1 %}
                             <div class="col-12">
                                 <label class="form-label small mb-0" for="privateEntryTeam">{{ _('duty_roster.private.team') }}</label>
-                                <select name="team_id" id="privateEntryTeam" class="form-select form-select-sm">
+                                <select name="team_id" id="privateEntryTeam" class="form-select form-select-sm mod-pill-input" data-mod-pill-select>
                                     {% for t in visible_teams %}
                                     <option value="{{ t.id }}" {% if default_team_id == t.id %}selected{% endif %}>{{ t.name }}</option>
                                     {% endfor %}
@@ -406,12 +449,15 @@
                             {% endif %}
                             <div class="col-6">
                                 <label class="form-label small mb-0">{{ _('duty_roster.private.date') }}</label>
-                                <input type="date" name="date" class="form-control form-control-sm" required
+                                <input type="text" name="date" class="form-control form-control-sm mod-pill-input"
+                                       data-mod-pill-datetime data-date-only="true"
+                                       data-placeholder="{{ _('kanban.card.date_placeholder') }}"
+                                       data-clear-label="{{ _('common.delete') }}"
                                        value="{{ today.isoformat() }}">
                             </div>
                             <div class="col-6">
                                 <label class="form-label small mb-0">{{ _('duty_roster.private.type') }}</label>
-                                <select name="entry_type" class="form-select form-select-sm" id="privateEntryType">
+                                <select name="entry_type" class="form-select form-select-sm mod-pill-input" id="privateEntryType" data-mod-pill-select>
                                     <option value="work">{{ _('duty_roster.private.type_work') }}</option>
                                     <option value="sick">{{ _('duty_roster.private.type_sick') }}</option>
                                     <option value="vacation">{{ _('duty_roster.private.type_vacation') }}</option>
@@ -420,11 +466,17 @@
                             </div>
                             <div class="col-6 private-time-fields">
                                 <label class="form-label small mb-0">{{ _('duty_roster.private.start') }}</label>
-                                <input type="time" name="start_time" id="privateStartTime" class="form-control form-control-sm">
+                                <input type="text" name="start_time" id="privateStartTime" class="form-control form-control-sm mod-pill-input"
+                                       data-mod-pill-datetime data-time-only="true"
+                                       data-placeholder="--:--"
+                                       data-clear-label="{{ _('common.delete') }}">
                             </div>
                             <div class="col-6 private-time-fields">
                                 <label class="form-label small mb-0">{{ _('duty_roster.private.end') }}</label>
-                                <input type="time" name="end_time" id="privateEndTime" class="form-control form-control-sm">
+                                <input type="text" name="end_time" id="privateEndTime" class="form-control form-control-sm mod-pill-input"
+                                       data-mod-pill-datetime data-time-only="true"
+                                       data-placeholder="--:--"
+                                       data-clear-label="{{ _('common.delete') }}">
                             </div>
                             <div class="col-12 private-time-fields">
                                 <div id="privateDurationPreview" class="duty-duration-preview d-none"></div>
@@ -432,7 +484,7 @@
                             </div>
                             <div class="col-12">
                                 <label class="form-label small mb-0">{{ _('duty_roster.private.note') }}</label>
-                                <input type="text" name="note" class="form-control form-control-sm" maxlength="500">
+                                <input type="text" name="note" class="form-control form-control-sm mod-pill-input" maxlength="500">
                             </div>
                             <div class="col-12">
                                 <button type="submit" class="btn mod-pill-btn mod-pill-btn--accent">{{ _('duty_roster.private.add_entry') }}</button>

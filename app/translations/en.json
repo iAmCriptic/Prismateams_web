@@ -2963,6 +2963,14 @@
         "sender_line_label": "Window return-address line",
         "sender_line_help": "Single-line return address shown at the top of the DIN 5008 envelope window.",
         "image_title": "Custom letterhead image"
+      },
+      "duty_roster": {
+        "work_codes_title": "Duty Roster Work Codes",
+        "work_codes_desc": "Define keywords or codes (e.g. TJP) that automatically count as the specified working hours when entered in the duty roster.",
+        "work_code_label": "Code / Keyword",
+        "work_code_hours": "Working hours (h)",
+        "work_code_add": "Add code",
+        "work_codes_saved": "Duty roster work codes saved."
       }
     },
     "mailboxes": {
@@ -8624,7 +8632,10 @@
       "vac_carryover_deadline_override": "Exception (Take by)",
       "vac_deadline_default_hint": "Default: {date}",
       "vac_deadline_override_hint": "Individual exception active",
-      "vac_carryover_expired_short": "−{days} expired"
+      "vac_carryover_expired_short": "−{days} expired",
+      "overtime_adjustment": "Carry over / adjust overtime",
+      "overtime_adjustment_help": "Initial balance or manual adjustment (h)",
+      "soll_effective_hint": "Changes to the weekly target apply from the current month ({month}) onwards – past months remain unchanged."
     },
     "private": {
       "heading": "My times",
@@ -8677,7 +8688,13 @@
       "unit_min_short": "min",
       "kpi_vacation_carryover": "incl. {carryover} from {prev_year}",
       "kpi_vacation_deadline": "Carryover ({days} d) to take by {date}",
-      "kpi_vacation_expired": "{days} carryover days expired"
+      "kpi_vacation_expired": "{days} carryover days expired",
+      "weekly_heading": "Weekly Overview (Overtime by Weekly Target)",
+      "weekly_help": "Calculated per calendar week based on your weekly target.",
+      "weekly_kw": "Week",
+      "weekly_period": "Period",
+      "weekly_ist": "Actual",
+      "weekly_soll": "Target"
     },
     "public": {
       "heading": "Published rosters",

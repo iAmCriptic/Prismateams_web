@@ -432,6 +432,7 @@ def import_duty_roster_bundle(
         ext = DutyExternalPerson(
             team_id=tid,
             name=row.get("name") or "Extern",
+            weekly_hours_soll=row.get("weekly_hours_soll"),
             valid_from=parse_date(row.get("valid_from")),
             valid_until=parse_date(row.get("valid_until")),
             sort_order=row.get("sort_order", 0),
@@ -454,6 +455,7 @@ def import_duty_roster_bundle(
                 team_id=tid,
                 user_id=uid,
                 weekly_hours_soll=row.get("weekly_hours_soll"),
+                overtime_adjustment=float(row.get("overtime_adjustment") or 0.0),
                 vacation_days_total=row.get("vacation_days_total"),
                 vacation_days_used=row.get("vacation_days_used", 0.0),
                 available_for_roster=bool(row.get("available_for_roster", True)),

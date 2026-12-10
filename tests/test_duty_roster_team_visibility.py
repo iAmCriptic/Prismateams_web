@@ -62,3 +62,59 @@ def test_admin_without_teams_sees_no_teams_in_duty_roster(client, app):
     assert resp.status_code == 200
     body = resp.get_data(as_text=True)
     assert 'Gamma Unassigned Team' not in body
+
+
+def _extract_sidebar(html: str) -> str:
+    start = html.find('<nav class="mod-sidebar-nav')
+    assert start != -1
+    end = html.find('</nav>', start)
+    assert end != -1
+    return html[start:end]
+
+
+def test_private_team_filter_also_filters_sidebar_teams(client, app):
+    with app.app_context():
+        user = _create_user('sidebar_filter_user@example.com')
+        team_a = Team(name='Sidebar Alpha Team')
+        team_b = Team(name='Sidebar Beta Team')
+        db.session.add_all([team_a, team_b])
+        db.session.flush()
+        db.session.add_all([
+            TeamMember(team_id=team_a.id, user_id=user.id),
+            TeamMember(team_id=team_b.id, user_id=user.id),
+        ])
+        db.session.commit()
+        team_a_id = team_a.id
+
+    _login(client, 'sidebar_filter_user@example.com')
+
+    # Initially both teams are in the sidebar
+    sidebar_initial = _extract_sidebar(client.get('/duty-roster/private').get_data(as_text=True))
+    assert 'Sidebar Alpha Team' in sidebar_initial
+    assert 'Sidebar Beta Team' in sidebar_initial
+
+    # Filter to Team Alpha only
+    resp_save = client.post(
+        '/duty-roster/private/preferences',
+        data={'team_filter_mode': 'custom', 'team_ids': [str(team_a_id)]},
+        follow_redirects=True,
+    )
+    assert resp_save.status_code == 200
+    sidebar_private = _extract_sidebar(resp_save.get_data(as_text=True))
+    assert 'Sidebar Alpha Team' in sidebar_private
+    assert 'Sidebar Beta Team' not in sidebar_private
+
+    sidebar_team = _extract_sidebar(client.get('/duty-roster/team').get_data(as_text=True))
+    assert 'Sidebar Alpha Team' in sidebar_team
+    assert 'Sidebar Beta Team' not in sidebar_team
+
+    # Reset back to all teams
+    resp_all = client.post(
+        '/duty-roster/private/preferences',
+        data={'team_filter_mode': 'all'},
+        follow_redirects=True,
+    )
+    assert resp_all.status_code == 200
+    sidebar_reset = _extract_sidebar(resp_all.get_data(as_text=True))
+    assert 'Sidebar Alpha Team' in sidebar_reset
+    assert 'Sidebar Beta Team' in sidebar_reset

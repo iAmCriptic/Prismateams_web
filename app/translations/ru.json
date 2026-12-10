@@ -2789,6 +2789,14 @@
         "sender_line_label": "Строка отправителя в окне",
         "sender_line_help": "Обратный адрес в одну строку в верхней части окна DIN 5008.",
         "image_title": "Своё изображение бланка"
+      },
+      "duty_roster": {
+        "work_codes_title": "Коды рабочего времени в графике",
+        "work_codes_desc": "Укажите слова или коды (например, TJP), которые при вводе в график автоматически учитывают заданное количество рабочих часов.",
+        "work_code_label": "Код / слово",
+        "work_code_hours": "Рабочие часы (ч)",
+        "work_code_add": "Добавить код",
+        "work_codes_saved": "Коды графика сохранены."
       }
     },
     "mailboxes": {
@@ -8291,7 +8299,10 @@
       "vac_carryover_deadline_override": "Исключение (Использовать до)",
       "vac_deadline_default_hint": "Общая: {date}",
       "vac_deadline_override_hint": "Активно индивидуальное исключение",
-      "vac_carryover_expired_short": "−{days} сгорело"
+      "vac_carryover_expired_short": "−{days} сгорело",
+      "overtime_adjustment": "Скорректировать переработки",
+      "overtime_adjustment_help": "Начальный баланс или ручная корректировка (ч)",
+      "soll_effective_hint": "Изменения недельной нормы действуют с текущего месяца ({month}) — прошлые месяцы не изменяются."
     },
     "private": {
       "heading": "Моё время",
@@ -8344,7 +8355,13 @@
       "unit_min_short": "мин",
       "kpi_vacation_carryover": "вкл. {carryover} с {prev_year}",
       "kpi_vacation_deadline": "Остаток ({days} дн.) использовать до {date}",
-      "kpi_vacation_expired": "{days} дн. остатка сгорело"
+      "kpi_vacation_expired": "{days} дн. остатка сгорело",
+      "weekly_heading": "Недельный обзор (переработки по недельной норме)",
+      "weekly_help": "Расчёт за каждую календарную неделю на основе соответствующей недельной нормы.",
+      "weekly_kw": "Нед.",
+      "weekly_period": "Период",
+      "weekly_ist": "Факт",
+      "weekly_soll": "Норма"
     },
     "public": {
       "heading": "Опубликованные графики",
