@@ -1514,10 +1514,10 @@ def test_future_ua_deduction_holidays_sick_kpi_and_zeiterfassung_widget(client, 
     assert r_pdf.mimetype == 'application/pdf'
     assert r_pdf.data.startswith(b'%PDF-')
 
-    # Team view includes clickable diff modal and data-diff-details when time entry exists
+    # Team view includes clickable diff popover and data-diff-details when time entry exists
     r_team = client.get(f'/duty-roster/team/{roster_id}')
     assert r_team.status_code == 200
-    assert 'dutyDiffDetailModal' in r_team.get_data(as_text=True)
+    assert 'dutyDiffPopover' in r_team.get_data(as_text=True)
 
 
 
