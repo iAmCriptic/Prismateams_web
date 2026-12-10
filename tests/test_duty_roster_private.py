@@ -203,13 +203,13 @@ def test_overtime_and_worked_hours_use_auto_break(app):
             date(today.year, 12, 31),
             team_id=team.id,
         )
-        assert ot == pytest.approx(-15.75)  # 24.25h worked in week - 40.0h weekly target
+        assert ot == pytest.approx(0.0)  # Incomplete week (3 of 5 days): no negative hours shown
 
         total_all = work_hours_ist(user.id, team_id=team.id)
         assert total_all == pytest.approx(29.25)  # 8.0 + 8.25 + 8.0 + 5.0
 
         stats = person_stats_for_team(team.id, user.id, ref_date=date(today.year, 1, 20))
-        assert stats['overtime_ytd'] == pytest.approx(-15.75)
+        assert stats['overtime_ytd'] == pytest.approx(0.0)
         assert stats['ist_year'] == pytest.approx(24.25)
         assert stats['ist_total'] == pytest.approx(29.25)
         assert stats['vacation_days_remaining'] == pytest.approx(24.0)
@@ -320,7 +320,8 @@ def test_private_view_overview_and_team_filter_preferences(client, app):
     assert 'Alpha-Arbeit' in body_filtered
     assert 'Beta-Arbeit' not in body_filtered
     assert '8.25h' in body_filtered
-    assert '-31.75h' in body_filtered
+    assert '-31.75h' not in body_filtered
+    assert 'Woche offen' in body_filtered
     assert '20' in body_filtered  # Team A remaining vacation only (28 - 8)
 
     with app.app_context():
@@ -544,7 +545,7 @@ def test_roster_cell_overtime_reduction_and_half_vacation_integration(client, ap
 
     _login(client, 'planner_special@example.com')
 
-    # 1. Enter -4 (ÜA) on Dec 10 -> displays ÜA; Jan 10 week (-30.75h) + Dec 10 week (-40.0h) = -70.75h
+    # 1. Enter -4 (ÜA) on Dec 10 -> displays ÜA; incomplete weeks do not show negative hours
     r1 = client.post(
         f'/duty-roster/team/{roster_id}/cell',
         data={'day_id': day_reg_id, 'column_id': col_id, 'value': '-4'},
@@ -553,7 +554,7 @@ def test_roster_cell_overtime_reduction_and_half_vacation_integration(client, ap
     j1 = r1.get_json()
     assert j1['ok'] is True
     assert j1['display'] == 'ÜA'
-    assert j1['overtime_ytd'] == pytest.approx(-70.75)
+    assert j1['overtime_ytd'] == pytest.approx(0.0)
 
     # 2. Enter URLAUB on Dec 24 and Dec 31 -> each counts as 0.5 day (30 - 0.5 - 0.5 = 29.0)
     r2 = client.post(
@@ -574,7 +575,7 @@ def test_roster_cell_overtime_reduction_and_half_vacation_integration(client, ap
     assert j3['display'] == '0,5 URLAUB'
     assert j3['vacation_remaining'] == pytest.approx(29.0)
 
-    # 3. Replace ÜA on Dec 10 with 0,5U -> Dec 10 week no longer has ÜA, only Jan 10 week (-30.75h) counts
+    # 3. Replace ÜA on Dec 10 with 0,5U -> incomplete Jan 10 week still 0.0h, vacation_remaining = 28.5
     r4 = client.post(
         f'/duty-roster/team/{roster_id}/cell',
         data={'day_id': day_reg_id, 'column_id': col_id, 'value': '0,5U'},
@@ -582,7 +583,7 @@ def test_roster_cell_overtime_reduction_and_half_vacation_integration(client, ap
     assert r4.status_code == 200
     j4 = r4.get_json()
     assert j4['display'] == '0,5 URLAUB'
-    assert j4['overtime_ytd'] == pytest.approx(-30.75)
+    assert j4['overtime_ytd'] == pytest.approx(0.0)
     assert j4['vacation_remaining'] == pytest.approx(28.5)
 
     with app.app_context():
@@ -1325,14 +1326,15 @@ def test_work_codes_soll_history_and_weekly_overtime(client, app):
         stats = person_stats_for_team(team_id, admin_id, ref_date=week_mon + timedelta(days=6))
         assert stats['overtime_ytd'] == pytest.approx(5.25)  # 41.25h - 36.0h = +5.25h
 
-    # 5. Private view renders Wochenansicht panel with weekly overtime (Mo..Do up to today = 33h - 36h = -3h)
+    # 5. Private view renders Wochenansicht panel: incomplete current week shows 'Woche offen' (no minus hours!)
     r_priv = client.get('/duty-roster/private')
     assert r_priv.status_code == 200
     html_priv = r_priv.get_data(as_text=True)
     assert 'dutyPrivateWeeklyPanel' in html_priv
     assert '33h' in html_priv
     assert '36h' in html_priv
-    assert '-3h' in html_priv
+    assert 'Woche offen' in html_priv
+    assert '-3h' not in html_priv
 
 
 

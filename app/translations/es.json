@@ -8366,7 +8366,8 @@
       "weekly_kw": "Sem.",
       "weekly_period": "Período",
       "weekly_ist": "Real",
-      "weekly_soll": "Objetivo"
+      "weekly_soll": "Objetivo",
+      "weekly_pending": "Semana abierta"
     },
     "public": {
       "heading": "Horarios publicados",

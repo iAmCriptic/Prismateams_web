@@ -299,7 +299,9 @@
                                 {% else %}—{% endif %}
                             </td>
                             <td class="text-end fw-semibold {% if w.overtime_hours is not none and w.overtime_hours < 0 %}text-danger{% elif w.overtime_hours is not none and w.overtime_hours > 0 %}text-success{% endif %}">
-                                {% if w.overtime_hours is not none %}
+                                {% if w.is_pending %}
+                                <span class="text-muted fw-normal small">{{ _('duty_roster.private.weekly_pending') }}</span>
+                                {% elif w.overtime_hours is not none %}
                                 {{ fmt_signed(w.overtime_hours) }}h
                                 {% else %}—{% endif %}
                             </td>
