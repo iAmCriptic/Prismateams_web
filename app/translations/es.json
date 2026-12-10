@@ -2536,7 +2536,8 @@
           "media_downloader": "Media Downloader",
           "assessment": "Evaluación",
           "shortlinks": "Enlaces cortos",
-          "excalidraw": "Excalidraw"
+          "excalidraw": "Excalidraw",
+          "keys": "Gestión de llaves"
         },
         "helps": {
           "settings": "Ajustes del sistema, flags de módulos y lista blanca.",
@@ -2557,7 +2558,8 @@
           "media_downloader": "Metadatos de trabajos de descarga.",
           "assessment": "Evaluación: listas, criterios, evaluaciones y datos relacionados.",
           "shortlinks": "Enlaces cortos.",
-          "excalidraw": "Dibujos, escenas y versiones."
+          "excalidraw": "Dibujos, escenas y versiones.",
+          "keys": "Llaves, carpetas, titulares, actas de entrega/devolución y PDFs firmados."
         },
         "lead_short": "Exportar e importar copias de seguridad del portal.",
         "estimated_size_label": "Tamaño aproximado:",

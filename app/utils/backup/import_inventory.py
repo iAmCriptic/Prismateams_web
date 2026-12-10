@@ -181,6 +181,17 @@ def import_products(products_data: List[Dict], folder_map: Dict[str, int], user_
                     normalized_length, _ = normalize_length_input(raw_length)
                     if normalized_length is None:
                         normalized_length = raw_length
+            from decimal import Decimal, InvalidOperation
+            from app.utils.backup.file_io import parse_date, resolve_user_id, write_base64_file
+
+            def _parse_dec(val):
+                if val in (None, ''):
+                    return None
+                try:
+                    return Decimal(str(val))
+                except (InvalidOperation, ValueError, TypeError):
+                    return None
+
             product = Product(
                 name=p_data['name'],
                 description=p_data.get('description'),
@@ -189,10 +200,25 @@ def import_products(products_data: List[Dict], folder_map: Dict[str, int], user_
                 condition=p_data.get('condition'),
                 location=p_data.get('location'),
                 length=normalized_length,
-                purchase_date=datetime.fromisoformat(p_data['purchase_date']).date() if p_data.get('purchase_date') else None,
+                purchase_date=parse_date(p_data.get('purchase_date')),
                 status=p_data.get('status', 'available'),
+                item_type=p_data.get('item_type') or 'asset',
+                min_stock=int(p_data.get('min_stock') or 0),
+                reorder_note=p_data.get('reorder_note'),
                 qr_code_data=p_data.get('qr_code_data'),
                 folder_id=folder_id,
+                weight_kg=p_data.get('weight_kg'),
+                width_cm=p_data.get('width_cm'),
+                height_cm=p_data.get('height_cm'),
+                depth_cm=p_data.get('depth_cm'),
+                purchase_price=_parse_dec(p_data.get('purchase_price')),
+                replacement_value=_parse_dec(p_data.get('replacement_value')),
+                dguv_last_check=parse_date(p_data.get('dguv_last_check')),
+                dguv_next_check=parse_date(p_data.get('dguv_next_check')),
+                dguv_interval_months=p_data.get('dguv_interval_months'),
+                external_barcode=p_data.get('external_barcode'),
+                owner_user_id=resolve_user_id(p_data.get('owner_user_email'), user_map) if p_data.get('owner_user_email') else None,
+                owner_label=p_data.get('owner_label'),
                 created_by=created_by_id
             )
             
@@ -231,6 +257,17 @@ def import_products(products_data: List[Dict], folder_map: Dict[str, int], user_
                     product.image_path = p_data.get('image_path')
             else:
                 product.image_path = p_data.get('image_path')
+
+            # Importiere Schadensbild wenn vorhanden
+            if p_data.get('damage_image_content_base64'):
+                saved_dmg = write_base64_file(
+                    p_data['damage_image_content_base64'],
+                    os.path.join('inventory', 'damage_images'),
+                    p_data.get('damage_image_original_name') or p_data.get('damage_image_path') or 'damage.png',
+                )
+                product.damage_image_path = saved_dmg or p_data.get('damage_image_path')
+            else:
+                product.damage_image_path = p_data.get('damage_image_path')
             
             db.session.add(product)
             db.session.flush()
@@ -582,11 +619,13 @@ def import_inventory_items(items_data: List[Dict], inventory_map: Dict[str, int]
             product_id=product_id,
             checked=i_data.get('checked', False),
             notes=i_data.get('notes'),
+            counted_quantity=i_data.get('counted_quantity'),
             location_changed=i_data.get('location_changed', False),
             new_location=i_data.get('new_location'),
             condition_changed=i_data.get('condition_changed', False),
             new_condition=i_data.get('new_condition'),
-            checked_by=checked_by_id
+            checked_by=checked_by_id,
+            version=int(i_data.get('version') or 1),
         )
         if i_data.get('checked_at'):
             item.checked_at = datetime.fromisoformat(i_data['checked_at'])

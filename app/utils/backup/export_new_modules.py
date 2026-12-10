@@ -16,6 +16,7 @@ from app.models.canvas import CanvasDocument
 from app.models.duty_roster import (
     DutyExternalPerson,
     DutyPersonConfig,
+    DutyPersonSollHistory,
     DutyPersonVacationYear,
     DutyTeamVacationYear,
     DutyPrivatePreference,
@@ -25,6 +26,13 @@ from app.models.duty_roster import (
     DutyRosterEntry,
     DutyRosterPlanner,
     DutyTimeEntry,
+)
+from app.models.key_management import (
+    KeyFolder,
+    KeyHandover,
+    KeyHandoverItem,
+    KeyItem,
+    KeyPerson,
 )
 from app.models.email import Mailbox
 from app.models.helpers import (
@@ -291,6 +299,14 @@ def export_duty_roster_bundle() -> Dict:
         "updated_at": c.updated_at.isoformat() if c.updated_at else None,
     } for c in DutyPersonConfig.query.all()]
 
+    person_soll_history_out = [{
+        "team_name": lookup_team_name(h.team_id),
+        "user_email": lookup_user_email(h.user_id),
+        "weekly_hours_soll": h.weekly_hours_soll,
+        "valid_from": h.valid_from.isoformat() if h.valid_from else None,
+        "created_at": h.created_at.isoformat() if h.created_at else None,
+    } for h in DutyPersonSollHistory.query.order_by(DutyPersonSollHistory.valid_from, DutyPersonSollHistory.id).all()]
+
     team_vac_years_out = [{
         "team_name": lookup_team_name(tv.team_id),
         "year": tv.year,
@@ -386,6 +402,7 @@ def export_duty_roster_bundle() -> Dict:
     return {
         "duty_external_persons": ext_out,
         "duty_person_configs": person_cfg_out,
+        "duty_person_soll_history": person_soll_history_out,
         "duty_team_vacation_years": team_vac_years_out,
         "duty_person_vacation_years": person_vac_years_out,
         "duty_roster_planners": planners_out,
@@ -681,4 +698,101 @@ def export_helpers_bundle() -> Dict:
         "helper_shifts": shifts_out,
         "helper_field_configs": field_configs_out,
         "helper_voucher_rules": voucher_rules_out,
+    }
+
+
+def export_keys_bundle() -> Dict:
+    handovers_dir = os.path.join(upload_root(), "keys", "handovers")
+
+    folders_out = [{
+        "old_id": f.id,
+        "name": f.name,
+        "color": f.color,
+        "description": f.description,
+        "old_parent_id": f.parent_id,
+        "position": f.position,
+        "created_by_email": lookup_user_email(f.created_by),
+        "created_at": f.created_at.isoformat() if f.created_at else None,
+        "updated_at": f.updated_at.isoformat() if f.updated_at else None,
+    } for f in KeyFolder.query.order_by(KeyFolder.id).all()]
+
+    persons_out = [{
+        "old_id": p.id,
+        "user_email": lookup_user_email(p.user_id) if p.user_id else None,
+        "full_name": p.full_name,
+        "phone": p.phone,
+        "email": p.email,
+        "role_or_org": p.role_or_org,
+        "notes": p.notes,
+        "created_by_email": lookup_user_email(p.created_by),
+        "created_at": p.created_at.isoformat() if p.created_at else None,
+        "updated_at": p.updated_at.isoformat() if p.updated_at else None,
+    } for p in KeyPerson.query.order_by(KeyPerson.id).all()]
+
+    items_out = [{
+        "old_id": k.id,
+        "locking_system_number": k.locking_system_number,
+        "serial_number": k.serial_number,
+        "type_number": k.type_number,
+        "tag_number": k.tag_number,
+        "locking_authority": k.locking_authority,
+        "description": k.description,
+        "vault_location": k.vault_location,
+        "status": k.status,
+        "old_folder_id": k.folder_id,
+        "old_current_holder_id": k.current_holder_id,
+        "last_inventory_at": k.last_inventory_at.isoformat() if k.last_inventory_at else None,
+        "last_inventory_by_email": lookup_user_email(k.last_inventory_by_id) if k.last_inventory_by_id else None,
+        "created_by_email": lookup_user_email(k.created_by),
+        "created_at": k.created_at.isoformat() if k.created_at else None,
+        "updated_at": k.updated_at.isoformat() if k.updated_at else None,
+    } for k in KeyItem.query.order_by(KeyItem.id).all()]
+
+    handovers_out = []
+    for h in KeyHandover.query.order_by(KeyHandover.id).all():
+        entry = {
+            "old_id": h.id,
+            "protocol_number": h.protocol_number,
+            "handover_type": h.handover_type,
+            "old_person_id": h.person_id,
+            "issuer_user_email": lookup_user_email(h.issuer_user_id),
+            "issuer_name": h.issuer_name,
+            "handover_date": h.handover_date.isoformat() if h.handover_date else None,
+            "notes": h.notes,
+            "liability_accepted": h.liability_accepted,
+            "recipient_signature_b64": h.recipient_signature_b64,
+            "issuer_signature_b64": h.issuer_signature_b64,
+            "fes_cert_serial": h.fes_cert_serial,
+            "fes_signed_at": h.fes_signed_at.isoformat() if h.fes_signed_at else None,
+            "pdf_filename": h.pdf_filename,
+            "created_at": h.created_at.isoformat() if h.created_at else None,
+        }
+        if h.pdf_filename:
+            b64 = read_file_base64([
+                os.path.join(handovers_dir, os.path.basename(h.pdf_filename)),
+                h.pdf_filename,
+            ])
+            if b64:
+                entry["pdf_content_base64"] = b64
+        handovers_out.append(entry)
+
+    handover_items_out = [{
+        "old_handover_id": hi.handover_id,
+        "old_key_item_id": hi.key_item_id,
+        "serial_number_snapshot": hi.serial_number_snapshot,
+        "locking_authority_snapshot": hi.locking_authority_snapshot,
+        "locking_system_number_snapshot": hi.locking_system_number_snapshot,
+        "type_number_snapshot": hi.type_number_snapshot,
+        "tag_number_snapshot": hi.tag_number_snapshot,
+        "vault_location_snapshot": hi.vault_location_snapshot,
+        "description_snapshot": hi.description_snapshot,
+        "condition_note": hi.condition_note,
+    } for hi in KeyHandoverItem.query.order_by(KeyHandoverItem.id).all()]
+
+    return {
+        "key_folders": folders_out,
+        "key_persons": persons_out,
+        "key_items": items_out,
+        "key_handovers": handovers_out,
+        "key_handover_items": handover_items_out,
     }

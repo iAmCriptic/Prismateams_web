@@ -27,7 +27,7 @@ from .email import (
     MailboxAutoReply,
     MailboxAutoReplyLog,
 )
-from .contact import Contact, ContactFavorite
+from .contact import Contact, ContactFavorite, ContactFolder
 from .credential import Credential, CredentialFolder, CredentialFavorite
 from .manual import Manual, ManualFolder
 from .settings import SystemSettings
@@ -159,7 +159,7 @@ __all__ = [
     'Calendar', 'CalendarEvent', 'EventParticipant', 'PublicCalendarFeed', 'CalendarSyncSource',
     'EmailMessage', 'EmailPermission', 'EmailAttachment', 'EmailFolder', 'Mailbox', 'MailboxMembership', 'MailboxUserPref',
     'MailboxAutoReply', 'MailboxAutoReplyLog',
-    'Contact', 'ContactFavorite',
+    'Contact', 'ContactFavorite', 'ContactFolder',
     'Credential', 'CredentialFolder', 'CredentialFavorite',
     'Manual', 'ManualFolder',
     'SystemSettings',

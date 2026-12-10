@@ -33,10 +33,15 @@ from app.models import (
     ChatMember,
     ChatMessage,
     ChatPin,
+    Checkout,
+    CheckoutItem,
     Comment,
     CommentMention,
     Contact,
+    ContactFavorite,
+    ContactFolder,
     Credential,
+    DguvExamination,
     EmailAttachment,
     EmailMessage,
     EmailPermission,
@@ -66,12 +71,15 @@ from app.models import (
     ProductDocument,
     ProductFavorite,
     ProductFolder,
+    ProductLot,
     ProductSet,
     ProductSetItem,
+    ProductStatusHistory,
     PublicCalendarFeed,
     ResourceACL,
     SavedFilter,
     ShortLink,
+    StockMovement,
     SystemSettings,
     User,
     WhitelistEntry,
@@ -101,6 +109,7 @@ from app.models.booking_personal import (
 from app.models.duty_roster import (
     DutyExternalPerson,
     DutyPersonConfig,
+    DutyPersonSollHistory,
     DutyPersonVacationYear,
     DutyTeamVacationYear,
     DutyPrivatePreference,
@@ -110,6 +119,14 @@ from app.models.duty_roster import (
     DutyRosterEntry,
     DutyRosterPlanner,
     DutyTimeEntry,
+)
+from app.models.inventory import LengthColorMapping
+from app.models.key_management import (
+    KeyFolder,
+    KeyHandover,
+    KeyHandoverItem,
+    KeyItem,
+    KeyPerson,
 )
 from app.models.kanban import (
     KanbanActivity,
@@ -316,19 +333,42 @@ def _estimate_comments() -> int:
 def _estimate_inventory() -> int:
     total = _tables_bytes([
         (ProductFolder, (ProductFolder.description,), 260),
-        (Product, (Product.description, Product.notes), 500),
-        (BorrowTransaction, (BorrowTransaction.notes,), 320),
+        (Product, (Product.description,), 620),
+        (BorrowTransaction, (), 320),
+        (Checkout, (), 340),
+        (CheckoutItem, (), 200),
         (ProductSet, (ProductSet.description,), 280),
         (ProductSetItem, (), 160),
         (ProductDocument, (), 240),
-        (SavedFilter, (), 300),
+        (DguvExamination, (), 360),
+        (SavedFilter, (SavedFilter.filter_data,), 260),
         (ProductFavorite, (), 140),
         (Inventory, (Inventory.description,), 280),
-        (InventoryItem, (InventoryItem.notes,), 240),
+        (InventoryItem, (InventoryItem.notes,), 260),
+        (LengthColorMapping, (), 140),
+        (ProductLot, (), 240),
+        (StockMovement, (), 240),
+        (ProductStatusHistory, (ProductStatusHistory.note,), 220),
     ])
     total += _b64_bytes(
         _sum_size_col(ProductDocument, ProductDocument.file_size)
-        + _sum_file_paths(Product, Product.image_path)
+        + _sum_file_paths(
+            Product,
+            Product.image_path,
+            lambda p: (
+                os.path.join(upload_root(), "inventory", "product_images", p),
+                p,
+            ),
+        )
+        + _sum_file_paths(
+            Product,
+            Product.damage_image_path,
+            lambda p: (
+                p,
+                os.path.join(upload_root(), "inventory", "damage_images", p),
+                os.path.join(upload_root(), "inventory", "product_images", p),
+            ),
+        )
     )
     return total
 
@@ -368,7 +408,11 @@ def _estimate_chats() -> int:
 
 
 def _estimate_contacts() -> int:
-    return _tables_bytes([(Contact, (Contact.notes,), 380)])
+    return _tables_bytes([
+        (ContactFolder, (), 220),
+        (Contact, (Contact.notes,), 380),
+        (ContactFavorite, (), 150),
+    ])
 
 
 def _estimate_events() -> int:
@@ -529,16 +573,17 @@ def _estimate_meetings() -> int:
 
 def _estimate_duty_roster() -> int:
     return _tables_bytes([
-        (DutyRoster, (DutyRoster.description,), 320),
+        (DutyRoster, (DutyRoster.title,), 300),
         (DutyRosterColumn, (), 200),
-        (DutyRosterDay, (), 200),
-        (DutyRosterEntry, (DutyRosterEntry.notes,), 240),
+        (DutyRosterDay, (DutyRosterDay.whats_happening,), 200),
+        (DutyRosterEntry, (DutyRosterEntry.label,), 240),
         (DutyRosterPlanner, (), 180),
-        (DutyPersonConfig, (), 220),
+        (DutyPersonConfig, (), 240),
+        (DutyPersonSollHistory, (), 180),
         (DutyTeamVacationYear, (), 140),
         (DutyPersonVacationYear, (), 180),
         (DutyExternalPerson, (), 220),
-        (DutyTimeEntry, (DutyTimeEntry.notes,), 240),
+        (DutyTimeEntry, (DutyTimeEntry.note,), 240),
         (DutyPrivatePreference, (DutyPrivatePreference.visible_team_ids_json,), 180),
     ])
 
@@ -592,6 +637,24 @@ def _estimate_helpers() -> int:
     ])
 
 
+def _estimate_keys() -> int:
+    total = _tables_bytes([
+        (KeyFolder, (KeyFolder.description,), 240),
+        (KeyPerson, (KeyPerson.notes,), 280),
+        (KeyItem, (KeyItem.description,), 340),
+        (KeyHandover, (KeyHandover.notes, KeyHandover.recipient_signature_b64, KeyHandover.issuer_signature_b64), 380),
+        (KeyHandoverItem, (KeyHandoverItem.description_snapshot,), 280),
+    ])
+    handovers_dir = os.path.join(upload_root(), "keys", "handovers")
+    pdf_bytes = _sum_file_paths(
+        KeyHandover,
+        KeyHandover.pdf_filename,
+        lambda p: (os.path.join(handovers_dir, os.path.basename(p)), p),
+    )
+    total += _b64_bytes(pdf_bytes)
+    return total
+
+
 _ESTIMATORS: Dict[str, Callable[[], int]] = {
     "settings": _estimate_settings,
     "users": _estimate_users,
@@ -622,6 +685,7 @@ _ESTIMATORS: Dict[str, Callable[[], int]] = {
     "canvas": _estimate_canvas,
     "todos": _estimate_todos,
     "helpers": _estimate_helpers,
+    "keys": _estimate_keys,
 }
 
 

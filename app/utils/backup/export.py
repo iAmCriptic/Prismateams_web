@@ -81,6 +81,7 @@ from app.utils.backup.export_new_modules import (
     export_canvas_bundle,
     export_duty_roster_bundle,
     export_helpers_bundle,
+    export_keys_bundle,
     export_meetings_bundle,
     export_protocols_bundle,
     export_surveys_bundle,
@@ -260,6 +261,8 @@ def export_backup(categories: List[str], output_path: str) -> Dict:
         backup_data['data'].update(export_todos_bundle())
     if _category_selected(categories, 'helpers'):
         backup_data['data'].update(export_helpers_bundle())
+    if _category_selected(categories, 'keys'):
+        backup_data['data'].update(export_keys_bundle())
     
     # Backup-Datei schreiben
     with open(output_path, 'w', encoding='utf-8') as f:
@@ -942,9 +945,25 @@ def export_products() -> List[Dict]:
             'length_meters': parse_length_to_meters(p.length),
             'purchase_date': p.purchase_date.isoformat() if p.purchase_date else None,
             'status': p.status,
+            'item_type': getattr(p, 'item_type', 'asset') or 'asset',
+            'min_stock': getattr(p, 'min_stock', 0) or 0,
+            'reorder_note': getattr(p, 'reorder_note', None),
             'image_path': p.image_path,
             'qr_code_data': p.qr_code_data,
             'folder_name': lookup_entity_name('product_folder', p.folder_id) if p.folder_id else None,
+            'weight_kg': getattr(p, 'weight_kg', None),
+            'width_cm': getattr(p, 'width_cm', None),
+            'height_cm': getattr(p, 'height_cm', None),
+            'depth_cm': getattr(p, 'depth_cm', None),
+            'purchase_price': str(p.purchase_price) if getattr(p, 'purchase_price', None) is not None else None,
+            'replacement_value': str(p.replacement_value) if getattr(p, 'replacement_value', None) is not None else None,
+            'dguv_last_check': p.dguv_last_check.isoformat() if getattr(p, 'dguv_last_check', None) else None,
+            'dguv_next_check': p.dguv_next_check.isoformat() if getattr(p, 'dguv_next_check', None) else None,
+            'dguv_interval_months': getattr(p, 'dguv_interval_months', None),
+            'external_barcode': getattr(p, 'external_barcode', None),
+            'damage_image_path': getattr(p, 'damage_image_path', None),
+            'owner_user_email': lookup_user_email(p.owner_user_id) if getattr(p, 'owner_user_id', None) else None,
+            'owner_label': getattr(p, 'owner_label', None),
             'created_by_email': lookup_user_email(p.created_by),
             'created_at': p.created_at.isoformat() if p.created_at else None,
             'updated_at': p.updated_at.isoformat() if p.updated_at else None
@@ -952,17 +971,24 @@ def export_products() -> List[Dict]:
         
         # Exportiere Produktbild als Base64 wenn vorhanden
         if p.image_path:
-            try:
-                project_root = os.path.dirname(current_app.root_path)
-                img_path = os.path.join(project_root, current_app.config.get('UPLOAD_FOLDER', 'uploads'), 'inventory', 'product_images', p.image_path)
-                if os.path.exists(img_path):
-                    with open(img_path, 'rb') as f:
-                        import base64
-                        img_data = f.read()
-                        product_data['image_content_base64'] = base64.b64encode(img_data).decode('utf-8')
-                        product_data['image_original_name'] = p.image_path
-            except Exception as e:
-                current_app.logger.error(f"Fehler beim Exportieren des Produktbilds für {p.name}: {str(e)}")
+            b64 = read_file_base64([
+                os.path.join(upload_root(), 'inventory', 'product_images', p.image_path),
+                p.image_path,
+            ])
+            if b64:
+                product_data['image_content_base64'] = b64
+                product_data['image_original_name'] = os.path.basename(p.image_path)
+
+        # Exportiere Schadensbild als Base64 wenn vorhanden
+        if getattr(p, 'damage_image_path', None):
+            dmg_b64 = read_file_base64([
+                p.damage_image_path,
+                os.path.join(upload_root(), 'inventory', 'damage_images', p.damage_image_path),
+                os.path.join(upload_root(), 'inventory', 'product_images', p.damage_image_path),
+            ])
+            if dmg_b64:
+                product_data['damage_image_content_base64'] = dmg_b64
+                product_data['damage_image_original_name'] = os.path.basename(p.damage_image_path)
         
         result.append(product_data)
     
@@ -1082,12 +1108,14 @@ def export_inventory_items() -> List[Dict]:
         'product_name': lookup_entity_name('product', i.product_id),
         'checked': i.checked,
         'notes': i.notes,
+        'counted_quantity': getattr(i, 'counted_quantity', None),
         'location_changed': i.location_changed,
         'new_location': i.new_location,
         'condition_changed': i.condition_changed,
         'new_condition': i.new_condition,
         'checked_by_email': lookup_user_email(i.checked_by),
         'checked_at': i.checked_at.isoformat() if i.checked_at else None,
+        'version': getattr(i, 'version', 1),
         'created_at': i.created_at.isoformat() if i.created_at else None,
         'updated_at': i.updated_at.isoformat() if i.updated_at else None
     } for i in items]

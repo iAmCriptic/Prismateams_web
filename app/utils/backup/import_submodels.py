@@ -43,7 +43,7 @@ from app.models import (
 from app.models.booking import BookingForm, BookingRequest
 from app.models.calendar import Calendar
 from app.models.chat import Chat
-from app.models.contact import Contact
+from app.models.contact import Contact, ContactFolder
 from app.models.credential import Credential
 from app.models.inventory import LengthColorMapping, ProductDocument
 from app.utils.backup.file_io import (
@@ -303,6 +303,45 @@ def import_wiki_submodels(backup_data: Dict, page_map: Dict[str, int], user_map:
         pid = slug_to_id.get(row.get("page_slug"))
         if uid and pid and not WikiFavorite.query.filter_by(user_id=uid, wiki_page_id=pid).first():
             db.session.add(WikiFavorite(user_id=uid, wiki_page_id=pid))
+
+
+def import_contact_folders(
+    backup_data: Dict,
+    user_map: Dict[str, int],
+    current_user_id: Optional[int],
+    team_map: Optional[Dict[str, int]] = None,
+) -> Dict[int, int]:
+    folder_map: Dict[int, int] = {}
+    pending_parents: list[tuple[ContactFolder, int]] = []
+    for row in backup_data.get("contact_folders") or []:
+        name = row.get("name")
+        uid = resolve_user_id(row.get("created_by_email"), user_map, current_user_id)
+        if not name or not uid:
+            continue
+        old_id = row.get("old_id")
+        cf = ContactFolder(
+            name=name,
+            color=row.get("color") or "#6c757d",
+            position=int(row.get("position") or 0),
+            visibility=row.get("visibility") or "public",
+            team_id=resolve_team_id(row.get("team_name"), team_map),
+            created_by=uid,
+            created_at=parse_dt(row.get("created_at")),
+            updated_at=parse_dt(row.get("updated_at")),
+        )
+        db.session.add(cf)
+        db.session.flush()
+        if old_id is not None:
+            folder_map[old_id] = cf.id
+        if row.get("old_parent_id") is not None:
+            pending_parents.append((cf, row["old_parent_id"]))
+
+    for cf, old_parent_id in pending_parents:
+        parent_id = folder_map.get(old_parent_id)
+        if parent_id and parent_id != cf.id:
+            cf.parent_id = parent_id
+
+    return folder_map
 
 
 def import_contact_submodels(backup_data: Dict, user_map: Dict[str, int]):
@@ -568,11 +607,12 @@ def import_inventory_submodels(
     docs_by_name = {d.file_name: d.id for d in ProductDocument.query.all()}
     for row in backup_data.get("dguv_examinations") or []:
         pid = prod_ids.get(row.get("product_name"))
-        if not pid:
+        examiner_id = resolve_user_id(row.get("examiner_email"), user_map, current_user_id)
+        if not pid or not examiner_id:
             continue
         db.session.add(DguvExamination(
             product_id=pid,
-            examiner_user_id=resolve_user_id(row.get("examiner_email"), user_map),
+            examiner_user_id=examiner_id,
             examiner_name=row.get("examiner_name"),
             examiner_email=row.get("examiner_email_str"),
             device_name=row.get("device_name"),
@@ -626,7 +666,8 @@ def import_inventory_submodels(
 
     for row in backup_data.get("stock_movements") or []:
         pid = prod_ids.get(row.get("product_name"))
-        if not pid:
+        performer_id = resolve_user_id(row.get("performed_by_email"), user_map, current_user_id)
+        if not pid or not performer_id:
             continue
         lcode = row.get("lot_code")
         db.session.add(StockMovement(
@@ -638,13 +679,14 @@ def import_inventory_submodels(
             reason=row.get("reason"),
             context_type=row.get("context_type"),
             context_id=row.get("context_id"),
-            performed_by=resolve_user_id(row.get("performed_by_email"), user_map),
+            performed_by=performer_id,
             created_at=parse_dt(row.get("created_at")),
         ))
 
     for row in backup_data.get("product_status_history") or []:
         pid = prod_ids.get(row.get("product_name"))
-        if not pid:
+        changer_id = resolve_user_id(row.get("changed_by_email"), user_map, current_user_id)
+        if not pid or not changer_id:
             continue
         db.session.add(ProductStatusHistory(
             product_id=pid,
@@ -652,6 +694,6 @@ def import_inventory_submodels(
             new_status=row.get("new_status") or "available",
             reason=row.get("reason"),
             note=row.get("note"),
-            changed_by=resolve_user_id(row.get("changed_by_email"), user_map),
+            changed_by=changer_id,
             changed_at=parse_dt(row.get("changed_at")),
         ))

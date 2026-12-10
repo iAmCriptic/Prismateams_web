@@ -2279,7 +2279,8 @@
           "booking_personal": "Persönliche Buchungen",
           "canvas": "Canvas",
           "todos": "ToDo",
-          "helpers": "Helferverwaltung"
+          "helpers": "Helferverwaltung",
+          "keys": "Schlüsselverwaltung"
         },
         "helps": {
           "settings": "Systemeinstellungen, Modul-Flags und Whitelist.",
@@ -2293,7 +2294,7 @@
           "inventory": "Produkte, Ordner, Sets, Ausleihen und Inventuren.",
           "manuals": "Handbücher und zugehörige Dateien.",
           "chats": "Chats, Mitglieder, Nachrichten und Pins. Hauptchat wird gemerged.",
-          "contacts": "Kontakte.",
+          "contacts": "Kontakte, Kontaktordner und Favoriten.",
           "events": "Veranstaltungen inkl. Termine, Zuweisungen, Bedarfe und Timeline.",
           "booking": "Buchungsformulare, Felder, Rollen und Anfragen.",
           "music": "Musik-Einstellungen, Wünsche und Queue (ohne Provider-Secrets wo möglich).",
@@ -2310,7 +2311,8 @@
           "booking_personal": "Persönliche Buchungs-Events, Felder, Einträge, Dateien und Vorlagen",
           "canvas": "Canvas-Dokumente, Snapshots (.hyc) und Vorschaubilder",
           "todos": "Persönliche, Team- und globale ToDo-Aufgaben",
-          "helpers": "Helfer-Veranstaltungen, Bereiche, Helfer, Schichten, Felder und Markenregeln"
+          "helpers": "Helfer-Veranstaltungen, Bereiche, Helfer, Schichten, Felder und Markenregeln",
+          "keys": "Schlüssel, Ordner, Schlüsselinhaber, Übergabe-/Rückgabeprotokolle und signierte PDFs."
         },
         "lead_short": "Portal-Backup exportieren und importieren.",
         "estimated_size_label": "Ungefähre Backup-Größe:",

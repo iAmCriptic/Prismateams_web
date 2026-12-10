@@ -84,6 +84,7 @@
                 <form method="get"
                       action="{{ url_for('duty_roster.private_pdf') }}"
                       class="duty-private-pdf-form d-flex align-items-center gap-2 flex-nowrap">
+                    <input type="hidden" name="_ts" value="" data-pdf-ts>
                     <div class="duty-private-pdf-select">
                         <select name="period"
                                 class="form-select form-select-sm mod-pill-input"
@@ -636,6 +637,14 @@
             inputs.forEach(function (el) { el.value = ''; });
             applyFilter(inputs[idx] || inputs[0]);
             (inputs[idx] || inputs[0]).focus();
+        });
+    });
+})();
+(function () {
+    document.querySelectorAll('.duty-private-pdf-form').forEach(function (form) {
+        form.addEventListener('submit', function () {
+            var tsInput = form.querySelector('input[data-pdf-ts]');
+            if (tsInput) tsInput.value = String(Date.now());
         });
     });
 })();

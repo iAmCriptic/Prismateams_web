@@ -2700,7 +2700,8 @@
           "booking_personal": "Personal Bookings",
           "canvas": "Canvas",
           "todos": "ToDo",
-          "helpers": "Helper Management"
+          "helpers": "Helper Management",
+          "keys": "Key Management"
         },
         "helps": {
           "settings": "System settings, module flags and whitelist.",
@@ -2714,7 +2715,7 @@
           "inventory": "Products, folders, sets, loans and stocktakes.",
           "manuals": "Manuals and related files.",
           "chats": "Chats, members, messages and pins. Main chat is merged.",
-          "contacts": "Contacts.",
+          "contacts": "Contacts, contact folders, and favorites.",
           "events": "Portal events including appointments, assignments, needs and timeline.",
           "booking": "Booking forms, fields, roles and requests.",
           "music": "Music settings, wishes and queue (without provider secrets where possible).",
@@ -2731,7 +2732,8 @@
           "booking_personal": "Personal booking events, fields, entries, files, and templates",
           "canvas": "Canvas documents, snapshots (.hyc), and thumbnails",
           "todos": "Personal, team, and global ToDo items",
-          "helpers": "Helper events, areas, helpers, shifts, field configs, and voucher rules"
+          "helpers": "Helper events, areas, helpers, shifts, field configs, and voucher rules",
+          "keys": "Keys, folders, key holders, handover/return protocols, and signed PDFs."
         },
         "lead_short": "Export and import portal backups.",
         "estimated_size_label": "Estimated backup size:",

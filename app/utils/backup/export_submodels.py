@@ -220,10 +220,22 @@ def export_wiki_submodels() -> Dict:
 
 
 def export_contact_submodels() -> Dict:
-    from app.models.contact import Contact
+    from app.models.contact import Contact, ContactFolder
 
     contact_names = {c.id: (c.name, c.email) for c in Contact.query.all()}
     return {
+        "contact_folders": [{
+            "old_id": f.id,
+            "name": f.name,
+            "color": f.color,
+            "old_parent_id": f.parent_id,
+            "position": f.position,
+            "visibility": f.visibility,
+            "team_name": lookup_team_name(f.team_id) if f.team_id else None,
+            "created_by_email": lookup_user_email(f.created_by),
+            "created_at": f.created_at.isoformat() if f.created_at else None,
+            "updated_at": f.updated_at.isoformat() if f.updated_at else None,
+        } for f in ContactFolder.query.order_by(ContactFolder.id).all()],
         "contact_favorites": [{
             "user_email": lookup_user_email(fav.user_id),
             "contact_name": contact_names.get(fav.contact_id, (None, None))[0],
