@@ -2789,6 +2789,14 @@
         "sender_line_label": "Línea de remitente en ventana",
         "sender_line_help": "Dirección de retorno en una línea dentro de la ventana DIN 5008.",
         "image_title": "Imagen propia de membrete"
+      },
+      "duty_roster": {
+        "work_codes_title": "Códigos de horario en el cuadrante",
+        "work_codes_desc": "Define palabras o códigos (p. ej., TJP) que calculan automáticamente las horas trabajadas al introducirlos en el cuadrante.",
+        "work_code_label": "Código / Palabra",
+        "work_code_hours": "Horas de trabajo (h)",
+        "work_code_add": "Añadir código",
+        "work_codes_saved": "Códigos del cuadrante guardados."
       }
     },
     "mailboxes": {
@@ -8296,7 +8304,10 @@
       "vac_carryover_deadline_override": "Excepción (Disfrutar hasta)",
       "vac_deadline_default_hint": "General: {date}",
       "vac_deadline_override_hint": "Excepción individual activa",
-      "vac_carryover_expired_short": "−{days} caducados"
+      "vac_carryover_expired_short": "−{days} caducados",
+      "overtime_adjustment": "Ajustar horas extra",
+      "overtime_adjustment_help": "Saldo inicial o corrección manual (h)",
+      "soll_effective_hint": "Los cambios en el objetivo semanal se aplican a partir del mes actual ({month}); los meses anteriores no se modifican."
     },
     "private": {
       "heading": "Mis horarios",
@@ -8349,7 +8360,13 @@
       "unit_min_short": "min",
       "kpi_vacation_carryover": "incl. {carryover} de {prev_year}",
       "kpi_vacation_deadline": "Saldo ({days} d) a disfrutar hasta {date}",
-      "kpi_vacation_expired": "{days} días de saldo caducados"
+      "kpi_vacation_expired": "{days} días de saldo caducados",
+      "weekly_heading": "Vista semanal (Horas extra según objetivo semanal)",
+      "weekly_help": "Calculado por semana según el objetivo semanal correspondiente.",
+      "weekly_kw": "Sem.",
+      "weekly_period": "Período",
+      "weekly_ist": "Real",
+      "weekly_soll": "Objetivo"
     },
     "public": {
       "heading": "Horarios publicados",

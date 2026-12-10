@@ -2963,6 +2963,14 @@
         "sender_line_label": "Sichtfenster-Absenderzeile",
         "sender_line_help": "Einzeilige Rücksendeadresse im oberen Bereich des DIN-5008-Sichtfensters.",
         "image_title": "Eigenes Briefkopf-Bild"
+      },
+      "duty_roster": {
+        "work_codes_title": "Arbeitszeit-Kürzel im Dienstplan",
+        "work_codes_desc": "Hinterlege Wörter oder Kürzel (z. B. TJP), die beim Eintragen in den Dienstplan automatisch mit der jeweiligen Arbeitszeit (Std.) berechnet werden.",
+        "work_code_label": "Kürzel / Wort",
+        "work_code_hours": "Arbeitszeit (Std.)",
+        "work_code_add": "Kürzel hinzufügen",
+        "work_codes_saved": "Dienstplan-Kürzel gespeichert."
       }
     },
     "mailboxes": {
@@ -8624,7 +8632,10 @@
       "vac_carryover_deadline_override": "Ausnahme (Zu nehmen bis)",
       "vac_deadline_default_hint": "Generell: {date}",
       "vac_deadline_override_hint": "Individuelle Ausnahme aktiv",
-      "vac_carryover_expired_short": "−{days} verfallen"
+      "vac_carryover_expired_short": "−{days} verfallen",
+      "overtime_adjustment": "Überstunden nachtragen",
+      "overtime_adjustment_help": "Startguthaben / Korrektur bei Ersteinrichtung (h)",
+      "soll_effective_hint": "Änderungen am Wochen-Soll gelten ab dem aktuellen Monat ({month}) – vergangene Monate bleiben unverändert."
     },
     "private": {
       "heading": "Meine Zeiten",
@@ -8677,7 +8688,13 @@
       "unit_min_short": "Min.",
       "kpi_vacation_carryover": "inkl. {carryover} aus {prev_year}",
       "kpi_vacation_deadline": "Resturlaub ({days} T.) zu nehmen bis {date}",
-      "kpi_vacation_expired": "{days} Tage Resturlaub verfallen"
+      "kpi_vacation_expired": "{days} Tage Resturlaub verfallen",
+      "weekly_heading": "Wochenansicht (Überstunden nach Wochen-Soll)",
+      "weekly_help": "Berechnung pro Kalenderwoche anhand des jeweiligen Wochen-Solls.",
+      "weekly_kw": "KW",
+      "weekly_period": "Zeitraum",
+      "weekly_ist": "Ist",
+      "weekly_soll": "Soll"
     },
     "public": {
       "heading": "Freigegebene Dienstpläne",

@@ -255,7 +255,14 @@ class DutyRosterEntry(db.Model):
         return calculate_auto_break_minutes(self.gross_duration_hours())
 
     def duration_hours(self) -> float:
-        """Netto-Schichtdauer in Stunden nach automatischem Pausenabzug."""
+        """Netto-Schichtdauer in Stunden nach automatischem Pausenabzug bzw. Kürzel-Arbeitszeit."""
+        if (
+            self.entry_type == ENTRY_TYPE_SHIFT
+            and not self.start_time
+            and not self.end_time
+            and self.hours_value is not None
+        ):
+            return round(max(0.0, float(self.hours_value)), 4)
         gross = self.gross_duration_hours()
         if gross <= 0.0:
             return 0.0
@@ -326,6 +333,7 @@ class DutyPersonConfig(db.Model):
     team_id = db.Column(db.Integer, db.ForeignKey('teams.id', ondelete='CASCADE'), nullable=False, index=True)
     user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
     weekly_hours_soll = db.Column(db.Float, nullable=True)
+    overtime_adjustment = db.Column(db.Float, default=0.0, nullable=False)
     vacation_days_total = db.Column(db.Float, nullable=True)
     vacation_days_used = db.Column(db.Float, default=0.0, nullable=False)
     available_for_roster = db.Column(db.Boolean, default=True, nullable=False)
@@ -359,6 +367,29 @@ class DutyPersonConfig(db.Model):
 
     def __repr__(self):
         return f'<DutyPersonConfig team={self.team_id} user={self.user_id}>'
+
+
+class DutyPersonSollHistory(db.Model):
+    """Monatsscharfe Historie des Wochen-Solls, damit rückwirkende Änderungen keine Vormonate überschreiben."""
+
+    __tablename__ = 'duty_person_soll_history'
+
+    id = db.Column(db.Integer, primary_key=True)
+    team_id = db.Column(db.Integer, db.ForeignKey('teams.id', ondelete='CASCADE'), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    weekly_hours_soll = db.Column(db.Float, nullable=True)
+    valid_from = db.Column(db.Date, nullable=False, index=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    team = db.relationship('Team', backref=db.backref('duty_person_soll_history', cascade='all, delete-orphan'))
+    user = db.relationship('User', backref=db.backref('duty_person_soll_history', cascade='all, delete-orphan'))
+
+    __table_args__ = (
+        db.UniqueConstraint('team_id', 'user_id', 'valid_from', name='unique_duty_person_soll_history'),
+    )
+
+    def __repr__(self):
+        return f'<DutyPersonSollHistory team={self.team_id} user={self.user_id} from={self.valid_from} soll={self.weekly_hours_soll}>'
 
 
 class DutyTeamVacationYear(db.Model):
@@ -431,6 +462,7 @@ class DutyExternalPerson(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     team_id = db.Column(db.Integer, db.ForeignKey('teams.id', ondelete='CASCADE'), nullable=False, index=True)
     name = db.Column(db.String(120), nullable=False)
+    weekly_hours_soll = db.Column(db.Float, nullable=True)
     valid_from = db.Column(db.Date, nullable=True)
     valid_until = db.Column(db.Date, nullable=True)
     sort_order = db.Column(db.Integer, default=0, nullable=False)

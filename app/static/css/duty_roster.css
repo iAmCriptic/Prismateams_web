@@ -179,14 +179,24 @@
     margin: 0;
 }
 
+.duty-focus-field input[type="date"],
+.duty-focus-field--inline .mod-pill-datetime {
+    max-width: 11.5rem;
+}
+
 .duty-focus-field input[type="date"] {
     border-radius: var(--mod-radius-pill, 1.5rem);
     padding: 0.35rem 0.75rem;
-    max-width: 11rem;
     background: var(--bs-body-bg);
     border: 1px solid var(--bs-border-color);
     color: var(--bs-body-color);
     color-scheme: light dark;
+}
+
+.duty-focus-field--inline .mod-pill-datetime__trigger {
+    padding: 0.32rem 0.75rem;
+    font-size: 0.875rem;
+    min-height: 2.1rem;
 }
 
 .duty-panel {
@@ -363,6 +373,17 @@
 .duty-panel .form-control,
 .duty-panel .form-select {
     border-radius: var(--mod-radius-pill, 1.5rem) !important;
+}
+
+.duty-panel .mod-pill-datetime__trigger,
+.duty-settings-table .mod-pill-datetime__trigger {
+    padding: 0.25rem 0.75rem;
+    font-size: 0.875rem;
+    min-height: calc(1.5em + 0.5rem + 2px);
+}
+
+.duty-settings-table .mod-pill-datetime {
+    min-width: 8.5rem;
 }
 
 .duty-delete-check {

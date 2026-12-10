@@ -51,10 +51,14 @@
                 {% endif %}
                 <div class="duty-focus-field duty-focus-field--inline">
                     <label for="dutyFocusPublic" class="visually-hidden">{{ _('duty_roster.table.focus') }}</label>
-                    <input type="date" id="dutyFocusPublic"
+                    <input type="text" id="dutyFocusPublic"
+                           class="form-control form-control-sm mod-pill-input"
+                           data-mod-pill-datetime data-date-only="true"
+                           data-placeholder="{{ _('kanban.card.date_placeholder') }}"
+                           data-clear-label="{{ _('common.delete') }}"
                            value="{{ focus_date.isoformat() if focus_date else '' }}"
                            title="{{ _('duty_roster.table.focus') }}"
-                           onchange="location.href='{{ url_for('duty_roster.public_view', roster_id=roster.id, view=view_mode) }}&focus='+this.value;">
+                           onchange="if(this.value){location.href='{{ url_for('duty_roster.public_view', roster_id=roster.id, view=view_mode) }}&focus='+encodeURIComponent(this.value);}">
                 </div>
                 {% if nav_next_url %}
                 <a href="{{ nav_next_url }}" class="btn mod-pill-btn mod-pill-btn--icon duty-pager__btn" title="{{ _('duty_roster.table.next') }}">

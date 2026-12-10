@@ -914,12 +914,51 @@ def admin_module_pdf_settings(module_key):
         flash(translate('settings.admin.flash_unauthorized'), 'danger')
         return redirect(url_for('settings.index'))
 
+    work_codes = []
+    if module_key == 'module_duty_roster':
+        from app.utils.duty_roster import get_duty_roster_work_codes
+        work_codes = sorted(get_duty_roster_work_codes().items())
+
     return render_template(
         'settings/admin_module_pdf_settings.html',
         module_key=module_key,
         module_icon=icon,
         module_title_key=title_key,
+        work_codes=work_codes,
     )
+
+
+@settings_bp.route('/admin/duty-roster-work-codes', methods=['POST'])
+@login_required
+def admin_duty_roster_work_codes():
+    """Speichert Dienstplan-Kürzel mit zugeordneter Arbeitszeit (z. B. TJP -> 8 Std.)."""
+    if not (
+        current_user.is_admin
+        or has_admin_card_access(current_user, 'admin_duty_roster')
+        or has_admin_card_access(current_user, 'admin_modules')
+    ):
+        flash(translate('settings.admin.flash_unauthorized'), 'danger')
+        return redirect(url_for('settings.index'))
+
+    from app.utils.duty_roster import save_duty_roster_work_codes
+
+    raw_codes = request.form.getlist('code[]')
+    raw_hours = request.form.getlist('hours[]')
+    parsed: dict[str, float] = {}
+    for raw_c, raw_h in zip(raw_codes, raw_hours):
+        code = (raw_c or '').strip().upper()[:50]
+        if not code:
+            continue
+        try:
+            hours = float(str(raw_h or '').strip().replace(',', '.'))
+        except (TypeError, ValueError):
+            continue
+        if 0 < hours <= 24.0:
+            parsed[code] = round(hours, 2)
+
+    save_duty_roster_work_codes(parsed)
+    flash(translate('settings.admin.duty_roster.work_codes_saved'), 'success')
+    return redirect(url_for('settings.admin_module_pdf_settings', module_key='module_duty_roster'))
 
 
 @settings_bp.route('/admin/legal', methods=['GET', 'POST'])

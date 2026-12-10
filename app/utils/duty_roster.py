@@ -6,6 +6,7 @@ from calendar import monthrange
 from datetime import date, datetime, time, timedelta
 from typing import Iterable
 
+import json
 import logging
 import re
 
@@ -17,6 +18,7 @@ from app.models.duty_roster import (
     WEEKDAY_NAMES_DE,
     DutyExternalPerson,
     DutyPersonConfig,
+    DutyPersonSollHistory,
     DutyPersonVacationYear,
     DutyTeamVacationYear,
     DutyPrivatePreference,
@@ -28,7 +30,10 @@ from app.models.duty_roster import (
     DutyTimeEntry,
     ENTRY_TYPE_OVERTIME_REDUCTION,
     ENTRY_TYPE_SHIFT,
+    ENTRY_TYPE_SICK,
     ENTRY_TYPE_VACATION,
+    TIME_ENTRY_SICK,
+    TIME_ENTRY_VACATION,
     TIME_ENTRY_WORK,
 )
 from app.models.team import Team, TeamMember
@@ -74,6 +79,13 @@ def ensure_duty_schema() -> bool:
             alters.append('ALTER TABLE duty_person_configs ADD COLUMN valid_from DATE')
         if 'valid_until' not in cols:
             alters.append('ALTER TABLE duty_person_configs ADD COLUMN valid_until DATE')
+        if 'overtime_adjustment' not in cols:
+            alters.append('ALTER TABLE duty_person_configs ADD COLUMN overtime_adjustment FLOAT NOT NULL DEFAULT 0.0')
+
+        if 'duty_external_persons' in table_names:
+            ext_cols = {c['name'] for c in insp.get_columns('duty_external_persons')}
+            if 'weekly_hours_soll' not in ext_cols:
+                alters.append('ALTER TABLE duty_external_persons ADD COLUMN weekly_hours_soll FLOAT')
 
         if 'duty_roster_columns' in table_names:
             col_cols = {c['name'] for c in insp.get_columns('duty_roster_columns')}
@@ -183,6 +195,143 @@ def ensure_person_config(team_id: int, user_id: int) -> DutyPersonConfig:
 
 
 _UNSET = object()
+
+DUTY_ROSTER_WORK_CODES_KEY = 'duty_roster_work_codes'
+
+
+def get_duty_roster_work_codes() -> dict[str, float]:
+    """Liest die im Adminbereich konfigurierten Dienstplan-Kürzel (Wort -> Arbeitszeit in Std.)."""
+    try:
+        from app.utils.system_settings_cache import get_setting
+        raw = get_setting(DUTY_ROSTER_WORK_CODES_KEY)
+    except Exception:
+        return {}
+    if not raw:
+        return {}
+    try:
+        parsed = json.loads(raw)
+    except Exception:
+        return {}
+    if not isinstance(parsed, dict):
+        return {}
+    result: dict[str, float] = {}
+    for k, v in parsed.items():
+        code = str(k or '').strip().upper()
+        if not code:
+            continue
+        try:
+            hours = float(v)
+        except (TypeError, ValueError):
+            continue
+        if 0 < hours <= 24.0:
+            result[code] = round(hours, 2)
+    return result
+
+
+def save_duty_roster_work_codes(codes: dict[str, float]) -> None:
+    """Speichert Dienstplan-Kürzel in den Systemeinstellungen und leert den Cache."""
+    from app.utils.bot_protection import upsert_setting
+    from app.utils.system_settings_cache import invalidate_system_settings_cache
+
+    clean: dict[str, float] = {}
+    for k, v in (codes or {}).items():
+        code = str(k or '').strip().upper()[:50]
+        if not code:
+            continue
+        try:
+            hours = float(v)
+        except (TypeError, ValueError):
+            continue
+        if 0 < hours <= 24.0:
+            clean[code] = round(hours, 2)
+    upsert_setting(
+        DUTY_ROSTER_WORK_CODES_KEY,
+        json.dumps(clean, ensure_ascii=False),
+        'Dienstplan-Kürzel mit Arbeitszeit (Std.)',
+    )
+    db.session.commit()
+    invalidate_system_settings_cache()
+
+
+def record_weekly_soll_change(
+    team_id: int,
+    user_id: int,
+    new_soll: float | None,
+    *,
+    effective_date: date | None = None,
+    previous_soll: float | None = None,
+) -> None:
+    """Speichert eine Änderung des Wochen-Solls ab Monatsanfang, ohne Vormonate zu überschreiben."""
+    eff_date = effective_date or date.today().replace(day=1)
+    existing = (
+        DutyPersonSollHistory.query.filter_by(team_id=team_id, user_id=user_id)
+        .order_by(DutyPersonSollHistory.valid_from.asc())
+        .all()
+    )
+    if not existing:
+        if previous_soll == new_soll:
+            return
+        baseline_date = date(2000, 1, 1)
+        if previous_soll is not None and eff_date > baseline_date:
+            db.session.add(DutyPersonSollHistory(
+                team_id=team_id,
+                user_id=user_id,
+                weekly_hours_soll=previous_soll,
+                valid_from=baseline_date,
+            ))
+        db.session.add(DutyPersonSollHistory(
+            team_id=team_id,
+            user_id=user_id,
+            weekly_hours_soll=new_soll,
+            valid_from=eff_date,
+        ))
+        return
+
+    current_row = next((r for r in existing if r.valid_from == eff_date), None)
+    if current_row:
+        current_row.weekly_hours_soll = new_soll
+        return
+
+    active_before = get_weekly_soll_for_date(team_id, user_id, eff_date)
+    if active_before == new_soll:
+        return
+    db.session.add(DutyPersonSollHistory(
+        team_id=team_id,
+        user_id=user_id,
+        weekly_hours_soll=new_soll,
+        valid_from=eff_date,
+    ))
+
+
+def get_weekly_soll_for_date(
+    team_id: int,
+    user_id: int,
+    ref_date: date,
+    *,
+    cfg: DutyPersonConfig | None = None,
+) -> float | None:
+    """Gibt das für ``ref_date`` gültige Wochen-Soll zurück."""
+    row = (
+        DutyPersonSollHistory.query.filter(
+            DutyPersonSollHistory.team_id == team_id,
+            DutyPersonSollHistory.user_id == user_id,
+            DutyPersonSollHistory.valid_from <= ref_date,
+        )
+        .order_by(DutyPersonSollHistory.valid_from.desc())
+        .first()
+    )
+    if row is not None:
+        return row.weekly_hours_soll
+    has_any_history = (
+        DutyPersonSollHistory.query.filter_by(team_id=team_id, user_id=user_id).first()
+        is not None
+    )
+    if has_any_history:
+        return None
+    if cfg is not None:
+        return cfg.weekly_hours_soll
+    loaded = DutyPersonConfig.query.filter_by(team_id=team_id, user_id=user_id).first()
+    return loaded.weekly_hours_soll if loaded else None
 
 
 def ensure_team_vacation_year(team_id: int, year: int) -> DutyTeamVacationYear:
@@ -773,6 +922,20 @@ def parse_cell_value(raw: str, day_date: date | None = None) -> dict:
             'ends_next_day': False,
         }
 
+    # Admin-konfigurierte Arbeitszeit-Kürzel (z. B. TJP -> 8.0 Std.)
+    work_codes = get_duty_roster_work_codes()
+    if work_codes:
+        code_hours = work_codes.get(text.upper())
+        if code_hours is not None:
+            return {
+                'entry_type': ENTRY_TYPE_SHIFT,
+                'label': text[:200],
+                'hours_value': round(code_hours, 2),
+                'start_time': None,
+                'end_time': None,
+                'ends_next_day': False,
+            }
+
     # Zeitspanne nur wenn BEIDE Seiten gültige Uhrzeiten sind
     for sep in ('–', '—', ' bis ', ' bis', ' - ', '-'):
         if sep not in text:
@@ -1251,6 +1414,160 @@ def _planned_shift_hours_by_date(
     return {k: v[1] for k, v in best_by_key.items()}, roster_months
 
 
+def weekly_overtime_breakdown(
+    user_id: int,
+    start: date,
+    end: date,
+    *,
+    team_id: int | None = None,
+    team_ids: list[int] | None = None,
+    include_unassigned: bool = False,
+    weekly_hours_soll=_UNSET,
+) -> list[dict]:
+    """Wochenweise Aufschlüsselung von Ist, Wochen-Soll (historisch) und Überstunden.
+
+    Pro ISO-Woche mit Zeiterfassung oder ÜA-Eintrag:
+    ``Überstunden = Ist − (Wochen-Soll − Urlaubs-/Kranktage × Tages-Soll)``.
+    Wochen ohne Einträge werden nicht gezählt (±0).
+    """
+    from sqlalchemy import or_
+
+    q = DutyTimeEntry.query.filter(
+        DutyTimeEntry.user_id == user_id,
+        DutyTimeEntry.date >= start,
+        DutyTimeEntry.date <= end,
+    )
+    if team_id is not None:
+        q = q.filter(DutyTimeEntry.team_id == team_id)
+    elif team_ids is not None:
+        if team_ids and include_unassigned:
+            q = q.filter(or_(DutyTimeEntry.team_id.in_(team_ids), DutyTimeEntry.team_id.is_(None)))
+        elif team_ids:
+            q = q.filter(DutyTimeEntry.team_id.in_(team_ids))
+        elif include_unassigned:
+            q = q.filter(DutyTimeEntry.team_id.is_(None))
+        else:
+            return []
+
+    ist_by_week: dict[tuple[int, int], float] = {}
+    credit_by_week_date: dict[tuple[int, int], dict[date, float]] = {}
+    active_weeks: set[tuple[int, int]] = set()
+
+    for e in q.all():
+        iso = e.date.isocalendar()
+        wk = (iso[0], iso[1])
+        if e.entry_type == TIME_ENTRY_WORK:
+            active_weeks.add(wk)
+            ist_by_week[wk] = ist_by_week.get(wk, 0.0) + e.duration_hours()
+        elif e.entry_type in (TIME_ENTRY_VACATION, TIME_ENTRY_SICK):
+            active_weeks.add(wk)
+            credit_by_week_date.setdefault(wk, {})[e.date] = 1.0
+
+    # Urlaub / Krank / ÜA aus dem Dienstplan berücksichtigen (Owner-Plan bevorzugt)
+    rq = (
+        db.session.query(DutyRosterEntry, DutyRosterDay, DutyRoster)
+        .join(DutyRosterDay, DutyRosterDay.id == DutyRosterEntry.day_id)
+        .join(DutyRosterColumn, DutyRosterColumn.id == DutyRosterEntry.column_id)
+        .join(DutyRoster, DutyRoster.id == DutyRosterDay.roster_id)
+        .filter(
+            DutyRosterColumn.user_id == user_id,
+            DutyRosterDay.date >= start,
+            DutyRosterDay.date <= end,
+            DutyRosterEntry.entry_type.in_(
+                (ENTRY_TYPE_OVERTIME_REDUCTION, ENTRY_TYPE_VACATION, ENTRY_TYPE_SICK)
+            ),
+        )
+    )
+    if team_id is not None:
+        rq = rq.filter(DutyRoster.team_id == team_id)
+    elif team_ids is not None:
+        if team_ids:
+            rq = rq.filter(DutyRoster.team_id.in_(team_ids))
+        else:
+            rq = None
+
+    if rq is not None:
+        best_roster_entries: dict[tuple[int, date], tuple[bool, DutyRosterEntry]] = {}
+        for entry, day, roster in rq.all():
+            is_owner = day.date.year == roster.year and day.date.month == roster.month
+            key = (roster.team_id, day.date)
+            prev = best_roster_entries.get(key)
+            if prev is not None and prev[0] and not is_owner:
+                continue
+            best_roster_entries[key] = (is_owner, entry)
+
+        for (_tid, d), (_is_owner, entry) in best_roster_entries.items():
+            if entry.entry_type == ENTRY_TYPE_OVERTIME_REDUCTION:
+                iso = d.isocalendar()
+                active_weeks.add((iso[0], iso[1]))
+
+        for (_tid, d), (_is_owner, entry) in best_roster_entries.items():
+            iso = d.isocalendar()
+            wk = (iso[0], iso[1])
+            if wk not in active_weeks:
+                continue
+            if entry.entry_type == ENTRY_TYPE_VACATION:
+                val = entry.vacation_days_value()
+                if val > 0:
+                    wk_credits = credit_by_week_date.setdefault(wk, {})
+                    if d not in wk_credits:
+                        wk_credits[d] = min(1.0, val)
+            elif entry.entry_type == ENTRY_TYPE_SICK:
+                wk_credits = credit_by_week_date.setdefault(wk, {})
+                if d not in wk_credits:
+                    wk_credits[d] = 1.0
+
+    if not active_weeks:
+        return []
+
+    resolve_team_ids: list[int] = []
+    if team_id is not None:
+        resolve_team_ids = [team_id]
+    elif team_ids:
+        resolve_team_ids = list(team_ids)
+
+    rows: list[dict] = []
+    for iso_year, iso_week in sorted(active_weeks):
+        week_start = date.fromisocalendar(iso_year, iso_week, 1)
+        week_end = week_start + timedelta(days=6)
+        week_ref = min(end, max(start, week_start + timedelta(days=3)))
+        ist_hours = round(ist_by_week.get((iso_year, iso_week), 0.0), 2)
+        credit_days = round(sum(credit_by_week_date.get((iso_year, iso_week), {}).values()), 2)
+
+        if weekly_hours_soll is not _UNSET:
+            base_soll = weekly_hours_soll
+        elif resolve_team_ids:
+            solls = [
+                get_weekly_soll_for_date(tid, user_id, week_ref)
+                for tid in resolve_team_ids
+            ]
+            valid_solls = [float(s) for s in solls if s is not None]
+            base_soll = round(sum(valid_solls), 2) if valid_solls else None
+        else:
+            base_soll = None
+
+        if base_soll is not None:
+            daily = float(base_soll) / 5.0
+            effective_soll = round(max(0.0, float(base_soll) - credit_days * daily), 2)
+            diff = round(ist_hours - effective_soll, 2)
+        else:
+            effective_soll = None
+            diff = None
+
+        rows.append({
+            'iso_year': iso_year,
+            'iso_week': iso_week,
+            'week_start': week_start,
+            'week_end': week_end,
+            'ist_hours': ist_hours,
+            'base_soll_hours': base_soll,
+            'soll_hours': effective_soll,
+            'credit_days': credit_days,
+            'overtime_hours': diff,
+        })
+    return rows
+
+
 def overtime_hours(
     user_id: int,
     weekly_hours_soll: float | None,
@@ -1258,60 +1575,22 @@ def overtime_hours(
     end: date,
     team_id: int | None = None,
 ) -> float | None:
-    """Überstunden an Tagen mit Ist-Eintrag (Typ Arbeit) im Vergleich zum Dienstplan abzüglich ÜA.
-
-    Pro Tag mit Arbeitseintrag: Σ Ist − geplante Schichtdauer im Dienstplan
-    (unabhängig von den Wochenstunden; nur falls kein Dienstplan für den Monat existiert,
-    Fallback auf Tages-Soll = Wochen-Soll / 5).
-    ÜA-Einträge im Dienstplan werden von den Überstunden abgezogen.
-    Tage ohne Eintrag (auch vergangene): ±0.
-    """
-    daily = daily_soll_hours(weekly_hours_soll)
-    planned_by_key, roster_months = _planned_shift_hours_by_date(
-        user_id, start, end, team_id=team_id
-    )
-    if daily is None and not roster_months:
+    """Überstunden wochenweise nach dem Wochen-Soll (Zeitkonto)."""
+    if weekly_hours_soll is None:
         return None
-
-    q = DutyTimeEntry.query.filter(
-        DutyTimeEntry.user_id == user_id,
-        DutyTimeEntry.date >= start,
-        DutyTimeEntry.date <= end,
-        DutyTimeEntry.entry_type == TIME_ENTRY_WORK,
+    weeks = weekly_overtime_breakdown(
+        user_id,
+        start,
+        end,
+        team_id=team_id,
+        weekly_hours_soll=weekly_hours_soll,
     )
-    if team_id:
-        q = q.filter(DutyTimeEntry.team_id == team_id)
-
-    by_key: dict[tuple[int | None, date], float] = {}
-    for e in q.all():
-        key = (e.team_id or team_id, e.date)
-        by_key[key] = by_key.get(key, 0.0) + e.duration_hours()
-
-    ua_hours = _overtime_reduction_hours(user_id, start, end, team_id=team_id)
-    if not by_key and ua_hours == 0.0:
+    if not weeks:
         return 0.0
-
-    total = 0.0
-    for (tid, d), ist in by_key.items():
-        if tid is not None and (tid, d) in planned_by_key:
-            target = planned_by_key[(tid, d)]
-        elif tid is None:
-            matching = [v for (_pt, pd), v in planned_by_key.items() if pd == d]
-            if matching:
-                target = sum(matching)
-            elif daily is not None and not roster_months:
-                target = daily
-            else:
-                target = 0.0
-        elif (tid, d.year, d.month) in roster_months:
-            target = 0.0
-        elif daily is not None:
-            target = daily
-        else:
-            target = 0.0
-        total += ist - target
-    total -= ua_hours
-    return round(total, 2)
+    vals = [w['overtime_hours'] for w in weeks if w['overtime_hours'] is not None]
+    if not vals:
+        return None
+    return round(sum(vals), 2)
 
 
 def person_stats_for_team(
@@ -1335,7 +1614,7 @@ def person_stats_for_team(
     year_end = date(ref.year, 12, 31)
 
     cfg = DutyPersonConfig.query.filter_by(team_id=team_id, user_id=user_id).first()
-    weekly_soll = cfg.weekly_hours_soll if cfg else None
+    weekly_soll = get_weekly_soll_for_date(team_id, user_id, ref, cfg=cfg)
     vac_year = int(vacation_year) if vacation_year is not None else ref.year
     vac = get_person_vacation_summary(
         team_id,
@@ -1344,6 +1623,21 @@ def person_stats_for_team(
         cfg=cfg,
         as_of=vacation_as_of or ref,
     )
+
+    weeks = weekly_overtime_breakdown(user_id, year_start, ref, team_id=team_id)
+    ot_vals = [w['overtime_hours'] for w in weeks if w['overtime_hours'] is not None]
+    if ot_vals:
+        ot = round(sum(ot_vals), 2)
+    elif weekly_soll is not None:
+        ot = 0.0
+    else:
+        ot = None
+
+    adj = float(cfg.overtime_adjustment or 0.0) if cfg else 0.0
+    if ot is not None:
+        ot = round(ot + adj, 2)
+    elif adj != 0.0:
+        ot = round(adj, 2)
 
     return {
         'weekly_hours_soll': weekly_soll,
@@ -1359,7 +1653,8 @@ def person_stats_for_team(
         'vacation_days_available': vac['available'],
         'vacation_days_used': vac['used'],
         'available_for_roster': cfg.available_for_roster if cfg else True,
-        'overtime_ytd': overtime_hours(user_id, weekly_soll, year_start, ref, team_id=team_id),
+        'overtime_ytd': ot,
+        'overtime_adjustment': adj,
         'ist_week': work_hours_ist(user_id, week_start, week_end, team_id=team_id),
         'ist_month': work_hours_ist(user_id, month_start, month_end, team_id=team_id),
         'ist_year': work_hours_ist(user_id, year_start, year_end, team_id=team_id),

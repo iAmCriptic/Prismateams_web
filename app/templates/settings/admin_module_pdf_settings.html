@@ -12,5 +12,108 @@
   </header>
 
   {{ sp_pdf_letterhead_card(module_key) }}
+
+  {% if module_key == 'module_duty_roster' %}
+  <section class="sp-card mt-4">
+    <div class="sp-card-header">
+      <div>
+        <h2 class="sp-card-title">
+          <i class="bi bi-tag me-2" aria-hidden="true"></i>{{ _('settings.admin.duty_roster.work_codes_title') }}
+        </h2>
+        <p class="sp-card-desc mb-0">{{ _('settings.admin.duty_roster.work_codes_desc') }}</p>
+      </div>
+    </div>
+    <div class="sp-card-body">
+      <form method="post" action="{{ url_for('settings.admin_duty_roster_work_codes') }}" id="dutyWorkCodesForm">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <div class="table-responsive mb-3">
+          <table class="table table-sm align-middle mb-0" id="dutyWorkCodesTable">
+            <thead>
+              <tr>
+                <th>{{ _('settings.admin.duty_roster.work_code_label') }}</th>
+                <th>{{ _('settings.admin.duty_roster.work_code_hours') }}</th>
+                <th class="text-end">{{ _('common.actions') }}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for code, hours in work_codes %}
+              <tr>
+                <td>
+                  <input type="text" name="code[]" class="form-control form-control-sm mod-pill-input" value="{{ code }}" maxlength="50" required placeholder="TJP">
+                </td>
+                <td>
+                  <input type="number" name="hours[]" step="0.25" min="0.25" max="24" class="form-control form-control-sm mod-pill-input" value="{{ hours }}" required placeholder="8">
+                </td>
+                <td class="text-end">
+                  <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--ghost text-danger js-remove-work-code" aria-label="{{ _('common.delete') }}">
+                    <i class="bi bi-trash" aria-hidden="true"></i>
+                  </button>
+                </td>
+              </tr>
+              {% else %}
+              <tr>
+                <td>
+                  <input type="text" name="code[]" class="form-control form-control-sm mod-pill-input" maxlength="50" placeholder="TJP">
+                </td>
+                <td>
+                  <input type="number" name="hours[]" step="0.25" min="0.25" max="24" class="form-control form-control-sm mod-pill-input" placeholder="8">
+                </td>
+                <td class="text-end">
+                  <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--ghost text-danger js-remove-work-code" aria-label="{{ _('common.delete') }}">
+                    <i class="bi bi-trash" aria-hidden="true"></i>
+                  </button>
+                </td>
+              </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+        <div class="d-flex flex-wrap gap-2">
+          <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--outline" id="dutyAddWorkCodeBtn">
+            <i class="bi bi-plus-lg" aria-hidden="true"></i>
+            <span>{{ _('settings.admin.duty_roster.work_code_add') }}</span>
+          </button>
+          <button type="submit" class="btn btn-sm mod-pill-btn mod-pill-btn--accent">
+            {{ _('common.save') }}
+          </button>
+        </div>
+      </form>
+    </div>
+  </section>
+  <template id="dutyWorkCodeRowTpl">
+    <tr>
+      <td>
+        <input type="text" name="code[]" class="form-control form-control-sm mod-pill-input" maxlength="50" placeholder="TJP">
+      </td>
+      <td>
+        <input type="number" name="hours[]" step="0.25" min="0.25" max="24" class="form-control form-control-sm mod-pill-input" placeholder="8">
+      </td>
+      <td class="text-end">
+        <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--ghost text-danger js-remove-work-code" aria-label="{{ _('common.delete') }}">
+          <i class="bi bi-trash" aria-hidden="true"></i>
+        </button>
+      </td>
+    </tr>
+  </template>
+  <script>
+  (function () {
+    var table = document.getElementById('dutyWorkCodesTable');
+    var addBtn = document.getElementById('dutyAddWorkCodeBtn');
+    var tpl = document.getElementById('dutyWorkCodeRowTpl');
+    if (!table || !addBtn || !tpl) return;
+    var tbody = table.querySelector('tbody');
+    addBtn.addEventListener('click', function () {
+      var clone = tpl.content.cloneNode(true);
+      tbody.appendChild(clone);
+    });
+    tbody.addEventListener('click', function (e) {
+      var btn = e.target.closest('.js-remove-work-code');
+      if (!btn) return;
+      var row = btn.closest('tr');
+      if (row) row.remove();
+    });
+  })();
+  </script>
+  {% endif %}
 </div>
 {% endblock %}
