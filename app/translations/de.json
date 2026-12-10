@@ -723,6 +723,11 @@
         "empty": "Keine offenen ToDos für heute",
         "overdue": "Überfällig",
         "today": "Heute"
+      },
+      "zeiterfassung": {
+        "title": "Zeiterfassung",
+        "save": "Zeit speichern",
+        "empty": "Zeiterfassung im Privatbereich nicht verfügbar."
       }
     },
     "module_bar": {
@@ -881,6 +886,10 @@
           "todos": {
             "label": "ToDos",
             "description": "Offene und überfällige Checklisten-Aufgaben für heute"
+          },
+          "zeiterfassung": {
+            "label": "Zeiterfassung (Heute)",
+            "description": "Start- und Endzeit für heute direkt auf der Startseite erfassen."
           }
         },
         "add": "Widget hinzufügen",
@@ -2270,7 +2279,8 @@
           "booking_personal": "Persönliche Buchungen",
           "canvas": "Canvas",
           "todos": "ToDo",
-          "helpers": "Helferverwaltung"
+          "helpers": "Helferverwaltung",
+          "keys": "Schlüsselverwaltung"
         },
         "helps": {
           "settings": "Systemeinstellungen, Modul-Flags und Whitelist.",
@@ -2284,7 +2294,7 @@
           "inventory": "Produkte, Ordner, Sets, Ausleihen und Inventuren.",
           "manuals": "Handbücher und zugehörige Dateien.",
           "chats": "Chats, Mitglieder, Nachrichten und Pins. Hauptchat wird gemerged.",
-          "contacts": "Kontakte.",
+          "contacts": "Kontakte, Kontaktordner und Favoriten.",
           "events": "Veranstaltungen inkl. Termine, Zuweisungen, Bedarfe und Timeline.",
           "booking": "Buchungsformulare, Felder, Rollen und Anfragen.",
           "music": "Musik-Einstellungen, Wünsche und Queue (ohne Provider-Secrets wo möglich).",
@@ -2301,7 +2311,8 @@
           "booking_personal": "Persönliche Buchungs-Events, Felder, Einträge, Dateien und Vorlagen",
           "canvas": "Canvas-Dokumente, Snapshots (.hyc) und Vorschaubilder",
           "todos": "Persönliche, Team- und globale ToDo-Aufgaben",
-          "helpers": "Helfer-Veranstaltungen, Bereiche, Helfer, Schichten, Felder und Markenregeln"
+          "helpers": "Helfer-Veranstaltungen, Bereiche, Helfer, Schichten, Felder und Markenregeln",
+          "keys": "Schlüssel, Ordner, Schlüsselinhaber, Übergabe-/Rückgabeprotokolle und signierte PDFs."
         },
         "lead_short": "Portal-Backup exportieren und importieren.",
         "estimated_size_label": "Ungefähre Backup-Größe:",
@@ -2585,6 +2596,11 @@
         "canvas": {
           "title": "Canvas (HyCanvas)",
           "short": "Benutzer, Registrierung & Speicher"
+        },
+        "updates": {
+          "title": "Updates",
+          "description": "Portal-Updates & Docker-Container verwalten",
+          "short": "Portal & Docker"
         }
       },
       "registration": {
@@ -2971,6 +2987,63 @@
         "work_code_hours": "Arbeitszeit (Std.)",
         "work_code_add": "Kürzel hinzufügen",
         "work_codes_saved": "Dienstplan-Kürzel gespeichert."
+      },
+      "updates": {
+        "page_title": "Updates - Administration",
+        "heading": "Updates & Container",
+        "lead_short": "Portal direkt aktualisieren und alle Docker-Container zentral verwalten.",
+        "full_admin_required": "Portal-Updates und Docker-Container-Verwaltung sind nur für Voll-Administratoren verfügbar.",
+        "overlay_locked_subtitle": "Bitte dieses Fenster nicht schließen. Alle Eingaben sind gesperrt, damit das Update nicht unterbrochen wird.",
+        "overlay_lock_note": "Oberfläche während des Updates gesperrt",
+        "steps": {
+          "prepare": "Wartungsmodus aktivieren & vorbereiten",
+          "fetch": "Änderungen vom Repository abrufen",
+          "pull": "Dateien & Pakete aktualisieren",
+          "migrations": "Datenbank-Migrationen ausführen",
+          "restart": "Server neu starten"
+        },
+        "docker": {
+          "section_title": "Docker-Container",
+          "section_help": "Alle Docker-Container über das Webinterface anzeigen, neu starten oder auf das neueste Image aktualisieren.",
+          "engine_label": "Docker Engine",
+          "connected": "Verbunden",
+          "force_recreate_label": "Neuerstellung erzwingen",
+          "force_recreate_help": "Erstellt Container auch dann neu, wenn das Image lokal bereits aktuell ist.",
+          "refresh_btn": "Liste aktualisieren",
+          "restart_all_btn": "Alle neu starten",
+          "update_all_btn": "Alle aktualisieren",
+          "batch_running_title": "Docker-Vorgang läuft",
+          "col_container": "Container",
+          "col_image": "Image",
+          "col_status": "Status",
+          "col_actions": "Aktionen",
+          "self_badge": "Dieses Portal",
+          "restart_btn": "Neustarten",
+          "update_btn": "Aktualisieren",
+          "no_containers": "Keine Docker-Container gefunden.",
+          "confirm_restart": "Container „{name}“ jetzt neu starten?",
+          "confirm_update": "Neuestes Image für „{name}“ laden und Container neu erstellen?",
+          "confirm_restart_all": "Wirklich alle Docker-Container nacheinander neu starten?",
+          "confirm_update_all": "Wirklich alle Docker-Container auf das neueste Image aktualisieren und neu starten?",
+          "self_restart_title": "Portal-Container wird neu gestartet",
+          "overlay_update_title": "Docker-Container wird aktualisiert",
+          "overlay_update_all_title": "Docker-Container werden aktualisiert",
+          "overlay_restart_title": "Docker-Container wird neu gestartet",
+          "overlay_restart_all_title": "Docker-Container werden neu gestartet",
+          "steps": {
+            "prepare": "Container-Konfiguration prüfen",
+            "pull": "Neues Image herunterladen",
+            "recreate": "Container stoppen & neu erstellen",
+            "start": "Container starten & prüfen"
+          },
+          "unavailable_socket": "Docker-Socket (/var/run/docker.sock) ist nicht eingebunden oder nicht erreichbar.",
+          "unavailable_permission": "Kein Zugriff auf den Docker-Socket (/var/run/docker.sock). Berechtigungen prüfen.",
+          "unavailable_unsupported": "Docker-Unix-Socket wird auf diesem Betriebssystem nicht unterstützt.",
+          "checking_updates": "Prüfe…",
+          "up_to_date_badge": "Aktuell",
+          "update_available_badge": "Update verfügbar",
+          "check_unknown_badge": "Status unbekannt"
+        }
       }
     },
     "mailboxes": {
@@ -4383,19 +4456,67 @@
       "deleted": "Kontakt wurde erfolgreich gelöscht.",
       "create_error": "Fehler beim Erstellen des Kontakts.",
       "update_error": "Fehler beim Aktualisieren des Kontakts.",
-      "delete_error": "Fehler beim Löschen des Kontakts."
+      "delete_error": "Fehler beim Löschen des Kontakts.",
+      "folder_name_required": "Bitte geben Sie einen Ordnernamen ein.",
+      "folder_not_found": "Ordner wurde nicht gefunden.",
+      "folder_invalid_parent": "Ungültiger übergeordneter Ordner.",
+      "folder_created": "Ordner „{folder_name}“ wurde erstellt.",
+      "folder_updated": "Ordner „{folder_name}“ wurde aktualisiert.",
+      "folder_deleted": "Ordner „{folder_name}“ wurde gelöscht."
     },
     "index": {
       "page_title": "Kontakte - Team Portal",
       "heading": "Kontakte",
       "new_button": "Neu",
+      "new_contact": "Neuer Kontakt",
+      "new_folder": "Neuer Ordner",
+      "new_subfolder": "Neuer Unterordner",
       "nav": {
         "menu": "Kontakte-Menü"
       },
       "folders": {
         "all": "Alle",
         "favorites": "Favoriten",
-        "favorites_empty": "Keine Favoriten gesetzt."
+        "favorites_empty": "Keine Favoriten gesetzt.",
+        "empty": "Keine Kontakte in diesem Ordner.",
+        "name": "Ordnername",
+        "name_placeholder": "z.B. Lieferanten",
+        "parent": "Übergeordneter Ordner",
+        "parent_none": "— Keiner (Hauptordner) —",
+        "color": "Ordnerfarbe",
+        "create": "Erstellen",
+        "save": "Speichern",
+        "edit": "Ordner bearbeiten",
+        "add_subfolder": "Unterordner hinzufügen",
+        "move_up": "Nach oben",
+        "move_down": "Nach unten",
+        "delete_confirm": "Ordner wirklich löschen? Unterordner und Kontakte werden eine Ebene nach oben verschoben.",
+        "move_to": "In Ordner verschieben",
+        "move_title": "Kontakt(e) verschieben",
+        "move_target": "Zielordner",
+        "move_none": "— Kein Ordner (Hauptebene) —",
+        "move_submit": "Verschieben",
+        "move_ok": "Verschoben.",
+        "move_error": "Verschieben fehlgeschlagen."
+      },
+      "filter": {
+        "title": "Sortieren & Filtern",
+        "button_title": "Sortieren & Filtern",
+        "active": "Filter aktiv",
+        "reset": "Zurücksetzen",
+        "sort_by": "Sortieren nach",
+        "sort_name_asc": "Name (A–Z)",
+        "sort_name_desc": "Name (Z–A)",
+        "sort_salutation_asc": "Anrede (A–Z)",
+        "sort_salutation_desc": "Anrede (Z–A)",
+        "sort_email_asc": "E-Mail (A–Z)",
+        "sort_email_desc": "E-Mail (Z–A)",
+        "sort_phone_asc": "Telefon (A–Z)",
+        "sort_phone_desc": "Telefon (Z–A)",
+        "sort_notes_asc": "Notiz (A–Z)",
+        "sort_notes_desc": "Notiz (Z–A)",
+        "sort_newest": "Neueste zuerst",
+        "sort_oldest": "Älteste zuerst"
       },
       "filters": {
         "menu_button": "Filtern",
@@ -4492,6 +4613,8 @@
       "delete_ok": "Gelöscht.",
       "delete_error": "Löschen fehlgeschlagen.",
       "deleted": "{count} Kontakt(e) gelöscht.",
+      "move": "Verschieben",
+      "moved": "{count} Kontakt(e) verschoben.",
       "errors": {
         "none_selected": "Keine Kontakte ausgewählt.",
         "none_accessible": "Keine zugänglichen Kontakte gefunden."
@@ -4508,6 +4631,7 @@
         "sort_name": "Sortiername",
         "email": "E-Mail-Adresse",
         "phone": "Telefonnummer",
+        "folder": "Ordner",
         "notes": "Notizen"
       },
       "placeholders": {
@@ -8695,7 +8819,13 @@
       "weekly_period": "Zeitraum",
       "weekly_ist": "Ist",
       "weekly_soll": "Soll",
-      "weekly_pending": "Woche offen"
+      "weekly_pending": "Woche offen",
+      "kpi_sick_days": "Krankheitstage",
+      "kpi_sick_days_sub": "Jahr {year}",
+      "type_holiday": "Feiertag",
+      "show_more_future_weeks": "{count} weitere zukünftige Wochen anzeigen",
+      "show_more_past_weeks": "{count} weitere vergangene Wochen anzeigen",
+      "download_month_pdf": "Monat als PDF"
     },
     "public": {
       "heading": "Freigegebene Dienstpläne",

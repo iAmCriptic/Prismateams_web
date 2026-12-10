@@ -306,43 +306,83 @@ def export_contacts() -> List[Dict]:
         'email': c.email,
         'phone': c.phone,
         'notes': c.notes,
+        'old_folder_id': getattr(c, 'folder_id', None),
         'visibility': getattr(c, 'visibility', 'public'),
         'team_id': getattr(c, 'team_id', None),
+        'team_name': lookup_team_name(c.team_id) if getattr(c, 'team_id', None) else None,
         'created_by_email': _user_email(c.created_by),
         'created_at': c.created_at.isoformat() if c.created_at else None,
+        'updated_at': c.updated_at.isoformat() if getattr(c, 'updated_at', None) else None,
     } for c in Contact.query.all()]
 
 
-def import_contacts(data: List[Dict], user_map: Dict[str, int], current_user_id=None):
+def import_contacts(
+    data: List[Dict],
+    user_map: Dict[str, int],
+    current_user_id=None,
+    folder_map: Optional[Dict[int, int]] = None,
+    team_map: Optional[Dict[str, int]] = None,
+):
+    from app.utils.backup.file_io import parse_dt, resolve_team_id
+
     for row in data:
-        email = row.get('email')
-        if not email:
+        email = (row.get('email') or '').strip() or None
+        name = (row.get('name') or '').strip() or None
+        if not name and not email:
             continue
-        existing = Contact.query.filter_by(email=email).first()
         created_by = _resolve_user(row.get('created_by_email'), user_map, current_user_id)
         if not created_by:
             continue
+        visibility = row.get('visibility') or 'public'
+        resolved_team_id = resolve_team_id(
+            row.get('team_name'),
+            team_map,
+            fallback_team_id=row.get('team_id'),
+        )
+        folder_id = (
+            folder_map.get(row.get('old_folder_id'))
+            if folder_map and row.get('old_folder_id') is not None
+            else None
+        )
+        if email:
+            existing = Contact.query.filter_by(
+                email=email,
+                visibility=visibility,
+                team_id=resolved_team_id,
+            ).first()
+            if not existing and visibility == 'public' and resolved_team_id is None:
+                existing = Contact.query.filter_by(email=email).first()
+        else:
+            existing = Contact.query.filter_by(
+                name=name,
+                phone=row.get('phone'),
+                visibility=visibility,
+                team_id=resolved_team_id,
+            ).first()
         if existing:
-            existing.name = row.get('name') or existing.name
+            existing.name = name or existing.name
             existing.sort_name = row.get('sort_name') or existing.sort_name
             existing.phone = row.get('phone')
             existing.notes = row.get('notes')
             existing.salutation = row.get('salutation')
-            if row.get('visibility'):
-                existing.visibility = row['visibility']
-            if 'team_id' in row:
-                existing.team_id = row.get('team_id')
+            existing.visibility = visibility
+            existing.team_id = resolved_team_id
+            if folder_id is not None:
+                existing.folder_id = folder_id
         else:
             db.session.add(Contact(
                 salutation=row.get('salutation'),
-                name=row.get('name') or email,
-                sort_name=row.get('sort_name') or row.get('name') or email,
+                name=name or email,
+                sort_name=row.get('sort_name') or name or email,
                 email=email,
                 phone=row.get('phone'),
                 notes=row.get('notes'),
+                folder_id=folder_id,
                 created_by=created_by,
-                visibility=row.get('visibility') or 'public',
-                team_id=row.get('team_id'),
+                visibility=visibility,
+                team_id=resolved_team_id,
+                created_at=parse_dt(row.get('created_at')),
+                updated_at=parse_dt(row.get('updated_at')),
             ))
 
 

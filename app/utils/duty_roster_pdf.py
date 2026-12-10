@@ -7,7 +7,7 @@ from io import BytesIO
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT
-from reportlab.lib.pagesizes import A2, landscape
+from reportlab.lib.pagesizes import A2, A4, landscape
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import cm, mm
 from reportlab.platypus import Image, KeepInFrame, Paragraph, Spacer, Table, TableStyle
@@ -271,6 +271,147 @@ def generate_duty_roster_pdf(roster, output=None):
         topMargin=top_m,
         bottomMargin=bottom_m,
         output=output,
+        module_key='module_duty_roster',
+    )
+    if isinstance(buf, BytesIO):
+        buf.seek(0)
+    return buf
+
+
+def generate_private_times_pdf(
+    user_name: str,
+    year: int,
+    month: int,
+    month_label: str,
+    day_rows: list[dict],
+    *,
+    month_worked_hours: float = 0.0,
+    month_overtime: float | None = None,
+    overtime_ytd: float | None = None,
+    vacation_remaining: float | None = None,
+    sick_days_year: int = 0,
+    team_filter_label: str | None = None,
+) -> BytesIO:
+    """Monatlicher PDF-Export der privaten Zeiterfassung (A4 Hochformat)."""
+    pagesize = A4
+    page_w, _page_h = pagesize
+    margin = 1.3 * cm
+    usable_w = page_w - 2 * margin
+
+    styles = getSampleStyleSheet()
+    cell_style = ParagraphStyle(
+        'PrivPdfCell',
+        parent=styles['Normal'],
+        fontSize=8.0,
+        leading=9.8,
+        textColor=PDF_COLORS['text'],
+    )
+    head_style = ParagraphStyle(
+        'PrivPdfHead',
+        parent=styles['Normal'],
+        fontName='Helvetica-Bold',
+        fontSize=8.2,
+        leading=10.0,
+        textColor=PDF_COLORS['text'],
+    )
+    meta_style = ParagraphStyle(
+        'PrivPdfMeta',
+        parent=styles['Normal'],
+        fontSize=8.5,
+        leading=11.0,
+        textColor=PDF_COLORS['text_muted'],
+        spaceAfter=6,
+    )
+
+    subtitle = f'{month_label} {year}'
+    if team_filter_label:
+        subtitle += f' · {team_filter_label}'
+    subtitle += f' · Erstellt am {datetime.now().strftime("%d.%m.%Y %H:%M")}'
+
+    header_parts = _compact_header_flowables(
+        f'Zeiterfassung — {user_name}',
+        subtitle,
+        usable_w,
+        logo_size=1.0 * cm,
+    )
+
+    def _fmt_ot(val: float | None) -> str:
+        if val is None:
+            return '—'
+        if val > 0:
+            return f'+{val:.2f}h'
+        return f'{val:.2f}h'
+
+    month_ot_str = _fmt_ot(month_overtime)
+    ot_str = _fmt_ot(overtime_ytd)
+    vac_str = '—' if vacation_remaining is None else f'{vacation_remaining:g} Tage'
+    summary_line = (
+        f'<b>Gearbeitet ({_escape(month_label)}):</b> {month_worked_hours:g} h &nbsp;|&nbsp; '
+        f'<b>Überstunden ({_escape(month_label)}):</b> {month_ot_str} &nbsp;|&nbsp; '
+        f'<b>Überstunden ({year}):</b> {ot_str} &nbsp;|&nbsp; '
+        f'<b>Resturlaub:</b> {vac_str} &nbsp;|&nbsp; '
+        f'<b>Krankheitstage ({year}):</b> {sick_days_year}'
+    )
+
+    table_data = [[
+        Paragraph('Datum', head_style),
+        Paragraph('Tag', head_style),
+        Paragraph('Geplant', head_style),
+        Paragraph('Tatsächlich', head_style),
+        Paragraph('Netto', head_style),
+        Paragraph('Diff', head_style),
+        Paragraph('Notiz', head_style),
+    ]]
+
+    style_cmds = [
+        ('GRID', (0, 0), (-1, -1), 0.5, colors.HexColor('#c8cdd3')),
+        ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#eef2f6')),
+        ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+        ('TOPPADDING', (0, 0), (-1, -1), 3.0),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), 3.0),
+        ('LEFTPADDING', (0, 0), (-1, -1), 4.0),
+        ('RIGHTPADDING', (0, 0), (-1, -1), 4.0),
+    ]
+
+    for idx, row in enumerate(day_rows, start=1):
+        d = row['date']
+        if d.weekday() >= 5:
+            style_cmds.append(('BACKGROUND', (0, idx), (-1, idx), colors.HexColor('#f7f8fa')))
+        table_data.append([
+            Paragraph(_escape(d.strftime('%d.%m.%Y')), cell_style),
+            Paragraph(_escape(row['weekday'][:2]), cell_style),
+            Paragraph(_escape(row.get('planned_text') or '—'), cell_style),
+            Paragraph(_escape(row.get('actual_text') or '—'), cell_style),
+            Paragraph(_escape(row.get('net_text') or '—'), cell_style),
+            Paragraph(_escape(row.get('diff_text') or '—'), cell_style),
+            Paragraph(_escape(row.get('note_text') or ''), cell_style),
+        ])
+
+    col_widths = [
+        2.0 * cm,   # Datum
+        1.0 * cm,   # Tag
+        3.2 * cm,   # Geplant
+        4.0 * cm,   # Tatsächlich
+        1.5 * cm,   # Netto
+        1.7 * cm,   # Diff
+        usable_w - (2.0 + 1.0 + 3.2 + 4.0 + 1.5 + 1.7) * cm,  # Notiz
+    ]
+    table = Table(table_data, colWidths=col_widths, repeatRows=1)
+    table.setStyle(TableStyle(style_cmds))
+
+    story = list(header_parts) + [
+        Paragraph(summary_line, meta_style),
+        Spacer(1, 0.1 * cm),
+        table,
+    ]
+
+    buf = build_standard_pdf(
+        story,
+        pagesize=pagesize,
+        leftMargin=margin,
+        rightMargin=margin,
+        topMargin=margin,
+        bottomMargin=margin,
         module_key='module_duty_roster',
     )
     if isinstance(buf, BytesIO):

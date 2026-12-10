@@ -950,6 +950,87 @@ data-col-span="{{ col_span }}"
     {% endif %}
 </div>
 
+{% elif wtype == 'zeiterfassung' %}
+{% set ze_today = data.get('today') %}
+{% set ze_entries = data.get('today_entries', []) %}
+{% set ze_can_access = data.get('can_access', False) %}
+{% set ze_team_id = data.get('default_team_id') %}
+<div class="dash-widget"
+     {{ widget_attrs|safe }}
+     data-context-zone
+     data-context-menu="dashboard-widget"
+     data-widget-id="{{ wid }}"
+     data-widget-type="zeiterfassung"
+     data-widget-config='{{ cfg|tojson }}'
+     data-widget-href="{{ url_for('duty_roster.private_index') }}">
+    <div class="dash-widget-header">
+        <h3 class="dash-widget-title">
+            <i class="bi bi-grip-vertical dash-widget-handle d-none" aria-hidden="true"></i>
+            <i class="bi bi-stopwatch" aria-hidden="true"></i>
+            <span class="dash-widget-title-text">{{ _('dashboard.widgets.zeiterfassung.title') }}</span>
+        </h3>
+        <div class="dash-widget-header-actions">
+            {% if ze_today %}
+            <span class="dash-widget-badge">{{ ze_today.strftime('%d.%m.') }}</span>
+            {% endif %}
+        </div>
+    </div>
+    {% if ze_can_access and ze_today %}
+    <form method="post"
+          action="{{ url_for('duty_roster.private_add_entry') }}"
+          class="row g-2 align-items-end"
+          data-stop-nav>
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="next" value="{{ url_for('dashboard.index') }}">
+        <input type="hidden" name="date" value="{{ ze_today.isoformat() }}">
+        <input type="hidden" name="entry_type" value="work">
+        {% if ze_team_id %}
+        <input type="hidden" name="team_id" value="{{ ze_team_id }}">
+        {% endif %}
+        <div class="col-6">
+            <label class="form-label small mb-1" for="zeStart_{{ wid }}">{{ _('duty_roster.private.start') }}</label>
+            <input type="time"
+                   name="start_time"
+                   id="zeStart_{{ wid }}"
+                   class="form-control form-control-sm mod-pill-input"
+                   required
+                   data-stop-nav>
+        </div>
+        <div class="col-6">
+            <label class="form-label small mb-1" for="zeEnd_{{ wid }}">{{ _('duty_roster.private.end') }}</label>
+            <input type="time"
+                   name="end_time"
+                   id="zeEnd_{{ wid }}"
+                   class="form-control form-control-sm mod-pill-input"
+                   required
+                   data-stop-nav>
+        </div>
+        <div class="col-12">
+            <button type="submit" class="btn mod-pill-btn mod-pill-btn--accent btn-sm w-100" data-stop-nav>
+                <i class="bi bi-check2" aria-hidden="true"></i>
+                <span>{{ _('dashboard.widgets.zeiterfassung.save') }}</span>
+            </button>
+        </div>
+    </form>
+    {% if ze_entries %}
+    <div class="dash-widget-list mt-2">
+        {% for ze in ze_entries %}
+        <div class="dash-widget-row" data-stop-nav>
+            <div class="dash-widget-row-top">
+                <p class="dash-widget-row-title mb-0">{{ ze.display_text() }}</p>
+                {% if ze.entry_type == 'work' and ze.duration_hours() > 0 %}
+                <span class="dash-widget-row-meta">{{ '%.2f'|format(ze.duration_hours())|replace('.00', '') }}h</span>
+                {% endif %}
+            </div>
+        </div>
+        {% endfor %}
+    </div>
+    {% endif %}
+    {% else %}
+    <div class="dash-widget-empty">{{ _('dashboard.widgets.zeiterfassung.empty') }}</div>
+    {% endif %}
+</div>
+
 {% elif wtype == 'excalidraw' %}
 {% set drawings_list = data.get('drawings', []) %}
 <div class="dash-widget"

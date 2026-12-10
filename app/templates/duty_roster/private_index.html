@@ -80,8 +80,27 @@
                     </button>
                 </div>
             </div>
-            {% if all_member_teams|length > 1 %}
-            <div class="d-flex align-items-center gap-2">
+            <div class="d-flex align-items-center gap-2 flex-wrap">
+                <form method="get"
+                      action="{{ url_for('duty_roster.private_pdf') }}"
+                      class="duty-private-pdf-form d-flex align-items-center gap-2 flex-nowrap">
+                    <input type="hidden" name="_ts" value="" data-pdf-ts>
+                    <div class="duty-private-pdf-select">
+                        <select name="period"
+                                class="form-select form-select-sm mod-pill-input"
+                                data-mod-pill-select
+                                aria-label="{{ _('duty_roster.index.month') }}">
+                            {% for opt in pdf_period_options %}
+                            <option value="{{ opt.value }}" {% if opt.selected %}selected{% endif %}>{{ opt.label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <button type="submit" class="btn mod-pill-btn mod-pill-btn--outline text-nowrap">
+                        <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i>
+                        <span>{{ _('duty_roster.private.download_month_pdf') }}</span>
+                    </button>
+                </form>
+                {% if all_member_teams|length > 1 %}
                 <button type="button"
                         class="btn mod-pill-btn mod-pill-btn--outline"
                         data-bs-toggle="collapse"
@@ -94,8 +113,8 @@
                     <span class="duty-filter-count">{{ visible_teams|length }}/{{ all_member_teams|length }}</span>
                     {% endif %}
                 </button>
+                {% endif %}
             </div>
-            {% endif %}
         </div>
 
         {% if all_member_teams|length > 1 %}
@@ -151,9 +170,11 @@
         {% endif %}
         {% endif %}
 
-        {# ——— Übersicht (Überstunden, Resturlaub, Gearbeitete Stunden) ——— #}
+        <div class="duty-private-grid">
+        {# ——— Übersicht (Überstunden, Resturlaub, Krankheitstage, Gearbeitete Stunden) ——— #}
+        <section class="duty-private-grid__overview" aria-label="{{ _('duty_roster.private.heading') }}">
         <div class="row g-3 mb-3">
-            <div class="col-12 col-md-4">
+            <div class="col-12 col-sm-6 col-xl-3">
                 <div class="duty-kpi-card h-100">
                     <div class="duty-kpi-card__head">
                         <span class="duty-kpi-card__label">{{ _('duty_roster.private.kpi_overtime') }}</span>
@@ -176,7 +197,7 @@
                 </div>
             </div>
 
-            <div class="col-12 col-md-4">
+            <div class="col-12 col-sm-6 col-xl-3">
                 <div class="duty-kpi-card h-100">
                     <div class="duty-kpi-card__head">
                         <span class="duty-kpi-card__label">{{ _('duty_roster.private.kpi_vacation') }}</span>
@@ -209,7 +230,22 @@
                 </div>
             </div>
 
-            <div class="col-12 col-md-4">
+            <div class="col-12 col-sm-6 col-xl-3">
+                <div class="duty-kpi-card h-100">
+                    <div class="duty-kpi-card__head">
+                        <span class="duty-kpi-card__label">{{ _('duty_roster.private.kpi_sick_days') }}</span>
+                        <i class="bi bi-bandaid duty-kpi-card__icon" aria-hidden="true"></i>
+                    </div>
+                    <div class="duty-kpi-card__value">
+                        {{ summary.sick_days_year or 0 }} <span class="duty-kpi-card__unit">{{ _('duty_roster.private.days_short') }}</span>
+                    </div>
+                    <div class="duty-kpi-card__sub">
+                        {{ _('duty_roster.private.kpi_sick_days_sub', year=today.year) }}
+                    </div>
+                </div>
+            </div>
+
+            <div class="col-12 col-sm-6 col-xl-3">
                 <div class="duty-kpi-card h-100">
                     <div class="duty-kpi-card__head">
                         <span class="duty-kpi-card__label">{{ _('duty_roster.private.kpi_worked') }}</span>
@@ -264,171 +300,181 @@
         </div>
         {% endif %}
 
-        <p class="small text-muted mb-4">
+        <p class="small text-muted mb-0">
             {{ _('duty_roster.private.sick_hint') }} {{ _('duty_roster.private.break_hint') }}
         </p>
+        </section>
 
-        {% if weekly_rows %}
-        <div class="duty-panel mb-4" id="dutyPrivateWeeklyPanel">
-            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-2">
-                <h2 class="h6 mb-0">
-                    <i class="bi bi-calendar-week me-2" aria-hidden="true"></i>{{ _('duty_roster.private.weekly_heading') }}
-                </h2>
-                <span class="small text-muted">{{ _('duty_roster.private.weekly_help') }}</span>
-            </div>
-            <div class="table-responsive">
-                <table class="table table-sm align-middle mb-0">
-                    <thead>
-                        <tr>
-                            <th>{{ _('duty_roster.private.weekly_kw') }}</th>
-                            <th>{{ _('duty_roster.private.weekly_period') }}</th>
-                            <th class="text-end">{{ _('duty_roster.private.weekly_ist') }}</th>
-                            <th class="text-end">{{ _('duty_roster.private.weekly_soll') }}</th>
-                            <th class="text-end">{{ _('duty_roster.private.overtime') }}</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        {% for w in weekly_rows %}
-                        <tr>
-                            <td class="fw-semibold">{{ _('duty_roster.table.kw', week=w.iso_week) }}</td>
-                            <td class="small text-muted">{{ w.week_start.strftime('%d.%m.') }} – {{ w.week_end.strftime('%d.%m.%Y') }}</td>
-                            <td class="text-end">{{ fmt_num(w.ist_hours) }}h</td>
-                            <td class="text-end">
-                                {% if w.soll_hours is not none %}
-                                {{ fmt_num(w.soll_hours) }}h
-                                {% else %}—{% endif %}
-                            </td>
-                            <td class="text-end fw-semibold {% if w.overtime_hours is not none and w.overtime_hours < 0 %}text-danger{% elif w.overtime_hours is not none and w.overtime_hours > 0 %}text-success{% endif %}">
-                                {% if w.overtime_hours is not none %}
-                                {{ fmt_signed(w.overtime_hours) }}h
-                                {% if w.is_pending %}
-                                <span class="text-muted fw-normal small ms-1">({{ _('duty_roster.private.weekly_pending') }})</span>
-                                {% endif %}
-                                {% else %}—{% endif %}
-                            </td>
-                        </tr>
-                        {% endfor %}
-                    </tbody>
-                </table>
-            </div>
-        </div>
-        {% endif %}
+        <section class="duty-private-grid__timeline">
+            <h2 class="h6 mb-3">{{ _('duty_roster.private.timeline') }}</h2>
 
-        <div class="row g-4">
-            <div class="col-lg-7">
-                <h2 class="h6 mb-3">{{ _('duty_roster.private.timeline') }}</h2>
-
-                {% macro day_block(rows, section_class='') %}
-                {% for row in rows %}
-                <div class="duty-private-day {{ section_class }}">
-                    <div class="duty-private-day__date">
-                        <span class="duty-private-day__weekday">{{ row.weekday }}</span>
-                        <span class="duty-private-day__when">{{ row.date.strftime('%d.%m.%Y') }}</span>
+            {% macro day_block(rows, section_class='') %}
+            {% for row in rows %}
+            <div class="duty-private-day {{ section_class }}">
+                <div class="duty-private-day__date">
+                    <span class="duty-private-day__weekday">{{ row.weekday }}</span>
+                    <span class="duty-private-day__when">{{ row.date.strftime('%d.%m.%Y') }}</span>
+                </div>
+                <div class="duty-private-day__cols">
+                    <div class="duty-private-day__col">
+                        <div class="duty-private-day__label">{{ _('duty_roster.private.planned_short') }}</div>
+                        {% if row.planned %}
+                            {% for p in row.planned %}
+                            <div class="duty-private-day__line">
+                                <span class="fw-semibold">{{ p.entry.display_text() }}</span>
+                                {% if p.team %}<span class="text-muted"> · {{ p.team.name }}</span>{% endif %}
+                                {% if p.whats_happening %}<div class="small text-muted">{{ p.whats_happening }}</div>{% endif %}
+                            </div>
+                            {% endfor %}
+                        {% else %}
+                            <div class="duty-private-day__empty">—</div>
+                        {% endif %}
                     </div>
-                    <div class="duty-private-day__cols">
-                        <div class="duty-private-day__col">
-                            <div class="duty-private-day__label">{{ _('duty_roster.private.planned_short') }}</div>
-                            {% if row.planned %}
-                                {% for p in row.planned %}
-                                <div class="duty-private-day__line">
-                                    <span class="fw-semibold">{{ p.entry.display_text() }}</span>
-                                    {% if p.team %}<span class="text-muted"> · {{ p.team.name }}</span>{% endif %}
-                                    {% if p.whats_happening %}<div class="small text-muted">{{ p.whats_happening }}</div>{% endif %}
+                    <div class="duty-private-day__col">
+                        <div class="duty-private-day__label">{{ _('duty_roster.private.actual_short') }}</div>
+                        {% if row.actual %}
+                            {% for e in row.actual %}
+                            <div class="duty-private-day__line d-flex justify-content-between align-items-start gap-2">
+                                <div>
+                                    <span class="fw-semibold">{{ e.display_text() }}</span>
+                                    {% if e.entry_type == 'work' and e.start_time and e.end_time %}
+                                    {% set net_h = e.duration_hours() %}
+                                    {% set brk_m = e.break_minutes() %}
+                                    <span class="duty-private-hours-meta">
+                                        {{ fmt_num(net_h) }}h{% if brk_m > 0 %} ({{ _('duty_roster.private.break_deducted', minutes=brk_m) }}){% endif %}
+                                    </span>
+                                    {% set ediff = row.entry_diffs.get(e.id) if row.entry_diffs else none %}
+                                    {% if ediff %}
+                                    <span class="duty-diff-pill {% if ediff.sign == '+' %}duty-diff-pill--pos{% elif ediff.sign == '-' %}duty-diff-pill--neg{% else %}duty-diff-pill--zero{% endif %}"
+                                          title="{{ _('duty_roster.private.daily_diff_label') }}">
+                                        {{ fmt_diff(ediff) }}
+                                    </span>
+                                    {% endif %}
+                                    {% endif %}
+                                    {% if e.team and visible_teams|length > 1 %}
+                                    <span class="small text-muted"> · {{ e.team.name }}</span>
+                                    {% endif %}
+                                    {% if e.note %}<div class="small text-muted">{{ e.note }}</div>{% endif %}
+                                </div>
+                                <form method="post" action="{{ url_for('duty_roster.private_delete_entry', entry_id=e.id) }}" class="flex-shrink-0">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <button type="submit" class="btn btn-link btn-sm text-danger p-0" title="{{ _('duty_roster.index.delete') }}">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </form>
+                            </div>
+                            {% endfor %}
+                            {% if row.day_diffs %}
+                                {% for dd in row.day_diffs %}
+                                <div class="duty-private-day__diff-summary">
+                                    <span>{{ _('duty_roster.private.daily_diff_label') }}{% if dd.team and visible_teams|length > 1 %} ({{ dd.team.name }}){% endif %}: {{ fmt_num(dd.net_hours) }}h</span>
+                                    <span class="duty-diff-pill {% if dd.diff.sign == '+' %}duty-diff-pill--pos{% elif dd.diff.sign == '-' %}duty-diff-pill--neg{% else %}duty-diff-pill--zero{% endif %}"
+                                          title="{{ _('duty_roster.private.daily_diff_label') }}">
+                                        {{ fmt_diff(dd.diff) }}
+                                    </span>
                                 </div>
                                 {% endfor %}
-                            {% else %}
-                                <div class="duty-private-day__empty">—</div>
                             {% endif %}
-                        </div>
-                        <div class="duty-private-day__col">
-                            <div class="duty-private-day__label">{{ _('duty_roster.private.actual_short') }}</div>
-                            {% if row.actual %}
-                                {% for e in row.actual %}
-                                <div class="duty-private-day__line d-flex justify-content-between align-items-start gap-2">
-                                    <div>
-                                        <span class="fw-semibold">{{ e.display_text() }}</span>
-                                        {% if e.entry_type == 'work' and e.start_time and e.end_time %}
-                                        {% set net_h = e.duration_hours() %}
-                                        {% set brk_m = e.break_minutes() %}
-                                        <span class="duty-private-hours-meta">
-                                            {{ fmt_num(net_h) }}h{% if brk_m > 0 %} ({{ _('duty_roster.private.break_deducted', minutes=brk_m) }}){% endif %}
-                                        </span>
-                                        {% set ediff = row.entry_diffs.get(e.id) if row.entry_diffs else none %}
-                                        {% if ediff %}
-                                        <span class="duty-diff-pill {% if ediff.sign == '+' %}duty-diff-pill--pos{% elif ediff.sign == '-' %}duty-diff-pill--neg{% else %}duty-diff-pill--zero{% endif %}"
-                                              title="{{ _('duty_roster.private.daily_diff_label') }}">
-                                            {{ fmt_diff(ediff) }}
-                                        </span>
-                                        {% endif %}
-                                        {% endif %}
-                                        {% if e.team and visible_teams|length > 1 %}
-                                        <span class="small text-muted"> · {{ e.team.name }}</span>
-                                        {% endif %}
-                                        {% if e.note %}<div class="small text-muted">{{ e.note }}</div>{% endif %}
-                                    </div>
-                                    <form method="post" action="{{ url_for('duty_roster.private_delete_entry', entry_id=e.id) }}" class="flex-shrink-0">
-                                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                        <button type="submit" class="btn btn-link btn-sm text-danger p-0" title="{{ _('duty_roster.index.delete') }}">
-                                            <i class="bi bi-trash"></i>
-                                        </button>
-                                    </form>
-                                </div>
-                                {% endfor %}
-                                {% if row.day_diffs %}
-                                    {% for dd in row.day_diffs %}
-                                    <div class="duty-private-day__diff-summary">
-                                        <span>{{ _('duty_roster.private.daily_diff_label') }}{% if dd.team and visible_teams|length > 1 %} ({{ dd.team.name }}){% endif %}: {{ fmt_num(dd.net_hours) }}h</span>
-                                        <span class="duty-diff-pill {% if dd.diff.sign == '+' %}duty-diff-pill--pos{% elif dd.diff.sign == '-' %}duty-diff-pill--neg{% else %}duty-diff-pill--zero{% endif %}"
-                                              title="{{ _('duty_roster.private.daily_diff_label') }}">
-                                            {{ fmt_diff(dd.diff) }}
-                                        </span>
-                                    </div>
-                                    {% endfor %}
-                                {% endif %}
-                            {% else %}
-                                <div class="duty-private-day__empty">—</div>
-                            {% endif %}
-                        </div>
+                        {% else %}
+                            <div class="duty-private-day__empty">—</div>
+                        {% endif %}
                     </div>
                 </div>
-                {% endfor %}
-                {% endmacro %}
-
-                {% if today_rows or future_preview or future_more or past_rows %}
-                    {% if today_rows %}
-                    <h3 class="duty-roster-section-title">{{ _('duty_roster.private.section_today') }}</h3>
-                    {{ day_block(today_rows, 'duty-private-day--today') }}
-                    {% endif %}
-
-                    {% if future_preview or future_more %}
-                    <h3 class="duty-roster-section-title">{{ _('duty_roster.private.section_future') }}</h3>
-                    {{ day_block(future_preview) }}
-                    {% if future_more %}
-                    <details class="duty-private-more">
-                        <summary>{{ _('duty_roster.private.show_more_future', count=future_more|length) }}</summary>
-                        {{ day_block(future_more) }}
-                    </details>
-                    {% endif %}
-                    {% endif %}
-
-                    {% if past_rows %}
-                    <h3 class="duty-roster-section-title">{{ _('duty_roster.private.section_past') }}</h3>
-                    {{ day_block(past_rows[:10]) }}
-                    {% if past_rows|length > 10 %}
-                    <details class="duty-private-more">
-                        <summary>{{ _('duty_roster.private.show_more_past', count=(past_rows|length - 10)) }}</summary>
-                        {{ day_block(past_rows[10:]) }}
-                    </details>
-                    {% endif %}
-                    {% endif %}
-                {% else %}
-                <p class="text-muted small">{{ _('duty_roster.private.no_planned') }}</p>
-                {% endif %}
             </div>
+            {% endfor %}
+            {% endmacro %}
 
-            <div class="col-lg-5">
-                <h2 class="h6 mb-3">{{ _('duty_roster.private.add_entry') }}</h2>
-                <div class="card">
+            {% macro render_week_blocks(blocks) %}
+            {% for wb in blocks %}
+            <div class="duty-week-block">
+                <div class="duty-week-block__header">
+                    <div class="duty-week-block__title">
+                        <span>{{ _('duty_roster.table.kw', week=wb.iso_week) }}</span>
+                        <span class="duty-week-block__period">{{ wb.week_start.strftime('%d.%m.') }} – {{ wb.week_end.strftime('%d.%m.%Y') }}</span>
+                    </div>
+                    <div class="duty-week-block__stats">
+                        <span class="duty-week-stat-pill">
+                            {{ _('duty_roster.private.weekly_ist') }}: {{ fmt_num(wb.summary.ist_hours) }}h
+                        </span>
+                        <span class="duty-week-stat-pill">
+                            {{ _('duty_roster.private.weekly_soll') }}: {% if wb.summary.soll_hours is not none %}{{ fmt_num(wb.summary.soll_hours) }}h{% else %}—{% endif %}
+                        </span>
+                        {% if wb.summary.overtime_hours is not none %}
+                        <span class="duty-week-stat-pill {% if wb.summary.overtime_hours > 0 %}duty-week-stat-pill--pos{% elif wb.summary.overtime_hours < 0 %}duty-week-stat-pill--neg{% endif %}">
+                            {{ _('duty_roster.private.overtime') }}: {{ fmt_signed(wb.summary.overtime_hours) }}h{% if wb.summary.is_pending %} ({{ _('duty_roster.private.weekly_pending') }}){% endif %}
+                        </span>
+                        {% elif wb.planned_hours > 0 %}
+                        <span class="duty-week-stat-pill">
+                            {{ _('duty_roster.private.planned_short') }}: {{ fmt_num(wb.planned_hours) }}h
+                        </span>
+                        {% endif %}
+                    </div>
+                </div>
+                {{ day_block(wb.days) }}
+            </div>
+            {% endfor %}
+            {% endmacro %}
+
+            {% if today_rows or future_week_blocks or past_week_blocks %}
+                {% if today_rows %}
+                <h3 class="duty-roster-section-title">{{ _('duty_roster.private.section_today') }}</h3>
+                {% if today_week_summary %}
+                <div class="duty-week-block">
+                    <div class="duty-week-block__header">
+                        <div class="duty-week-block__title">
+                            <span>{{ _('duty_roster.table.kw', week=today_week_summary.iso_week) }}</span>
+                            <span class="duty-week-block__period">{{ today_week_summary.week_start.strftime('%d.%m.') }} – {{ today_week_summary.week_end.strftime('%d.%m.%Y') }}</span>
+                        </div>
+                        <div class="duty-week-block__stats">
+                            <span class="duty-week-stat-pill">
+                                {{ _('duty_roster.private.weekly_ist') }}: {{ fmt_num(today_week_summary.ist_hours) }}h
+                            </span>
+                            <span class="duty-week-stat-pill">
+                                {{ _('duty_roster.private.weekly_soll') }}: {% if today_week_summary.soll_hours is not none %}{{ fmt_num(today_week_summary.soll_hours) }}h{% else %}—{% endif %}
+                            </span>
+                            {% if today_week_summary.overtime_hours is not none %}
+                            <span class="duty-week-stat-pill {% if today_week_summary.overtime_hours > 0 %}duty-week-stat-pill--pos{% elif today_week_summary.overtime_hours < 0 %}duty-week-stat-pill--neg{% endif %}">
+                                {{ _('duty_roster.private.overtime') }}: {{ fmt_signed(today_week_summary.overtime_hours) }}h{% if today_week_summary.is_pending %} ({{ _('duty_roster.private.weekly_pending') }}){% endif %}
+                            </span>
+                            {% endif %}
+                        </div>
+                    </div>
+                    {{ day_block(today_rows, 'duty-private-day--today') }}
+                </div>
+                {% else %}
+                {{ day_block(today_rows, 'duty-private-day--today') }}
+                {% endif %}
+                {% endif %}
+
+                {% if future_week_blocks %}
+                <h3 class="duty-roster-section-title">{{ _('duty_roster.private.section_future') }}</h3>
+                {{ render_week_blocks(future_week_blocks[:1]) }}
+                {% if future_week_blocks|length > 1 %}
+                <details class="duty-private-more">
+                    <summary>{{ _('duty_roster.private.show_more_future_weeks', count=(future_week_blocks|length - 1)) }}</summary>
+                    {{ render_week_blocks(future_week_blocks[1:]) }}
+                </details>
+                {% endif %}
+                {% endif %}
+
+                {% if past_week_blocks %}
+                <h3 class="duty-roster-section-title">{{ _('duty_roster.private.section_past') }}</h3>
+                {{ render_week_blocks(past_week_blocks[:1]) }}
+                {% if past_week_blocks|length > 1 %}
+                <details class="duty-private-more">
+                    <summary>{{ _('duty_roster.private.show_more_past_weeks', count=(past_week_blocks|length - 1)) }}</summary>
+                    {{ render_week_blocks(past_week_blocks[1:]) }}
+                </details>
+                {% endif %}
+                {% endif %}
+            {% else %}
+            <p class="text-muted small">{{ _('duty_roster.private.no_planned') }}</p>
+            {% endif %}
+        </section>
+
+        <section class="duty-private-grid__entry">
+            <h2 class="h6 mb-3">{{ _('duty_roster.private.add_entry') }}</h2>
+            <div class="card">
                     <div class="card-body">
                         <form method="post"
                               action="{{ url_for('duty_roster.private_add_entry') }}"
@@ -464,6 +510,7 @@
                                     <option value="work">{{ _('duty_roster.private.type_work') }}</option>
                                     <option value="sick">{{ _('duty_roster.private.type_sick') }}</option>
                                     <option value="vacation">{{ _('duty_roster.private.type_vacation') }}</option>
+                                    <option value="holiday">{{ _('duty_roster.private.type_holiday') }}</option>
                                     <option value="other">{{ _('duty_roster.private.type_other') }}</option>
                                 </select>
                             </div>
@@ -496,6 +543,7 @@
                     </div>
                 </div>
             </div>
+        </section>
         </div>
 
     </div>
@@ -589,6 +637,14 @@
             inputs.forEach(function (el) { el.value = ''; });
             applyFilter(inputs[idx] || inputs[0]);
             (inputs[idx] || inputs[0]).focus();
+        });
+    });
+})();
+(function () {
+    document.querySelectorAll('.duty-private-pdf-form').forEach(function (form) {
+        form.addEventListener('submit', function () {
+            var tsInput = form.querySelector('input[data-pdf-ts]');
+            if (tsInput) tsInput.value = String(Date.now());
         });
     });
 })();

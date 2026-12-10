@@ -13,6 +13,7 @@ ENTRY_TYPE_VACATION = 'vacation'
 ENTRY_TYPE_NOTE = 'note'
 ENTRY_TYPE_SICK = 'sick'
 ENTRY_TYPE_OVERTIME_REDUCTION = 'overtime_reduction'
+ENTRY_TYPE_HOLIDAY = 'holiday'
 
 ROSTER_ENTRY_TYPES = frozenset({
     ENTRY_TYPE_SHIFT,
@@ -20,17 +21,20 @@ ROSTER_ENTRY_TYPES = frozenset({
     ENTRY_TYPE_NOTE,
     ENTRY_TYPE_SICK,
     ENTRY_TYPE_OVERTIME_REDUCTION,
+    ENTRY_TYPE_HOLIDAY,
 })
 
 TIME_ENTRY_WORK = 'work'
 TIME_ENTRY_SICK = 'sick'
 TIME_ENTRY_VACATION = 'vacation'
+TIME_ENTRY_HOLIDAY = 'holiday'
 TIME_ENTRY_OTHER = 'other'
 
 TIME_ENTRY_TYPES = frozenset({
     TIME_ENTRY_WORK,
     TIME_ENTRY_SICK,
     TIME_ENTRY_VACATION,
+    TIME_ENTRY_HOLIDAY,
     TIME_ENTRY_OTHER,
 })
 
@@ -294,6 +298,8 @@ class DutyRosterEntry(db.Model):
             return '0,5 URLAUB' if self.vacation_days_value() == 0.5 else 'URLAUB'
         if self.entry_type == ENTRY_TYPE_SICK:
             return 'KRANK'
+        if self.entry_type == ENTRY_TYPE_HOLIDAY:
+            return self.label or 'FEIERTAG'
         if self.start_time and self.end_time:
             start_label = f'{self.start_time.hour}:{self.start_time.strftime("%M")}'
             if self.ends_next_day and self.end_time.hour == 0 and self.end_time.minute == 0:
@@ -552,6 +558,8 @@ class DutyTimeEntry(db.Model):
             return 'KRANK'
         if self.entry_type == TIME_ENTRY_VACATION:
             return 'URLAUB'
+        if self.entry_type == TIME_ENTRY_HOLIDAY:
+            return 'FEIERTAG'
         if self.start_time and self.end_time:
             return f'{self.start_time.strftime("%H:%M")}–{self.end_time.strftime("%H:%M")}'
         return self.note or ''

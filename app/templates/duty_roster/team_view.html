@@ -29,7 +29,7 @@
                     <a href="{{ url_for('duty_roster.team_index', team_id=roster.team_id) }}" class="btn mod-pill-btn mod-pill-btn--ghost mod-pill-btn--icon" title="{{ _('layout.nav.back') }}">
                         <i class="bi bi-arrow-left"></i>
                     </a>
-                    <a href="{{ url_for('duty_roster.team_pdf', roster_id=roster.id) }}" download="dienstplan_{{ roster.year }}-{{ '%02d'|format(roster.month) }}.pdf" class="btn mod-pill-btn">
+                    <a href="{{ url_for('duty_roster.team_pdf', roster_id=roster.id) }}" download="dienstplan_{{ roster.year }}-{{ '%02d'|format(roster.month) }}.pdf" class="btn mod-pill-btn" data-duty-pdf-link>
                         <i class="bi bi-filetype-pdf"></i> {{ _('duty_roster.nav.pdf') }}
                     </a>
                     {% if can_plan %}
@@ -107,6 +107,7 @@
 
     </div>
 </div>
+{% include 'duty_roster/_diff_modal.html' %}
 {% endblock %}
 
 {% block extra_js %}
@@ -130,4 +131,15 @@ window.DUTY_ROSTER = {
 </script>
 <script src="{{ url_for('static', filename='js/duty_roster.js') }}"></script>
 {% endif %}
+<script>
+(function () {
+    document.querySelectorAll('a[data-duty-pdf-link]').forEach(function (link) {
+        link.addEventListener('click', function () {
+            var url = new URL(link.href, window.location.origin);
+            url.searchParams.set('_ts', String(Date.now()));
+            link.href = url.toString();
+        });
+    });
+})();
+</script>
 {% endblock %}

@@ -35,6 +35,17 @@
             {% from 'partials/visibility_select.html' import visibility_select with context %}
             {{ visibility_select(allowed=allowed_visibilities, teams=visibility_teams, selected=selected_visibility) }}
         </div>
+        {% if folder_options|default([]) %}
+        <div class="contacts-form-field">
+            <label class="form-label" for="folder_id">{{ _('contacts.form.fields.folder') }}</label>
+            <select class="form-select mod-pill-select" id="folder_id" name="folder_id" data-mod-pill-select>
+                <option value="">{{ _('contacts.index.folders.move_none') }}</option>
+                {% for opt in folder_options %}
+                <option value="{{ opt.id }}" {% if selected_folder_id == opt.id %}selected{% endif %}>{{ opt.path }}</option>
+                {% endfor %}
+            </select>
+        </div>
+        {% endif %}
         <div class="contacts-form-field contacts-form-field--span-2">
             <label class="form-label" for="notes">{{ _('contacts.form.fields.notes') }}</label>
             <textarea class="form-control" id="notes" name="notes" rows="4"

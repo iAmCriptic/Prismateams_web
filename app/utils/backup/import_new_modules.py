@@ -18,6 +18,7 @@ from app.models.canvas import CanvasDocument
 from app.models.duty_roster import (
     DutyExternalPerson,
     DutyPersonConfig,
+    DutyPersonSollHistory,
     DutyPersonVacationYear,
     DutyTeamVacationYear,
     DutyPrivatePreference,
@@ -27,6 +28,13 @@ from app.models.duty_roster import (
     DutyRosterEntry,
     DutyRosterPlanner,
     DutyTimeEntry,
+)
+from app.models.key_management import (
+    KeyFolder,
+    KeyHandover,
+    KeyHandoverItem,
+    KeyItem,
+    KeyPerson,
 )
 from app.models.email import Mailbox
 from app.models.helpers import (
@@ -461,6 +469,22 @@ def import_duty_roster_bundle(
                 available_for_roster=bool(row.get("available_for_roster", True)),
                 valid_from=parse_date(row.get("valid_from")),
                 valid_until=parse_date(row.get("valid_until")),
+                updated_at=parse_dt(row.get("updated_at")),
+            ))
+
+    for row in backup_data.get("duty_person_soll_history") or []:
+        tid = resolve_team_id(row.get("team_name"), team_map)
+        uid = resolve_user_id(row.get("user_email"), user_map)
+        vfrom = parse_date(row.get("valid_from"))
+        if not tid or not uid or not vfrom:
+            continue
+        if not DutyPersonSollHistory.query.filter_by(team_id=tid, user_id=uid, valid_from=vfrom).first():
+            db.session.add(DutyPersonSollHistory(
+                team_id=tid,
+                user_id=uid,
+                weekly_hours_soll=row.get("weekly_hours_soll"),
+                valid_from=vfrom,
+                created_at=parse_dt(row.get("created_at")),
             ))
 
     for row in backup_data.get("duty_team_vacation_years") or []:
@@ -613,6 +637,8 @@ def import_duty_roster_bundle(
         names = row.get("visible_team_names")
         if names is None:
             pref.set_visible_team_ids(None)
+        elif len(names) == 0:
+            pref.set_visible_team_ids([])
         else:
             resolved_ids = [
                 tid for name in names
@@ -1042,3 +1068,172 @@ def import_helpers_bundle(
 
     results["imported"].append("helpers")
     return event_map
+
+
+def import_keys_bundle(
+    backup_data: Dict,
+    user_map: Dict[str, int],
+    current_user_id: Optional[int],
+    results: Dict,
+):
+    from datetime import datetime as _dt
+
+    folder_map: Dict[int, int] = {}
+    pending_parents: list[tuple[KeyFolder, int]] = []
+
+    for row in backup_data.get("key_folders") or []:
+        name = row.get("name")
+        creator_id = resolve_user_id(row.get("created_by_email"), user_map, current_user_id)
+        if not name or not creator_id:
+            continue
+        old_id = row.get("old_id")
+        folder = KeyFolder(
+            name=name,
+            color=row.get("color") or "#6c757d",
+            description=row.get("description"),
+            position=int(row.get("position") or 0),
+            created_by=creator_id,
+            created_at=parse_dt(row.get("created_at")),
+            updated_at=parse_dt(row.get("updated_at")),
+        )
+        db.session.add(folder)
+        db.session.flush()
+        if old_id is not None:
+            folder_map[old_id] = folder.id
+        if row.get("old_parent_id") is not None:
+            pending_parents.append((folder, row["old_parent_id"]))
+
+    for folder, old_parent_id in pending_parents:
+        parent_id = folder_map.get(old_parent_id)
+        if parent_id and parent_id != folder.id:
+            folder.parent_id = parent_id
+
+    person_map: Dict[int, int] = {}
+    for row in backup_data.get("key_persons") or []:
+        full_name = row.get("full_name")
+        phone = row.get("phone")
+        creator_id = resolve_user_id(row.get("created_by_email"), user_map, current_user_id)
+        if not full_name or phone is None or not creator_id:
+            continue
+        old_id = row.get("old_id")
+        uid = resolve_user_id(row.get("user_email"), user_map) if row.get("user_email") else None
+        existing = None
+        if uid is not None:
+            existing = KeyPerson.query.filter_by(user_id=uid).first()
+        if not existing:
+            existing = KeyPerson.query.filter_by(full_name=full_name, phone=phone).first()
+        if existing:
+            person = existing
+        else:
+            person = KeyPerson(
+                user_id=uid,
+                full_name=full_name,
+                phone=phone,
+                email=row.get("email"),
+                role_or_org=row.get("role_or_org"),
+                notes=row.get("notes"),
+                created_by=creator_id,
+                created_at=parse_dt(row.get("created_at")),
+                updated_at=parse_dt(row.get("updated_at")),
+            )
+            db.session.add(person)
+            db.session.flush()
+        if old_id is not None:
+            person_map[old_id] = person.id
+
+    key_map: Dict[int, int] = {}
+    for row in backup_data.get("key_items") or []:
+        serial = row.get("serial_number")
+        creator_id = resolve_user_id(row.get("created_by_email"), user_map, current_user_id)
+        if not serial or not creator_id:
+            continue
+        old_id = row.get("old_id")
+        existing = KeyItem.query.filter_by(serial_number=serial).first()
+        if existing:
+            key = existing
+        else:
+            key = KeyItem(
+                locking_system_number=row.get("locking_system_number"),
+                serial_number=serial,
+                type_number=row.get("type_number"),
+                tag_number=row.get("tag_number"),
+                locking_authority=row.get("locking_authority") or "",
+                description=row.get("description"),
+                vault_location=row.get("vault_location"),
+                status=row.get("status") or "in_vault",
+                folder_id=folder_map.get(row.get("old_folder_id")) if row.get("old_folder_id") else None,
+                current_holder_id=person_map.get(row.get("old_current_holder_id")) if row.get("old_current_holder_id") else None,
+                last_inventory_at=parse_dt(row.get("last_inventory_at")),
+                last_inventory_by_id=resolve_user_id(row.get("last_inventory_by_email"), user_map) if row.get("last_inventory_by_email") else None,
+                created_by=creator_id,
+                created_at=parse_dt(row.get("created_at")),
+                updated_at=parse_dt(row.get("updated_at")),
+            )
+            db.session.add(key)
+            db.session.flush()
+        if old_id is not None:
+            key_map[old_id] = key.id
+
+    handover_map: Dict[int, int] = {}
+    for row in backup_data.get("key_handovers") or []:
+        proto_num = row.get("protocol_number")
+        pid = person_map.get(row.get("old_person_id"))
+        issuer_id = resolve_user_id(row.get("issuer_user_email"), user_map, current_user_id)
+        if not proto_num or not pid or not issuer_id:
+            continue
+        old_id = row.get("old_id")
+        existing = KeyHandover.query.filter_by(protocol_number=proto_num).first()
+        if existing:
+            handover = existing
+        else:
+            pdf_filename = row.get("pdf_filename")
+            if row.get("pdf_content_base64"):
+                saved = write_base64_file(
+                    row["pdf_content_base64"],
+                    os.path.join("keys", "handovers"),
+                    pdf_filename or f"{proto_num}.pdf",
+                )
+                if saved:
+                    pdf_filename = os.path.basename(saved)
+            handover = KeyHandover(
+                protocol_number=proto_num,
+                handover_type=row.get("handover_type") or "issue",
+                person_id=pid,
+                issuer_user_id=issuer_id,
+                issuer_name=row.get("issuer_name") or "",
+                handover_date=parse_dt(row.get("handover_date")) or _dt.utcnow(),
+                notes=row.get("notes"),
+                liability_accepted=bool(row.get("liability_accepted", True)),
+                recipient_signature_b64=row.get("recipient_signature_b64"),
+                issuer_signature_b64=row.get("issuer_signature_b64"),
+                fes_cert_serial=row.get("fes_cert_serial"),
+                fes_signed_at=parse_dt(row.get("fes_signed_at")),
+                pdf_filename=pdf_filename,
+                created_at=parse_dt(row.get("created_at")),
+            )
+            db.session.add(handover)
+            db.session.flush()
+        if old_id is not None:
+            handover_map[old_id] = handover.id
+
+    for row in backup_data.get("key_handover_items") or []:
+        hid = handover_map.get(row.get("old_handover_id"))
+        kid = key_map.get(row.get("old_key_item_id"))
+        if not hid or not kid:
+            continue
+        if not KeyHandoverItem.query.filter_by(handover_id=hid, key_item_id=kid).first():
+            db.session.add(KeyHandoverItem(
+                handover_id=hid,
+                key_item_id=kid,
+                serial_number_snapshot=row.get("serial_number_snapshot") or "",
+                locking_authority_snapshot=row.get("locking_authority_snapshot") or "",
+                locking_system_number_snapshot=row.get("locking_system_number_snapshot"),
+                type_number_snapshot=row.get("type_number_snapshot"),
+                tag_number_snapshot=row.get("tag_number_snapshot"),
+                vault_location_snapshot=row.get("vault_location_snapshot"),
+                description_snapshot=row.get("description_snapshot"),
+                condition_note=row.get("condition_note"),
+            ))
+
+    if any(backup_data.get(k) for k in ("key_folders", "key_persons", "key_items", "key_handovers")):
+        results["imported"].append("keys")

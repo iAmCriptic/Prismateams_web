@@ -403,7 +403,7 @@ def inject_iframe_portal_viewer_theme(html: str, viewer_dark: bool, viewer_oled:
     css = (
         '<style type="text/css" id="portal-email-viewer-theme">'
         f'html{{color-scheme:{scheme};}}'
-        f'body{{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,sans-serif!important;'
+        f'body{{font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Helvetica Neue",Arial,"Apple Color Emoji","Segoe UI Emoji","Segoe UI Symbol","Noto Color Emoji",sans-serif!important;'
         f'background:{bg}!important;color:{fg}!important;padding:16px!important;margin:0!important;}}'
         f'a{{color:{link}!important;}}'
         f'</style>'

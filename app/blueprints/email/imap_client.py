@@ -51,6 +51,158 @@ from app.utils.common import format_datetime
 from app.blueprints.email._bp import EMAIL_LIST_PER_PAGE, email_bp, logger
 
 
+_MOJIBAKE_MARKERS = ('Ã', 'Â', 'â€', 'â‚¬', 'â€“', 'â€”', 'âœ', 'ðŸ', 'ï»¿')
+_MOJIBAKE_SCORE_RE = re.compile(
+    r'ðŸ[\x80-\xff\u0100-\u21ff]{2}|'
+    r'Ã[\x80-\xbf\u0152\u0153\u0160\u0161\u0178\u017d\u017e\u0192\u02c6\u02dc\u2013-\u2026\u2030\u2039\u203a\u20ac\u2122]|'
+    r'Â[\x80-\xbf]|'
+    r'â[\x80-\xbf\u2013-\u2026\u20ac\u2122]|'
+    r'ï»¿'
+)
+_MOJIBAKE_SEGMENT_RE = re.compile(r'[^\x00-\x7f]+(?:[\x20-\x7e]{0,2}[^\x00-\x7f]+)*')
+
+
+def _mojibake_score(text: str) -> int:
+    return len(_MOJIBAKE_SCORE_RE.findall(text))
+
+
+def repair_mojibake(text):
+    """Repair UTF-8 text that was mistakenly decoded as Windows-1252 / ISO-8859-1.
+
+    Examples:
+        'fyi ðŸ™‚' -> 'fyi 🙂'
+        'PÃ¤dagogische' -> 'Pädagogische'
+        'durchgefÃ¼hrt' -> 'durchgeführt'
+
+    Strictly guarded: only replaces when re-encoding as cp1252/latin-1 produces
+    valid UTF-8 with strictly fewer mojibake markers. Clean Unicode text is
+    returned untouched.
+    """
+    if not text or not isinstance(text, str):
+        return text
+    if not any(marker in text for marker in _MOJIBAKE_MARKERS):
+        return text
+
+    orig_score = _mojibake_score(text)
+    if orig_score == 0:
+        return text
+
+    for enc in ('cp1252', 'latin-1'):
+        try:
+            candidate = text.encode(enc).decode('utf-8')
+            if candidate != text and _mojibake_score(candidate) < orig_score:
+                return candidate
+        except (UnicodeEncodeError, UnicodeDecodeError):
+            continue
+
+    # Fallback für gemischte Texte (z. B. wenn ein einzelnes Byte via errors='ignore'
+    # verloren ging oder neben Mojibake bereits echtes Unicode im Text steht):
+    def _fix_segment(match):
+        seg = match.group(0)
+        seg_score = _mojibake_score(seg)
+        if seg_score == 0:
+            return seg
+        for enc in ('cp1252', 'latin-1'):
+            try:
+                cand = seg.encode(enc).decode('utf-8')
+                if cand != seg and _mojibake_score(cand) < seg_score:
+                    return cand
+            except (UnicodeEncodeError, UnicodeDecodeError):
+                continue
+        return seg
+
+    repaired = _MOJIBAKE_SEGMENT_RE.sub(_fix_segment, text)
+    if repaired != text and _mojibake_score(repaired) < orig_score:
+        return repaired
+    return text
+
+
+_CHARSET_ALIASES = {
+    'utf8': 'utf-8',
+    'utf_8': 'utf-8',
+    'unicode-1-1-utf-8': 'utf-8',
+    'latin1': 'iso-8859-1',
+    'latin-1': 'iso-8859-1',
+    'win-1252': 'cp1252',
+    'windows1252': 'cp1252',
+    'windows-1252': 'cp1252',
+    'iso-8859-1-windows-3.1-latin-1': 'cp1252',
+}
+_IGNORED_CHARSETS = {'', 'unknown', 'unknown-8bit', 'x-unknown', 'binary', 'none'}
+
+
+def _normalize_charset(charset):
+    if not charset:
+        return None
+    cleaned = str(charset).strip().strip('"\'').lower()
+    if cleaned in _IGNORED_CHARSETS:
+        return None
+    return _CHARSET_ALIASES.get(cleaned, cleaned)
+
+
+def decode_email_payload(part, payload) -> str:
+    """Decode MIME text/plain or text/html payload respecting MIME charset & UTF-8.
+
+    Priority:
+    1. Declared MIME charset (part.get_content_charset()) — except us-ascii,
+       where UTF-8 is tried first so 8-bit UTF-8 bytes in mislabeled parts survive.
+    2. Strict UTF-8 (prevents chardet from misclassifying UTF-8 German/emoji text
+       as Windows-1252 / ISO-8859-1).
+    3. chardet detection (only when strict UTF-8 failed and confidence >= 0.6).
+    4. cp1252, iso-8859-1 strict fallbacks.
+    5. utf-8 with errors='replace' as final lossless fallback.
+    """
+    if not payload:
+        return ''
+    if isinstance(payload, str):
+        return repair_mojibake(payload)
+
+    declared = _normalize_charset(part.get_content_charset() if part is not None else None)
+
+    candidates = []
+    if declared and declared not in ('ascii', 'us-ascii', 'utf-8'):
+        candidates.append(declared)
+    elif declared == 'utf-8':
+        candidates.append('utf-8')
+
+    if 'utf-8' not in candidates:
+        candidates.append('utf-8')
+
+    # 1) Try declared charset (if non-ascii) and strict UTF-8 first
+    for enc in candidates:
+        try:
+            decoded = payload.decode(enc)
+            return repair_mojibake(decoded)
+        except (UnicodeDecodeError, LookupError):
+            continue
+
+    # 2) Only if strict declared + strict UTF-8 failed, consult chardet
+    try:
+        import chardet
+        detected = chardet.detect(payload) or {}
+        det_enc = _normalize_charset(detected.get('encoding'))
+        det_conf = float(detected.get('confidence') or 0.0)
+        if det_enc and det_conf >= 0.6:
+            try:
+                decoded = payload.decode(det_enc)
+                return repair_mojibake(decoded)
+            except (UnicodeDecodeError, LookupError):
+                pass
+    except Exception:
+        pass
+
+    # 3) Common European single-byte fallbacks
+    for fallback_enc in ('cp1252', 'iso-8859-1'):
+        try:
+            decoded = payload.decode(fallback_enc)
+            return repair_mojibake(decoded)
+        except (UnicodeDecodeError, LookupError):
+            continue
+
+    # 4) Final safe fallback
+    return repair_mojibake(payload.decode('utf-8', errors='replace'))
+
+
 def decode_header_field(field):
     """Decode email header field properly with multiple fallback strategies."""
     if not field:
@@ -63,25 +215,26 @@ def decode_header_field(field):
         
         for part, encoding in decoded_parts:
             if isinstance(part, bytes):
-                if encoding:
+                enc_candidates = []
+                norm_enc = _normalize_charset(encoding)
+                if norm_enc and norm_enc not in ('ascii', 'us-ascii'):
+                    enc_candidates.append(norm_enc)
+                for fb in ('utf-8', 'cp1252', 'iso-8859-1'):
+                    if fb not in enc_candidates:
+                        enc_candidates.append(fb)
+
+                for enc in enc_candidates:
                     try:
-                        decoded_string += part.decode(encoding, errors='ignore')
-                        continue
-                    except (UnicodeDecodeError, LookupError):
-                        pass
-                
-                for fallback_encoding in ['utf-8', 'latin-1', 'cp1252', 'ascii']:
-                    try:
-                        decoded_string += part.decode(fallback_encoding, errors='ignore')
+                        decoded_string += part.decode(enc)
                         break
                     except (UnicodeDecodeError, LookupError):
                         continue
                 else:
-                    decoded_string += part.decode('ascii', errors='replace')
+                    decoded_string += part.decode('utf-8', errors='replace')
             else:
                 decoded_string += str(part)
         
-        result = decoded_string.strip()
+        result = repair_mojibake(decoded_string.strip())
         if not result:
             return str(field) if field else ''
         return result

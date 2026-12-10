@@ -62,7 +62,7 @@
     </section>
     {% endif %}
 
-    {% if has_admin_card('admin_system') or has_admin_card('admin_legal') or has_admin_card('admin_modules') or has_admin_card('admin_integrations') or has_admin_card('admin_backup') or has_admin_card('admin_registration') %}
+    {% if has_admin_card('admin_system') or has_admin_card('admin_legal') or has_admin_card('admin_modules') or has_admin_card('admin_integrations') or has_admin_card('admin_backup') or has_admin_card('admin_updates') or has_admin_card('admin_registration') %}
     <section class="sp-hub-section" aria-labelledby="hub-admin-portal">
       <h2 id="hub-admin-portal" class="sp-hub-section-title">{{ _('settings.admin.sections.system.title') }}</h2>
       <div class="sp-hub-grid">
@@ -80,6 +80,9 @@
         {% endif %}
         {% if has_admin_card('admin_backup') %}
         {{ sp_hub_tile(url_for('settings.admin_backup'), 'bi-archive', _('settings.admin.cards.backup.title'), _('settings.admin.cards.backup.short')) }}
+        {% endif %}
+        {% if has_admin_card('admin_updates') %}
+        {{ sp_hub_tile(url_for('settings.admin_updates'), 'bi-cloud-arrow-down', _('settings.admin.cards.updates.title'), _('settings.admin.cards.updates.short')) }}
         {% endif %}
         {% if has_admin_card('admin_registration') %}
         {{ sp_hub_tile(url_for('settings.admin_registration'), 'bi-person-lock', _('settings.admin.cards.registration_options.title'), _('settings.admin.cards.registration_options.short')) }}

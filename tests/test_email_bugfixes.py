@@ -454,3 +454,68 @@ def test_cleanup_does_not_delete_valid_alias_or_high_uid_emails(db_ctx):
         _cleanup_main_mailbox_folder_pollution()
 
     assert EmailMessage.query.filter_by(message_id='<alias-high@example.com>').first() is not None
+
+
+def test_decode_email_payload_utf8_umlauts_and_emojis():
+    from email.mime.text import MIMEText
+    from app.blueprints.email.imap_client import decode_email_payload
+
+    text = 'fyi 🙂\nPädagogische Projektleitung — möchten durchgeführt für Unterstützung 🎉'
+    part = MIMEText(text, 'plain', 'utf-8')
+    payload = part.get_payload(decode=True)
+    assert decode_email_payload(part, payload) == text
+
+    # Without explicit charset header (payload is raw UTF-8 bytes)
+    raw_bytes = text.encode('utf-8')
+    assert decode_email_payload(None, raw_bytes) == text
+
+    # Mislabeled charset=iso-8859-1 carrying UTF-8 bytes
+    mislabeled = MIMEText('', 'plain', 'iso-8859-1')
+    assert decode_email_payload(mislabeled, raw_bytes) == text
+
+
+def test_decode_email_payload_true_cp1252_and_latin1():
+    from email.mime.text import MIMEText
+    from app.blueprints.email.imap_client import decode_email_payload
+
+    cp1252_text = 'Preis: 10 € für Prüfungen – Grüße'
+    cp1252_bytes = cp1252_text.encode('cp1252')
+    part_cp1252 = MIMEText('', 'plain', 'windows-1252')
+    assert decode_email_payload(part_cp1252, cp1252_bytes) == cp1252_text
+
+    # Without charset header, valid cp1252 (not valid UTF-8) falls back cleanly
+    assert decode_email_payload(None, cp1252_bytes) == cp1252_text
+
+
+def test_repair_mojibake_fixes_corrupted_text_and_preserves_valid_unicode():
+    from app.blueprints.email.imap_client import repair_mojibake
+
+    broken = (
+        'fyi ðŸ™‚\n'
+        'PÃ¤dagogische Projektleitung\n'
+        'mÃ¶chten wir Euch eine Schulung anbieten.\n'
+        'durchgefÃ¼hrt, prÃ¼fen, beigefÃ¼gte, sorgfÃ¤ltig, darÃ¼ber, pÃ¼nktlich, fÃ¼r Ihre UnterstÃ¼tzung!'
+    )
+    expected = (
+        'fyi 🙂\n'
+        'Pädagogische Projektleitung\n'
+        'möchten wir Euch eine Schulung anbieten.\n'
+        'durchgeführt, prüfen, beigefügte, sorgfältig, darüber, pünktlich, für Ihre Unterstützung!'
+    )
+    assert repair_mojibake(broken) == expected
+
+    # Clean German, French, Portuguese and emojis must never be altered
+    clean = 'Pädagogische Grüße 🙂 São Paulo, château, naïve, MÃE, 10 €'
+    assert repair_mojibake(clean) == clean
+
+
+def test_decode_header_field_handles_utf8_emojis_and_cp1252():
+    from email.header import Header
+    from app.blueprints.email.imap_client import decode_header_field
+
+    encoded_utf8 = str(Header('Einladung 🎉 für Pädagogik', 'utf-8'))
+    assert decode_header_field(encoded_utf8) == 'Einladung 🎉 für Pädagogik'
+
+    # Raw cp1252 encoded-word
+    encoded_cp1252 = '=?windows-1252?Q?Pr=FCfung_10_=80?='
+    assert decode_header_field(encoded_cp1252) == 'Prüfung 10 €'

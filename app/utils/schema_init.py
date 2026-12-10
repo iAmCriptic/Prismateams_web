@@ -62,6 +62,7 @@ CRITICAL_TABLES = (
     "event_contacts",
     "event_timeline_items",
     "contacts",
+    "contact_folders",
     "public_shares",
     "booking_forms",
     "booking_requests",
@@ -111,7 +112,7 @@ def import_all_models() -> None:
         BookingRequestMessage,
     )
     from app.models.calendar import Calendar  # noqa: F401
-    from app.models.contact import Contact, ContactFavorite  # noqa: F401
+    from app.models.contact import Contact, ContactFavorite, ContactFolder  # noqa: F401
     from app.models.email import EmailFolder, MailboxAutoReply, MailboxAutoReplyLog  # noqa: F401
     from app.models.event import (  # noqa: F401
         Event,
@@ -418,6 +419,28 @@ def ensure_critical_columns(db) -> None:
                     logger.info("[OK] team_invite_codes.account_active_until ergänzt")
                 except Exception as aau_err:
                     logger.warning("Konnte team_invite_codes.account_active_until nicht ergänzen: %s", aau_err)
+
+        if "contacts" in table_names:
+            contact_cols = {c["name"] for c in inspector.get_columns("contacts")}
+            if "folder_id" not in contact_cols:
+                try:
+                    logger.info("Ergänze contacts.folder_id ...")
+                    with db.engine.begin() as conn:
+                        conn.execute(text("ALTER TABLE contacts ADD COLUMN folder_id INTEGER NULL"))
+                    logger.info("[OK] contacts.folder_id ergänzt")
+                except Exception as contact_err:
+                    logger.warning("Konnte contacts.folder_id nicht ergänzen: %s", contact_err)
+
+        if "contact_folders" in table_names:
+            cf_cols = {c["name"] for c in inspector.get_columns("contact_folders")}
+            if "parent_id" not in cf_cols:
+                try:
+                    logger.info("Ergänze contact_folders.parent_id ...")
+                    with db.engine.begin() as conn:
+                        conn.execute(text("ALTER TABLE contact_folders ADD COLUMN parent_id INTEGER NULL"))
+                    logger.info("[OK] contact_folders.parent_id ergänzt")
+                except Exception as cf_err:
+                    logger.warning("Konnte contact_folders.parent_id nicht ergänzen: %s", cf_err)
 
         if "protocols" in table_names:
             proto_cols = {c["name"] for c in inspector.get_columns("protocols")}

@@ -581,21 +581,9 @@ def admin_system():
     team_invite_allow_portal_user = is_team_invite_portal_user_allowed()
     offline_mode_enabled = is_offline_mode_enabled()
 
-    updater_env = None
-    updater_status = None
-    if getattr(current_user, 'is_admin', False):
-        from app.utils.portal_updater import get_updater_environment, get_update_status
-        project_root = os.path.dirname(current_app.root_path)
-        updater_env = get_updater_environment(project_root)
-        updater_status = get_update_status(current_app.instance_path)
-    
     return render_template('settings/admin_system.html', 
                          team_invite_allow_portal_user=team_invite_allow_portal_user,
                          offline_mode_enabled=offline_mode_enabled,
-                         updater_env=updater_env,
-                         updater_status=updater_status,
-                         release_version=current_app.config.get('ABOUT_RELEASE_VERSION', ''),
-                         build_number=current_app.config.get('ABOUT_BUILD_NUMBER', ''),
                          portal_name=portal_name, 
                          portal_logo=portal_logo,
                          portal_letterhead=portal_letterhead,
@@ -618,6 +606,54 @@ def admin_system():
                          timezone_choices=get_timezone_choices())
 
 
+@settings_bp.route('/admin/updates')
+@login_required
+def admin_updates():
+    """Portal-Updates & Docker-Container-Verwaltung."""
+    if not has_admin_card_access(current_user, 'admin_updates'):
+        flash(translate('settings.admin.flash_unauthorized'), 'danger')
+        return redirect(url_for('settings.index'))
+
+    is_full_admin = bool(getattr(current_user, 'is_admin', False))
+    updater_env = None
+    updater_status = None
+    docker_env = None
+    docker_containers = []
+    docker_error = None
+    docker_job_status = None
+
+    if is_full_admin:
+        from app.utils.portal_updater import get_updater_environment, get_update_status
+        from app.utils.docker_manager import (
+            get_docker_environment,
+            get_docker_job_status,
+            list_containers,
+        )
+        project_root = os.path.dirname(current_app.root_path)
+        updater_env = get_updater_environment(project_root)
+        updater_status = get_update_status(current_app.instance_path)
+        docker_env = get_docker_environment()
+        if docker_env.get('available'):
+            ok_dc, docker_containers, docker_error = list_containers()
+            if not ok_dc:
+                docker_containers = []
+        docker_job_status = get_docker_job_status(current_app.instance_path)
+
+    return render_template(
+        'settings/admin_updates.html',
+        is_full_admin=is_full_admin,
+        updater_env=updater_env,
+        updater_status=updater_status,
+        docker_env=docker_env,
+        docker_containers=docker_containers,
+        docker_error=docker_error,
+        docker_job_status=docker_job_status,
+        release_version=current_app.config.get('ABOUT_RELEASE_VERSION', ''),
+        build_number=current_app.config.get('ABOUT_BUILD_NUMBER', ''),
+    )
+
+
+@settings_bp.route('/admin/updates/portal/check', methods=['POST'])
 @settings_bp.route('/admin/system/update/check', methods=['POST'])
 @login_required
 def admin_system_update_check():
@@ -630,6 +666,7 @@ def admin_system_update_check():
     return jsonify(result), (200 if result.get('ok') else 400)
 
 
+@settings_bp.route('/admin/updates/portal/start', methods=['POST'])
 @settings_bp.route('/admin/system/update/start', methods=['POST'])
 @login_required
 def admin_system_update_start():
@@ -649,6 +686,7 @@ def admin_system_update_start():
     return jsonify({'ok': ok, 'status': msg}), (200 if ok else 409)
 
 
+@settings_bp.route('/admin/updates/portal/status', methods=['GET'])
 @settings_bp.route('/admin/system/update/status', methods=['GET'])
 @login_required
 def admin_system_update_status():
@@ -657,6 +695,107 @@ def admin_system_update_status():
         return jsonify({'ok': False, 'error': 'forbidden'}), 403
     from app.utils.portal_updater import get_update_status
     status = get_update_status(current_app.instance_path)
+    return jsonify({'ok': True, **status})
+
+
+@settings_bp.route('/admin/updates/docker/containers', methods=['GET'])
+@login_required
+def admin_updates_docker_containers():
+    """Listet relevante Docker-Container und den Docker-Daemon-Status (nur Voll-Admin)."""
+    if not getattr(current_user, 'is_admin', False):
+        return jsonify({'ok': False, 'error': 'forbidden'}), 403
+    from app.utils.docker_manager import get_docker_environment, list_containers
+    env = get_docker_environment()
+    if not env.get('available'):
+        return jsonify({'ok': False, 'env': env, 'containers': [], 'error': env.get('reason')})
+    ok, containers, err = list_containers()
+    return jsonify({'ok': ok, 'env': env, 'containers': containers, 'error': err}), (200 if ok else 500)
+
+
+@settings_bp.route('/admin/updates/docker/check-updates', methods=['GET'])
+@login_required
+def admin_updates_docker_check_updates():
+    """Prüft für alle relevanten Container, ob Image-Updates in der Registry vorliegen (nur Voll-Admin)."""
+    if not getattr(current_user, 'is_admin', False):
+        return jsonify({'ok': False, 'error': 'forbidden'}), 403
+    from app.utils.docker_manager import check_container_updates, get_docker_environment
+    env = get_docker_environment()
+    if not env.get('available'):
+        return jsonify({'ok': False, 'updates': {}, 'error': env.get('reason')})
+    res = check_container_updates()
+    return jsonify(res), (200 if res.get('ok') else 500)
+
+
+@settings_bp.route('/admin/updates/docker/container/<container_id>/restart', methods=['POST'])
+@login_required
+def admin_updates_docker_restart(container_id):
+    """Startet einen einzelnen Docker-Container neu (nur Voll-Admin)."""
+    if not getattr(current_user, 'is_admin', False):
+        return jsonify({'ok': False, 'error': 'forbidden'}), 403
+    data = request.get_json(silent=True) or {}
+    if data.get('async'):
+        from app.utils.docker_manager import start_docker_batch_job
+        ok, msg = start_docker_batch_job(
+            current_app.instance_path,
+            action='restart_one',
+            container_id=container_id,
+        )
+        return jsonify({'ok': ok, 'async': True, 'status': msg, 'error': None if ok else msg}), (200 if ok else 409)
+    from app.utils.docker_manager import restart_container
+    res = restart_container(container_id)
+    return jsonify(res), (200 if res.get('ok') else 400)
+
+
+@settings_bp.route('/admin/updates/docker/container/<container_id>/update', methods=['POST'])
+@login_required
+def admin_updates_docker_update(container_id):
+    """Aktualisiert einen einzelnen Docker-Container (Pull + Neuerstellung, nur Voll-Admin)."""
+    if not getattr(current_user, 'is_admin', False):
+        return jsonify({'ok': False, 'error': 'forbidden'}), 403
+    data = request.get_json(silent=True) or {}
+    force = bool(data.get('force'))
+    if data.get('async', True):
+        from app.utils.docker_manager import start_docker_batch_job
+        ok, msg = start_docker_batch_job(
+            current_app.instance_path,
+            action='update_one',
+            force=force,
+            container_id=container_id,
+        )
+        return jsonify({'ok': ok, 'async': True, 'status': msg, 'error': None if ok else msg}), (200 if ok else 409)
+    from app.utils.docker_manager import update_container
+    res = update_container(container_id, force=force)
+    return jsonify(res), (200 if res.get('ok') else 400)
+
+
+@settings_bp.route('/admin/updates/docker/batch', methods=['POST'])
+@login_required
+def admin_updates_docker_batch():
+    """Startet Batch-Update oder Batch-Neustart für Docker-Container (nur Voll-Admin)."""
+    if not getattr(current_user, 'is_admin', False):
+        return jsonify({'ok': False, 'error': 'forbidden'}), 403
+    data = request.get_json(silent=True) or {}
+    action = str(data.get('action') or '').strip()
+    force = bool(data.get('force'))
+    container_id = str(data.get('container_id') or '').strip() or None
+    from app.utils.docker_manager import start_docker_batch_job
+    ok, msg = start_docker_batch_job(
+        current_app.instance_path,
+        action=action,
+        force=force,
+        container_id=container_id,
+    )
+    return jsonify({'ok': ok, 'status': msg, 'error': None if ok else msg}), (200 if ok else 409)
+
+
+@settings_bp.route('/admin/updates/docker/status', methods=['GET'])
+@login_required
+def admin_updates_docker_status():
+    """Gibt den aktuellen Fortschritt des Docker-Batch-Jobs zurück (nur Voll-Admin)."""
+    if not getattr(current_user, 'is_admin', False):
+        return jsonify({'ok': False, 'error': 'forbidden'}), 403
+    from app.utils.docker_manager import get_docker_job_status
+    status = get_docker_job_status(current_app.instance_path)
     return jsonify({'ok': True, **status})
 
 
@@ -1746,13 +1885,16 @@ def admin_canvas_settings():
         get_hycanvas_asset_quota_display,
         is_hycanvas_registration_enabled,
         list_hycanvas_accounts,
+        sync_hycanvas_registration_db_guard,
     )
 
+    reg_enabled = is_hycanvas_registration_enabled()
+    sync_hycanvas_registration_db_guard(reg_enabled)
     quota_val, quota_unit = get_hycanvas_asset_quota_display()
     hycanvas_accounts, hycanvas_accounts_error = list_hycanvas_accounts()
     return render_template(
         'settings/admin_canvas.html',
-        hycanvas_registration_enabled=is_hycanvas_registration_enabled(),
+        hycanvas_registration_enabled=reg_enabled,
         hycanvas_asset_quota_value=quota_val,
         hycanvas_asset_quota_unit=quota_unit,
         hycanvas_accounts=hycanvas_accounts,
@@ -1823,7 +1965,7 @@ def admin_hycanvas_account_toggle(hycanvas_user_id):
     from app.utils.canvas import set_hycanvas_account_blocked
 
     block = request.form.get('action') == 'block'
-    ok, _err = set_hycanvas_account_blocked(hycanvas_user_id, block)
+    ok, err = set_hycanvas_account_blocked(hycanvas_user_id, block)
     if ok:
         key = (
             'settings.admin.admin_modules.hycanvas.account_blocked_flash'
@@ -1832,7 +1974,11 @@ def admin_hycanvas_account_toggle(hycanvas_user_id):
         )
         flash(translate(key), 'success')
     else:
-        flash(translate('settings.admin.admin_modules.hycanvas.account_action_failed'), 'danger')
+        base_msg = translate('settings.admin.admin_modules.hycanvas.account_action_failed')
+        if err and err not in ('error', 'no_db', 'no_users_table', 'not_found'):
+            flash(f'{base_msg} ({err})', 'danger')
+        else:
+            flash(base_msg, 'danger')
     return redirect(url_for('settings.admin_canvas_settings'))
 
 
@@ -1846,11 +1992,15 @@ def admin_hycanvas_account_delete(hycanvas_user_id):
 
     from app.utils.canvas import delete_hycanvas_account
 
-    ok, _err = delete_hycanvas_account(hycanvas_user_id)
+    ok, err = delete_hycanvas_account(hycanvas_user_id)
     if ok:
         flash(translate('settings.admin.admin_modules.hycanvas.account_deleted_flash'), 'success')
     else:
-        flash(translate('settings.admin.admin_modules.hycanvas.account_action_failed'), 'danger')
+        base_msg = translate('settings.admin.admin_modules.hycanvas.account_action_failed')
+        if err and err not in ('error', 'no_db', 'no_users_table', 'not_found'):
+            flash(f'{base_msg} ({err})', 'danger')
+        else:
+            flash(base_msg, 'danger')
     return redirect(url_for('settings.admin_canvas_settings'))
 
 

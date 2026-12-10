@@ -37,6 +37,7 @@ from app.utils.canvas import (
     hycanvas_export_hyc,
     hycanvas_export_thumbnail,
     is_canvas_enabled,
+    is_email_hycanvas_blocked,
     load_canvas_avatar_user_id,
     remove_file_quietly,
     save_canvas_hyc_file,
@@ -132,7 +133,26 @@ def _apply_create_visibility(doc):
     apply_visibility_from_form(doc, MODULE, current_user, raw)
 
 
+def _clear_hycanvas_cookies(resp):
+    cookie_names = set(session.get('hycanvas_cookie_names') or [])
+    cookie_names.add('hycanvas_token')
+    for name in cookie_names:
+        resp.delete_cookie(name, path='/')
+    for key in (
+        'hycanvas_auth_ts',
+        'hycanvas_auth_uid',
+        'hycanvas_auth_theme',
+        'hycanvas_auth_lang',
+        'hycanvas_cookie_names',
+    ):
+        session.pop(key, None)
+    return resp
+
+
 def _attach_hycanvas_cookies(resp, user):
+    if is_email_hycanvas_blocked(getattr(user, 'email', None)):
+        return _clear_hycanvas_cookies(resp)
+
     theme_key = [bool(getattr(user, 'dark_mode', False)), bool(getattr(user, 'oled_mode', False))]
     lang_key = get_user_hycanvas_language(user)
     auth_ttl = int(current_app.config.get('HYCANVAS_AUTH_CACHE_TTL', 600) or 0)
@@ -189,6 +209,9 @@ def _attach_hycanvas_cookies(resp, user):
 @login_required
 @check_module_access('module_canvas')
 def index():
+    if is_email_hycanvas_blocked(getattr(current_user, 'email', None)):
+        flash(_('visibility.flash.access_denied'), 'danger')
+        return _clear_hycanvas_cookies(make_response(redirect(url_for('dashboard.index'))))
     hycanvas_url = f'{get_hycanvas_browser_url()}/'
     resp = make_response(
         render_template(
@@ -252,6 +275,9 @@ def create():
 @login_required
 @check_module_access('module_canvas')
 def edit(doc_id):
+    if is_email_hycanvas_blocked(getattr(current_user, 'email', None)):
+        flash(_('visibility.flash.access_denied'), 'danger')
+        return _clear_hycanvas_cookies(make_response(redirect(url_for('dashboard.index'))))
     doc = CanvasDocument.query.get_or_404(doc_id)
     if not can_view_item(current_user, doc, MODULE):
         return _denied()
@@ -428,6 +454,7 @@ def avatar(token):
 def hycanvas_register_guard():
     """Interner Proxy-Guard (Nginx auth_request): 200 wenn öffentliche HyCanvas-Registrierung aktiv, sonst 403."""
     from app.utils.canvas import is_hycanvas_registration_enabled
-    if is_hycanvas_registration_enabled():
-        return '', 200
-    return '', 403
+    status = 200 if is_hycanvas_registration_enabled() else 403
+    resp = make_response('', status)
+    resp.headers['Cache-Control'] = 'no-store'
+    return resp

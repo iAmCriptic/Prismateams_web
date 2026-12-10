@@ -18,10 +18,12 @@ from flask_login import current_user, login_required
 
 from app import db
 from app.models.duty_roster import (
+    ENTRY_TYPE_HOLIDAY,
     ENTRY_TYPE_OVERTIME_REDUCTION,
     ENTRY_TYPE_SHIFT,
     ENTRY_TYPE_VACATION,
     MONTH_NAMES_DE,
+    TIME_ENTRY_HOLIDAY,
     TIME_ENTRY_OTHER,
     TIME_ENTRY_SICK,
     TIME_ENTRY_VACATION,
@@ -77,6 +79,7 @@ from app.utils.duty_roster import (
     push_day_to_peer_rosters,
     record_weekly_soll_change,
     resolve_pager_target,
+    shift_year_month,
     signed_hours_minutes_parts,
     user_team_ids,
     visible_columns,
@@ -104,6 +107,21 @@ def _module_on():
 def _denied(redirect_endpoint='duty_roster.index'):
     flash(translate('duty_roster.flash.access_denied'), 'danger')
     return redirect(url_for(redirect_endpoint))
+
+
+def _send_pdf_no_cache(buf, filename: str):
+    """Send dynamically generated PDF without browser/proxy caching."""
+    resp = send_file(
+        buf,
+        mimetype='application/pdf',
+        as_attachment=True,
+        download_name=filename,
+        max_age=0,
+    )
+    resp.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+    resp.headers['Pragma'] = 'no-cache'
+    resp.headers['Expires'] = '0'
+    return resp
 
 
 def _team_surface_guard(*, as_json=False):
@@ -196,6 +214,36 @@ def _cell_diff_for_day(entry: DutyRosterEntry | None, ist_hours: float | None) -
     return signed_hours_minutes_parts(ist_hours - planned)
 
 
+def _format_cell_diff_details(
+    day: DutyRosterDay,
+    col: DutyRosterColumn,
+    entry: DutyRosterEntry | None,
+    time_entries: list[DutyTimeEntry],
+    diff: dict | None,
+) -> dict | None:
+    """Detaildaten für das Klick-Popup auf der +/- Pill im Dienstplan."""
+    if diff is None:
+        return None
+    return {
+        'date_label': day.date.strftime('%d.%m.%Y'),
+        'weekday': day.weekday_label,
+        'person': col.display_name,
+        'planned': entry.display_text() if entry else '',
+        'planned_hours': round(entry.duration_hours(), 2) if (entry and entry.entry_type == ENTRY_TYPE_SHIFT) else None,
+        'actual': [
+            {
+                'text': te.display_text(),
+                'net_hours': round(te.duration_hours(), 2),
+                'break_minutes': te.break_minutes(),
+                'note': te.note or '',
+            }
+            for te in time_entries
+        ],
+        'ist_hours': round(sum(te.duration_hours() for te in time_entries), 2) if time_entries else 0.0,
+        'diff': diff,
+    }
+
+
 def _get_roster_or_404(roster_id: int) -> DutyRoster:
     return DutyRoster.query.get_or_404(roster_id)
 
@@ -266,6 +314,7 @@ def _table_context(
     }
     col_user_ids = [col.user_id for col in cols if col.user_id]
     ist_by_user_date: dict[tuple[int, date], float] = {}
+    entries_by_user_date: dict[tuple[int, date], list[DutyTimeEntry]] = {}
     if days and col_user_ids:
         min_d = min(d.date for d in days)
         max_d = max(d.date for d in days)
@@ -276,15 +325,19 @@ def _table_context(
                 DutyTimeEntry.date >= min_d,
                 DutyTimeEntry.date <= max_d,
                 DutyTimeEntry.entry_type == TIME_ENTRY_WORK,
-            ).all()
+            )
+            .order_by(DutyTimeEntry.start_time.asc(), DutyTimeEntry.id.asc())
+            .all()
         )
         for te in time_entries:
             key = (te.user_id, te.date)
             ist_by_user_date[key] = ist_by_user_date.get(key, 0.0) + te.duration_hours()
+            entries_by_user_date.setdefault(key, []).append(te)
 
     # (day_id, column_id) -> aktiv an dem Tag / Tagesdifferenz (Ist vs. Dienstplan)
     cell_active = {}
     cell_diffs = {}
+    cell_diff_details = {}
     for day in days:
         for col in cols:
             cell_active[(day.id, col.id)] = column_active_on(col, day.date, person_configs)
@@ -295,6 +348,13 @@ def _table_context(
             diff = _cell_diff_for_day(entry, ist_hours)
             if diff is not None:
                 cell_diffs[(day.id, col.id)] = diff
+                cell_diff_details[(day.id, col.id)] = _format_cell_diff_details(
+                    day,
+                    col,
+                    entry,
+                    entries_by_user_date.get((col.user_id, day.date), []),
+                    diff,
+                )
 
     return {
         'roster': roster,
@@ -309,6 +369,7 @@ def _table_context(
         'person_stats': person_stats,
         'cell_active': cell_active,
         'cell_diffs': cell_diffs,
+        'cell_diff_details': cell_diff_details,
         'can_plan': can_plan_team(current_user, roster.team_id),
     }
 
@@ -644,6 +705,7 @@ def team_update_cell(roster_id):
     week_hours = planned_hours_for_column(roster, col.id, week=day.iso_week)
     overtime_ytd = None
     cell_diff = None
+    cell_diff_details = None
     if col.user_id:
         stats_ref = roster.month_end if (roster.year, roster.month) < (today.year, today.month) else today
         col_stats = person_stats_for_team(
@@ -655,14 +717,19 @@ def team_update_cell(roster_id):
         )
         overtime_ytd = col_stats.get('overtime_ytd')
         vacation_remaining = col_stats.get('vacation_days_remaining')
-        time_entries = DutyTimeEntry.query.filter_by(
-            user_id=col.user_id,
-            team_id=roster.team_id,
-            date=day.date,
-            entry_type=TIME_ENTRY_WORK,
-        ).all()
+        time_entries = (
+            DutyTimeEntry.query.filter_by(
+                user_id=col.user_id,
+                team_id=roster.team_id,
+                date=day.date,
+                entry_type=TIME_ENTRY_WORK,
+            )
+            .order_by(DutyTimeEntry.start_time.asc(), DutyTimeEntry.id.asc())
+            .all()
+        )
         ist_hours = sum(te.duration_hours() for te in time_entries) if time_entries else None
         cell_diff = _cell_diff_for_day(entry, ist_hours)
+        cell_diff_details = _format_cell_diff_details(day, col, entry, time_entries, cell_diff)
     return jsonify({
         'ok': True,
         'display': display,
@@ -672,6 +739,7 @@ def team_update_cell(roster_id):
         'vacation_remaining': vacation_remaining,
         'overtime_ytd': overtime_ytd,
         'cell_diff': cell_diff,
+        'cell_diff_details': cell_diff_details,
     })
 
 
@@ -775,7 +843,7 @@ def team_pdf(roster_id):
         return _denied()
     buf = generate_duty_roster_pdf(roster)
     filename = f'dienstplan_{roster.year}-{roster.month:02d}.pdf'
-    return send_file(buf, mimetype='application/pdf', as_attachment=True, download_name=filename)
+    return _send_pdf_no_cache(buf, filename)
 
 
 # ---------------------------------------------------------------------------
@@ -1139,7 +1207,7 @@ def public_pdf(roster_id):
         return _denied('duty_roster.public_index')
     buf = generate_duty_roster_pdf(roster)
     filename = f'dienstplan_{roster.year}-{roster.month:02d}.pdf'
-    return send_file(buf, mimetype='application/pdf', as_attachment=True, download_name=filename)
+    return _send_pdf_no_cache(buf, filename)
 
 
 # ---------------------------------------------------------------------------
@@ -1299,10 +1367,6 @@ def private_index():
     future_dates = sorted(d for d in all_dates if d > today)
     past_dates = sorted((d for d in all_dates if d < today), reverse=True)
 
-    future_preview = [_day_row(d) for d in future_dates[:5]]
-    future_more = [_day_row(d) for d in future_dates[5:]]
-    past_rows = [_day_row(d) for d in past_dates]
-
     summary = private_overview_summary(
         current_user.id,
         visible_team_ids,
@@ -1311,13 +1375,90 @@ def private_index():
         is_team_filtered=is_team_filtered,
     )
 
-    weekly_rows = list(reversed(weekly_overtime_breakdown(
+    breakdown_start = min(past_dates) if past_dates else date(today.year, 1, 1)
+    breakdown_start = min(breakdown_start, date(today.year, 1, 1))
+    all_weekly_rows = weekly_overtime_breakdown(
         current_user.id,
-        date(today.year, 1, 1),
+        breakdown_start,
         today,
         team_ids=visible_team_ids,
         include_unassigned=is_team_filtered,
-    )))
+    )
+    weekly_map = {(w['iso_year'], w['iso_week']): w for w in all_weekly_rows}
+    weekly_rows = list(reversed([w for w in all_weekly_rows if w['week_end'] >= date(today.year, 1, 1)]))
+
+    total_weekly_soll = None
+    soll_vals = [
+        float(b['stats']['weekly_hours_soll'])
+        for b in overtime_blocks
+        if b.get('stats') and b['stats'].get('weekly_hours_soll') is not None
+    ]
+    if soll_vals:
+        total_weekly_soll = round(sum(soll_vals), 2)
+
+    def _build_week_blocks(dates_list: list[date], *, reverse_weeks: bool) -> list[dict]:
+        grouped: dict[tuple[int, int], list[date]] = {}
+        for d in dates_list:
+            iso = d.isocalendar()
+            grouped.setdefault((iso[0], iso[1]), []).append(d)
+        keys = sorted(grouped.keys(), reverse=reverse_weeks)
+        blocks: list[dict] = []
+        for iso_year, iso_week in keys:
+            w_dates = sorted(grouped[(iso_year, iso_week)])
+            week_start = date.fromisocalendar(iso_year, iso_week, 1)
+            week_end = week_start + timedelta(days=6)
+            day_rows = [_day_row(d) for d in w_dates]
+            planned_h = round(
+                sum(
+                    p['entry'].duration_hours()
+                    for dr in day_rows
+                    for p in dr['planned']
+                ),
+                2,
+            )
+            w_sum = weekly_map.get((iso_year, iso_week))
+            if w_sum is None:
+                holiday_or_off_days = sum(
+                    1
+                    for dr in day_rows
+                    if any(
+                        p['entry'].entry_type in (ENTRY_TYPE_VACATION, 'sick', ENTRY_TYPE_HOLIDAY)
+                        for p in dr['planned']
+                    )
+                    or any(
+                        a.entry_type in (TIME_ENTRY_VACATION, TIME_ENTRY_SICK, TIME_ENTRY_HOLIDAY)
+                        for a in dr['actual']
+                    )
+                )
+                eff_soll = (
+                    round(max(0.0, total_weekly_soll - holiday_or_off_days * (total_weekly_soll / 5.0)), 2)
+                    if total_weekly_soll is not None
+                    else None
+                )
+                w_sum = {
+                    'iso_year': iso_year,
+                    'iso_week': iso_week,
+                    'week_start': week_start,
+                    'week_end': week_end,
+                    'ist_hours': 0.0,
+                    'soll_hours': eff_soll,
+                    'overtime_hours': None,
+                    'is_pending': False,
+                }
+            blocks.append({
+                'iso_year': iso_year,
+                'iso_week': iso_week,
+                'week_start': week_start,
+                'week_end': week_end,
+                'days': day_rows,
+                'planned_hours': planned_h,
+                'summary': w_sum,
+            })
+        return blocks
+
+    future_week_blocks = _build_week_blocks(future_dates, reverse_weeks=False)
+    past_week_blocks = _build_week_blocks(past_dates, reverse_weeks=True)
+    today_week_summary = weekly_map.get((today.isocalendar()[0], today.isocalendar()[1]))
 
     default_team_id = None
     if len(visible_teams) == 1:
@@ -1329,13 +1470,36 @@ def private_index():
         )
         default_team_id = configured_block['team'].id if configured_block else visible_teams[0].id
 
+    pdf_period_options: list[dict] = []
+    cur_y, cur_m = today.year, today.month
+    prev_y, prev_m = shift_year_month(cur_y, cur_m, -1)
+    pdf_period_options.append({
+        'value': f'{prev_y:04d}-{prev_m:02d}',
+        'label': f'{MONTH_NAMES_DE[prev_m - 1]}:{prev_y}',
+        'selected': False,
+    })
+    pdf_period_options.append({
+        'value': f'{cur_y:04d}-{cur_m:02d}',
+        'label': f'{MONTH_NAMES_DE[cur_m - 1]}:{cur_y}',
+        'selected': True,
+    })
+    for delta in range(2, 24):
+        opt_y, opt_m = shift_year_month(cur_y, cur_m, -delta)
+        pdf_period_options.append({
+            'value': f'{opt_y:04d}-{opt_m:02d}',
+            'label': f'{MONTH_NAMES_DE[opt_m - 1]}:{opt_y}',
+            'selected': False,
+        })
+
     return render_template(
         'duty_roster/private_index.html',
         today=today,
+        month_names=MONTH_NAMES_DE,
+        pdf_period_options=pdf_period_options,
         today_rows=today_rows,
-        future_preview=future_preview,
-        future_more=future_more,
-        past_rows=past_rows,
+        today_week_summary=today_week_summary,
+        future_week_blocks=future_week_blocks,
+        past_week_blocks=past_week_blocks,
         overtime_blocks=overtime_blocks,
         weekly_rows=weekly_rows,
         summary=summary,
@@ -1346,6 +1510,199 @@ def private_index():
         default_team_id=default_team_id,
         **_nav_context('private'),
     )
+
+
+@duty_roster_bp.route('/private/pdf', methods=['GET'])
+@login_required
+@check_module_access(MODULE_KEY)
+def private_pdf():
+    if not _module_on() or not is_global_private_enabled() or not user_may_access_private(current_user):
+        return _denied()
+    blocked = _schema_guard('duty_roster.private_index')
+    if blocked:
+        return blocked
+
+    from calendar import monthrange
+    from app.utils.duty_roster_pdf import generate_private_times_pdf
+
+    today = date.today()
+    period_raw = (request.args.get('period') or '').strip()
+    if period_raw and '-' in period_raw:
+        p_parts = period_raw.split('-', 1)
+        year = _parse_int(p_parts[0], today.year) or today.year
+        month = _parse_int(p_parts[1], today.month) or today.month
+    else:
+        year = _parse_int(request.args.get('year'), today.year) or today.year
+        month = _parse_int(request.args.get('month'), today.month) or today.month
+    if month < 1 or month > 12:
+        month = today.month
+    if year < 2000 or year > 2100:
+        year = today.year
+
+    month_start = date(year, month, 1)
+    month_end = date(year, month, monthrange(year, month)[1])
+
+    _all_teams, visible_teams, is_team_filtered = get_private_visible_teams(current_user)
+    visible_team_ids = [t.id for t in visible_teams]
+    visible_team_id_set = set(visible_team_ids)
+
+    my_entries_q = DutyTimeEntry.query.filter(
+        DutyTimeEntry.user_id == current_user.id,
+        DutyTimeEntry.date >= month_start,
+        DutyTimeEntry.date <= month_end,
+    )
+    if is_team_filtered:
+        if visible_team_ids:
+            my_entries_q = my_entries_q.filter(
+                db.or_(DutyTimeEntry.team_id.in_(visible_team_ids), DutyTimeEntry.team_id.is_(None))
+            )
+        else:
+            my_entries_q = my_entries_q.filter(DutyTimeEntry.team_id.is_(None))
+    actual_by_date: dict[date, list[DutyTimeEntry]] = {}
+    for e in my_entries_q.order_by(DutyTimeEntry.date.asc(), DutyTimeEntry.start_time.asc(), DutyTimeEntry.id.asc()).all():
+        actual_by_date.setdefault(e.date, []).append(e)
+
+    my_cols = DutyRosterColumn.query.filter_by(user_id=current_user.id).all()
+    planned_best: dict[tuple[date, int], tuple[bool, dict]] = {}
+    for col in my_cols:
+        roster = col.roster
+        if not roster:
+            continue
+        if is_team_filtered and roster.team_id not in visible_team_id_set:
+            continue
+        for day in roster.days:
+            if day.date < month_start or day.date > month_end:
+                continue
+            e = DutyRosterEntry.query.filter_by(day_id=day.id, column_id=col.id).first()
+            if not e:
+                continue
+            is_owner = day.date.year == roster.year and day.date.month == roster.month
+            key = (day.date, roster.team_id)
+            prev = planned_best.get(key)
+            if prev is not None and prev[0] and not is_owner:
+                continue
+            planned_best[key] = (
+                is_owner,
+                {'team': roster.team, 'entry': e},
+            )
+
+    planned_by_date: dict[date, list[dict]] = {}
+    for (d, _tid), (_is_owner, payload) in sorted(planned_best.items(), key=lambda x: x[0][0]):
+        planned_by_date.setdefault(d, []).append(payload)
+
+    overtime_blocks = []
+    for team in visible_teams:
+        stats = person_stats_for_team(team.id, current_user.id, date(year, 12, 31) if year < today.year else today)
+        overtime_blocks.append({'team': team, 'stats': stats})
+
+    summary = private_overview_summary(
+        current_user.id,
+        visible_team_ids,
+        overtime_blocks,
+        month_end if (year, month) < (today.year, today.month) else today,
+        is_team_filtered=is_team_filtered,
+    )
+
+    daily_soll_by_team: dict[int, float] = {}
+    for block in overtime_blocks:
+        tid = block['team'].id if block.get('team') else None
+        soll = block['stats'].get('weekly_hours_soll') if block.get('stats') else None
+        d_soll = daily_soll_hours(soll)
+        if tid is not None and d_soll is not None:
+            daily_soll_by_team[tid] = d_soll
+    fallback_daily_soll = next(iter(daily_soll_by_team.values())) if len(daily_soll_by_team) == 1 else None
+
+    pdf_rows: list[dict] = []
+    month_worked = 0.0
+    month_diff_hours = 0.0
+    has_month_diff = False
+    cur = month_start
+    while cur <= month_end:
+        planned = planned_by_date.get(cur, [])
+        actual = actual_by_date.get(cur, [])
+
+        planned_parts = []
+        for p in planned:
+            txt = p['entry'].display_text()
+            if p.get('team') and len(visible_teams) > 1:
+                txt += f" ({p['team'].name})"
+            if txt:
+                planned_parts.append(txt)
+
+        actual_parts = []
+        note_parts = []
+        day_net = 0.0
+        for e in actual:
+            txt = e.display_text()
+            if e.entry_type == TIME_ENTRY_WORK and e.start_time and e.end_time:
+                net_h = e.duration_hours()
+                day_net += net_h
+                brk_m = e.break_minutes()
+                if brk_m > 0:
+                    txt += f' (-{brk_m}m)'
+            if txt:
+                actual_parts.append(txt)
+            if e.note:
+                note_parts.append(e.note)
+        month_worked += day_net
+
+        diff_text = ''
+        if day_net > 0:
+            target = sum(p['entry'].duration_hours() for p in planned if p['entry'].duration_hours() > 0)
+            if target <= 0:
+                target = fallback_daily_soll or 0.0
+            if target > 0:
+                month_diff_hours += (day_net - target)
+                has_month_diff = True
+                dp = signed_hours_minutes_parts(day_net - target)
+                if dp['total_minutes'] == 0:
+                    diff_text = '0'
+                else:
+                    pref = '+' if dp['sign'] == '+' else '-'
+                    diff_text = f"{pref}{dp['hours']}:{dp['minutes']:02d}"
+
+        pdf_rows.append({
+            'date': cur,
+            'weekday': WEEKDAY_NAMES_DE[cur.weekday()],
+            'planned_text': ', '.join(planned_parts),
+            'actual_text': ', '.join(actual_parts),
+            'net_text': f'{day_net:g}h' if day_net > 0 else '',
+            'diff_text': diff_text,
+            'note_text': '; '.join(note_parts),
+        })
+        cur += timedelta(days=1)
+
+    month_ref = month_end if (year, month) < (today.year, today.month) else today
+    month_weeks = weekly_overtime_breakdown(
+        current_user.id,
+        month_start,
+        month_ref,
+        team_ids=visible_team_ids,
+        include_unassigned=is_team_filtered,
+    )
+    month_ot_vals = [w['overtime_hours'] for w in month_weeks if w['overtime_hours'] is not None]
+    if month_ot_vals:
+        month_overtime = round(sum(month_ot_vals), 2)
+    elif has_month_diff:
+        month_overtime = round(month_diff_hours, 2)
+    else:
+        month_overtime = None
+
+    team_label = ', '.join(t.name for t in visible_teams) if is_team_filtered and visible_teams else None
+    buf = generate_private_times_pdf(
+        current_user.full_name,
+        year,
+        month,
+        MONTH_NAMES_DE[month - 1],
+        pdf_rows,
+        month_worked_hours=round(month_worked, 2),
+        month_overtime=month_overtime,
+        overtime_ytd=summary.get('overtime_ytd'),
+        vacation_remaining=summary.get('vacation_days_remaining'),
+        sick_days_year=summary.get('sick_days_year', 0),
+        team_filter_label=team_label,
+    )
+    return _send_pdf_no_cache(buf, f'Zeiterfassung_{year}_{month:02d}.pdf')
 
 
 @duty_roster_bp.route('/private/preferences', methods=['POST'])
@@ -1391,15 +1748,28 @@ def private_add_entry():
     if not user_may_access_private(current_user):
         return _denied()
 
+    next_raw = (request.form.get('next') or '').strip()
+    redirect_target = (
+        next_raw
+        if (next_raw.startswith('/') and not next_raw.startswith('//'))
+        else url_for('duty_roster.private_index')
+    )
+
     date_raw = (request.form.get('date') or '').strip()
     try:
         entry_date = datetime.strptime(date_raw, '%Y-%m-%d').date()
     except ValueError:
         flash(translate('duty_roster.flash.invalid_date'), 'danger')
-        return redirect(url_for('duty_roster.private_index'))
+        return redirect(redirect_target)
 
     entry_type = (request.form.get('entry_type') or TIME_ENTRY_WORK).strip()
-    if entry_type not in (TIME_ENTRY_WORK, TIME_ENTRY_SICK, TIME_ENTRY_VACATION, TIME_ENTRY_OTHER):
+    if entry_type not in (
+        TIME_ENTRY_WORK,
+        TIME_ENTRY_SICK,
+        TIME_ENTRY_VACATION,
+        TIME_ENTRY_HOLIDAY,
+        TIME_ENTRY_OTHER,
+    ):
         entry_type = TIME_ENTRY_WORK
 
     start = parse_time(request.form.get('start_time', ''))
@@ -1426,7 +1796,7 @@ def private_add_entry():
 
     if entry_type == TIME_ENTRY_WORK and (not start or not end):
         flash(translate('duty_roster.flash.times_required'), 'danger')
-        return redirect(url_for('duty_roster.private_index'))
+        return redirect(redirect_target)
 
     entry = DutyTimeEntry(
         user_id=current_user.id,
@@ -1441,7 +1811,7 @@ def private_add_entry():
     db.session.add(entry)
     db.session.commit()
     flash(translate('duty_roster.flash.time_saved'), 'success')
-    return redirect(url_for('duty_roster.private_index'))
+    return redirect(redirect_target)
 
 
 @duty_roster_bp.route('/private/entry/<int:entry_id>/delete', methods=['POST'])

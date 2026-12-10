@@ -42,6 +42,7 @@ CATEGORY_DEFINITIONS = [
     {'key': 'canvas', 'icon': 'bi-easel2', 'label_key': 'settings.admin.backup.categories.canvas', 'help_key': 'settings.admin.backup.helps.canvas'},
     {'key': 'todos', 'icon': 'bi-check2-square', 'label_key': 'settings.admin.backup.categories.todos', 'help_key': 'settings.admin.backup.helps.todos'},
     {'key': 'helpers', 'icon': 'bi-person-raised-hand', 'label_key': 'settings.admin.backup.categories.helpers', 'help_key': 'settings.admin.backup.helps.helpers'},
+    {'key': 'keys', 'icon': 'bi-key-fill', 'label_key': 'settings.admin.backup.categories.keys', 'help_key': 'settings.admin.backup.helps.keys'},
 ]
 
 # Rückwärtskompatibel: key -> DE-Label (Fallback wenn i18n fehlt)
@@ -75,6 +76,7 @@ SUPPORTED_CATEGORIES = {
     'canvas': 'Canvas',
     'todos': 'ToDo',
     'helpers': 'Helferverwaltung',
+    'keys': 'Schlüsselverwaltung',
 }
 
 

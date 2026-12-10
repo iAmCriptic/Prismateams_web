@@ -85,19 +85,27 @@ def test_stale_maintenance_lock_auto_clears(tmp_path):
 def test_updater_endpoints_require_full_admin(app, client):
     limited = _make_user('limited_sys@example.com', is_admin=False)
     db.session.add(UserAdminCardPermission(user_id=limited.id, card_key='admin_system'))
+    db.session.add(UserAdminCardPermission(user_id=limited.id, card_key='admin_updates'))
     db.session.commit()
 
     _login(client, limited)
 
-    # Darf System-Einstellungen sehen, aber ohne Updater-Karte
-    resp = client.get('/settings/admin/system')
+    # Darf Updates-Seite sehen, aber ohne Updater-/Docker-Aktionen
+    resp = client.get('/settings/admin/updates')
     assert resp.status_code == 200
     assert b'id="system-updater"' not in resp.data
+    assert b'id="docker-containers"' not in resp.data
 
-    # Updater-Endpunkte sind strikt auf Voll-Admins beschränkt
+    # Updater- und Docker-Endpunkte sind strikt auf Voll-Admins beschränkt
     assert client.post('/settings/admin/system/update/check').status_code == 403
     assert client.post('/settings/admin/system/update/start').status_code == 403
     assert client.get('/settings/admin/system/update/status').status_code == 403
+    assert client.post('/settings/admin/updates/portal/check').status_code == 403
+    assert client.post('/settings/admin/updates/portal/start').status_code == 403
+    assert client.get('/settings/admin/updates/portal/status').status_code == 403
+    assert client.get('/settings/admin/updates/docker/containers').status_code == 403
+    assert client.post('/settings/admin/updates/docker/batch').status_code == 403
+    assert client.get('/settings/admin/updates/docker/status').status_code == 403
 
 
 def test_admin_sees_updater_card_and_maintenance_screen_blocks_users(app, client):
@@ -105,18 +113,24 @@ def test_admin_sees_updater_card_and_maintenance_screen_blocks_users(app, client
     normal = _make_user('normal_user@example.com', is_admin=False)
 
     _login(client, admin)
-    resp = client.get('/settings/admin/system')
+    hub_resp = client.get('/settings/')
+    assert hub_resp.status_code == 200
+    assert b'/settings/admin/updates' in hub_resp.data
+
+    resp = client.get('/settings/admin/updates')
     assert resp.status_code == 200
     assert b'id="system-updater"' in resp.data
+    assert b'id="docker-containers"' in resp.data
+    assert b'id="portalUpdateOverlay"' in resp.data
 
     lock_path = os.path.join(app.instance_path, MAINTENANCE_LOCK_FILE)
     try:
         with open(lock_path, 'w', encoding='utf-8') as fh:
             fh.write('{}')
 
-        # Voll-Admin kommt während Update noch auf System-Einstellungen & Status
-        assert client.get('/settings/admin/system').status_code == 200
-        status_resp = client.get('/settings/admin/system/update/status')
+        # Voll-Admin kommt während Update noch auf Updates-Seite & Status
+        assert client.get('/settings/admin/updates').status_code == 200
+        status_resp = client.get('/settings/admin/updates/portal/status')
         assert status_resp.status_code == 200
         assert status_resp.get_json()['maintenance'] is True
 
@@ -137,3 +151,162 @@ def test_admin_sees_updater_card_and_maintenance_screen_blocks_users(app, client
     # Nach Aufheben des Locks funktioniert Login & Startseite für normale Nutzer wieder
     _login(client, normal)
     assert client.get('/', follow_redirects=True).status_code == 200
+
+
+def test_docker_manager_list_restart_and_update(monkeypatch):
+    from app.utils import docker_manager
+
+    calls = []
+
+    def fake_request(method, path, *, body=None, timeout=30, stream_json_lines=False):
+        calls.append((method, path, body))
+        if method == 'GET' and path == '/containers/json?all=1':
+            return 200, [
+                {
+                    'Id': 'abcdef1234567890',
+                    'Names': ['/prismateams-redis-1'],
+                    'Image': 'redis:7-alpine',
+                    'ImageID': 'sha256:old',
+                    'State': 'running',
+                    'Status': 'Up 2 hours (healthy)',
+                    'Labels': {'com.docker.compose.project': 'prismateams', 'com.docker.compose.service': 'redis'},
+                    'Created': 1700000000,
+                }
+            ]
+        if method == 'GET' and path == '/containers/abcdef1234567890/json':
+            return 200, {
+                'Id': 'abcdef1234567890',
+                'Name': '/prismateams-redis-1',
+                'Image': 'sha256:old',
+                'State': {'Running': True},
+                'Config': {'Image': 'redis:7-alpine', 'Env': []},
+                'HostConfig': {'RestartPolicy': {'Name': 'unless-stopped'}},
+                'NetworkSettings': {'Networks': {'portal': {'Aliases': ['redis']}}},
+            }
+        if method == 'POST' and path.startswith('/containers/abcdef1234567890/restart'):
+            return 204, None
+        if method == 'POST' and path.startswith('/images/create'):
+            return 200, [{'status': 'Downloaded newer image'}]
+        if method == 'GET' and path.startswith('/images/') and path.endswith('/json'):
+            return 200, {'Id': 'sha256:new'}
+        if method == 'POST' and path.startswith('/containers/abcdef1234567890/stop'):
+            return 204, None
+        if method == 'DELETE' and path == '/containers/abcdef1234567890':
+            return 204, None
+        if method == 'POST' and path.startswith('/containers/create'):
+            return 201, {'Id': 'newid1234567890'}
+        if method == 'POST' and path == '/containers/newid1234567890/start':
+            return 204, None
+        return 404, {'message': 'not found'}
+
+    monkeypatch.setattr(docker_manager, '_docker_request', fake_request)
+    monkeypatch.setattr(docker_manager, '_detect_self_container_id', lambda: None)
+    monkeypatch.setattr(docker_manager, 'is_in_docker', lambda: True)
+
+    ok, containers, err = docker_manager.list_containers()
+    assert ok is True
+    assert err is None
+    assert len(containers) == 1
+    assert containers[0]['name'] == 'prismateams-redis-1'
+    assert containers[0]['health'] == 'healthy'
+
+    res_r = docker_manager.restart_container('abcdef1234567890')
+    assert res_r['ok'] is True
+    assert res_r['self_restarting'] is False
+
+    res_u = docker_manager.update_container('abcdef1234567890')
+    assert res_u['ok'] is True
+    assert res_u['updated'] is True
+    assert res_u['new_id'] == 'newid1234567'
+
+
+def test_docker_manager_filters_sidecars_and_checks_updates(monkeypatch):
+    from app.utils import docker_manager
+
+    sample_containers = [
+        {'Id': '1', 'Names': ['/eurooffice-documentserver'], 'Image': 'ghcr.io/euro-office/documentserver:latest', 'State': 'running', 'Status': 'Up 4m', 'Labels': {}},
+        {'Id': '2', 'Names': ['/excalidraw-room'], 'Image': 'excalidraw/excalidraw-room:latest', 'State': 'running', 'Status': 'Up 4m', 'Labels': {}},
+        {'Id': '3', 'Names': ['/prismateams-hycanvas-1'], 'Image': 'hycanvas/hycanvas:latest', 'State': 'running', 'Status': 'Up 4m', 'Labels': {'com.docker.compose.service': 'hycanvas'}},
+        {'Id': '4', 'Names': ['/prismateams-mirotalk-1'], 'Image': 'mirotalk/sfu:latest', 'State': 'running', 'Status': 'Up 4m', 'Labels': {'com.docker.compose.service': 'mirotalk'}},
+        {'Id': '5', 'Names': ['/prismateams-app-1'], 'Image': 'iamcriptic/prismateams:latest', 'State': 'created', 'Status': 'Created', 'Labels': {'com.docker.compose.service': 'app'}},
+        {'Id': '6', 'Names': ['/prismateams-db-1'], 'Image': 'mysql:8.0', 'State': 'running', 'Status': 'Up 4m', 'Labels': {'com.docker.compose.service': 'db'}},
+        {'Id': '7', 'Names': ['/prismateams-hycanvas-db-1'], 'Image': 'postgres:16-alpine', 'State': 'running', 'Status': 'Up 4m', 'Labels': {'com.docker.compose.service': 'hycanvas-db'}},
+        {'Id': '8', 'Names': ['/prismateams-redis-1'], 'Image': 'redis:7-alpine', 'State': 'running', 'Status': 'Up 4m', 'Labels': {'com.docker.compose.service': 'redis'}},
+        {'Id': '9', 'Names': ['/prismateams-eurooffice-1'], 'Image': 'ghcr.io/euro-office/documentserver:latest', 'State': 'created', 'Status': 'Created', 'Labels': {'com.docker.compose.service': 'eurooffice'}},
+    ]
+
+    def fake_request(method, path, *, body=None, timeout=30, stream_json_lines=False):
+        if method == 'GET' and path == '/containers/json?all=1':
+            return 200, sample_containers
+        if method == 'GET' and 'euro-office' in path and path.startswith('/images/'):
+            return 200, {'RepoDigests': ['ghcr.io/euro-office/documentserver@sha256:same']}
+        if method == 'GET' and 'euro-office' in path and path.startswith('/distribution/'):
+            return 200, {'Descriptor': {'digest': 'sha256:same'}}
+        if method == 'GET' and 'excalidraw' in path and path.startswith('/images/'):
+            return 200, {'RepoDigests': ['excalidraw/excalidraw-room@sha256:old']}
+        if method == 'GET' and 'excalidraw' in path and path.startswith('/distribution/'):
+            return 200, {'Descriptor': {'digest': 'sha256:new'}}
+        return 404, {}
+
+    monkeypatch.setattr(docker_manager, '_docker_request', fake_request)
+    monkeypatch.setattr(docker_manager, 'is_in_docker', lambda: False)
+    monkeypatch.setattr(docker_manager, '_detect_self_container_id', lambda: None)
+
+    ok, containers, err = docker_manager.list_containers()
+    assert ok is True
+    assert err is None
+    assert [c['name'] for c in containers] == [
+        'eurooffice-documentserver',
+        'excalidraw-room',
+        'prismateams-hycanvas-1',
+        'prismateams-mirotalk-1',
+    ]
+
+    upd = docker_manager.check_container_updates(containers)
+    assert upd['ok'] is True
+    assert upd['updates']['1']['update_available'] is False
+    assert upd['updates']['2']['update_available'] is True
+    assert upd['updates']['3']['update_available'] is None
+
+
+def test_docker_manager_async_single_container_update_reports_steps(monkeypatch, tmp_path):
+    from app.utils import docker_manager
+
+    recorded_steps = []
+
+    def fake_update(cid, *, force=False, on_step=None):
+        if callable(on_step):
+            on_step('prepare', 'Prüfe Container...')
+            on_step('pull', 'Lade Image...')
+            on_step('recreate', 'Erstelle neu...')
+            on_step('start', 'Starte Container...')
+        recorded_steps.append((cid, force))
+        return {'ok': True, 'updated': True, 'self_restarting': False, 'name': 'excalidraw-room', 'message': 'excalidraw-room erfolgreich aktualisiert.'}
+
+    monkeypatch.setattr(docker_manager, 'get_docker_environment', lambda: {'available': True})
+    monkeypatch.setattr(
+        docker_manager,
+        'list_containers',
+        lambda: (True, [{'id': 'abcdef1234567890', 'short_id': 'abcdef123456', 'name': 'excalidraw-room', 'is_self': False}], None),
+    )
+    monkeypatch.setattr(docker_manager, 'update_container', fake_update)
+
+    ok, msg = docker_manager.start_docker_batch_job(
+        str(tmp_path),
+        action='update_one',
+        force=True,
+        container_id='abcdef1234567890',
+    )
+    assert ok is True
+    assert msg == 'started'
+
+    if docker_manager._active_docker_thread is not None:
+        docker_manager._active_docker_thread.join(timeout=5)
+
+    status = docker_manager.get_docker_job_status(str(tmp_path))
+    assert status['state'] == 'completed'
+    assert status['action'] == 'update_one'
+    assert status['target_name'] == 'excalidraw-room'
+    assert status['step'] == 'done'
+    assert status['progress'] == 100
+    assert recorded_steps == [('abcdef1234567890', True)]

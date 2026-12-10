@@ -88,7 +88,7 @@ from app.utils.backup import CATEGORY_DEFINITIONS, SUPPORTED_CATEGORIES, export_
 def test_backup_categories_and_translations_in_sync():
     def_keys = {c['key'] for c in CATEGORY_DEFINITIONS}
     assert def_keys == set(SUPPORTED_CATEGORIES.keys())
-    for required in ('teams', 'kanban', 'surveys', 'protocols', 'meetings', 'duty_roster', 'booking_personal', 'canvas', 'todos', 'helpers'):
+    for required in ('teams', 'kanban', 'surveys', 'protocols', 'meetings', 'duty_roster', 'booking_personal', 'canvas', 'todos', 'helpers', 'keys'):
         assert required in def_keys
 
     for lang in ('de', 'en'):
@@ -706,3 +706,362 @@ def test_canvas_todos_helpers_selective_backup_roundtrip(app, tmp_path):
         assert HelperFieldConfig.query.count() == 1
         assert HelperVoucherRule.query.count() == 1
         assert EventHelperLink.query.count() == 1
+
+
+def test_backup_roundtrip_duty_contacts_inventory_keys(app, tmp_path):
+    from decimal import Decimal
+    from app.models import (
+        Contact,
+        ContactFavorite,
+        ContactFolder,
+        DguvExamination,
+        DutyPersonSollHistory,
+        DutyPrivatePreference,
+        Inventory,
+        InventoryItem,
+        KeyFolder,
+        KeyHandover,
+        KeyHandoverItem,
+        KeyItem,
+        KeyPerson,
+        ProductDocument,
+    )
+    from app.utils.backup import estimate_backup_sizes
+
+    with app.app_context():
+        upload_dir = str(tmp_path / 'uploads')
+        app.config['UPLOAD_FOLDER'] = upload_dir
+        os.makedirs(upload_dir, exist_ok=True)
+
+        admin = User(
+            email='audit_admin@example.com',
+            first_name='Audit',
+            last_name='Admin',
+            is_active=True,
+            is_admin=True,
+            is_email_confirmed=True,
+        )
+        admin.set_password('Secret123!')
+        db.session.add(admin)
+        db.session.flush()
+
+        team = Team(name='Logistik', description='Logistik Team', color='#0088ff', leader_id=admin.id)
+        db.session.add(team)
+        db.session.flush()
+
+        # 1. Dienstplan: Soll-Historie + Private Preference (explicit empty list)
+        db.session.add(DutyPersonSollHistory(
+            team_id=team.id,
+            user_id=admin.id,
+            weekly_hours_soll=32.5,
+            valid_from=date(2026, 4, 1),
+        ))
+        pref = DutyPrivatePreference(user_id=admin.id)
+        pref.set_visible_team_ids([])
+        db.session.add(pref)
+
+        # 2. Kontakte: Nested ContactFolder, Contact mit & ohne E-Mail, Favorit
+        cf_root = ContactFolder(
+            name='Lieferanten',
+            color='#198754',
+            visibility='team',
+            team_id=team.id,
+            position=1,
+            created_by=admin.id,
+        )
+        db.session.add(cf_root)
+        db.session.flush()
+        cf_child = ContactFolder(
+            name='Audio-Verleih',
+            color='#0dcaf0',
+            parent_id=cf_root.id,
+            visibility='team',
+            team_id=team.id,
+            position=2,
+            created_by=admin.id,
+        )
+        db.session.add(cf_child)
+        db.session.flush()
+
+        c_email = Contact(
+            salutation='Herr',
+            name='Max Sound',
+            sort_name='Sound, Max',
+            email='max@sound.example',
+            phone='+49 123 456',
+            notes='Notfallnummer',
+            folder_id=cf_child.id,
+            visibility='team',
+            team_id=team.id,
+            created_by=admin.id,
+        )
+        c_phone_only = Contact(
+            salutation='Frau',
+            name='Anna Technik',
+            sort_name='Technik, Anna',
+            email=None,
+            phone='+49 987 654',
+            notes='Nur Telefon',
+            folder_id=cf_root.id,
+            visibility='public',
+            team_id=None,
+            created_by=admin.id,
+        )
+        db.session.add_all([c_email, c_phone_only])
+        db.session.flush()
+        db.session.add(ContactFavorite(user_id=admin.id, contact_id=c_phone_only.id))
+
+        # 3. Inventar: Product mit allen neuen Feldern + Schadensbild + InventoryItem + DGUV
+        dmg_dir = os.path.join(upload_dir, 'inventory', 'damage_images')
+        os.makedirs(dmg_dir, exist_ok=True)
+        dmg_path = os.path.join(dmg_dir, 'scratch.png')
+        with open(dmg_path, 'wb') as f:
+            f.write(b'DAMAGE_IMG_BYTES')
+
+        prod = Product(
+            name='Gaffa Tape Schwarz',
+            description='50mm Matte',
+            category='Verbrauch',
+            serial_number='SN-GAFFA-1',
+            condition='Gut',
+            location='Regal B2',
+            length='50m',
+            purchase_date=date(2026, 1, 15),
+            status='available',
+            item_type='consumable',
+            min_stock=12,
+            reorder_note='Mindestens 2 Kartons bestellen',
+            weight_kg=0.45,
+            width_cm=5.0,
+            height_cm=12.0,
+            depth_cm=12.0,
+            purchase_price=Decimal('9.95'),
+            replacement_value=Decimal('12.50'),
+            dguv_last_check=date(2026, 2, 1),
+            dguv_next_check=date(2027, 2, 1),
+            dguv_interval_months=12,
+            external_barcode='4001234567890',
+            damage_image_path=dmg_path,
+            owner_user_id=admin.id,
+            owner_label='Technik-Lager',
+            created_by=admin.id,
+        )
+        db.session.add(prod)
+        db.session.flush()
+
+        inv = Inventory(name='Jahresinventur 2026', status='active', started_by=admin.id)
+        db.session.add(inv)
+        db.session.flush()
+        db.session.add(InventoryItem(
+            inventory_id=inv.id,
+            product_id=prod.id,
+            checked=True,
+            counted_quantity=18,
+            version=3,
+            checked_by=admin.id,
+            checked_at=datetime(2026, 6, 1, 12, 0),
+        ))
+        db.session.add(DguvExamination(
+            product_id=prod.id,
+            examiner_user_id=admin.id,
+            examiner_name='Audit Admin',
+            examiner_email='audit_admin@example.com',
+            device_name='Benning ST 725',
+            visual_ok=True,
+            function_ok=True,
+            overall_result='passed',
+            interval_months=12,
+            exam_date=date(2026, 2, 1),
+            next_exam_date=date(2027, 2, 1),
+            pdf_sha256='a' * 64,
+            signed_at=datetime(2026, 2, 1, 10, 0),
+            otp_verified_at=datetime(2026, 2, 1, 9, 59),
+        ))
+
+        # 4. Schlüsselverwaltung: Ordner (verschachtelt), Personen, Schlüssel, Übergabe + PDF + Items
+        kf_root = KeyFolder(name='Hauptgebäude', color='#0d6efd', description='Altbau', position=1, created_by=admin.id)
+        db.session.add(kf_root)
+        db.session.flush()
+        kf_sub = KeyFolder(name='Technikräume', color='#6610f2', parent_id=kf_root.id, position=2, created_by=admin.id)
+        db.session.add(kf_sub)
+        db.session.flush()
+
+        kp_portal = KeyPerson(
+            user_id=admin.id,
+            full_name='Audit Admin',
+            phone='+49 111 222',
+            email='audit_admin@example.com',
+            role_or_org='Technikleitung',
+            created_by=admin.id,
+        )
+        kp_ext = KeyPerson(
+            user_id=None,
+            full_name='Hausmeister Extern',
+            phone='+49 333 444',
+            role_or_org='Facility GmbH',
+            notes='24/7 erreichbar',
+            created_by=admin.id,
+        )
+        db.session.add_all([kp_portal, kp_ext])
+        db.session.flush()
+
+        key_item = KeyItem(
+            locking_system_number='SYS-2026',
+            serial_number='KEY-001',
+            type_number='GH1',
+            tag_number='TAG-7',
+            locking_authority='Generalhauptschlüssel',
+            description='Alle Technikräume',
+            vault_location='Tresor A-01',
+            status='issued',
+            folder_id=kf_sub.id,
+            current_holder_id=kp_ext.id,
+            last_inventory_at=datetime(2026, 5, 1, 8, 30),
+            last_inventory_by_id=admin.id,
+            created_by=admin.id,
+        )
+        db.session.add(key_item)
+        db.session.flush()
+
+        keys_pdf_dir = os.path.join(upload_dir, 'keys', 'handovers')
+        os.makedirs(keys_pdf_dir, exist_ok=True)
+        pdf_name = 'KH-2026-0001.pdf'
+        with open(os.path.join(keys_pdf_dir, pdf_name), 'wb') as f:
+            f.write(b'%PDF-1.4\nKEY_HANDOVER_SIGNED')
+
+        handover = KeyHandover(
+            protocol_number='KH-2026-0001',
+            handover_type='issue',
+            person_id=kp_ext.id,
+            issuer_user_id=admin.id,
+            issuer_name='Audit Admin',
+            handover_date=datetime(2026, 5, 2, 9, 0),
+            notes='Übergabe für Saison 2026',
+            liability_accepted=True,
+            recipient_signature_b64='data:image/png;base64,AAAA',
+            issuer_signature_b64='data:image/png;base64,BBBB',
+            fes_cert_serial='CERT-999',
+            fes_signed_at=datetime(2026, 5, 2, 9, 1),
+            pdf_filename=pdf_name,
+        )
+        db.session.add(handover)
+        db.session.flush()
+        db.session.add(KeyHandoverItem(
+            handover_id=handover.id,
+            key_item_id=key_item.id,
+            serial_number_snapshot='KEY-001',
+            locking_authority_snapshot='Generalhauptschlüssel',
+            locking_system_number_snapshot='SYS-2026',
+            type_number_snapshot='GH1',
+            tag_number_snapshot='TAG-7',
+            vault_location_snapshot='Tresor A-01',
+            description_snapshot='Alle Technikräume',
+            condition_note='Neuwertig',
+        ))
+        db.session.commit()
+
+        # Check size estimation works for all 4 categories
+        sizes = estimate_backup_sizes()
+        assert sizes['duty_roster'] > 0
+        assert sizes['contacts'] > 0
+        assert sizes['inventory'] > 0
+        assert sizes['keys'] > 0
+
+        backup_file = str(tmp_path / 'four_modules.prismateams')
+        exp_res = export_backup(['all'], backup_file)
+        assert exp_res['success'] is True
+
+        # Wipe database and uploads completely
+        import shutil
+        shutil.rmtree(upload_dir, ignore_errors=True)
+        os.makedirs(upload_dir, exist_ok=True)
+        db.session.remove()
+        db.drop_all()
+        db.create_all()
+
+        imp_res = import_backup(backup_file, ['all'])
+        assert imp_res['success'] is True, imp_res
+
+        r_admin = User.query.filter_by(email='audit_admin@example.com').first()
+        r_team = Team.query.filter_by(name='Logistik').first()
+        assert r_admin is not None and r_team is not None
+
+        # Verify Dienstplan
+        r_soll = DutyPersonSollHistory.query.filter_by(team_id=r_team.id, user_id=r_admin.id).first()
+        assert r_soll is not None
+        assert r_soll.weekly_hours_soll == 32.5
+        assert r_soll.valid_from == date(2026, 4, 1)
+        r_pref = DutyPrivatePreference.query.filter_by(user_id=r_admin.id).first()
+        assert r_pref is not None and r_pref.get_visible_team_ids() == []
+
+        # Verify Kontakte (folders, nested parent, team_id remapping, phone-only contact, favorite)
+        r_cf_root = ContactFolder.query.filter_by(name='Lieferanten').first()
+        r_cf_child = ContactFolder.query.filter_by(name='Audio-Verleih').first()
+        assert r_cf_root is not None and r_cf_child is not None
+        assert r_cf_child.parent_id == r_cf_root.id
+        assert r_cf_root.team_id == r_team.id
+        r_c_email = Contact.query.filter_by(email='max@sound.example').first()
+        assert r_c_email is not None
+        assert r_c_email.folder_id == r_cf_child.id
+        assert r_c_email.team_id == r_team.id
+        assert r_c_email.visibility == 'team'
+        r_c_phone = Contact.query.filter_by(name='Anna Technik').first()
+        assert r_c_phone is not None
+        assert r_c_phone.email is None
+        assert r_c_phone.folder_id == r_cf_root.id
+        assert ContactFavorite.query.filter_by(user_id=r_admin.id, contact_id=r_c_phone.id).first() is not None
+
+        # Verify Inventar (all extended Product fields, damage image, InventoryItem counted_quantity/version)
+        r_prod = Product.query.filter_by(name='Gaffa Tape Schwarz').first()
+        assert r_prod is not None
+        assert r_prod.item_type == 'consumable'
+        assert r_prod.min_stock == 12
+        assert r_prod.reorder_note == 'Mindestens 2 Kartons bestellen'
+        assert r_prod.weight_kg == 0.45
+        assert r_prod.width_cm == 5.0 and r_prod.height_cm == 12.0 and r_prod.depth_cm == 12.0
+        assert r_prod.purchase_price == Decimal('9.95')
+        assert r_prod.replacement_value == Decimal('12.50')
+        assert r_prod.dguv_last_check == date(2026, 2, 1)
+        assert r_prod.dguv_next_check == date(2027, 2, 1)
+        assert r_prod.dguv_interval_months == 12
+        assert r_prod.external_barcode == '4001234567890'
+        assert r_prod.owner_user_id == r_admin.id
+        assert r_prod.owner_label == 'Technik-Lager'
+        assert r_prod.damage_image_path and os.path.isfile(r_prod.damage_image_path)
+        with open(r_prod.damage_image_path, 'rb') as f:
+            assert f.read() == b'DAMAGE_IMG_BYTES'
+        r_inv_item = InventoryItem.query.filter_by(product_id=r_prod.id).first()
+        assert r_inv_item is not None
+        assert r_inv_item.counted_quantity == 18
+        assert r_inv_item.version == 3
+        assert DguvExamination.query.filter_by(product_id=r_prod.id).count() == 1
+
+        # Verify Schlüsselverwaltung (folders, persons, key item, handover, PDF, snapshot item)
+        r_kf_root = KeyFolder.query.filter_by(name='Hauptgebäude').first()
+        r_kf_sub = KeyFolder.query.filter_by(name='Technikräume').first()
+        assert r_kf_root is not None and r_kf_sub is not None
+        assert r_kf_sub.parent_id == r_kf_root.id
+        r_kp_portal = KeyPerson.query.filter_by(user_id=r_admin.id).first()
+        r_kp_ext = KeyPerson.query.filter_by(full_name='Hausmeister Extern').first()
+        assert r_kp_portal is not None and r_kp_ext is not None
+        r_key = KeyItem.query.filter_by(serial_number='KEY-001').first()
+        assert r_key is not None
+        assert r_key.locking_system_number == 'SYS-2026'
+        assert r_key.type_number == 'GH1'
+        assert r_key.tag_number == 'TAG-7'
+        assert r_key.folder_id == r_kf_sub.id
+        assert r_key.current_holder_id == r_kp_ext.id
+        assert r_key.last_inventory_by_id == r_admin.id
+        r_ho = KeyHandover.query.filter_by(protocol_number='KH-2026-0001').first()
+        assert r_ho is not None
+        assert r_ho.person_id == r_kp_ext.id
+        assert r_ho.fes_cert_serial == 'CERT-999'
+        assert r_ho.pdf_filename is not None
+        restored_pdf = os.path.join(upload_dir, 'keys', 'handovers', os.path.basename(r_ho.pdf_filename))
+        assert os.path.isfile(restored_pdf)
+        with open(restored_pdf, 'rb') as f:
+            assert f.read() == b'%PDF-1.4\nKEY_HANDOVER_SIGNED'
+        r_hi = KeyHandoverItem.query.filter_by(handover_id=r_ho.id, key_item_id=r_key.id).first()
+        assert r_hi is not None
+        assert r_hi.condition_note == 'Neuwertig'
+        assert r_hi.tag_number_snapshot == 'TAG-7'

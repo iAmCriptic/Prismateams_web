@@ -238,6 +238,7 @@ def _provision_hycanvas_user(user) -> None:
     email, name, password = _hycanvas_user_credentials(user)
     if is_email_hycanvas_blocked(email):
         return
+    _allow_hycanvas_portal_signup(email)
     sess = _get_shared_http_session()
     for endpoint in ('/api/v1/auth/signup', '/api/v1/auth/register'):
         try:
@@ -358,6 +359,8 @@ def sync_hycanvas_user_and_workspaces(user, *, force: bool = False) -> None:
         return
 
     email = (getattr(user, 'email', None) or f'user-{user.id}@portal.local').strip().lower()
+    if is_email_hycanvas_blocked(email):
+        return
     hc_theme = get_user_hycanvas_theme(user)
     hc_lang = get_user_hycanvas_language(user)
 
@@ -401,17 +404,26 @@ def sync_hycanvas_user_and_workspaces(user, *, force: bool = False) -> None:
             if getattr(u, 'email', None)
         }
 
-        relevant_users_by_email: dict[str, Any] = {email: user}
+        blocked_emails = get_hycanvas_blocked_emails()
+        relevant_users_by_email: dict[str, Any] = {}
+        if email not in blocked_emails:
+            relevant_users_by_email[email] = user
         for adm in portal_admins:
             if getattr(adm, 'email', None):
-                relevant_users_by_email[adm.email.strip().lower()] = adm
+                adm_email = adm.email.strip().lower()
+                if adm_email not in blocked_emails:
+                    relevant_users_by_email[adm_email] = adm
         for team in teams:
             if team.leader and getattr(team.leader, 'is_active', True) and getattr(team.leader, 'email', None):
-                relevant_users_by_email[team.leader.email.strip().lower()] = team.leader
+                l_email = team.leader.email.strip().lower()
+                if l_email not in blocked_emails:
+                    relevant_users_by_email[l_email] = team.leader
             for tm in team.members or []:
                 u = tm.user
                 if u and getattr(u, 'is_active', True) and getattr(u, 'email', None):
-                    relevant_users_by_email[u.email.strip().lower()] = u
+                    u_email = u.email.strip().lower()
+                    if u_email not in blocked_emails:
+                        relevant_users_by_email[u_email] = u
 
         with engine.connect() as check_conn:
             existing_rows = check_conn.execute(
@@ -733,6 +745,7 @@ def authenticate_hycanvas_session(user) -> requests.Session | None:
             timeout=5,
         )
         if not resp.ok:
+            _allow_hycanvas_portal_signup(email)
             for endpoint in ('/api/v1/auth/signup', '/api/v1/auth/register', '/api/v1/setup'):
                 reg = sess.post(
                     f'{api_url}{endpoint}',
@@ -924,8 +937,10 @@ def remove_file_quietly(path: str | None) -> None:
 
 SETTING_HYCANVAS_REGISTRATION = 'hycanvas_registration_enabled'
 SETTING_HYCANVAS_BLOCKED_EMAILS = 'hycanvas_blocked_emails'
+SETTING_HYCANVAS_BLOCKED_PW_HASHES = 'hycanvas_blocked_pw_hashes'
 SETTING_HYCANVAS_QUOTA_MB = 'hycanvas_asset_quota_mb'
 DEFAULT_HYCANVAS_QUOTA_BYTES = 1099511627776  # 1 TB
+_HYCANVAS_LOCKED_PW_SENTINEL = '!PRISMATEAMS_BLOCKED!'
 
 
 def is_hycanvas_registration_enabled() -> bool:
@@ -935,7 +950,7 @@ def is_hycanvas_registration_enabled() -> bool:
 
 
 def set_hycanvas_registration_enabled(enabled: bool) -> None:
-    """Aktiviert oder deaktiviert die öffentliche HyCanvas-Registrierung in SystemSettings."""
+    """Aktiviert oder deaktiviert die öffentliche HyCanvas-Registrierung in SystemSettings & HyCanvas-DB."""
     from app import db
     from app.utils.bot_protection import upsert_setting
     from app.utils.system_settings_cache import invalidate_system_settings_cache
@@ -947,6 +962,206 @@ def set_hycanvas_registration_enabled(enabled: bool) -> None:
     )
     db.session.commit()
     invalidate_system_settings_cache()
+    try:
+        sync_hycanvas_registration_db_guard(bool(enabled))
+    except Exception as exc:
+        logger.debug('HyCanvas DB registration guard sync skipped: %s', exc)
+
+
+def _get_hycanvas_blocked_pw_hashes() -> dict[str, str]:
+    import json
+    from app.utils.system_settings_cache import get_setting
+
+    raw = get_setting(SETTING_HYCANVAS_BLOCKED_PW_HASHES)
+    if not raw:
+        return {}
+    try:
+        data = json.loads(raw)
+        if isinstance(data, dict):
+            return {str(k): str(v) for k, v in data.items() if k and v}
+    except Exception:
+        pass
+    return {}
+
+
+def _save_hycanvas_blocked_pw_hashes(hashes: dict[str, str]) -> None:
+    import json
+    from app import db
+    from app.utils.bot_protection import upsert_setting
+    from app.utils.system_settings_cache import invalidate_system_settings_cache
+
+    upsert_setting(
+        SETTING_HYCANVAS_BLOCKED_PW_HASHES,
+        json.dumps(hashes),
+        'Gesicherte Passwort-Hashes gesperrter HyCanvas-Accounts',
+    )
+    db.session.commit()
+    invalidate_system_settings_cache()
+
+
+def _ensure_hycanvas_guard_tables(conn) -> None:
+    from sqlalchemy import text
+
+    conn.execute(
+        text(
+            'CREATE TABLE IF NOT EXISTS _prismateams_allowed_signups ('
+            'email TEXT PRIMARY KEY, '
+            'expires_at TIMESTAMPTZ NOT NULL'
+            ')'
+        )
+    )
+    conn.execute(
+        text(
+            'CREATE TABLE IF NOT EXISTS _prismateams_blocked_emails ('
+            'email TEXT PRIMARY KEY, '
+            'blocked_at TIMESTAMPTZ NOT NULL DEFAULT NOW()'
+            ')'
+        )
+    )
+
+
+def _allow_hycanvas_portal_signup(email: str) -> None:
+    """Erlaubt die einmalige Portal-Provisionierung einer E-Mail trotz aktivem Postgres-Signup-Guard."""
+    if not email:
+        return
+    try:
+        engine = _get_hycanvas_db_engine()
+        if engine is None:
+            return
+        with engine.begin() as conn:
+            _ensure_hycanvas_guard_tables(conn)
+            conn.execute(
+                text(
+                    'INSERT INTO _prismateams_allowed_signups (email, expires_at) '
+                    "VALUES (:email, NOW() + INTERVAL '5 minutes') "
+                    "ON CONFLICT (email) DO UPDATE SET expires_at = NOW() + INTERVAL '5 minutes'"
+                ),
+                {'email': email.strip().lower()},
+            )
+    except Exception as exc:
+        logger.debug('HyCanvas allow portal signup skipped: %s', exc)
+
+
+def sync_hycanvas_registration_db_guard(enabled: bool | None = None) -> bool:
+    """Synchronisiert den Postgres-Trigger auf HyCanvas users, der öffentliche Registrierungen direkt blockiert."""
+    if enabled is None:
+        enabled = is_hycanvas_registration_enabled()
+    engine = _get_hycanvas_db_engine()
+    if engine is None:
+        return False
+    try:
+        with engine.begin() as conn:
+            tables = _hycanvas_tables(conn)
+            if 'users' not in tables:
+                return False
+            _ensure_hycanvas_guard_tables(conn)
+            if enabled:
+                conn.execute(text('DROP TRIGGER IF EXISTS trg_prismateams_block_public_signup ON users'))
+            else:
+                conn.execute(
+                    text(
+                        'CREATE OR REPLACE FUNCTION _prismateams_guard_signup_insert() '
+                        'RETURNS TRIGGER AS $$ '
+                        'DECLARE allowed BOOLEAN; '
+                        'BEGIN '
+                        '  DELETE FROM _prismateams_allowed_signups WHERE expires_at <= NOW(); '
+                        '  SELECT EXISTS('
+                        '    SELECT 1 FROM _prismateams_allowed_signups '
+                        '    WHERE email = lower(COALESCE(NEW.email, \'\')) AND expires_at > NOW()'
+                        '  ) INTO allowed; '
+                        '  IF allowed THEN '
+                        '    DELETE FROM _prismateams_allowed_signups WHERE email = lower(COALESCE(NEW.email, \'\')); '
+                        '    RETURN NEW; '
+                        '  END IF; '
+                        '  RAISE EXCEPTION \'Public registration is disabled by Prismateams\' USING ERRCODE = \'42501\'; '
+                        'END; '
+                        '$$ LANGUAGE plpgsql'
+                    )
+                )
+                conn.execute(text('DROP TRIGGER IF EXISTS trg_prismateams_block_public_signup ON users'))
+                conn.execute(
+                    text(
+                        'CREATE TRIGGER trg_prismateams_block_public_signup '
+                        'BEFORE INSERT ON users '
+                        'FOR EACH ROW EXECUTE FUNCTION _prismateams_guard_signup_insert()'
+                    )
+                )
+        return True
+    except Exception as exc:
+        logger.debug('HyCanvas DB registration guard sync failed: %s', exc)
+        return False
+
+
+def _ensure_hycanvas_blocked_triggers(conn, tables: set[str], user_cols: set[str]) -> None:
+    """Installiert Postgres-Trigger, die Login/Session-Erstellung & Passwort-Reset für gesperrte Accounts blockieren."""
+    _ensure_hycanvas_guard_tables(conn)
+    pw_col = next((c for c in ('password_hash', 'passwordHash', 'password') if c in user_cols), None)
+    pw_ident = f'"{pw_col}"' if pw_col and pw_col != pw_col.lower() else pw_col
+
+    update_conds: list[str] = []
+    if pw_ident:
+        update_conds.append(f'NEW.{pw_ident} IS DISTINCT FROM OLD.{pw_ident}')
+    if 'email_verified' in user_cols:
+        update_conds.append('NEW.email_verified IS TRUE')
+    cond_sql = ' OR '.join(update_conds) if update_conds else 'FALSE'
+
+    conn.execute(
+        text(
+            'CREATE OR REPLACE FUNCTION _prismateams_guard_blocked_user() '
+            'RETURNS TRIGGER AS $$ '
+            'BEGIN '
+            '  IF EXISTS(SELECT 1 FROM _prismateams_blocked_emails WHERE email = lower(COALESCE(NEW.email, \'\'))) THEN '
+            '    IF TG_OP = \'INSERT\' THEN '
+            '      RAISE EXCEPTION \'Account is blocked by Prismateams\' USING ERRCODE = \'42501\'; '
+            '    END IF; '
+            f'    IF {cond_sql} THEN '
+            '      RAISE EXCEPTION \'Account is blocked by Prismateams\' USING ERRCODE = \'42501\'; '
+            '    END IF; '
+            '  END IF; '
+            '  RETURN NEW; '
+            'END; '
+            '$$ LANGUAGE plpgsql'
+        )
+    )
+    conn.execute(text('DROP TRIGGER IF EXISTS trg_prismateams_block_locked_user ON users'))
+    conn.execute(
+        text(
+            'CREATE TRIGGER trg_prismateams_block_locked_user '
+            'BEFORE INSERT OR UPDATE ON users '
+            'FOR EACH ROW EXECUTE FUNCTION _prismateams_guard_blocked_user()'
+        )
+    )
+
+    conn.execute(
+        text(
+            'CREATE OR REPLACE FUNCTION _prismateams_guard_blocked_session() '
+            'RETURNS TRIGGER AS $$ '
+            'BEGIN '
+            '  IF EXISTS('
+            '    SELECT 1 FROM users u '
+            '    JOIN _prismateams_blocked_emails b ON b.email = lower(COALESCE(u.email, \'\')) '
+            '    WHERE u.id = NEW.user_id'
+            '  ) THEN '
+            '    RAISE EXCEPTION \'Account is blocked by Prismateams\' USING ERRCODE = \'42501\'; '
+            '  END IF; '
+            '  RETURN NEW; '
+            'END; '
+            '$$ LANGUAGE plpgsql'
+        )
+    )
+    for sess_tbl in ('sessions', 'refresh_tokens'):
+        if sess_tbl in tables:
+            s_cols = _hycanvas_table_columns(conn, sess_tbl)
+            if 'user_id' in s_cols:
+                trig_name = f'trg_prismateams_block_{sess_tbl}'
+                conn.execute(text(f'DROP TRIGGER IF EXISTS {trig_name} ON "{sess_tbl}"'))
+                conn.execute(
+                    text(
+                        f'CREATE TRIGGER {trig_name} '
+                        f'BEFORE INSERT ON "{sess_tbl}" '
+                        'FOR EACH ROW EXECUTE FUNCTION _prismateams_guard_blocked_session()'
+                    )
+                )
 
 
 _QUOTA_UNITS: dict[str, int] = {
@@ -1132,7 +1347,8 @@ def _set_portal_canvas_access(email: str, allowed: bool) -> None:
     """Aktualisiert die module_canvas-Berechtigung für einen passenden Portal-Benutzer."""
     from sqlalchemy import func
     from app import db
-    from app.models.user import User, UserModuleRole
+    from app.models.role import UserModuleRole
+    from app.models.user import User
 
     user = User.query.filter(func.lower(User.email) == email.strip().lower()).first()
     if not user:
@@ -1143,6 +1359,45 @@ def _set_portal_canvas_access(email: str, allowed: bool) -> None:
     else:
         db.session.add(UserModuleRole(user_id=user.id, module_key='module_canvas', has_access=bool(allowed)))
     db.session.commit()
+
+
+def _hycanvas_fk_references(conn, target_table: str) -> list[tuple[str, str, bool]]:
+    """Gibt alle (table_name, column_name, is_nullable) im Schema public zurück, die target_table referenzieren."""
+    from sqlalchemy import text
+
+    rows = conn.execute(
+        text(
+            'SELECT kcu.table_name, kcu.column_name, col.is_nullable '
+            'FROM information_schema.table_constraints tc '
+            'JOIN information_schema.key_column_usage kcu '
+            '  ON tc.constraint_name = kcu.constraint_name '
+            ' AND tc.table_schema = kcu.table_schema '
+            'JOIN information_schema.constraint_column_usage ccu '
+            '  ON ccu.constraint_name = tc.constraint_name '
+            ' AND ccu.table_schema = tc.table_schema '
+            'JOIN information_schema.columns col '
+            '  ON col.table_schema = kcu.table_schema '
+            ' AND col.table_name = kcu.table_name '
+            ' AND col.column_name = kcu.column_name '
+            "WHERE tc.constraint_type = 'FOREIGN KEY' "
+            "  AND tc.table_schema = 'public' "
+            '  AND ccu.table_name = :target'
+        ),
+        {'target': target_table},
+    ).fetchall()
+    refs: list[tuple[str, str, bool]] = []
+    seen: set[tuple[str, str]] = set()
+    for r in rows:
+        tbl = str(r[0])
+        col = str(r[1])
+        if not re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', tbl) or not re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', col):
+            continue
+        if (tbl, col) in seen:
+            continue
+        seen.add((tbl, col))
+        is_nullable = str(r[2]).upper() == 'YES'
+        refs.append((tbl, col, is_nullable))
+    return refs
 
 
 def list_hycanvas_accounts() -> tuple[list[dict], str | None]:
@@ -1229,7 +1484,11 @@ def list_hycanvas_accounts() -> tuple[list[dict], str | None]:
                     'email_verified': bool(mapping.get('email_verified', True)),
                     'created_at': created_str,
                     'is_portal_user': portal_user is not None,
-                    'portal_username': portal_user.username if portal_user else '',
+                    'portal_username': (
+                        getattr(portal_user, 'full_name', None)
+                        or getattr(portal_user, 'guest_username', None)
+                        or getattr(portal_user, 'email', '')
+                    ) if portal_user else '',
                     'portal_is_admin': bool(getattr(portal_user, 'is_admin', False)) if portal_user else False,
                     'is_blocked': is_blocked,
                     'design_count': design_counts.get(uid, 0),
@@ -1243,12 +1502,15 @@ def list_hycanvas_accounts() -> tuple[list[dict], str | None]:
 
 
 def set_hycanvas_account_blocked(hycanvas_user_id: str, blocked: bool) -> tuple[bool, str]:
-    """Sperrt oder entsperrt einen HyCanvas-Account in Postgres + Prismateams."""
+    """Sperrt oder entsperrt einen HyCanvas-Account in Postgres (inkl. Passwort-Lock & Trigger) + Prismateams."""
     from sqlalchemy import text
 
     engine = _get_hycanvas_db_engine()
     if engine is None:
         return False, 'no_db'
+
+    pw_hashes = _get_hycanvas_blocked_pw_hashes()
+    pw_hashes_changed = False
 
     try:
         with engine.begin() as conn:
@@ -1256,17 +1518,45 @@ def set_hycanvas_account_blocked(hycanvas_user_id: str, blocked: bool) -> tuple[
             if 'users' not in tables:
                 return False, 'no_users_table'
             user_cols = _hycanvas_table_columns(conn, 'users')
+            pw_col = next((c for c in ('password_hash', 'passwordHash', 'password') if c in user_cols), None)
+            pw_ident = f'"{pw_col}"' if pw_col and pw_col != pw_col.lower() else pw_col
 
+            select_pw = f', {pw_ident} AS pw_hash' if pw_ident else ''
             row = conn.execute(
-                text('SELECT id::text AS id, email FROM users WHERE id::text = :uid'),
+                text(f'SELECT id::text AS id, email{select_pw} FROM users WHERE id::text = :uid'),
                 {'uid': hycanvas_user_id},
             ).fetchone()
             if not row:
                 return False, 'not_found'
             email_low = str(row.email or '').strip().lower()
+            current_pw = str(getattr(row, 'pw_hash', '') or '') if pw_ident else ''
+
+            # Beim Entsperren zuerst aus _prismateams_blocked_emails entfernen, damit der UPDATE-Trigger erlaubt
+            if not blocked:
+                try:
+                    _ensure_hycanvas_guard_tables(conn)
+                    conn.execute(
+                        text('DELETE FROM _prismateams_blocked_emails WHERE email = :email'),
+                        {'email': email_low},
+                    )
+                except Exception as exc:
+                    logger.debug('HyCanvas blocked table cleanup skipped: %s', exc)
 
             updates: list[str] = []
             params: dict = {'uid': hycanvas_user_id}
+            if pw_ident:
+                if blocked:
+                    if current_pw and current_pw != _HYCANVAS_LOCKED_PW_SENTINEL:
+                        pw_hashes[hycanvas_user_id] = current_pw
+                        pw_hashes_changed = True
+                    updates.append(f'{pw_ident} = :pw_hash')
+                    params['pw_hash'] = _HYCANVAS_LOCKED_PW_SENTINEL
+                else:
+                    saved_pw = pw_hashes.pop(hycanvas_user_id, None)
+                    if saved_pw:
+                        pw_hashes_changed = True
+                        updates.append(f'{pw_ident} = :pw_hash')
+                        params['pw_hash'] = saved_pw
             if 'email_verified' in user_cols:
                 updates.append('email_verified = :verified')
                 params['verified'] = not blocked
@@ -1285,13 +1575,40 @@ def set_hycanvas_account_blocked(hycanvas_user_id: str, blocked: bool) -> tuple[
                     params,
                 )
 
-            if blocked and 'sessions' in tables:
-                s_cols = _hycanvas_table_columns(conn, 'sessions')
-                if 'user_id' in s_cols:
+            if blocked:
+                for tok_table in (
+                    'sessions',
+                    'refresh_tokens',
+                    'magic_link_tokens',
+                    'password_reset_tokens',
+                    'verification_tokens',
+                ):
+                    if tok_table in tables:
+                        t_cols = _hycanvas_table_columns(conn, tok_table)
+                        if 'user_id' in t_cols:
+                            conn.execute(
+                                text(f'DELETE FROM "{tok_table}" WHERE user_id::text = :uid'),
+                                {'uid': hycanvas_user_id},
+                            )
+                        elif 'email' in t_cols:
+                            conn.execute(
+                                text(f'DELETE FROM "{tok_table}" WHERE lower(email) = :email'),
+                                {'email': email_low},
+                            )
+                try:
+                    _ensure_hycanvas_blocked_triggers(conn, tables, user_cols)
                     conn.execute(
-                        text('DELETE FROM sessions WHERE user_id::text = :uid'),
-                        {'uid': hycanvas_user_id},
+                        text(
+                            'INSERT INTO _prismateams_blocked_emails (email) VALUES (:email) '
+                            'ON CONFLICT (email) DO NOTHING'
+                        ),
+                        {'email': email_low},
                     )
+                except Exception as exc:
+                    logger.debug('HyCanvas blocked trigger setup skipped: %s', exc)
+
+        if pw_hashes_changed:
+            _save_hycanvas_blocked_pw_hashes(pw_hashes)
 
         blocked_set = get_hycanvas_blocked_emails()
         if blocked:
@@ -1303,11 +1620,11 @@ def set_hycanvas_account_blocked(hycanvas_user_id: str, blocked: bool) -> tuple[
         return True, 'ok'
     except Exception as exc:
         logger.warning('HyCanvas account block/unblock failed: %s', exc)
-        return False, 'error'
+        return False, str(exc)
 
 
 def delete_hycanvas_account(hycanvas_user_id: str) -> tuple[bool, str]:
-    """Löscht einen HyCanvas-Account aus der HyCanvas-Postgres-DB."""
+    """Löscht einen HyCanvas-Account inkl. persönlicher Workspaces & FK-Referenzen aus der HyCanvas-Postgres-DB."""
     from sqlalchemy import text
 
     engine = _get_hycanvas_db_engine()
@@ -1328,22 +1645,99 @@ def delete_hycanvas_account(hycanvas_user_id: str) -> tuple[bool, str]:
                 return False, 'not_found'
             email_low = str(row.email or '').strip().lower()
 
-            if 'sessions' in tables:
-                s_cols = _hycanvas_table_columns(conn, 'sessions')
-                if 'user_id' in s_cols:
+            # 1. Workspaces behandeln, deren Owner dieser User ist
+            if 'workspaces' in tables:
+                ws_cols = _hycanvas_table_columns(conn, 'workspaces')
+                if 'owner_id' in ws_cols:
+                    kind_expr = 'kind::text AS kind' if 'kind' in ws_cols else "'PERSONAL' AS kind"
+                    owned_ws = conn.execute(
+                        text(f'SELECT id::text AS id, {kind_expr} FROM workspaces WHERE owner_id::text = :uid'),
+                        {'uid': hycanvas_user_id},
+                    ).fetchall()
+                    ws_refs = _hycanvas_fk_references(conn, 'workspaces')
+                    for ws in owned_ws:
+                        ws_id = str(ws.id)
+                        ws_kind = str(getattr(ws, 'kind', '') or '').upper()
+                        new_owner_id = None
+                        if ws_kind != 'PERSONAL' and 'workspace_members' in tables:
+                            other = conn.execute(
+                                text(
+                                    'SELECT user_id::text AS uid FROM workspace_members '
+                                    'WHERE workspace_id::text = :ws_id AND user_id::text != :uid '
+                                    'LIMIT 1'
+                                ),
+                                {'ws_id': ws_id, 'uid': hycanvas_user_id},
+                            ).fetchone()
+                            if other and other.uid:
+                                new_owner_id = str(other.uid)
+                        if new_owner_id:
+                            conn.execute(
+                                text('UPDATE workspaces SET owner_id = CAST(:new_owner AS uuid) WHERE id::text = :ws_id'),
+                                {'new_owner': new_owner_id, 'ws_id': ws_id},
+                            )
+                        else:
+                            for ref_tbl, ref_col, is_nullable in ws_refs:
+                                if ref_tbl == 'workspaces':
+                                    continue
+                                if is_nullable:
+                                    conn.execute(
+                                        text(f'UPDATE "{ref_tbl}" SET "{ref_col}" = NULL WHERE "{ref_col}"::text = :ws_id'),
+                                        {'ws_id': ws_id},
+                                    )
+                                else:
+                                    conn.execute(
+                                        text(f'DELETE FROM "{ref_tbl}" WHERE "{ref_col}"::text = :ws_id'),
+                                        {'ws_id': ws_id},
+                                    )
+                            conn.execute(
+                                text('DELETE FROM workspaces WHERE id::text = :ws_id'),
+                                {'ws_id': ws_id},
+                            )
+
+            # 2. Alle weiteren FK-Referenzen auf users(id) auflösen (nullable -> NULL, sonst DELETE)
+            user_refs = _hycanvas_fk_references(conn, 'users')
+            for ref_tbl, ref_col, is_nullable in user_refs:
+                if ref_tbl == 'users':
+                    continue
+                if is_nullable:
                     conn.execute(
-                        text('DELETE FROM sessions WHERE user_id::text = :uid'),
+                        text(f'UPDATE "{ref_tbl}" SET "{ref_col}" = NULL WHERE "{ref_col}"::text = :uid'),
                         {'uid': hycanvas_user_id},
                     )
-            if 'workspace_members' in tables:
+                else:
+                    conn.execute(
+                        text(f'DELETE FROM "{ref_tbl}" WHERE "{ref_col}"::text = :uid'),
+                        {'uid': hycanvas_user_id},
+                    )
+
+            # Fallback für Tabellen ohne expliziten FK-Constraint
+            for tok_table in ('sessions', 'refresh_tokens', 'workspace_members'):
+                if tok_table in tables:
+                    t_cols = _hycanvas_table_columns(conn, tok_table)
+                    if 'user_id' in t_cols:
+                        conn.execute(
+                            text(f'DELETE FROM "{tok_table}" WHERE user_id::text = :uid'),
+                            {'uid': hycanvas_user_id},
+                        )
+
+            try:
+                _ensure_hycanvas_guard_tables(conn)
                 conn.execute(
-                    text('DELETE FROM workspace_members WHERE user_id::text = :uid'),
-                    {'uid': hycanvas_user_id},
+                    text('DELETE FROM _prismateams_blocked_emails WHERE email = :email'),
+                    {'email': email_low},
                 )
+            except Exception:
+                pass
+
             conn.execute(
                 text('DELETE FROM users WHERE id::text = :uid'),
                 {'uid': hycanvas_user_id},
             )
+
+        pw_hashes = _get_hycanvas_blocked_pw_hashes()
+        if hycanvas_user_id in pw_hashes:
+            pw_hashes.pop(hycanvas_user_id, None)
+            _save_hycanvas_blocked_pw_hashes(pw_hashes)
 
         blocked_set = get_hycanvas_blocked_emails()
         if email_low in blocked_set:
@@ -1352,4 +1746,4 @@ def delete_hycanvas_account(hycanvas_user_id: str) -> tuple[bool, str]:
         return True, 'ok'
     except Exception as exc:
         logger.warning('HyCanvas account delete failed: %s', exc)
-        return False, 'error'
+        return False, str(exc)

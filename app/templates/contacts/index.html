@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{% from "partials/mod_filter_menu.html" import mod_filter_menu %}
+{% from 'partials/visibility_select.html' import visibility_select with context %}
 
 {% block title %}{{ _('contacts.index.page_title') }}{% endblock %}
 
@@ -6,8 +8,8 @@
 <form method="GET" class="mod-search mod-search--icon" role="search" id="contactsSearchForm">
     {% if request.args.get('view') %}<input type="hidden" name="view" value="{{ request.args.get('view') }}">{% endif %}
     {% if request.args.get('team_id') %}<input type="hidden" name="team_id" value="{{ request.args.get('team_id') }}">{% endif %}
-    <input type="hidden" name="sort" value="{{ current_sort }}">
-    <input type="hidden" name="dir" value="{{ current_dir }}">
+    {% if active_folder_id and not active_favorites|default(false) %}<input type="hidden" name="folder_id" value="{{ active_folder_id }}">{% endif %}
+    <input type="hidden" name="sort" value="{{ current_sort_option|default('name_asc') }}">
     <input type="hidden" name="salutation" value="{{ current_filters.salutation }}">
     <input type="hidden" name="name" value="{{ current_filters.name }}">
     <input type="hidden" name="email" value="{{ current_filters.email }}">
@@ -25,7 +27,7 @@
            spellcheck="false"
            enterkeyhint="search">
     {% if search_query %}
-    <a href="{{ url_for('contacts.index', sort=current_sort, dir=current_dir, salutation=current_filters.salutation or None, name=current_filters.name or None, email=current_filters.email or None, phone=current_filters.phone or None, notes=current_filters.notes or None, view=('favorites' if active_favorites|default(false) else None)) }}"
+    <a href="{{ url_for('contacts.index', sort=current_sort_option|default('name_asc'), salutation=current_filters.salutation or None, name=current_filters.name or None, email=current_filters.email or None, phone=current_filters.phone or None, notes=current_filters.notes or None, view=('favorites' if active_favorites|default(false) else request.args.get('view') or None), team_id=request.args.get('team_id') or None, folder_id=active_folder_id if active_folder_id and not active_favorites|default(false) else None) }}"
        class="btn mod-search-clear"
        id="contactsSearchClear"
        aria-label="{{ _('common.cancel') }}">
@@ -42,16 +44,33 @@
 {% set show_favorites_nav = show_favorites_nav|default(false) %}
 {% set active_nav = active_nav|default('all') %}
 {% set filter_team_id = filter_team_id|default(none) %}
+{% set active_folder_id = active_folder_id|default(none) %}
+{% set active_folder = active_folder|default(none) %}
+{% set folders_by_scope = folders_by_scope|default({'private': [], 'public': [], 'teams': {}}) %}
+{% set children_by_parent = children_by_parent|default({}) %}
+{% set folder_options = folder_options|default([]) %}
+{% set folder_breadcrumbs = folder_breadcrumbs|default([]) %}
+{% set subfolders = subfolders|default([]) %}
 {% set space_view = active_nav in ['private', 'public'] or (active_nav and active_nav.startswith('team-')) %}
-{% if space_view and filter_team_id %}
-{% set create_url = url_for('contacts.create', view='team', team_id=filter_team_id) %}
+{% if active_folder and active_folder.visibility == 'team' and active_folder.team_id %}
+{% set create_url = url_for('contacts.create', view='team', team_id=active_folder.team_id, folder_id=active_folder_id) %}
+{% elif active_folder and active_folder.visibility in ['private', 'public'] %}
+{% set create_url = url_for('contacts.create', view=active_folder.visibility, folder_id=active_folder_id) %}
+{% elif space_view and filter_team_id %}
+{% set create_url = url_for('contacts.create', view='team', team_id=filter_team_id, folder_id=active_folder_id) %}
 {% elif space_view %}
-{% set create_url = url_for('contacts.create', view=active_nav) %}
+{% set create_url = url_for('contacts.create', view=active_nav, folder_id=active_folder_id) %}
+{% elif active_folder_id %}
+{% set create_url = url_for('contacts.create', folder_id=active_folder_id) %}
 {% else %}
 {% set create_url = url_for('contacts.create') %}
 {% endif %}
 {% if active_favorites %}
 {% set view_param = 'favorites' %}
+{% elif active_folder and active_folder.visibility == 'team' and active_folder.team_id %}
+{% set view_param = 'team' %}
+{% elif active_folder and active_folder.visibility in ['private', 'public'] %}
+{% set view_param = active_folder.visibility %}
 {% elif active_nav == 'private' %}
 {% set view_param = 'private' %}
 {% elif active_nav == 'public' %}
@@ -61,8 +80,11 @@
 {% else %}
 {% set view_param = '' %}
 {% endif %}
+{% set index_team_id = active_folder.team_id if active_folder and active_folder.visibility == 'team' else (filter_team_id if view_param == 'team' else none) %}
 {% if active_favorites %}
 {% set active_folder_label = _('contacts.index.folders.favorites') %}
+{% elif active_folder %}
+{% set active_folder_label = active_folder.name %}
 {% elif active_nav == 'private' %}
 {% set active_folder_label = _('visibility.nav.private') %}
 {% elif active_nav == 'public' %}
@@ -72,22 +94,184 @@
 {% else %}
 {% set active_folder_label = _('contacts.index.folders.all') %}
 {% endif %}
-{% set contacts_query_base = {
-    'sort': current_sort,
-    'dir': current_dir,
-    'salutation': current_filters.salutation or none,
-    'name': current_filters.name or none,
-    'email': current_filters.email or none,
-    'phone': current_filters.phone or none,
-    'notes': current_filters.notes or none,
-    'q': search_query or none,
-} %}
 
-{% from 'partials/visibility_nav.html' import visibility_space_links with context %}
-{% macro contacts_folder_nav(dismiss_offcanvas=false) %}
+{% macro contacts_new_menu(menu_id, folder_form_id, extra_class='') %}
+<div class="dropdown">
+    <button class="btn mod-sidebar-new w-100 text-start dropdown-toggle" type="button" id="{{ menu_id }}" data-bs-toggle="dropdown" aria-expanded="false">
+        <i class="bi bi-plus-lg me-2"></i>{{ _('contacts.index.new_button') }}
+    </button>
+    <ul class="dropdown-menu mod-dropdown-menu contacts-sidebar-new-menu {{ extra_class }}" aria-labelledby="{{ menu_id }}">
+        <li>
+            <a class="dropdown-item" href="{{ create_url }}">
+                <i class="bi bi-person-plus me-2"></i>{{ _('contacts.index.new_contact') }}
+            </a>
+        </li>
+        <li><hr class="dropdown-divider"></li>
+        <li>
+            <button type="button" class="dropdown-item" data-action="open-folder-create" data-folder-inline="{{ folder_form_id }}" data-parent-id="">
+                <i class="bi bi-folder-plus me-2"></i>{{ _('contacts.index.new_folder') }}
+            </button>
+        </li>
+        {% if active_folder %}
+        <li>
+            <button type="button" class="dropdown-item" data-action="open-folder-create" data-folder-inline="{{ folder_form_id }}" data-parent-id="{{ active_folder.id }}">
+                <i class="bi bi-folder-symlink me-2"></i>{{ _('contacts.index.new_subfolder') }}
+            </button>
+        </li>
+        {% endif %}
+    </ul>
+</div>
+{% endmacro %}
+
+{% macro contacts_folder_create_inline(form_id) %}
+{% if view_param == 'team' and index_team_id %}
+{% set default_folder_vis = 'team:' ~ index_team_id %}
+{% elif view_param in ['private', 'public'] %}
+{% set default_folder_vis = view_param %}
+{% else %}
+{% set default_folder_vis = 'public' if 'public' in allowed_visibilities else (allowed_visibilities[0] if allowed_visibilities else 'private') %}
+{% endif %}
+<div class="contacts-folder-inline d-none" id="{{ form_id }}">
+    <form method="POST" action="{{ url_for('contacts.create_folder') }}" class="contacts-folder-inline-form">
+        <input type="hidden" name="return_view" value="{{ view_param }}">
+        <input type="hidden" name="return_team_id" value="{{ index_team_id or '' }}">
+        <input type="hidden" name="return_folder_id" value="{{ active_folder_id or '' }}">
+        <label class="form-label" for="{{ form_id }}Name">{{ _('contacts.index.folders.name') }}</label>
+        <input type="text" class="form-control form-control-sm contacts-folder-inline-input" id="{{ form_id }}Name" name="name" required maxlength="120" autocomplete="off" placeholder="{{ _('contacts.index.folders.name_placeholder') }}">
+        {% if folder_options %}
+        <label class="form-label mt-2" for="{{ form_id }}Parent">{{ _('contacts.index.folders.parent') }}</label>
+        <select class="form-select form-select-sm contacts-folder-inline-input" id="{{ form_id }}Parent" name="parent_id" data-folder-parent-select>
+            <option value="">{{ _('contacts.index.folders.parent_none') }}</option>
+            {% for opt in folder_options %}
+            <option value="{{ opt.id }}">{{ opt.path }}</option>
+            {% endfor %}
+        </select>
+        {% else %}
+        <input type="hidden" name="parent_id" value="" data-folder-parent-select>
+        {% endif %}
+        <div class="mt-2" data-folder-visibility-wrap>
+            {{ visibility_select(field_id=form_id ~ 'Visibility', allowed=allowed_visibilities, teams=visibility_teams, selected=default_folder_vis, select_class='form-select form-select-sm contacts-folder-inline-input', warn_public=false) }}
+        </div>
+        <label class="form-label mt-2" for="{{ form_id }}Color">{{ _('contacts.index.folders.color') }}</label>
+        <input type="color" class="form-control form-control-color contacts-folder-inline-color" id="{{ form_id }}Color" name="color" value="#6c757d" title="{{ _('contacts.index.folders.color') }}">
+        <div class="contacts-folder-inline-actions">
+            <button type="submit" class="btn btn-sm btn-accent mod-pill-btn">
+                <i class="bi bi-check2 me-1" aria-hidden="true"></i>{{ _('contacts.index.folders.create') }}
+            </button>
+            <button type="button" class="btn btn-sm contacts-folder-inline-cancel" data-action="close-folder-create">{{ _('common.cancel') }}</button>
+        </div>
+    </form>
+</div>
+{% endmacro %}
+
+{% macro contacts_folder_edit_inline(folder, form_id) %}
+{% set edit_folder_vis = ('team:' ~ folder.team_id) if folder.visibility == 'team' and folder.team_id else (folder.visibility or 'public') %}
+<div class="contacts-folder-inline contacts-folder-edit-inline d-none" id="{{ form_id }}">
+    <form method="POST" action="{{ url_for('contacts.update_folder', folder_id=folder.id) }}" class="contacts-folder-inline-form">
+        <label class="form-label" for="{{ form_id }}Name">{{ _('contacts.index.folders.name') }}</label>
+        <input type="text" class="form-control form-control-sm contacts-folder-inline-input" id="{{ form_id }}Name" name="name" required maxlength="120" autocomplete="off" value="{{ folder.name }}">
+        <label class="form-label mt-2" for="{{ form_id }}Parent">{{ _('contacts.index.folders.parent') }}</label>
+        <select class="form-select form-select-sm contacts-folder-inline-input" id="{{ form_id }}Parent" name="parent_id">
+            <option value="">{{ _('contacts.index.folders.parent_none') }}</option>
+            {% for opt in folder_options %}
+                {% if opt.id != folder.id %}
+                <option value="{{ opt.id }}" {% if folder.parent_id == opt.id %}selected{% endif %}>{{ opt.path }}</option>
+                {% endif %}
+            {% endfor %}
+        </select>
+        {% if folder.parent_id is none %}
+        <div class="mt-2">
+            {{ visibility_select(field_id=form_id ~ 'Visibility', allowed=allowed_visibilities, teams=visibility_teams, selected=edit_folder_vis, select_class='form-select form-select-sm contacts-folder-inline-input', warn_public=false) }}
+        </div>
+        {% endif %}
+        <label class="form-label mt-2" for="{{ form_id }}Color">{{ _('contacts.index.folders.color') }}</label>
+        <input type="color" class="form-control form-control-color contacts-folder-inline-color" id="{{ form_id }}Color" name="color" value="{{ folder.color }}" title="{{ _('contacts.index.folders.color') }}">
+        <div class="contacts-folder-inline-actions">
+            <button type="submit" class="btn btn-sm btn-accent mod-pill-btn">
+                <i class="bi bi-check2 me-1" aria-hidden="true"></i>{{ _('contacts.index.folders.save') }}
+            </button>
+            <button type="button" class="btn btn-sm contacts-folder-inline-cancel" data-action="close-folder-edit">{{ _('common.cancel') }}</button>
+        </div>
+    </form>
+    <div class="contacts-folder-edit-secondary">
+        <div class="contacts-folder-move-btns">
+            <form method="POST" action="{{ url_for('contacts.move_folder_up', folder_id=folder.id) }}">
+                <button type="submit" class="btn btn-sm contacts-folder-move-btn" title="{{ _('contacts.index.folders.move_up') }}" aria-label="{{ _('contacts.index.folders.move_up') }}">
+                    <i class="bi bi-arrow-up" aria-hidden="true"></i>
+                </button>
+            </form>
+            <form method="POST" action="{{ url_for('contacts.move_folder_down', folder_id=folder.id) }}">
+                <button type="submit" class="btn btn-sm contacts-folder-move-btn" title="{{ _('contacts.index.folders.move_down') }}" aria-label="{{ _('contacts.index.folders.move_down') }}">
+                    <i class="bi bi-arrow-down" aria-hidden="true"></i>
+                </button>
+            </form>
+        </div>
+        <form method="POST" action="{{ url_for('contacts.delete_folder', folder_id=folder.id) }}">
+            <button type="submit" class="btn btn-sm contacts-folder-inline-delete" data-confirm-delete="{{ _('contacts.index.folders.delete_confirm') }}">
+                <i class="bi bi-trash me-1" aria-hidden="true"></i>{{ _('common.delete') }}
+            </button>
+        </form>
+    </div>
+</div>
+{% endmacro %}
+
+{% macro contacts_folder_row(folder, nav_suffix, dismiss_offcanvas=false, nested=false) %}
+{% set edit_form_id = 'contactsFolderEdit' ~ nav_suffix ~ folder.id %}
+{% set create_inline_id = 'contactsFolderCreate' ~ nav_suffix %}
+{% if folder.visibility == 'team' and folder.team_id %}
+{% set folder_href = url_for('contacts.index', folder_id=folder.id, view='team', team_id=folder.team_id) %}
+{% elif folder.visibility == 'private' %}
+{% set folder_href = url_for('contacts.index', folder_id=folder.id, view='private') %}
+{% else %}
+{% set folder_href = url_for('contacts.index', folder_id=folder.id, view='public') %}
+{% endif %}
+{% set child_folders = children_by_parent.get(folder.id, []) %}
+<div class="contacts-folder-node{% if nested %} contacts-folder-node--nested{% endif %}" data-folder-node="{{ folder.id }}">
+    <div class="contacts-folder-row">
+        <a class="nav-link mod-nav-link {% if active_folder_id == folder.id %}active{% endif %}"
+           href="{{ folder_href }}"
+           data-folder-dropzone
+           data-folder-id="{{ folder.id }}"
+           {% if dismiss_offcanvas %}data-contacts-dismiss-offcanvas="1"{% endif %}>
+            <span class="contacts-color-dot" style="background: {{ folder.color }};"></span>
+            <span class="text-truncate">{{ folder.name }}</span>
+        </a>
+        <div class="contacts-folder-row-actions">
+            <button type="button"
+                    class="contacts-folder-action-btn"
+                    data-action="open-folder-create"
+                    data-folder-inline="{{ create_inline_id }}"
+                    data-parent-id="{{ folder.id }}"
+                    title="{{ _('contacts.index.folders.add_subfolder') }}"
+                    aria-label="{{ _('contacts.index.folders.add_subfolder') }}">
+                <i class="bi bi-folder-plus" aria-hidden="true"></i>
+            </button>
+            <button type="button"
+                    class="contacts-folder-action-btn"
+                    data-action="open-folder-edit"
+                    data-folder-edit="{{ edit_form_id }}"
+                    title="{{ _('contacts.index.folders.edit') }}"
+                    aria-label="{{ _('contacts.index.folders.edit') }}">
+                <i class="bi bi-pencil d-none d-lg-inline" aria-hidden="true"></i>
+                <i class="bi bi-three-dots-vertical d-lg-none" aria-hidden="true"></i>
+            </button>
+        </div>
+    </div>
+    {{ contacts_folder_edit_inline(folder, edit_form_id) }}
+    {% if child_folders %}
+        {% for child in child_folders %}
+            {{ contacts_folder_row(child, nav_suffix, dismiss_offcanvas, true) }}
+        {% endfor %}
+    {% endif %}
+</div>
+{% endmacro %}
+
+{% macro contacts_folder_nav(nav_suffix='', dismiss_offcanvas=false) %}
 <nav class="mod-sidebar-nav nav flex-column gap-1 mb-3" data-contacts-folder-nav>
-    <a class="nav-link mod-nav-link {% if not active_favorites and active_nav == 'all' %}active{% endif %}"
+    <a class="nav-link mod-nav-link {% if not active_favorites and active_nav == 'all' and not active_folder_id %}active{% endif %}"
        href="{{ url_for('contacts.index') }}"
+       data-folder-dropzone
+       data-folder-id=""
        {% if dismiss_offcanvas %}data-contacts-dismiss-offcanvas="1"{% endif %}>
         <i class="bi bi-people me-2"></i>{{ _('contacts.index.folders.all') }}
     </a>
@@ -98,7 +282,49 @@
         <i class="bi bi-star-fill me-2"></i>{{ _('contacts.index.folders.favorites') }}
     </a>
     {% endif %}
-    {{ visibility_space_links('contacts.index', {}, 'data-contacts-dismiss-offcanvas="1"' if dismiss_offcanvas else '', allowed_visibilities, visibility_teams, active_nav) }}
+    {% if 'private' in allowed_visibilities %}
+    <a class="nav-link mod-nav-link {% if active_nav == 'private' and not active_folder_id %}active{% endif %}"
+       href="{{ url_for('contacts.index', view='private') }}"
+       data-folder-dropzone
+       data-folder-id=""
+       {% if dismiss_offcanvas %}data-contacts-dismiss-offcanvas="1"{% endif %}>
+        <i class="bi bi-lock me-2"></i>{{ _('visibility.nav.private') }}
+    </a>
+    {% for folder in folders_by_scope.private %}
+        {{ contacts_folder_row(folder, nav_suffix, dismiss_offcanvas, true) }}
+    {% endfor %}
+    {% endif %}
+    {% if 'team' in allowed_visibilities %}
+    {% for t in visibility_teams %}
+    <a class="nav-link mod-nav-link {% if active_nav == 'team-' ~ t.id and not active_folder_id %}active{% endif %}"
+       href="{{ url_for('contacts.index', view='team', team_id=t.id) }}"
+       data-folder-dropzone
+       data-folder-id=""
+       {% if dismiss_offcanvas %}data-contacts-dismiss-offcanvas="1"{% endif %}>
+        {% if t.color %}
+        <span class="d-inline-block rounded-circle me-2 flex-shrink-0" style="width:.65rem;height:.65rem;background:{{ t.color }};" aria-hidden="true"></span>
+        {% else %}
+        <i class="bi bi-people me-2" aria-hidden="true"></i>
+        {% endif %}
+        <span class="text-truncate">{{ t.name }}</span>
+    </a>
+    {% for folder in folders_by_scope.teams.get(t.id, []) %}
+        {{ contacts_folder_row(folder, nav_suffix, dismiss_offcanvas, true) }}
+    {% endfor %}
+    {% endfor %}
+    {% endif %}
+    {% if 'public' in allowed_visibilities %}
+    <a class="nav-link mod-nav-link {% if active_nav == 'public' and not active_folder_id %}active{% endif %}"
+       href="{{ url_for('contacts.index', view='public') }}"
+       data-folder-dropzone
+       data-folder-id=""
+       {% if dismiss_offcanvas %}data-contacts-dismiss-offcanvas="1"{% endif %}>
+        <i class="bi bi-globe2 me-2"></i>{{ _('visibility.nav.public') }}
+    </a>
+    {% for folder in folders_by_scope.public %}
+        {{ contacts_folder_row(folder, nav_suffix, dismiss_offcanvas, true) }}
+    {% endfor %}
+    {% endif %}
 </nav>
 {% endmacro %}
 
@@ -114,12 +340,96 @@
 </div>
 {% endmacro %}
 
+{% macro contacts_filter_dropdown(suffix='') %}
+{% set reset_url = url_for('contacts.index', folder_id=active_folder_id if active_folder_id and not active_favorites else none, view=view_param or none, team_id=index_team_id if view_param == 'team' else none, q=search_query or none) %}
+{% set contacts_sort_field = {
+    'id': 'contactsSortSelect' ~ suffix,
+    'name': 'sort',
+    'label': _('contacts.index.filter.sort_by'),
+    'attrs': 'onchange="this.form.submit()"',
+    'options': [
+        {'value': 'name_asc', 'label': _('contacts.index.filter.sort_name_asc'), 'selected': current_sort_option|default('name_asc') == 'name_asc'},
+        {'value': 'name_desc', 'label': _('contacts.index.filter.sort_name_desc'), 'selected': current_sort_option|default('name_asc') == 'name_desc'},
+        {'value': 'salutation_asc', 'label': _('contacts.index.filter.sort_salutation_asc'), 'selected': current_sort_option|default('name_asc') == 'salutation_asc'},
+        {'value': 'salutation_desc', 'label': _('contacts.index.filter.sort_salutation_desc'), 'selected': current_sort_option|default('name_asc') == 'salutation_desc'},
+        {'value': 'email_asc', 'label': _('contacts.index.filter.sort_email_asc'), 'selected': current_sort_option|default('name_asc') == 'email_asc'},
+        {'value': 'email_desc', 'label': _('contacts.index.filter.sort_email_desc'), 'selected': current_sort_option|default('name_asc') == 'email_desc'},
+        {'value': 'phone_asc', 'label': _('contacts.index.filter.sort_phone_asc'), 'selected': current_sort_option|default('name_asc') == 'phone_asc'},
+        {'value': 'phone_desc', 'label': _('contacts.index.filter.sort_phone_desc'), 'selected': current_sort_option|default('name_asc') == 'phone_desc'},
+        {'value': 'notes_asc', 'label': _('contacts.index.filter.sort_notes_asc'), 'selected': current_sort_option|default('name_asc') == 'notes_asc'},
+        {'value': 'notes_desc', 'label': _('contacts.index.filter.sort_notes_desc'), 'selected': current_sort_option|default('name_asc') == 'notes_desc'},
+        {'value': 'newest', 'label': _('contacts.index.filter.sort_newest'), 'selected': current_sort_option|default('name_asc') == 'newest'},
+        {'value': 'oldest', 'label': _('contacts.index.filter.sort_oldest'), 'selected': current_sort_option|default('name_asc') == 'oldest'}
+    ]
+} %}
+{% call mod_filter_menu(
+    button_id='contactsFilterDropdownBtn' ~ suffix,
+    title=_('contacts.index.filter.title'),
+    button_title=_('contacts.index.filter.button_title'),
+    active_label=_('contacts.index.filter.active'),
+    reset_label=_('contacts.index.filter.reset'),
+    is_active=has_active_filter|default(false),
+    reset_url=reset_url,
+    form_action=url_for('contacts.index'),
+    form_method='GET',
+    form_class='contacts-filter-form',
+    hidden_fields=[
+        ('view', view_param or none),
+        ('team_id', index_team_id if view_param == 'team' else none),
+        ('folder_id', active_folder_id if active_folder_id and not active_favorites else none),
+        ('q', search_query or none)
+    ],
+    sort_field=contacts_sort_field
+) %}
+<div class="mod-filter-field">
+    <label class="mod-filter-field__label" for="filter-salutation{{ suffix }}">
+        <i class="bi bi-person-badge" aria-hidden="true"></i>
+        <span>{{ _('contacts.form.fields.salutation') }}</span>
+    </label>
+    <input id="filter-salutation{{ suffix }}" name="salutation" value="{{ current_filters.salutation }}" type="text" class="form-control form-control-sm mod-pill-input" placeholder="{{ _('contacts.index.filters.salutation_placeholder') }}">
+</div>
+<div class="mod-filter-field">
+    <label class="mod-filter-field__label" for="filter-name{{ suffix }}">
+        <i class="bi bi-person" aria-hidden="true"></i>
+        <span>{{ _('contacts.index.filters.name') }}</span>
+    </label>
+    <input id="filter-name{{ suffix }}" name="name" value="{{ current_filters.name }}" type="text" class="form-control form-control-sm mod-pill-input" placeholder="{{ _('contacts.index.filters.name_placeholder') }}">
+</div>
+<div class="mod-filter-field">
+    <label class="mod-filter-field__label" for="filter-email{{ suffix }}">
+        <i class="bi bi-envelope" aria-hidden="true"></i>
+        <span>{{ _('contacts.index.filters.email') }}</span>
+    </label>
+    <input id="filter-email{{ suffix }}" name="email" value="{{ current_filters.email }}" type="text" class="form-control form-control-sm mod-pill-input" placeholder="{{ _('contacts.index.filters.email_placeholder') }}">
+</div>
+<div class="mod-filter-field">
+    <label class="mod-filter-field__label" for="filter-phone{{ suffix }}">
+        <i class="bi bi-telephone" aria-hidden="true"></i>
+        <span>{{ _('contacts.index.filters.phone') }}</span>
+    </label>
+    <input id="filter-phone{{ suffix }}" name="phone" value="{{ current_filters.phone }}" type="text" class="form-control form-control-sm mod-pill-input" placeholder="{{ _('contacts.index.filters.phone_placeholder') }}">
+</div>
+<div class="mod-filter-field">
+    <label class="mod-filter-field__label" for="filter-notes{{ suffix }}">
+        <i class="bi bi-journal-text" aria-hidden="true"></i>
+        <span>{{ _('contacts.index.filters.notes') }}</span>
+    </label>
+    <input id="filter-notes{{ suffix }}" name="notes" value="{{ current_filters.notes }}" type="text" class="form-control form-control-sm mod-pill-input" placeholder="{{ _('contacts.index.filters.notes_placeholder') }}">
+</div>
+<div class="pt-1">
+    <button type="submit" class="btn btn-sm btn-accent mod-pill-btn w-100">
+        <i class="bi bi-check2 me-1" aria-hidden="true"></i>{{ _('contacts.index.filters.apply') }}
+    </button>
+</div>
+{% endcall %}
+{% endmacro %}
+
 {% macro contacts_search_form(id_suffix='') %}
 <form method="GET" class="mod-search mod-search--icon" role="search" id="contactsSearchForm{{ id_suffix }}">
     {% if view_param %}<input type="hidden" name="view" value="{{ view_param }}">{% endif %}
-    {% if view_param == 'team' and filter_team_id %}<input type="hidden" name="team_id" value="{{ filter_team_id }}">{% endif %}
-    <input type="hidden" name="sort" value="{{ current_sort }}">
-    <input type="hidden" name="dir" value="{{ current_dir }}">
+    {% if view_param == 'team' and index_team_id %}<input type="hidden" name="team_id" value="{{ index_team_id }}">{% endif %}
+    {% if active_folder_id and not active_favorites %}<input type="hidden" name="folder_id" value="{{ active_folder_id }}">{% endif %}
+    <input type="hidden" name="sort" value="{{ current_sort_option|default('name_asc') }}">
     <input type="hidden" name="salutation" value="{{ current_filters.salutation }}">
     <input type="hidden" name="name" value="{{ current_filters.name }}">
     <input type="hidden" name="email" value="{{ current_filters.email }}">
@@ -137,7 +447,7 @@
            spellcheck="false"
            enterkeyhint="search">
     {% if search_query %}
-    <a href="{{ url_for('contacts.index', sort=current_sort, dir=current_dir, salutation=current_filters.salutation or None, name=current_filters.name or None, email=current_filters.email or None, phone=current_filters.phone or None, notes=current_filters.notes or None, view=view_param or None) }}"
+    <a href="{{ url_for('contacts.index', sort=current_sort_option|default('name_asc'), salutation=current_filters.salutation or None, name=current_filters.name or None, email=current_filters.email or None, phone=current_filters.phone or None, notes=current_filters.notes or None, view=view_param or None, team_id=index_team_id if view_param == 'team' else None, folder_id=active_folder_id if active_folder_id and not active_favorites else None) }}"
        class="btn mod-search-clear"
        id="contactsSearchClear{{ id_suffix }}"
        aria-label="{{ _('common.cancel') }}">
@@ -145,92 +455,6 @@
     </a>
     {% endif %}
 </form>
-{% endmacro %}
-
-{% macro contacts_sidebar_tools(id_suffix='') %}
-<div class="mod-sidebar-tools">
-    <div class="mod-sidebar-section">
-        <div class="mod-sidebar-heading">
-            <i class="bi bi-sort-alpha-down me-1"></i>{{ _('contacts.index.sort.menu_button') }}
-        </div>
-        <form method="GET" class="mod-sidebar-form d-grid gap-2">
-            {% if view_param %}<input type="hidden" name="view" value="{{ view_param }}">{% endif %}
-    {% if view_param == 'team' and filter_team_id %}<input type="hidden" name="team_id" value="{{ filter_team_id }}">{% endif %}
-            <input type="hidden" name="q" value="{{ search_query }}">
-            <input type="hidden" name="salutation" value="{{ current_filters.salutation }}">
-            <input type="hidden" name="name" value="{{ current_filters.name }}">
-            <input type="hidden" name="email" value="{{ current_filters.email }}">
-            <input type="hidden" name="phone" value="{{ current_filters.phone }}">
-            <input type="hidden" name="notes" value="{{ current_filters.notes }}">
-            <div>
-                <label for="sort-field{{ id_suffix }}" class="form-label mb-1">{{ _('contacts.index.sort.field') }}</label>
-                <select id="sort-field{{ id_suffix }}" class="form-select form-select-sm" name="sort">
-                    <option value="salutation" {% if current_sort == 'salutation' %}selected{% endif %}>{{ _('contacts.index.sort.options.salutation') }}</option>
-                    <option value="name" {% if current_sort == 'name' %}selected{% endif %}>{{ _('contacts.index.sort.options.name') }}</option>
-                    <option value="email" {% if current_sort == 'email' %}selected{% endif %}>{{ _('contacts.index.sort.options.email') }}</option>
-                    <option value="phone" {% if current_sort == 'phone' %}selected{% endif %}>{{ _('contacts.index.sort.options.phone') }}</option>
-                    <option value="notes" {% if current_sort == 'notes' %}selected{% endif %}>{{ _('contacts.index.sort.options.notes') }}</option>
-                </select>
-            </div>
-            <div>
-                <label for="sort-dir{{ id_suffix }}" class="form-label mb-1">{{ _('contacts.index.sort.direction') }}</label>
-                <select id="sort-dir{{ id_suffix }}" class="form-select form-select-sm" name="dir">
-                    <option value="asc" {% if current_dir == 'asc' %}selected{% endif %}>{{ _('contacts.index.sort.directions.asc') }}</option>
-                    <option value="desc" {% if current_dir == 'desc' %}selected{% endif %}>{{ _('contacts.index.sort.directions.desc') }}</option>
-                </select>
-            </div>
-            <button type="submit" class="btn mod-sidebar-action w-100">
-                <i class="bi bi-check2"></i>
-                <span>{{ _('contacts.index.sort.apply') }}</span>
-            </button>
-        </form>
-    </div>
-
-    <div class="mod-sidebar-section">
-        <div class="mod-sidebar-heading">
-            <i class="bi bi-funnel me-1"></i>{{ _('contacts.index.filters.menu_button') }}
-        </div>
-        <form method="GET" class="mod-sidebar-form d-grid gap-2">
-            {% if view_param %}<input type="hidden" name="view" value="{{ view_param }}">{% endif %}
-    {% if view_param == 'team' and filter_team_id %}<input type="hidden" name="team_id" value="{{ filter_team_id }}">{% endif %}
-            <input type="hidden" name="q" value="{{ search_query }}">
-            <input type="hidden" name="sort" value="{{ current_sort }}">
-            <input type="hidden" name="dir" value="{{ current_dir }}">
-            <div>
-                <label for="filter-salutation{{ id_suffix }}" class="form-label mb-1">{{ _('contacts.form.fields.salutation') }}</label>
-                <input id="filter-salutation{{ id_suffix }}" name="salutation" value="{{ current_filters.salutation }}" type="text" class="form-control form-control-sm" placeholder="{{ _('contacts.index.filters.salutation_placeholder') }}">
-            </div>
-            <div>
-                <label for="filter-name{{ id_suffix }}" class="form-label mb-1">{{ _('contacts.index.filters.name') }}</label>
-                <input id="filter-name{{ id_suffix }}" name="name" value="{{ current_filters.name }}" type="text" class="form-control form-control-sm" placeholder="{{ _('contacts.index.filters.name_placeholder') }}">
-            </div>
-            <div>
-                <label for="filter-email{{ id_suffix }}" class="form-label mb-1">{{ _('contacts.index.filters.email') }}</label>
-                <input id="filter-email{{ id_suffix }}" name="email" value="{{ current_filters.email }}" type="text" class="form-control form-control-sm" placeholder="{{ _('contacts.index.filters.email_placeholder') }}">
-            </div>
-            <div>
-                <label for="filter-phone{{ id_suffix }}" class="form-label mb-1">{{ _('contacts.index.filters.phone') }}</label>
-                <input id="filter-phone{{ id_suffix }}" name="phone" value="{{ current_filters.phone }}" type="text" class="form-control form-control-sm" placeholder="{{ _('contacts.index.filters.phone_placeholder') }}">
-            </div>
-            <div>
-                <label for="filter-notes{{ id_suffix }}" class="form-label mb-1">{{ _('contacts.index.filters.notes') }}</label>
-                <input id="filter-notes{{ id_suffix }}" name="notes" value="{{ current_filters.notes }}" type="text" class="form-control form-control-sm" placeholder="{{ _('contacts.index.filters.notes_placeholder') }}">
-            </div>
-            <div class="d-flex flex-wrap gap-1">
-                <button type="submit" class="btn mod-sidebar-action flex-grow-1">
-                    <i class="bi bi-check2"></i>
-                    <span>{{ _('contacts.index.filters.apply') }}</span>
-                </button>
-                {% if has_filter_state %}
-                <a href="{{ url_for('contacts.index', q=search_query, sort=current_sort, dir=current_dir, view=view_param or None) }}" class="btn mod-sidebar-action mod-sidebar-action--muted">
-                    <i class="bi bi-x-lg"></i>
-                    <span>{{ _('contacts.index.filters.reset') }}</span>
-                </a>
-                {% endif %}
-            </div>
-        </form>
-    </div>
-</div>
 {% endmacro %}
 
 {% macro contact_menu_items(contact) %}
@@ -280,6 +504,11 @@
 {% endif %}
 <li><a class="dropdown-item" href="{{ url_for('contacts.edit', contact_id=contact.id) }}"><i class="bi bi-pencil me-2"></i>{{ _('contacts.index.actions.edit') }}</a></li>
 <li>
+    <button type="button" class="dropdown-item" data-action="open-move-modal" data-contact-id="{{ contact.id }}" data-current-folder-id="{{ contact.folder_id or '' }}">
+        <i class="bi bi-folder-symlink me-2"></i>{{ _('contacts.index.folders.move_to') }}
+    </button>
+</li>
+<li>
     <form method="POST" action="{{ url_for('contacts.delete', contact_id=contact.id) }}" class="d-inline">
         <button type="submit" class="dropdown-item text-danger" data-confirm-delete="{{ _('contacts.index.actions.delete_confirm') }}">
             <i class="bi bi-trash me-2"></i>{{ _('common.delete') }}
@@ -314,6 +543,8 @@
         <p class="mb-3">
             {% if active_favorites %}
             {{ _('contacts.index.folders.favorites_empty') }}
+            {% elif active_folder_id %}
+            {{ _('contacts.index.folders.empty') }}
             {% else %}
             {{ _('contacts.index.empty_message') }}
             {% endif %}
@@ -332,6 +563,7 @@
 {% set display_name = ((contact.salutation ~ ' ') if contact.salutation else '') ~ contact.name %}
 <div class="col-12 col-md-6 col-lg-4" data-lazy-item data-context-zone data-context-menu="template" data-context-menu-id="context-menu-contact-{{ contact.id }}-grid">
     <div class="card h-100 contacts-card"
+         draggable="true"
          data-item-type="contact"
          data-item-id="{{ contact.id }}"
          data-contact-email="{{ contact.email or '' }}"
@@ -393,8 +625,18 @@
             <h5 class="card-title text-truncate mb-1" title="{{ display_name }}">
                 {{ display_name }}
             </h5>
-            {% if active_nav == 'all' and not active_favorites %}
-            <div class="mb-2">{{ contacts_visibility_badge(contact) }}</div>
+            {% if (active_nav == 'all' and not active_favorites) or (contact.folder and contact.folder_id != active_folder_id) %}
+            <div class="d-flex flex-wrap align-items-center gap-1 mb-2">
+                {% if active_nav == 'all' and not active_favorites %}
+                {{ contacts_visibility_badge(contact) }}
+                {% endif %}
+                {% if contact.folder and contact.folder_id != active_folder_id %}
+                <span class="badge contacts-folder-badge">
+                    <span class="contacts-color-dot contacts-color-dot--sm" style="background: {{ contact.folder.color }};"></span>
+                    {{ contact.folder.name }}
+                </span>
+                {% endif %}
+            </div>
             {% endif %}
             {% if contact.email %}
             <a
@@ -428,6 +670,7 @@
 {% set can_write_mail = contact.email and can_compose_email %}
 {% set display_name = ((contact.salutation ~ ' ') if contact.salutation else '') ~ contact.name %}
 <tr class="mod-list-row"
+    draggable="true"
     data-lazy-item
     data-context-zone
     data-context-menu="template"
@@ -449,6 +692,12 @@
             <span class="mod-list-name text-truncate">{{ display_name }}</span>
             {% if active_nav == 'all' and not active_favorites %}
             <span class="d-none d-xl-inline-flex flex-shrink-0">{{ contacts_visibility_badge(contact) }}</span>
+            {% endif %}
+            {% if contact.folder and contact.folder_id != active_folder_id %}
+            <span class="badge contacts-folder-badge d-none d-xl-inline-flex flex-shrink-0">
+                <span class="contacts-color-dot contacts-color-dot--sm" style="background: {{ contact.folder.color }};"></span>
+                {{ contact.folder.name }}
+            </span>
             {% endif %}
         </div>
     </td>
@@ -523,12 +772,10 @@
         <span>{{ _('contacts.index.heading') }}</span>
     </div>
     <div class="mod-sidebar-new-wrap w-100">
-        <a href="{{ create_url }}" class="btn mod-sidebar-new w-100 text-start">
-            <i class="bi bi-plus-lg me-2"></i>{{ _('contacts.index.new_button') }}
-        </a>
+        {{ contacts_new_menu('contactsNewDropdownSidebar', 'contactsFolderCreateSidebar') }}
     </div>
-    {{ contacts_folder_nav(false) }}
-    {{ contacts_sidebar_tools('') }}
+    {{ contacts_folder_create_inline('contactsFolderCreateSidebar') }}
+    {{ contacts_folder_nav('Sidebar', false) }}
 </aside>
 
 <div class="offcanvas offcanvas-start mod-offcanvas" tabindex="-1" id="contactsMobileNav" aria-labelledby="contactsMobileNavLabel">
@@ -540,8 +787,8 @@
         <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="{{ _('common.close') }}"></button>
     </div>
     <div class="offcanvas-body pt-0">
-        {{ contacts_folder_nav(true) }}
-        {{ contacts_sidebar_tools('-mobile') }}
+        {{ contacts_folder_create_inline('contactsFolderCreateMobile') }}
+        {{ contacts_folder_nav('Mobile', true) }}
     </div>
 </div>
 
@@ -553,34 +800,77 @@
                     <i class="bi bi-list"></i>
                 </button>
                 <h1 class="h5 mb-0 text-truncate mod-mobile-title">
-                    <i class="bi {% if active_favorites %}bi-star-fill{% else %}bi-person-lines-fill{% endif %}" aria-hidden="true"></i>
+                    <i class="bi {% if active_favorites %}bi-star-fill{% elif active_folder %}bi-folder2{% else %}bi-person-lines-fill{% endif %}" aria-hidden="true"></i>
                     <span>{{ active_folder_label }}</span>
                 </h1>
             </div>
-            <a href="{{ create_url }}" class="btn mod-new-btn btn-sm flex-shrink-0">
-                <i class="bi bi-plus-lg"></i> {{ _('contacts.index.new_button') }}
-            </a>
+            <div class="flex-shrink-0">
+                {{ contacts_new_menu('contactsNewDropdownMobile', 'contactsFolderCreateMobile', 'contacts-mobile-new-menu') }}
+            </div>
         </div>
         <div class="contacts-mobile-toolbar mt-2">
             <div class="contacts-mobile-search min-width-0 flex-grow-1">
                 {{ contacts_search_form('Mobile') }}
             </div>
-            <div class="mod-mobile-view-toggle flex-shrink-0">
+            <div class="mod-mobile-view-toggle flex-shrink-0 d-flex align-items-center gap-2">
                 {{ contacts_view_toggle('Mobile') }}
+                {{ contacts_filter_dropdown('Mobile') }}
             </div>
         </div>
     </div>
 
     <div class="row mb-4 page-toolbar-row align-items-center g-3 d-none d-lg-flex">
         <div class="col min-width-0">
+            {% if active_folder and folder_breadcrumbs %}
+            <nav aria-label="breadcrumb" class="contacts-folder-breadcrumb mb-1">
+                <ol class="breadcrumb mb-0 small">
+                    {% if active_folder.visibility == 'team' and active_folder.team_id %}
+                    <li class="breadcrumb-item"><a href="{{ url_for('contacts.index', view='team', team_id=active_folder.team_id) }}">{{ _('visibility.nav.team') }}</a></li>
+                    {% elif active_folder.visibility == 'private' %}
+                    <li class="breadcrumb-item"><a href="{{ url_for('contacts.index', view='private') }}">{{ _('visibility.nav.private') }}</a></li>
+                    {% else %}
+                    <li class="breadcrumb-item"><a href="{{ url_for('contacts.index', view='public') }}">{{ _('visibility.nav.public') }}</a></li>
+                    {% endif %}
+                    {% for crumb in folder_breadcrumbs %}
+                    {% if loop.last %}
+                    <li class="breadcrumb-item active" aria-current="page">{{ crumb.name }}</li>
+                    {% else %}
+                    <li class="breadcrumb-item"><a href="{{ url_for('contacts.index', folder_id=crumb.id, view=view_param or none, team_id=index_team_id if view_param == 'team' else none) }}">{{ crumb.name }}</a></li>
+                    {% endif %}
+                    {% endfor %}
+                </ol>
+            </nav>
+            {% endif %}
             <h1 class="h4 mb-0 text-truncate">{{ active_folder_label }}</h1>
         </div>
         <div class="col-auto">
             <div class="d-flex flex-wrap justify-content-lg-end align-items-center gap-2 w-100">
                 {{ contacts_view_toggle('') }}
+                {{ contacts_filter_dropdown('') }}
             </div>
         </div>
     </div>
+
+    {% if active_folder and not active_favorites %}
+    <div class="contacts-subfolder-strip d-flex flex-wrap align-items-center gap-2 mb-3">
+        {% for sub in subfolders %}
+        <a href="{{ url_for('contacts.index', folder_id=sub.id, view=view_param or none, team_id=index_team_id if view_param == 'team' else none) }}"
+           class="btn btn-sm mod-pill-btn mod-pill-btn--outline contacts-subfolder-chip"
+           data-folder-dropzone
+           data-folder-id="{{ sub.id }}">
+            <span class="contacts-color-dot contacts-color-dot--sm" style="background: {{ sub.color }};"></span>
+            <span>{{ sub.name }}</span>
+        </a>
+        {% endfor %}
+        <button type="button"
+                class="btn btn-sm mod-pill-btn mod-pill-btn--outline"
+                data-action="open-folder-create"
+                data-folder-inline="contactsFolderCreateSidebar"
+                data-parent-id="{{ active_folder.id }}">
+            <i class="bi bi-folder-plus me-1" aria-hidden="true"></i>{{ _('contacts.index.new_subfolder') }}
+        </button>
+    </div>
+    {% endif %}
 
     <div id="contactsBulkToolbar" class="mod-bulk-bar mb-3" style="display: none;">
         <div class="mod-bulk-inner">
@@ -606,6 +896,9 @@
                 {% endif %}
                 <button type="button" id="contactsBulkShareBtn" class="btn btn-sm mod-bulk-btn mod-bulk-btn--outline" title="{{ _('contacts.bulk.share') }}" disabled>
                     <i class="bi bi-share"></i> {{ _('contacts.bulk.share') }}
+                </button>
+                <button type="button" id="contactsBulkMoveBtn" class="btn btn-sm mod-bulk-btn mod-bulk-btn--outline" title="{{ _('contacts.bulk.move') }}">
+                    <i class="bi bi-folder-symlink"></i> {{ _('contacts.bulk.move') }}
                 </button>
                 <button type="button" id="contactsBulkDeleteBtn" class="btn btn-sm mod-bulk-btn mod-bulk-btn--danger" title="{{ _('common.delete') }}">
                     <i class="bi bi-trash"></i> {{ _('common.delete') }}
@@ -697,6 +990,32 @@
         </div>
     </div>
 </div>
+
+<div class="modal fade" id="contactsMoveFolderModal" tabindex="-1" aria-labelledby="contactsMoveFolderModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="contactsMoveFolderModalLabel">{{ _('contacts.index.folders.move_title') }}</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('common.close') }}"></button>
+            </div>
+            <div class="modal-body">
+                <label class="form-label" for="contactsMoveFolderSelect">{{ _('contacts.index.folders.move_target') }}</label>
+                <select class="form-select mod-pill-select" id="contactsMoveFolderSelect" data-mod-pill-select>
+                    <option value="">{{ _('contacts.index.folders.move_none') }}</option>
+                    {% for opt in folder_options %}
+                    <option value="{{ opt.id }}">{{ opt.path }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-outline-secondary rounded-pill" data-bs-dismiss="modal">{{ _('common.close') }}</button>
+                <button type="button" id="contactsMoveFolderSubmitBtn" class="btn btn-accent mod-pill-btn">
+                    <i class="bi bi-folder-symlink me-1"></i>{{ _('contacts.index.folders.move_submit') }}
+                </button>
+            </div>
+        </div>
+    </div>
+</div>
 {% endblock %}
 
 {% block extra_js %}
@@ -706,6 +1025,8 @@
 <script>
 window.CONTACTS_BULK_DOWNLOAD_URL = {{ url_for('contacts.api_download_vcf')|tojson }};
 window.CONTACTS_BULK_DELETE_URL = {{ url_for('contacts.api_bulk_delete')|tojson }};
+window.CONTACTS_BULK_MOVE_URL = {{ url_for('contacts.api_bulk_move')|tojson }};
+window.CONTACTS_MOVE_URL_TEMPLATE = {{ url_for('contacts.move_contact', contact_id=0)|tojson }};
 {% if can_compose_email %}
 window.CONTACTS_COMPOSE_URL = {{ url_for('email.compose')|tojson }};
 {% endif %}
@@ -837,6 +1158,200 @@ document.addEventListener('DOMContentLoaded', () => {
                 const oc = bootstrap.Offcanvas.getInstance(el);
                 if (oc) oc.hide();
             }, 50);
+        });
+    });
+
+    function closeFolderCreatePanels() {
+        document.querySelectorAll('.contacts-folder-inline:not(.contacts-folder-edit-inline)').forEach((el) => {
+            el.classList.add('d-none');
+        });
+    }
+
+    function closeFolderEditPanels() {
+        document.querySelectorAll('.contacts-folder-edit-inline').forEach((el) => {
+            el.classList.add('d-none');
+        });
+    }
+
+    function syncFolderVisibilityWrap(formWrap) {
+        if (!formWrap) return;
+        const parentSelect = formWrap.querySelector('[data-folder-parent-select]');
+        const visWrap = formWrap.querySelector('[data-folder-visibility-wrap]');
+        if (!parentSelect || !visWrap) return;
+        const hasParent = Boolean(parentSelect.value);
+        visWrap.classList.toggle('d-none', hasParent);
+    }
+
+    document.querySelectorAll('[data-folder-parent-select]').forEach((sel) => {
+        sel.addEventListener('change', () => {
+            syncFolderVisibilityWrap(sel.closest('.contacts-folder-inline'));
+        });
+    });
+
+    function openFolderCreate(formId, parentId) {
+        const wrap = document.getElementById(formId);
+        if (!wrap) return;
+        closeFolderCreatePanels();
+        closeFolderEditPanels();
+        const parentSelect = wrap.querySelector('[data-folder-parent-select]');
+        if (parentSelect) {
+            parentSelect.value = parentId ? String(parentId) : '';
+            syncFolderVisibilityWrap(wrap);
+        }
+        wrap.classList.remove('d-none');
+        if (formId === 'contactsFolderCreateMobile') {
+            const ocEl = document.getElementById('contactsMobileNav');
+            if (ocEl && window.bootstrap && bootstrap.Offcanvas) {
+                bootstrap.Offcanvas.getOrCreateInstance(ocEl).show();
+            }
+        }
+        const input = wrap.querySelector('input[name="name"]');
+        if (input) setTimeout(() => input.focus(), 60);
+    }
+
+    function openFolderEdit(formId) {
+        const wrap = document.getElementById(formId);
+        if (!wrap) return;
+        closeFolderCreatePanels();
+        closeFolderEditPanels();
+        wrap.classList.remove('d-none');
+        const input = wrap.querySelector('input[name="name"]');
+        if (input) setTimeout(() => input.focus(), 40);
+    }
+
+    let pendingMoveContactIds = [];
+
+    function openMoveModal(contactIds, currentFolderId) {
+        pendingMoveContactIds = contactIds.slice();
+        const modalEl = document.getElementById('contactsMoveFolderModal');
+        const selectEl = document.getElementById('contactsMoveFolderSelect');
+        if (!modalEl || !selectEl || !window.bootstrap || !bootstrap.Modal) return;
+        selectEl.value = currentFolderId ? String(currentFolderId) : '';
+        if (window.InventoryPillSelect) {
+            window.InventoryPillSelect.sync(selectEl);
+        }
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    }
+
+    function moveContactsToFolder(contactIds, folderId) {
+        if (!contactIds || !contactIds.length) return;
+        const targetFolderId = folderId ? Number(folderId) : null;
+        const isBulk = contactIds.length > 1;
+        const url = isBulk
+            ? window.CONTACTS_BULK_MOVE_URL
+            : window.CONTACTS_MOVE_URL_TEMPLATE.replace('/0', '/' + contactIds[0]);
+        const body = isBulk
+            ? { ids: contactIds, folder_id: targetFolderId }
+            : { folder_id: targetFolderId };
+
+        fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body),
+        })
+            .then((res) => res.json().then((data) => ({ ok: res.ok, data })))
+            .then(({ ok, data }) => {
+                if (!ok || !data.success) {
+                    notifyContacts((data && data.error) || {{ _('contacts.index.folders.move_error')|tojson }}, 'danger');
+                    return;
+                }
+                notifyContacts(data.message || {{ _('contacts.index.folders.move_ok')|tojson }}, 'success');
+                window.location.reload();
+            })
+            .catch(() => {
+                notifyContacts({{ _('contacts.index.folders.move_error')|tojson }}, 'danger');
+            });
+    }
+
+    document.addEventListener('click', (event) => {
+        const openCreateBtn = event.target.closest('[data-action="open-folder-create"]');
+        if (openCreateBtn) {
+            event.preventDefault();
+            openFolderCreate(
+                openCreateBtn.getAttribute('data-folder-inline'),
+                openCreateBtn.getAttribute('data-parent-id') || ''
+            );
+            return;
+        }
+        const openEditBtn = event.target.closest('[data-action="open-folder-edit"]');
+        if (openEditBtn) {
+            event.preventDefault();
+            openFolderEdit(openEditBtn.getAttribute('data-folder-edit'));
+            return;
+        }
+        if (event.target.closest('[data-action="close-folder-create"]')) {
+            event.preventDefault();
+            closeFolderCreatePanels();
+            return;
+        }
+        if (event.target.closest('[data-action="close-folder-edit"]')) {
+            event.preventDefault();
+            closeFolderEditPanels();
+            return;
+        }
+        const openMoveBtn = event.target.closest('[data-action="open-move-modal"]');
+        if (openMoveBtn) {
+            event.preventDefault();
+            const cid = parseInt(openMoveBtn.getAttribute('data-contact-id'), 10);
+            if (cid > 0) {
+                openMoveModal([cid], openMoveBtn.getAttribute('data-current-folder-id') || '');
+            }
+        }
+    });
+
+    const bulkMoveBtn = document.getElementById('contactsBulkMoveBtn');
+    if (bulkMoveBtn) {
+        bulkMoveBtn.addEventListener('click', () => {
+            const ids = window.ContactsBulkSelection ? window.ContactsBulkSelection.getSelected() : [];
+            if (ids.length) {
+                openMoveModal(ids, {{ (active_folder_id or '')|tojson }});
+            }
+        });
+    }
+
+    const moveSubmitBtn = document.getElementById('contactsMoveFolderSubmitBtn');
+    if (moveSubmitBtn) {
+        moveSubmitBtn.addEventListener('click', () => {
+            const selectEl = document.getElementById('contactsMoveFolderSelect');
+            moveContactsToFolder(pendingMoveContactIds, selectEl ? selectEl.value : '');
+        });
+    }
+
+    let draggedContactId = null;
+    document.addEventListener('dragstart', (event) => {
+        const item = event.target.closest('[data-item-type="contact"][data-item-id]');
+        if (!item) return;
+        draggedContactId = item.getAttribute('data-item-id');
+        if (event.dataTransfer && draggedContactId) {
+            event.dataTransfer.setData('text/plain', draggedContactId);
+            event.dataTransfer.effectAllowed = 'move';
+        }
+    });
+
+    document.addEventListener('dragend', () => {
+        draggedContactId = null;
+        document.querySelectorAll('.is-drop-target').forEach((el) => el.classList.remove('is-drop-target'));
+    });
+
+    document.querySelectorAll('[data-folder-dropzone]').forEach((zone) => {
+        zone.addEventListener('dragover', (event) => {
+            if (!draggedContactId) return;
+            event.preventDefault();
+            zone.classList.add('is-drop-target');
+        });
+        zone.addEventListener('dragleave', () => {
+            zone.classList.remove('is-drop-target');
+        });
+        zone.addEventListener('drop', (event) => {
+            if (!draggedContactId) return;
+            event.preventDefault();
+            zone.classList.remove('is-drop-target');
+            const targetFolderId = zone.getAttribute('data-folder-id') || '';
+            const currentFolderId = {{ (active_folder_id if active_folder_id is not none else '')|tojson }};
+            if (String(targetFolderId) === String(currentFolderId)) {
+                return;
+            }
+            moveContactsToFolder([parseInt(draggedContactId, 10)], targetFolderId);
         });
     });
 });

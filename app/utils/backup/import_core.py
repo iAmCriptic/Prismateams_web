@@ -76,6 +76,7 @@ from app.utils.backup.import_new_modules import (
     import_canvas_bundle,
     import_duty_roster_bundle,
     import_helpers_bundle,
+    import_keys_bundle,
     import_meetings_bundle,
     import_protocols_bundle,
     import_surveys_bundle,
@@ -84,6 +85,7 @@ from app.utils.backup.import_new_modules import (
 )
 from app.utils.backup.import_submodels import (
     import_booking_submodels,
+    import_contact_folders,
     import_contact_submodels,
     import_credential_favorites,
     import_credential_submodels,
@@ -187,7 +189,7 @@ def import_backup(file_path: str, categories: List[str], current_user_id: Option
             'inventory', 'chats', 'contacts', 'events', 'booking', 'music',
             'media_downloader', 'assessment', 'shortlinks', 'manuals',
             'teams', 'kanban', 'surveys', 'protocols', 'meetings', 'duty_roster', 'booking_personal',
-            'canvas', 'todos',
+            'canvas', 'todos', 'keys',
         ]
         needs_users = any(_category_selected(categories, cat) for cat in user_dependent_modules)
         
@@ -445,10 +447,20 @@ def import_backup(file_path: str, categories: List[str], current_user_id: Option
             import_inventory_submodels(backup_data_dict, product_map, set_map, user_map, current_user_id)
 
         # Neue Module
-        if _category_selected(categories, 'contacts') and 'contacts' in backup_data_dict:
-            import_contacts(backup_data_dict['contacts'], user_map, current_user_id)
+        if _category_selected(categories, 'contacts'):
+            contact_folder_map = import_contact_folders(
+                backup_data_dict, user_map, current_user_id, team_map=team_map
+            )
+            if 'contacts' in backup_data_dict:
+                import_contacts(
+                    backup_data_dict['contacts'],
+                    user_map,
+                    current_user_id,
+                    folder_map=contact_folder_map,
+                    team_map=team_map,
+                )
+                results['imported'].append('contacts')
             import_contact_submodels(backup_data_dict, user_map)
-            results['imported'].append('contacts')
 
         bp_event_map = {}
         if _category_selected(categories, 'booking_personal'):
@@ -540,6 +552,9 @@ def import_backup(file_path: str, categories: List[str], current_user_id: Option
 
         if _category_selected(categories, 'todos'):
             import_todos_bundle(backup_data_dict, user_map, current_user_id, results, team_map=team_map)
+
+        if _category_selected(categories, 'keys'):
+            import_keys_bundle(backup_data_dict, user_map, current_user_id, results)
         
         db.session.commit()
 

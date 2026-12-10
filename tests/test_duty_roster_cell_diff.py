@@ -98,9 +98,9 @@ def test_roster_view_renders_compact_daily_diffs_against_plan(client, app):
     assert 'duty-diff-pill--zero' in html
     assert 'duty-diff-pill--pos' in html
     assert 'duty-diff-pill--neg' in html
-    assert '>0</span>' in html
-    assert '>+1:30</span>' in html
-    assert '>-1:30</span>' in html
+    assert '>0</button>' in html
+    assert '>+1:30</button>' in html
+    assert '>-1:30</button>' in html
     assert '+0:24' not in html
 
     # Updating planned shift on d1 (8.0h actual vs 7.0h planned -> +1:00)
@@ -113,4 +113,6 @@ def test_roster_view_renders_compact_daily_diffs_against_plan(client, app):
     assert data['ok'] is True
     assert data['cell_diff']['sign'] == '+'
     assert data['cell_diff']['hours'] == 1
+    assert data['cell_diff_details']['ist_hours'] == pytest.approx(8.0)
+    assert len(data['cell_diff_details']['actual']) == 1
     assert data['cell_diff']['minutes'] == 0

@@ -337,10 +337,27 @@
 /* ——— Spreadsheet table (Excel-Look, auch im Dark Mode lesbar) ——— */
 .duty-roster-table-wrap {
     overflow: auto;
+    -webkit-overflow-scrolling: touch;
+    max-width: 100%;
     border-radius: 0.5rem;
     border: 1px solid var(--duty-grid, #1a1a1a);
     background: var(--bs-body-bg, #fff);
     box-shadow: 0 0.25rem 1rem rgba(0, 0, 0, 0.12);
+}
+
+@media (max-width: 991.98px) {
+    .duty-roster-shell > .mod-main:has(.duty-plan-scroll) {
+        overflow: visible !important;
+    }
+
+    .duty-plan-scroll {
+        overflow: visible;
+    }
+
+    .duty-plan-scroll .duty-roster-table-wrap {
+        max-height: 72vh;
+        height: auto;
+    }
 }
 
 /* Tag-/Wochenansicht: kein riesiger leerer Weißraum unter wenigen Zeilen */
@@ -403,8 +420,8 @@
     --duty-text: #111;
     --duty-header-bg: #fff;
     --duty-header-line: #000;
-    width: 100%;
-    min-width: 780px;
+    width: max-content;
+    min-width: 100%;
     border-collapse: collapse;
     table-layout: fixed;
     font-size: 0.8125rem;
@@ -455,7 +472,8 @@
 }
 
 .duty-col-person {
-    min-width: 6.75rem;
+    width: 9.5rem;
+    min-width: 9.5rem;
 }
 
 .duty-person-name {
@@ -587,6 +605,13 @@
     background: color-mix(in srgb, var(--bs-info) 20%, #fff);
     border: 1px solid var(--bs-info);
     color: #055160;
+    text-transform: uppercase;
+}
+
+.duty-cell-value--holiday {
+    background: color-mix(in srgb, var(--bs-primary) 16%, #fff);
+    border: 1px solid color-mix(in srgb, var(--bs-primary) 45%, transparent);
+    color: #084298;
     text-transform: uppercase;
 }
 
@@ -738,6 +763,133 @@
     display: none;
 }
 
+.duty-private-pdf-form {
+    flex: 0 0 auto;
+}
+
+.duty-private-pdf-select {
+    width: 10.5rem;
+    flex: 0 0 auto;
+}
+
+/* ——— Private responsive layout (Mobile: Entry first; PC: Overview top) ——— */
+.duty-private-grid {
+    display: flex;
+    flex-direction: column;
+    gap: 1.25rem;
+}
+
+.duty-private-grid__entry {
+    order: 1;
+}
+
+.duty-private-grid__overview {
+    order: 2;
+}
+
+.duty-private-grid__timeline {
+    order: 3;
+}
+
+@media (min-width: 992px) {
+    .duty-private-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
+        grid-template-areas:
+            "overview overview"
+            "timeline entry";
+        align-items: start;
+        gap: 1.5rem;
+    }
+
+    .duty-private-grid__overview {
+        grid-area: overview;
+        order: initial;
+    }
+
+    .duty-private-grid__timeline {
+        grid-area: timeline;
+        order: initial;
+    }
+
+    .duty-private-grid__entry {
+        grid-area: entry;
+        order: initial;
+    }
+}
+
+/* ——— Private week blocks ——— */
+.duty-week-block {
+    border: 1px solid var(--bs-border-color);
+    border-radius: var(--mod-radius-card, 0.75rem);
+    background: var(--bs-body-bg);
+    padding: 0.75rem 0.85rem;
+    margin-bottom: 0.9rem;
+}
+
+.duty-week-block__header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem 0.75rem;
+    padding-bottom: 0.55rem;
+    margin-bottom: 0.65rem;
+    border-bottom: 1px solid var(--bs-border-color);
+}
+
+.duty-week-block__title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.45rem;
+    font-weight: 700;
+    font-size: 0.9rem;
+}
+
+.duty-week-block__period {
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: var(--bs-secondary-color);
+}
+
+.duty-week-block__stats {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.78rem;
+}
+
+.duty-week-stat-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.12rem 0.55rem;
+    border-radius: var(--mod-radius-pill, 1.5rem);
+    border: 1px solid var(--bs-border-color);
+    background: color-mix(in srgb, var(--bs-body-color) 4%, var(--bs-body-bg));
+    color: var(--bs-body-color);
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.duty-week-stat-pill--pos {
+    border-color: color-mix(in srgb, var(--bs-success) 35%, transparent);
+    background: color-mix(in srgb, var(--bs-success) 14%, transparent);
+    color: var(--bs-success);
+}
+
+.duty-week-stat-pill--neg {
+    border-color: color-mix(in srgb, var(--bs-danger) 35%, transparent);
+    background: color-mix(in srgb, var(--bs-danger) 14%, transparent);
+    color: var(--bs-danger);
+}
+
+.duty-week-block .duty-private-day:last-child {
+    margin-bottom: 0;
+}
+
 /* ——— Private overview KPIs, break meta & team filter ——— */
 .duty-kpi-card {
     border: 1px solid var(--bs-border-color);
@@ -842,8 +994,38 @@
     margin-left: 0;
     font-size: 0.66rem;
     padding: 0.04rem 0.35rem;
-    pointer-events: none;
+    border: none;
+    pointer-events: auto;
+    cursor: pointer;
     z-index: 1;
+}
+
+.duty-diff-popover {
+    position: fixed;
+    z-index: 1060;
+    width: min(19rem, calc(100vw - 1rem));
+    background: var(--bs-body-bg);
+    color: var(--bs-body-color);
+    border: 1px solid var(--bs-border-color);
+    border-radius: var(--mod-radius-card, 0.75rem);
+    box-shadow: 0 0.5rem 1.5rem rgba(0, 0, 0, 0.22);
+    padding: 0.65rem 0.8rem;
+    font-size: 0.8125rem;
+}
+
+.duty-diff-popover__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding-bottom: 0.4rem;
+    margin-bottom: 0.45rem;
+    border-bottom: 1px solid var(--bs-border-color);
+}
+
+.duty-diff-popover__title {
+    font-weight: 700;
+    font-size: 0.85rem;
 }
 
 .duty-roster-table .duty-diff-pill--pos {

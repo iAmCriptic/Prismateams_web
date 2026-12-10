@@ -16,7 +16,7 @@ from app.models.event import Event
 from app.models.survey import Survey
 from app.models.protocol import Protocol
 from app.models.meetings import Meeting, MeetingInvite
-from app.models.duty_roster import DutyRoster, DutyRosterDay, DutyRosterColumn, DutyRosterEntry
+from app.models.duty_roster import DutyRoster, DutyRosterDay, DutyRosterColumn, DutyRosterEntry, DutyTimeEntry
 from app.models.excalidraw import ExcalidrawDrawing
 from app.models.user import User
 from app import db
@@ -82,6 +82,7 @@ WIDGET_MODULE_MAP = {
     'protokolle': 'module_protocols',
     'meetings': 'module_meetings',
     'dienstplan': 'module_duty_roster',
+    'zeiterfassung': 'module_duty_roster',
     'excalidraw': 'module_excalidraw',
     'todos': 'module_todos',
 }
@@ -90,6 +91,7 @@ WIDGET_METADATA = {
     'termine': {'icon': 'bi-calendar-event', 'category': 'planning'},
     'veranstaltungen': {'icon': 'bi-calendar2-week', 'category': 'planning'},
     'dienstplan': {'icon': 'bi-calendar3', 'category': 'planning'},
+    'zeiterfassung': {'icon': 'bi-stopwatch', 'category': 'planning'},
     'buchungen': {'icon': 'bi-calendar-check', 'category': 'planning'},
     'raumbuchung_kommende': {'icon': 'bi-door-open', 'category': 'planning'},
     'booking_personal': {'icon': 'bi-person-badge', 'category': 'planning'},
@@ -128,13 +130,13 @@ SIMPLE_WIDGET_TYPES = [
     'nachrichten', 'emails', 'dateien', 'passwoerter',
     'neue_wikieintraege', 'meine_wikis', 'meine_ausleihen', 'buchungen',
     'raumbuchung_kommende', 'booking_personal', 'helpers', 'veranstaltungen',
-    'umfragen', 'protokolle', 'meetings', 'dienstplan', 'excalidraw',
+    'umfragen', 'protokolle', 'meetings', 'dienstplan', 'zeiterfassung', 'excalidraw',
     'kanban_aenderungen', 'kanban_meine_karten',
     'todos',
 ]
 
 ALL_WIDGET_TYPES = [
-    'termine', 'veranstaltungen', 'dienstplan', 'todos',
+    'termine', 'veranstaltungen', 'dienstplan', 'zeiterfassung', 'todos',
     'buchungen', 'raumbuchung_kommende', 'booking_personal', 'helpers',
     'nachrichten', 'emails', 'meetings', 'kontakte',
     'kanban_meine_karten', 'kanban_aenderungen',
@@ -734,6 +736,41 @@ def _load_widget_payload(user, widgets):
         except Exception as e:
             logger.warning(f"Fehler beim Laden des Dienstplans: {e}")
 
+    zeiterfassung_data = None
+    if 'zeiterfassung' in enabled_types and has_module_access(user, 'module_duty_roster'):
+        try:
+            from app.utils.duty_roster import get_private_visible_teams
+            from app.utils.user_content_access import is_global_private_enabled, user_may_access_private
+
+            today_ze = portal_now_naive().date()
+            can_private = bool(is_global_private_enabled() and user_may_access_private(user))
+            today_entries = []
+            default_team_id = None
+            if can_private:
+                _all_t, visible_t, _filtered = get_private_visible_teams(user)
+                if visible_t:
+                    default_team_id = visible_t[0].id
+                today_entries = (
+                    DutyTimeEntry.query
+                    .filter_by(user_id=user.id, date=today_ze)
+                    .order_by(DutyTimeEntry.start_time.asc(), DutyTimeEntry.id.asc())
+                    .all()
+                )
+            zeiterfassung_data = {
+                'today': today_ze,
+                'can_access': can_private,
+                'default_team_id': default_team_id,
+                'today_entries': today_entries,
+            }
+        except Exception as e:
+            logger.warning(f"Fehler beim Laden der Zeiterfassung: {e}")
+            zeiterfassung_data = {
+                'today': portal_now_naive().date(),
+                'can_access': False,
+                'default_team_id': None,
+                'today_entries': [],
+            }
+
     recent_drawings = []
     if 'excalidraw' in enabled_types and has_module_access(user, 'module_excalidraw'):
         try:
@@ -807,6 +844,13 @@ def _load_widget_payload(user, widgets):
             payload[wid] = {'meetings': active_meetings}
         elif wtype == 'dienstplan':
             payload[wid] = {'entries': upcoming_shifts}
+        elif wtype == 'zeiterfassung':
+            payload[wid] = zeiterfassung_data or {
+                'today': portal_now_naive().date(),
+                'can_access': False,
+                'default_team_id': None,
+                'today_entries': [],
+            }
         elif wtype == 'excalidraw':
             payload[wid] = {'drawings': recent_drawings}
         elif wtype == 'kanban_aenderungen' and has_module_access(user, 'module_kanban'):
