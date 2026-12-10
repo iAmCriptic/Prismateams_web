@@ -17,6 +17,7 @@ from app.models.kanban import (
     KanbanCardLabel,
     KanbanChecklist,
     KanbanChecklistItem,
+    KanbanChecklistItemAssignee,
     KanbanCustomField,
     KanbanCustomFieldCategory,
     KanbanLabel,
@@ -153,19 +154,25 @@ def copy_checklist(
     db.session.flush()
 
     for idx, it in enumerate(source_checklist.items):
-        assignee_id = it.assignee_id
-        if assignee_id and not same_board and not is_effective_board_member(target_board, assignee_id):
-            assignee_id = None
-        db.session.add(
-            KanbanChecklistItem(
-                checklist_id=new_cl.id,
-                text=it.text,
-                done=it.done,
-                position=idx,
-                due_date=it.due_date,
-                assignee_id=assignee_id,
-            )
+        raw_uids = [a.user_id for a in (it.assignees or [])]
+        if not raw_uids and it.assignee_id:
+            raw_uids = [it.assignee_id]
+        valid_uids = [
+            uid for uid in raw_uids
+            if same_board or is_effective_board_member(target_board, uid)
+        ]
+        new_it = KanbanChecklistItem(
+            checklist_id=new_cl.id,
+            text=it.text,
+            done=it.done,
+            position=idx,
+            due_date=it.due_date,
+            assignee_id=valid_uids[0] if valid_uids else None,
         )
+        db.session.add(new_it)
+        db.session.flush()
+        for uid in valid_uids:
+            db.session.add(KanbanChecklistItemAssignee(item_id=new_it.id, user_id=uid))
     db.session.flush()
     return new_cl
 
@@ -182,7 +189,13 @@ def move_checklist(
 
     if source_board_id != target_board.id:
         for it in checklist.items:
-            if it.assignee_id and not is_effective_board_member(target_board, it.assignee_id):
+            for a in list(it.assignees or []):
+                if not is_effective_board_member(target_board, a.user_id):
+                    db.session.delete(a)
+            remaining = [a.user_id for a in (it.assignees or []) if is_effective_board_member(target_board, a.user_id)]
+            if remaining:
+                it.assignee_id = remaining[0]
+            elif it.assignee_id and not is_effective_board_member(target_board, it.assignee_id):
                 it.assignee_id = None
 
     checklist.card_id = target_card.id
@@ -340,7 +353,13 @@ def _remap_card_for_target_board(
 
     for cl in card.checklists:
         for it in cl.items:
-            if it.assignee_id and not is_effective_board_member(target_board, it.assignee_id):
+            for a in list(it.assignees or []):
+                if not is_effective_board_member(target_board, a.user_id):
+                    db.session.delete(a)
+            remaining = [a.user_id for a in (it.assignees or []) if is_effective_board_member(target_board, a.user_id)]
+            if remaining:
+                it.assignee_id = remaining[0]
+            elif it.assignee_id and not is_effective_board_member(target_board, it.assignee_id):
                 it.assignee_id = None
 
     existing_target_labels: set[int] = set()

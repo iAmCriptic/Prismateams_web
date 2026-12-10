@@ -84,6 +84,8 @@ CRITICAL_TABLES = (
     "duty_roster_columns",
     "duty_roster_entries",
     "duty_person_configs",
+    "duty_team_vacation_years",
+    "duty_person_vacation_years",
     "duty_external_persons",
     "duty_roster_planners",
     "duty_time_entries",

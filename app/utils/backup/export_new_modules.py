@@ -16,6 +16,9 @@ from app.models.canvas import CanvasDocument
 from app.models.duty_roster import (
     DutyExternalPerson,
     DutyPersonConfig,
+    DutyPersonVacationYear,
+    DutyTeamVacationYear,
+    DutyPrivatePreference,
     DutyRoster,
     DutyRosterColumn,
     DutyRosterDay,
@@ -286,6 +289,24 @@ def export_duty_roster_bundle() -> Dict:
         "updated_at": c.updated_at.isoformat() if c.updated_at else None,
     } for c in DutyPersonConfig.query.all()]
 
+    team_vac_years_out = [{
+        "team_name": lookup_team_name(tv.team_id),
+        "year": tv.year,
+        "carryover_deadline": tv.carryover_deadline.isoformat() if tv.carryover_deadline else None,
+        "updated_at": tv.updated_at.isoformat() if tv.updated_at else None,
+    } for tv in DutyTeamVacationYear.query.order_by(DutyTeamVacationYear.year, DutyTeamVacationYear.id).all()]
+
+    person_vac_years_out = [{
+        "team_name": lookup_team_name(v.team_id),
+        "user_email": lookup_user_email(v.user_id),
+        "year": v.year,
+        "vacation_days_total": v.vacation_days_total,
+        "vacation_days_carryover": v.vacation_days_carryover,
+        "carryover_deadline_override": v.carryover_deadline_override.isoformat() if v.carryover_deadline_override else None,
+        "vacation_days_used": v.vacation_days_used,
+        "updated_at": v.updated_at.isoformat() if v.updated_at else None,
+    } for v in DutyPersonVacationYear.query.order_by(DutyPersonVacationYear.year, DutyPersonVacationYear.id).all()]
+
     planners_out = [{
         "team_name": lookup_team_name(pl.team_id),
         "user_email": lookup_user_email(pl.user_id),
@@ -331,6 +352,7 @@ def export_duty_roster_bundle() -> Dict:
         "ends_next_day": e.ends_next_day,
         "entry_type": e.entry_type,
         "label": e.label,
+        "hours_value": e.hours_value,
     } for e in DutyRosterEntry.query.order_by(DutyRosterEntry.id).all()]
 
     time_entries_out = [{
@@ -346,15 +368,31 @@ def export_duty_roster_bundle() -> Dict:
         "updated_at": t.updated_at.isoformat() if t.updated_at else None,
     } for t in DutyTimeEntry.query.order_by(DutyTimeEntry.id).all()]
 
+    private_prefs_out = []
+    for pref in DutyPrivatePreference.query.order_by(DutyPrivatePreference.id).all():
+        vis_ids = pref.get_visible_team_ids()
+        private_prefs_out.append({
+            "user_email": lookup_user_email(pref.user_id),
+            "visible_team_names": (
+                [lookup_team_name(tid) for tid in vis_ids if lookup_team_name(tid)]
+                if vis_ids is not None
+                else None
+            ),
+            "updated_at": pref.updated_at.isoformat() if pref.updated_at else None,
+        })
+
     return {
         "duty_external_persons": ext_out,
         "duty_person_configs": person_cfg_out,
+        "duty_team_vacation_years": team_vac_years_out,
+        "duty_person_vacation_years": person_vac_years_out,
         "duty_roster_planners": planners_out,
         "duty_rosters": rosters_out,
         "duty_roster_days": days_out,
         "duty_roster_columns": cols_out,
         "duty_roster_entries": entries_out,
         "duty_time_entries": time_entries_out,
+        "duty_private_preferences": private_prefs_out,
     }
 
 

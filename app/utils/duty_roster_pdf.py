@@ -1,4 +1,4 @@
-"""PDF export for monthly duty rosters — always one landscape A4 page."""
+"""PDF export for monthly duty rosters — always one landscape A2 page."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from io import BytesIO
 
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_LEFT
-from reportlab.lib.pagesizes import A4, landscape
+from reportlab.lib.pagesizes import A2, landscape
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import cm, mm
 from reportlab.platypus import Image, KeepInFrame, Paragraph, Spacer, Table, TableStyle
@@ -32,6 +32,7 @@ def _escape(text: str) -> str:
         .replace('&', '&amp;')
         .replace('<', '&lt;')
         .replace('>', '&gt;')
+        .replace('\n', '<br/>')
     )
 
 
@@ -42,16 +43,16 @@ def _compact_header_flowables(title: str, subtitle: str, content_width: float, l
         'DutyPdfTitle',
         parent=styles['Normal'],
         fontName='Helvetica-Bold',
-        fontSize=12,
-        leading=14,
+        fontSize=15,
+        leading=18,
         textColor=PDF_COLORS['text'],
-        spaceAfter=1,
+        spaceAfter=1.5,
     )
     sub_style = ParagraphStyle(
         'DutyPdfSub',
         parent=styles['Normal'],
-        fontSize=8,
-        leading=10,
+        fontSize=9.5,
+        leading=11.5,
         textColor=PDF_COLORS['text_muted'],
     )
 
@@ -91,14 +92,14 @@ def _measure_flowables_height(flowables, width: float) -> float:
 
 
 def generate_duty_roster_pdf(roster, output=None):
-    """Landscape A4, eine Seite: Tabelle füllt die verfügbare Höhe, Schrift so groß wie möglich."""
-    pagesize = landscape(A4)
+    """Landscape A2, eine Seite: dynamische Zeilenhöhen ohne Textüberlappung, skaliert bei Bedarf."""
+    pagesize = landscape(A2)
     page_w, page_h = pagesize
 
-    left_m = right_m = 0.5 * cm
-    top_m = 0.45 * cm
+    left_m = right_m = 0.8 * cm
+    top_m = 0.7 * cm
     # Standard-Footer: Text ~1.15cm, Linie ~1.55cm → genug Abstand darunter
-    bottom_m = 1.75 * cm
+    bottom_m = 1.85 * cm
 
     usable_w = page_w - left_m - right_m
     usable_h = page_h - top_m - bottom_m
@@ -115,23 +116,28 @@ def generate_duty_roster_pdf(roster, output=None):
     rows = week_boundary_rows(roster.days, roster=roster)
     hours_by_week = planned_hours_by_column_week(roster)
 
-    header_parts = _compact_header_flowables(title, subtitle, usable_w, logo_size=1.0 * cm)
+    header_parts = _compact_header_flowables(title, subtitle, usable_w, logo_size=1.3 * cm)
     header_h = _measure_flowables_height(header_parts, usable_w)
     # 2pt Puffer gegen Rundungs-Overflow (sonst schrumpft KeepInFrame unnötig)
-    table_budget = max(usable_h - header_h - 2, 80)
+    table_budget = max(usable_h - header_h - 2, 120)
 
     n_table_rows = 1 + len(rows)
-    # Zeilenhöhe so wählen, dass die Tabelle die volle Resthöhe ausfüllt
-    row_h = table_budget / n_table_rows
-    # KW-Zeilen etwas flacher, Tageszeilen etwas höher — gleichmäßig reicht
-    pad = max(1.0, min(2.5, row_h * 0.12))
-    # Schrift aus Zeilenhöhe: möglichst groß, aber einzeilig
-    font_size = max(5.0, min(10.0, row_h - 2 * pad - 1.5))
-    if n_person >= 10:
-        font_size = min(font_size, 7.0)
-    elif n_person >= 7:
-        font_size = min(font_size, 8.0)
-    leading = min(font_size + 1.2, row_h - 2 * pad)
+    if n_person <= 8:
+        font_size = 10.5
+    elif n_person <= 12:
+        font_size = 9.5
+    elif n_person <= 16:
+        font_size = 8.5
+    elif n_person <= 22:
+        font_size = 7.5
+    else:
+        font_size = 6.5
+
+    max_single_line = max(5.5, (table_budget / max(n_table_rows, 1)) - 6.0)
+    font_size = min(font_size, max_single_line)
+    leading = font_size * 1.22
+    pad_v = 3.0
+    pad_h = 3.5 if n_person < 18 else 2.5
 
     styles = getSampleStyleSheet()
     cell_style = ParagraphStyle(
@@ -152,13 +158,13 @@ def generate_duty_roster_pdf(roster, output=None):
         parent=cell_style,
         fontName='Helvetica-Bold',
         fontSize=font_size + 0.5,
-        leading=leading,
+        leading=(font_size + 0.5) * 1.2,
     )
     kw_style = ParagraphStyle(
         'DutyKW',
         parent=styles['Normal'],
         fontSize=font_size + 0.5,
-        leading=leading,
+        leading=(font_size + 0.5) * 1.2,
         fontName='Helvetica-Bold',
         alignment=TA_LEFT,
         textColor=PDF_COLORS['text'],
@@ -176,12 +182,12 @@ def generate_duty_roster_pdf(roster, output=None):
     style_cmds = [
         ('FONTNAME', (0, 0), (-1, 0), 'Helvetica-Bold'),
         ('BACKGROUND', (0, 0), (-1, 0), PDF_COLORS['header_bg']),
-        ('GRID', (0, 0), (-1, -1), 0.35, colors.black),
+        ('GRID', (0, 0), (-1, -1), 0.4, colors.black),
         ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
-        ('LEFTPADDING', (0, 0), (-1, -1), pad),
-        ('RIGHTPADDING', (0, 0), (-1, -1), pad),
-        ('TOPPADDING', (0, 0), (-1, -1), pad),
-        ('BOTTOMPADDING', (0, 0), (-1, -1), pad),
+        ('LEFTPADDING', (0, 0), (-1, -1), pad_h),
+        ('RIGHTPADDING', (0, 0), (-1, -1), pad_h),
+        ('TOPPADDING', (0, 0), (-1, -1), pad_v),
+        ('BOTTOMPADDING', (0, 0), (-1, -1), pad_v),
     ]
 
     row_idx = 1
@@ -218,19 +224,32 @@ def generate_duty_roster_pdf(roster, output=None):
             style_cmds.append(('TEXTCOLOR', (0, row_idx), (-1, row_idx), colors.HexColor('#555555')))
         row_idx += 1
 
-    # Spaltenbreiten: Wochentag breit genug für „Donnerstag“ / „Wochentag“
-    weekday_w = 2.35 * cm
-    date_w = 1.9 * cm
-    whats_w = max(2.0 * cm, min(3.8 * cm, usable_w * 0.16))
-    person_w = max(1.0 * cm, (usable_w - weekday_w - date_w - whats_w) / n_person)
+    # Spaltenbreiten auf A2: großzügig für Wochentag, Datum und WAS IST LOS?
+    weekday_w = 2.8 * cm
+    date_w = 2.3 * cm
+    if n_person <= 8:
+        whats_w = min(11.0 * cm, usable_w * 0.22)
+    elif n_person <= 14:
+        whats_w = min(9.5 * cm, usable_w * 0.18)
+    else:
+        whats_w = max(5.5 * cm, usable_w * 0.14)
+
+    person_w = max(1.2 * cm, (usable_w - weekday_w - date_w - whats_w) / n_person)
     if weekday_w + date_w + whats_w + person_w * n_person > usable_w + 0.01:
-        whats_w = max(1.4 * cm, usable_w - weekday_w - date_w - person_w * n_person)
+        whats_w = max(3.5 * cm, usable_w - weekday_w - date_w - person_w * n_person)
     col_widths = [weekday_w, date_w, whats_w] + [person_w] * n_person
 
-    # Feste Zeilenhöhen → Tabelle füllt die Resthöhe exakt
-    row_heights = [row_h] * n_table_rows
-    table = Table(table_data, colWidths=col_widths, rowHeights=row_heights, repeatRows=0)
+    # Natürliche Zeilenhöhen anhand umgebrochener Absätze messen (verhindert Überlappungen)
+    table = Table(table_data, colWidths=col_widths, repeatRows=0)
     table.setStyle(TableStyle(style_cmds))
+    table.wrap(usable_w, 100000)
+    natural_heights = list(getattr(table, '_rowHeights', []) or [])
+    natural_total = sum(natural_heights)
+    if natural_heights and len(natural_heights) == n_table_rows and natural_total < table_budget:
+        extra_per_row = (table_budget - natural_total) / n_table_rows
+        row_heights = [h + extra_per_row for h in natural_heights]
+        table = Table(table_data, colWidths=col_widths, rowHeights=row_heights, repeatRows=0)
+        table.setStyle(TableStyle(style_cmds))
 
     content = list(header_parts) + [table]
 

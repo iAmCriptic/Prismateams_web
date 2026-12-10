@@ -290,6 +290,13 @@ def build_settings_catalog(user) -> list[dict]:
             'admin',
             'helferverwaltung helfer schichten bereiche marken einstellungen',
         ))
+    if is_module_enabled('module_canvas') and has_admin_card_access(user, 'admin_canvas'):
+        catalog.append(_entry(
+            translate('settings.admin.cards.canvas.title'),
+            'settings.admin_canvas_settings',
+            'admin',
+            'canvas hycanvas benutzer registrierung speicher kontingent sperren',
+        ))
     if has_admin_card_access(user, 'admin_files'):
         catalog.append(_entry(
             translate('settings.admin.cards.file_settings.title'),

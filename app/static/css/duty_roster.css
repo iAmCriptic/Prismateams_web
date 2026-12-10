@@ -270,6 +270,60 @@
     border-radius: var(--mod-radius-pill, 1.5rem);
 }
 
+.duty-vacation-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 0.75rem 1rem;
+    margin-bottom: 1rem;
+}
+
+.duty-vacation-head__icon {
+    color: var(--accent-color, var(--bs-primary));
+}
+
+.duty-year-switcher {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    flex-shrink: 0;
+}
+
+.duty-year-switcher__select {
+    width: auto;
+    min-width: 5.5rem;
+    font-weight: 600;
+    text-align: center;
+}
+
+.duty-vacation-remaining {
+    white-space: nowrap;
+    color: var(--bs-body-color);
+}
+
+.duty-vacation-deadline-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    gap: 0.5rem 1rem;
+    padding: 0.75rem 0.9rem;
+    border-radius: var(--mod-radius-card, 0.75rem);
+    border: 1px solid var(--bs-border-color);
+    background: color-mix(in srgb, var(--bs-body-color) 3%, var(--bs-body-bg));
+}
+
+.duty-vacation-deadline-bar__field {
+    min-width: 12rem;
+    max-width: 16rem;
+    flex: 0 1 15rem;
+}
+
+.duty-vacation-deadline-bar__help {
+    flex: 1 1 16rem;
+    padding-bottom: 0.2rem;
+}
+
 /* ——— Spreadsheet table (Excel-Look, auch im Dark Mode lesbar) ——— */
 .duty-roster-table-wrap {
     overflow: auto;
@@ -508,6 +562,13 @@
     color: #084298;
 }
 
+.duty-cell-value--overtime_reduction {
+    background: color-mix(in srgb, var(--bs-info) 20%, #fff);
+    border: 1px solid var(--bs-info);
+    color: #055160;
+    text-transform: uppercase;
+}
+
 .duty-cell-input,
 .duty-whats-input {
     width: 100%;
@@ -654,6 +715,233 @@
 
 .duty-private-more > summary::-webkit-details-marker {
     display: none;
+}
+
+/* ——— Private overview KPIs, break meta & team filter ——— */
+.duty-kpi-card {
+    border: 1px solid var(--bs-border-color);
+    border-radius: var(--mod-radius-card, 0.75rem);
+    background: var(--bs-body-bg);
+    padding: 0.9rem 1.05rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+}
+
+.duty-kpi-card__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.duty-kpi-card__label {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    color: var(--bs-secondary-color);
+}
+
+.duty-kpi-card__icon {
+    font-size: 1rem;
+    color: var(--accent-color, var(--bs-primary));
+    opacity: 0.85;
+}
+
+.duty-kpi-card__value {
+    font-size: 1.5rem;
+    font-weight: 700;
+    line-height: 1.2;
+    color: var(--bs-body-color);
+}
+
+.duty-kpi-card__unit {
+    font-size: 0.95rem;
+    font-weight: 600;
+    color: var(--bs-secondary-color);
+}
+
+.duty-kpi-card__sub {
+    font-size: 0.78rem;
+    color: var(--bs-secondary-color);
+}
+
+.duty-private-hours-meta {
+    display: inline-block;
+    margin-left: 0.35rem;
+    font-size: 0.78rem;
+    color: var(--bs-secondary-color);
+}
+
+.duty-diff-pill {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.05rem 0.45rem;
+    margin-left: 0.35rem;
+    border-radius: var(--mod-radius-pill, 1.5rem);
+    font-size: 0.74rem;
+    font-weight: 600;
+    line-height: 1.35;
+    white-space: nowrap;
+}
+
+.duty-diff-pill--pos {
+    background: color-mix(in srgb, var(--bs-success) 16%, transparent);
+    color: var(--bs-success);
+}
+
+.duty-diff-pill--neg {
+    background: color-mix(in srgb, var(--bs-danger) 16%, transparent);
+    color: var(--bs-danger);
+}
+
+.duty-diff-pill--zero {
+    background: color-mix(in srgb, var(--bs-secondary-color) 14%, transparent);
+    color: var(--bs-secondary-color);
+}
+
+.duty-cell-edit-wrap,
+.duty-cell-view-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 0;
+}
+
+.duty-cell-edit-wrap .duty-cell-input {
+    width: 100%;
+    min-width: 3.5rem;
+}
+
+.duty-diff-pill--table {
+    position: absolute;
+    right: 0.2rem;
+    top: 50%;
+    transform: translateY(-50%);
+    margin-left: 0;
+    font-size: 0.66rem;
+    padding: 0.04rem 0.35rem;
+    pointer-events: none;
+    z-index: 1;
+}
+
+.duty-roster-table .duty-diff-pill--pos {
+    background: #d1e7dd;
+    color: #0f5132;
+}
+
+.duty-roster-table .duty-diff-pill--neg {
+    background: #f8d7da;
+    color: #842029;
+}
+
+.duty-roster-table .duty-diff-pill--zero {
+    background: #e9ecef;
+    color: #495057;
+}
+
+.duty-private-day__diff-summary {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem;
+    margin-top: 0.35rem;
+    padding-top: 0.3rem;
+    border-top: 1px dashed var(--bs-border-color);
+    font-size: 0.78rem;
+    color: var(--bs-secondary-color);
+}
+
+.duty-duration-preview {
+    font-size: 0.8125rem;
+    font-weight: 600;
+    padding: 0.35rem 0.7rem;
+    border-radius: var(--mod-radius-pill, 1.5rem);
+    background: color-mix(in srgb, var(--accent-color, var(--bs-primary)) 12%, var(--bs-body-bg));
+    color: var(--bs-body-color);
+    border: 1px solid color-mix(in srgb, var(--accent-color, var(--bs-primary)) 28%, var(--bs-border-color));
+}
+
+.duty-filter-count {
+    display: inline-flex;
+    align-items: center;
+    padding: 0.05rem 0.45rem;
+    border-radius: var(--mod-radius-pill, 1.5rem);
+    font-size: 0.72rem;
+    font-weight: 650;
+    background: color-mix(in srgb, var(--accent-color, var(--bs-primary)) 16%, transparent);
+    color: var(--accent-color, var(--bs-primary));
+}
+
+.duty-team-pill-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+.duty-team-pill-check {
+    position: relative;
+    cursor: pointer;
+    margin: 0;
+}
+
+.duty-team-pill-check input {
+    position: absolute;
+    opacity: 0;
+    pointer-events: none;
+}
+
+.duty-team-pill-check__label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.35rem 0.85rem;
+    border-radius: var(--mod-radius-pill, 1.5rem);
+    border: 1px solid var(--bs-border-color);
+    background: var(--bs-body-bg);
+    color: var(--bs-body-color);
+    font-size: 0.85rem;
+    font-weight: 500;
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.duty-team-pill-check input:checked + .duty-team-pill-check__label {
+    border-color: var(--accent-color, var(--bs-primary));
+    background: color-mix(in srgb, var(--accent-color, var(--bs-primary)) 14%, var(--bs-body-bg));
+    font-weight: 600;
+}
+
+.duty-team-pill-check input:focus-visible + .duty-team-pill-check__label {
+    outline: 2px solid var(--accent-color, var(--bs-primary));
+    outline-offset: 2px;
+}
+
+.duty-team-dot {
+    display: inline-block;
+    width: 0.6rem;
+    height: 0.6rem;
+    border-radius: 999px;
+    flex-shrink: 0;
+}
+
+.duty-private-active-filter {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.duty-active-team-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    padding: 0.18rem 0.65rem;
+    border-radius: var(--mod-radius-pill, 1.5rem);
+    font-size: 0.78rem;
+    font-weight: 600;
+    background: color-mix(in srgb, var(--accent-color, var(--bs-primary)) 12%, var(--bs-body-bg));
+    border: 1px solid color-mix(in srgb, var(--accent-color, var(--bs-primary)) 28%, var(--bs-border-color));
+    color: var(--bs-body-color);
 }
 
 /* ——— Dark Mode ——— */

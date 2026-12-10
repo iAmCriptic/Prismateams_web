@@ -137,7 +137,7 @@ Bitte passen Sie die Angaben an Ihre Organisation und Ihren tatsächlichen Betri
 
 DEFAULT_IMPRINT = """Impressum
 
-Angaben gemäß § 5 TMG
+Angaben gemäß § 5 DDG
 
 [Name der Organisation / Betreiber]
 [Rechtsform, falls zutreffend]

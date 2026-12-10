@@ -7,6 +7,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Iterable
 
 import logging
+import re
 
 from app import db
 from sqlalchemy import inspect, text
@@ -16,13 +17,18 @@ from app.models.duty_roster import (
     WEEKDAY_NAMES_DE,
     DutyExternalPerson,
     DutyPersonConfig,
+    DutyPersonVacationYear,
+    DutyTeamVacationYear,
+    DutyPrivatePreference,
     DutyRoster,
     DutyRosterColumn,
     DutyRosterDay,
     DutyRosterEntry,
     DutyRosterPlanner,
     DutyTimeEntry,
+    ENTRY_TYPE_OVERTIME_REDUCTION,
     ENTRY_TYPE_SHIFT,
+    ENTRY_TYPE_VACATION,
     TIME_ENTRY_WORK,
 )
 from app.models.team import Team, TeamMember
@@ -74,6 +80,24 @@ def ensure_duty_schema() -> bool:
             if 'external_person_id' not in col_cols:
                 alters.append(
                     'ALTER TABLE duty_roster_columns ADD COLUMN external_person_id INTEGER'
+                )
+
+        if 'duty_roster_entries' in table_names:
+            entry_cols = {c['name'] for c in insp.get_columns('duty_roster_entries')}
+            if 'hours_value' not in entry_cols:
+                alters.append(
+                    'ALTER TABLE duty_roster_entries ADD COLUMN hours_value FLOAT'
+                )
+
+        if 'duty_person_vacation_years' in table_names:
+            vac_cols = {c['name'] for c in insp.get_columns('duty_person_vacation_years')}
+            if 'vacation_days_carryover' not in vac_cols:
+                alters.append(
+                    'ALTER TABLE duty_person_vacation_years ADD COLUMN vacation_days_carryover FLOAT NOT NULL DEFAULT 0.0'
+                )
+            if 'carryover_deadline_override' not in vac_cols:
+                alters.append(
+                    'ALTER TABLE duty_person_vacation_years ADD COLUMN carryover_deadline_override DATE'
                 )
 
         for stmt in alters:
@@ -158,34 +182,314 @@ def ensure_person_config(team_id: int, user_id: int) -> DutyPersonConfig:
     return cfg
 
 
+_UNSET = object()
+
+
+def ensure_team_vacation_year(team_id: int, year: int) -> DutyTeamVacationYear:
+    """Stellt sicher, dass ein Team-Urlaubsjahresdatensatz existiert."""
+    target_year = int(year)
+    row = DutyTeamVacationYear.query.filter_by(team_id=team_id, year=target_year).first()
+    if row:
+        return row
+    row = DutyTeamVacationYear(team_id=team_id, year=target_year, carryover_deadline=None)
+    db.session.add(row)
+    return row
+
+
+def get_team_carryover_deadline(team_id: int, year: int) -> date | None:
+    """Generelles Enddatum („Zu nehmen bis“) für den Resturlaub eines Teams im Jahr."""
+    row = DutyTeamVacationYear.query.filter_by(team_id=team_id, year=int(year)).first()
+    return row.carryover_deadline if row else None
+
+
+def _roster_vacation_days_split(
+    team_id: int,
+    user_id: int,
+    year: int,
+    deadline: date,
+) -> tuple[float, float]:
+    """Deduplizierte Urlaubstage aus Dienstplänen eines Jahres: (<= Frist, > Frist)."""
+    year_start = date(int(year), 1, 1)
+    year_end = date(int(year), 12, 31)
+    q = (
+        db.session.query(DutyRosterEntry, DutyRosterDay, DutyRoster)
+        .join(DutyRosterDay, DutyRosterEntry.day_id == DutyRosterDay.id)
+        .join(DutyRoster, DutyRosterDay.roster_id == DutyRoster.id)
+        .join(DutyRosterColumn, DutyRosterEntry.column_id == DutyRosterColumn.id)
+        .filter(
+            DutyRoster.team_id == team_id,
+            DutyRosterColumn.user_id == user_id,
+            DutyRosterEntry.entry_type == ENTRY_TYPE_VACATION,
+            DutyRosterDay.date >= year_start,
+            DutyRosterDay.date <= year_end,
+        )
+    )
+    best_by_date: dict[date, tuple[bool, float]] = {}
+    for entry, day, roster in q.all():
+        val = entry.vacation_days_value()
+        if val <= 0.0:
+            continue
+        is_owner = day.date.year == roster.year and day.date.month == roster.month
+        prev = best_by_date.get(day.date)
+        if prev is not None and prev[0] and not is_owner:
+            continue
+        best_by_date[day.date] = (is_owner, val)
+
+    before_or_on = sum(val for d, (_owner, val) in best_by_date.items() if d <= deadline)
+    after = sum(val for d, (_owner, val) in best_by_date.items() if d > deadline)
+    return round(before_or_on, 2), round(after, 2)
+
+
+def _resolve_fallback_vacation_total(
+    team_id: int,
+    user_id: int,
+    target_year: int,
+    *,
+    cfg: DutyPersonConfig | None = None,
+    allow_cfg_fallback: bool = True,
+) -> float | None:
+    """Ermittelt den Standard-Jahresurlaubsanspruch aus Vorjahren oder DutyPersonConfig."""
+    prev_row = (
+        DutyPersonVacationYear.query.filter(
+            DutyPersonVacationYear.team_id == team_id,
+            DutyPersonVacationYear.user_id == user_id,
+            DutyPersonVacationYear.year < int(target_year),
+            DutyPersonVacationYear.vacation_days_total.isnot(None),
+        )
+        .order_by(DutyPersonVacationYear.year.desc())
+        .first()
+    )
+    if prev_row is not None and prev_row.vacation_days_total is not None:
+        return float(prev_row.vacation_days_total)
+
+    if allow_cfg_fallback:
+        if cfg is None:
+            cfg = DutyPersonConfig.query.filter_by(team_id=team_id, user_id=user_id).first()
+        if cfg is not None and cfg.vacation_days_total is not None:
+            return float(cfg.vacation_days_total)
+
+    return None
+
+
+def ensure_person_vacation_year(
+    team_id: int,
+    user_id: int,
+    year: int,
+    *,
+    seed_from_legacy: bool = True,
+) -> DutyPersonVacationYear:
+    """Stellt sicher, dass ein Jahres-Urlaubsdatensatz für (team, user, year) existiert."""
+    target_year = int(year)
+    row = DutyPersonVacationYear.query.filter_by(
+        team_id=team_id,
+        user_id=user_id,
+        year=target_year,
+    ).first()
+    if row:
+        return row
+
+    total = None
+    used = 0.0
+    if seed_from_legacy:
+        cfg = DutyPersonConfig.query.filter_by(team_id=team_id, user_id=user_id).first()
+        total = _resolve_fallback_vacation_total(
+            team_id,
+            user_id,
+            target_year,
+            cfg=cfg,
+            allow_cfg_fallback=True,
+        )
+        has_any = (
+            DutyPersonVacationYear.query.filter_by(team_id=team_id, user_id=user_id).first()
+            is not None
+        )
+        if not has_any and cfg and float(cfg.vacation_days_used or 0.0) > 0.0:
+            used = float(cfg.vacation_days_used or 0.0)
+
+    row = DutyPersonVacationYear(
+        team_id=team_id,
+        user_id=user_id,
+        year=target_year,
+        vacation_days_total=total,
+        vacation_days_carryover=0.0,
+        carryover_deadline_override=None,
+        vacation_days_used=round(used, 2),
+    )
+    db.session.add(row)
+    return row
+
+
+def get_person_vacation_summary(
+    team_id: int,
+    user_id: int,
+    year: int,
+    *,
+    cfg: DutyPersonConfig | None = None,
+    allow_legacy_fallback: bool = True,
+    as_of: date | None = None,
+    team_deadline: object = _UNSET,
+) -> dict:
+    """Liefert Urlaubsanspruch, Resturlaub aus Vorjahr (inkl. Frist/Verfall), genommene und übrige Tage."""
+    target_year = int(year)
+    check_date = as_of or date.today()
+    team_dl = (
+        get_team_carryover_deadline(team_id, target_year)
+        if team_deadline is _UNSET
+        else team_deadline
+    )
+
+    row = DutyPersonVacationYear.query.filter_by(
+        team_id=team_id,
+        user_id=user_id,
+        year=target_year,
+    ).first()
+
+    has_year_record = row is not None
+    override_dl = row.carryover_deadline_override if row is not None else None
+    effective_deadline = override_dl or team_dl
+
+    if row is not None:
+        total = row.vacation_days_total
+        if total is None:
+            total = _resolve_fallback_vacation_total(
+                team_id,
+                user_id,
+                target_year,
+                cfg=cfg,
+                allow_cfg_fallback=True,
+            )
+        carryover = round(max(0.0, float(row.vacation_days_carryover or 0.0)), 2)
+        used = round(max(0.0, float(row.vacation_days_used or 0.0)), 2)
+    else:
+        total = _resolve_fallback_vacation_total(
+            team_id,
+            user_id,
+            target_year,
+            cfg=cfg,
+            allow_cfg_fallback=allow_legacy_fallback,
+        )
+        carryover = 0.0
+        used = 0.0
+        if allow_legacy_fallback:
+            has_any = (
+                DutyPersonVacationYear.query.filter_by(team_id=team_id, user_id=user_id).first()
+                is not None
+            )
+            if not has_any:
+                if cfg is None:
+                    cfg = DutyPersonConfig.query.filter_by(team_id=team_id, user_id=user_id).first()
+                if cfg and float(cfg.vacation_days_used or 0.0) > 0.0:
+                    used = round(max(0.0, float(cfg.vacation_days_used or 0.0)), 2)
+
+    roster_before = 0.0
+    roster_total = 0.0
+    if carryover > 0.0 and effective_deadline is not None:
+        roster_before, roster_after = _roster_vacation_days_split(
+            team_id, user_id, target_year, effective_deadline
+        )
+        roster_total = round(roster_before + roster_after, 2)
+        manual_extra = max(0.0, round(used - roster_total, 2))
+        used_in_time = round(min(used, roster_before + manual_extra), 2)
+        carryover_used_in_time = round(min(carryover, used_in_time), 2)
+        if check_date > effective_deadline:
+            carryover_expired = round(max(0.0, carryover - carryover_used_in_time), 2)
+            carryover_open = 0.0
+            carryover_is_expired = carryover_expired > 0.0
+        else:
+            carryover_expired = 0.0
+            carryover_open = round(max(0.0, carryover - carryover_used_in_time), 2)
+            carryover_is_expired = False
+        carryover_effective = round(max(0.0, carryover - carryover_expired), 2)
+    else:
+        carryover_expired = 0.0
+        carryover_is_expired = False
+        carryover_open = round(max(0.0, carryover - min(carryover, used)), 2)
+        carryover_effective = carryover
+
+    if total is None and carryover <= 0.0:
+        available = None
+        remaining = None
+    else:
+        available = round(float(total or 0.0) + carryover_effective, 2)
+        remaining = round(max(0.0, available - used), 2)
+
+    return {
+        'year': target_year,
+        'total': total,
+        'carryover': carryover,
+        'carryover_effective': carryover_effective,
+        'carryover_expired': carryover_expired,
+        'carryover_open': carryover_open,
+        'carryover_is_expired': carryover_is_expired,
+        'carryover_deadline': effective_deadline,
+        'carryover_deadline_override': override_dl,
+        'carryover_deadline_team': team_dl,
+        'roster_used_before_deadline': roster_before,
+        'roster_used_total': roster_total,
+        'available': available,
+        'used': used,
+        'remaining': remaining,
+        'has_year_record': has_year_record,
+    }
+
+
+def get_team_vacation_years(team_id: int, selected_year: int | None = None) -> list[int]:
+    """Auswählbare Jahre für die Urlaubsverwaltung eines Teams."""
+    today_year = date.today().year
+    years = {today_year - 1, today_year, today_year + 1}
+    if selected_year is not None:
+        years.add(int(selected_year))
+    for (y,) in db.session.query(DutyPersonVacationYear.year).filter_by(team_id=team_id).distinct().all():
+        if y is not None:
+            years.add(int(y))
+    for (y,) in db.session.query(DutyTeamVacationYear.year).filter_by(team_id=team_id).distinct().all():
+        if y is not None:
+            years.add(int(y))
+    for (y,) in db.session.query(DutyRoster.year).filter_by(team_id=team_id).distinct().all():
+        if y is not None:
+            years.add(int(y))
+    return sorted(years)
+
+
 def adjust_vacation_days_for_entry_change(
     team_id: int,
     user_id: int | None,
     *,
-    was_vacation: bool,
-    is_vacation: bool,
+    was_vacation: bool = False,
+    is_vacation: bool = False,
     days: float = 1.0,
+    old_days: float | None = None,
+    new_days: float | None = None,
+    year: int | None = None,
+    as_of: date | None = None,
 ) -> float | None:
-    """Zählt Resturlaub: URLAUB → used +1; Wechsel weg von URLAUB → used −1.
+    """Zählt Resturlaub pro Jahr: unterstützt volle (1.0) und halbe (0.5) Urlaubstage.
 
-    Gibt den neuen Resturlaub zurück (oder None ohne Soll/Stammdaten).
+    Gibt den neuen Resturlaub für das Zieljahr zurück (oder None ohne Soll/Stammdaten).
     """
-    if not user_id or was_vacation == is_vacation:
-        cfg = (
-            DutyPersonConfig.query.filter_by(team_id=team_id, user_id=user_id).first()
-            if user_id
-            else None
-        )
-        return cfg.vacation_days_remaining if cfg else None
+    target_year = int(year) if year is not None else date.today().year
+    if old_days is None:
+        old_days = float(days) if was_vacation else 0.0
+    if new_days is None:
+        new_days = float(days) if is_vacation else 0.0
 
-    cfg = ensure_person_config(team_id, user_id)
-    used = float(cfg.vacation_days_used or 0.0)
-    if is_vacation and not was_vacation:
-        used += float(days)
-    elif was_vacation and not is_vacation:
-        used = max(0.0, used - float(days))
-    cfg.vacation_days_used = round(used, 2)
-    return cfg.vacation_days_remaining
+    delta = round(float(new_days) - float(old_days), 2)
+    if not user_id or delta == 0.0:
+        if not user_id:
+            return None
+        return get_person_vacation_summary(team_id, user_id, target_year, as_of=as_of)['remaining']
+
+    vac_row = ensure_person_vacation_year(team_id, user_id, target_year, seed_from_legacy=True)
+    used = float(vac_row.vacation_days_used or 0.0)
+    used = max(0.0, used + delta)
+    vac_row.vacation_days_used = round(used, 2)
+
+    if target_year == date.today().year:
+        cfg = ensure_person_config(team_id, user_id)
+        cfg.vacation_days_used = vac_row.vacation_days_used
+
+    db.session.flush()
+    return get_person_vacation_summary(team_id, user_id, target_year, as_of=as_of)['remaining']
 
 
 def get_or_create_person_configs(team_id: int) -> list[DutyPersonConfig]:
@@ -393,15 +697,37 @@ def parse_time(raw: str) -> time | None:
     return None
 
 
-def parse_cell_value(raw: str) -> dict:
+_UA_RE = re.compile(r'^-\s*(\d+(?:[.,]\d+)?)\s*(?:h|std\.?|stunden?)?$', re.IGNORECASE)
+
+
+def is_half_day_vacation_holiday(d: date | None) -> bool:
+    """Heiligabend (24.12.) und Silvester (31.12.) zählen generell als halber Urlaubstag."""
+    return bool(d and d.month == 12 and d.day in (24, 31))
+
+
+def parse_cell_value(raw: str, day_date: date | None = None) -> dict:
     """Parse free-text cell into entry fields.
 
-    Erkannt: Zeiten (``8-17``, ``8 - 17:30``), Urlaub, Krank.
+    Erkannt: Zeiten (``8-17``, ``8 - 17:30``), Überstundenabbau (``-4``, ``-8`` -> ``ÜA``),
+    Urlaub (``URLAUB``, ``0,5 URLAUB``, ``0.5U``, halber Tag an 24.12./31.12.), Krank.
     Alles andere bleibt Freitext (Notiz), z.B. ``Halloween``, ``Seminar``.
     """
     text = (raw or '').strip()
     if not text:
         return {'clear': True}
+
+    ua_match = _UA_RE.match(text)
+    if ua_match:
+        hours_val = float(ua_match.group(1).replace(',', '.'))
+        if hours_val > 0:
+            return {
+                'entry_type': ENTRY_TYPE_OVERTIME_REDUCTION,
+                'label': 'ÜA',
+                'hours_value': round(hours_val, 2),
+                'start_time': None,
+                'end_time': None,
+                'ends_next_day': False,
+            }
 
     # Groß-/Kleinschreibung egal; Umlaute normalisieren
     key = (
@@ -412,10 +738,27 @@ def parse_cell_value(raw: str) -> dict:
         .replace('ß', 'SS')
     )
     key_compact = ''.join(key.split())
-    if key_compact in ('URLAUB', 'UR', 'URLAUBSTAG'):
+    half_vac_tokens = {
+        '0.5U', '0,5U', '0.5UR', '0,5UR', '0.5URLAUB', '0,5URLAUB', '0.5URLAUBSTAG', '0,5URLAUBSTAG',
+        '1/2U', '1/2UR', '1/2URLAUB', '½U', '½UR', '½URLAUB',
+        'U0.5', 'U0,5', 'UR0.5', 'UR0,5', 'URLAUB0.5', 'URLAUB0,5', 'URLAUB1/2', 'URLAUB½',
+        'HALBERURLAUB', 'HALBURLAUB', 'HALBU', 'HALBERU', 'URLAUBHALB',
+    }
+    if key_compact in half_vac_tokens:
         return {
-            'entry_type': 'vacation',
-            'label': 'URLAUB',
+            'entry_type': ENTRY_TYPE_VACATION,
+            'label': '0,5 URLAUB',
+            'hours_value': 0.5,
+            'start_time': None,
+            'end_time': None,
+            'ends_next_day': False,
+        }
+    if key_compact in ('URLAUB', 'UR', 'URLAUBSTAG', 'U'):
+        vac_days = 0.5 if is_half_day_vacation_holiday(day_date) else 1.0
+        return {
+            'entry_type': ENTRY_TYPE_VACATION,
+            'label': '0,5 URLAUB' if vac_days == 0.5 else 'URLAUB',
+            'hours_value': vac_days,
             'start_time': None,
             'end_time': None,
             'ends_next_day': False,
@@ -424,6 +767,7 @@ def parse_cell_value(raw: str) -> dict:
         return {
             'entry_type': 'sick',
             'label': 'KRANK',
+            'hours_value': None,
             'start_time': None,
             'end_time': None,
             'ends_next_day': False,
@@ -445,6 +789,7 @@ def parse_cell_value(raw: str) -> dict:
             return {
                 'entry_type': ENTRY_TYPE_SHIFT,
                 'label': None,
+                'hours_value': None,
                 'start_time': start,
                 'end_time': end,
                 'ends_next_day': ends_next,
@@ -456,6 +801,7 @@ def parse_cell_value(raw: str) -> dict:
     return {
         'entry_type': 'note',
         'label': text[:200],
+        'hours_value': None,
         'start_time': None,
         'end_time': None,
         'ends_next_day': False,
@@ -601,6 +947,7 @@ def copy_day_data(source_roster: DutyRoster, target_roster: DutyRoster, day_date
             db.session.add(tgt_e)
         tgt_e.entry_type = src_e.entry_type
         tgt_e.label = src_e.label
+        tgt_e.hours_value = src_e.hours_value
         tgt_e.start_time = src_e.start_time
         tgt_e.end_time = src_e.end_time
         tgt_e.ends_next_day = bool(src_e.ends_next_day)
@@ -747,15 +1094,53 @@ def build_team_month_slots(
     }
 
 
-def work_hours_ist(user_id: int, start: date, end: date, team_id: int | None = None) -> float:
+def get_private_visible_teams(user) -> tuple[list[Team], list[Team], bool]:
+    """Ermittelt (alle_member_teams, sichtbare_teams, ist_gefiltert) für die Privat-Ansicht."""
+    all_teams = get_user_teams(user)
+    if not all_teams or not user or not getattr(user, 'id', None):
+        return all_teams, list(all_teams), False
+
+    pref = DutyPrivatePreference.query.filter_by(user_id=user.id).first()
+    saved_ids = pref.get_visible_team_ids() if pref else None
+    if saved_ids is None:
+        return all_teams, list(all_teams), False
+
+    saved_set = set(saved_ids)
+    visible = [t for t in all_teams if t.id in saved_set]
+    if not visible or len(visible) == len(all_teams):
+        return all_teams, list(all_teams), False
+    return all_teams, visible, True
+
+
+def work_hours_ist(
+    user_id: int,
+    start: date | None = None,
+    end: date | None = None,
+    team_id: int | None = None,
+    *,
+    team_ids: Iterable[int] | None = None,
+    include_unassigned: bool = False,
+) -> float:
     q = DutyTimeEntry.query.filter(
         DutyTimeEntry.user_id == user_id,
-        DutyTimeEntry.date >= start,
-        DutyTimeEntry.date <= end,
         DutyTimeEntry.entry_type == TIME_ENTRY_WORK,
     )
-    if team_id:
+    if start is not None:
+        q = q.filter(DutyTimeEntry.date >= start)
+    if end is not None:
+        q = q.filter(DutyTimeEntry.date <= end)
+    if team_id is not None:
         q = q.filter(DutyTimeEntry.team_id == team_id)
+    elif team_ids is not None:
+        ids = [int(tid) for tid in team_ids]
+        if ids and include_unassigned:
+            q = q.filter(db.or_(DutyTimeEntry.team_id.in_(ids), DutyTimeEntry.team_id.is_(None)))
+        elif ids:
+            q = q.filter(DutyTimeEntry.team_id.in_(ids))
+        elif include_unassigned:
+            q = q.filter(DutyTimeEntry.team_id.is_(None))
+        else:
+            return 0.0
     total = 0.0
     for e in q.all():
         total += e.duration_hours()
@@ -771,6 +1156,101 @@ def daily_soll_hours(weekly_hours: float | None, workdays_per_week: float = 5.0)
     return float(weekly_hours) / float(workdays_per_week)
 
 
+def signed_hours_minutes_parts(diff_hours: float) -> dict:
+    """Zerlegt eine Stundendifferenz in Vorzeichen, Stunden und Minuten."""
+    total_minutes = int(round(float(diff_hours) * 60.0))
+    if total_minutes > 0:
+        sign = '+'
+    elif total_minutes < 0:
+        sign = '-'
+    else:
+        sign = '0'
+    hours, minutes = divmod(abs(total_minutes), 60)
+    return {
+        'sign': sign,
+        'hours': hours,
+        'minutes': minutes,
+        'total_minutes': total_minutes,
+        'diff_hours': round(float(diff_hours), 2),
+    }
+
+
+def _overtime_reduction_hours(
+    user_id: int,
+    start: date,
+    end: date,
+    team_id: int | None = None,
+) -> float:
+    """Summe der ÜA-Stunden (Überstundenabbau) im Zeitraum, dedupliziert über Monatsgrenzen."""
+    q = (
+        db.session.query(DutyRosterEntry, DutyRosterDay, DutyRoster)
+        .join(DutyRosterDay, DutyRosterEntry.day_id == DutyRosterDay.id)
+        .join(DutyRoster, DutyRosterDay.roster_id == DutyRoster.id)
+        .join(DutyRosterColumn, DutyRosterEntry.column_id == DutyRosterColumn.id)
+        .filter(
+            DutyRosterColumn.user_id == user_id,
+            DutyRosterEntry.entry_type == ENTRY_TYPE_OVERTIME_REDUCTION,
+            DutyRosterDay.date >= start,
+            DutyRosterDay.date <= end,
+        )
+    )
+    if team_id:
+        q = q.filter(DutyRoster.team_id == team_id)
+
+    best_by_key: dict[tuple[int, date], tuple[bool, float]] = {}
+    for entry, day, roster in q.all():
+        is_owner = day.date.year == roster.year and day.date.month == roster.month
+        key = (roster.team_id, day.date)
+        prev = best_by_key.get(key)
+        if prev is not None and prev[0] and not is_owner:
+            continue
+        best_by_key[key] = (is_owner, entry.overtime_reduction_hours())
+
+    return round(sum(val for _owner, val in best_by_key.values()), 2)
+
+
+def _planned_shift_hours_by_date(
+    user_id: int,
+    start: date,
+    end: date,
+    team_id: int | None = None,
+) -> tuple[dict[tuple[int, date], float], set[tuple[int, int, int]]]:
+    """Geplante Netto-Schichtstunden pro (team_id, date) sowie vorhandene Roster-Monate."""
+    q = (
+        db.session.query(DutyRosterEntry, DutyRosterDay, DutyRoster)
+        .join(DutyRosterDay, DutyRosterEntry.day_id == DutyRosterDay.id)
+        .join(DutyRoster, DutyRosterDay.roster_id == DutyRoster.id)
+        .join(DutyRosterColumn, DutyRosterEntry.column_id == DutyRosterColumn.id)
+        .filter(
+            DutyRosterColumn.user_id == user_id,
+            DutyRosterEntry.entry_type == ENTRY_TYPE_SHIFT,
+            DutyRosterDay.date >= start,
+            DutyRosterDay.date <= end,
+        )
+    )
+    if team_id:
+        q = q.filter(DutyRoster.team_id == team_id)
+
+    best_by_key: dict[tuple[int, date], tuple[bool, float]] = {}
+    for entry, day, roster in q.all():
+        dur = entry.duration_hours()
+        if dur <= 0:
+            continue
+        is_owner = day.date.year == roster.year and day.date.month == roster.month
+        key = (roster.team_id, day.date)
+        prev = best_by_key.get(key)
+        if prev is not None and prev[0] and not is_owner:
+            continue
+        best_by_key[key] = (is_owner, dur)
+
+    roster_q = db.session.query(DutyRoster.team_id, DutyRoster.year, DutyRoster.month)
+    if team_id:
+        roster_q = roster_q.filter(DutyRoster.team_id == team_id)
+    roster_months = {(tid, y, m) for tid, y, m in roster_q.all()}
+
+    return {k: v[1] for k, v in best_by_key.items()}, roster_months
+
+
 def overtime_hours(
     user_id: int,
     weekly_hours_soll: float | None,
@@ -778,14 +1258,19 @@ def overtime_hours(
     end: date,
     team_id: int | None = None,
 ) -> float | None:
-    """Überstunden nur an Tagen mit Ist-Eintrag (Typ Arbeit).
+    """Überstunden an Tagen mit Ist-Eintrag (Typ Arbeit) im Vergleich zum Dienstplan abzüglich ÜA.
 
-    Pro Tag mit Arbeitseintrag: Σ Ist − Tages-Soll (Wochen-Soll / 5).
+    Pro Tag mit Arbeitseintrag: Σ Ist − geplante Schichtdauer im Dienstplan
+    (unabhängig von den Wochenstunden; nur falls kein Dienstplan für den Monat existiert,
+    Fallback auf Tages-Soll = Wochen-Soll / 5).
+    ÜA-Einträge im Dienstplan werden von den Überstunden abgezogen.
     Tage ohne Eintrag (auch vergangene): ±0.
-    Krank / Urlaub / leer: kein Minusstunden-Effekt.
     """
     daily = daily_soll_hours(weekly_hours_soll)
-    if daily is None:
+    planned_by_key, roster_months = _planned_shift_hours_by_date(
+        user_id, start, end, team_id=team_id
+    )
+    if daily is None and not roster_months:
         return None
 
     q = DutyTimeEntry.query.filter(
@@ -797,39 +1282,190 @@ def overtime_hours(
     if team_id:
         q = q.filter(DutyTimeEntry.team_id == team_id)
 
-    by_date: dict[date, float] = {}
+    by_key: dict[tuple[int | None, date], float] = {}
     for e in q.all():
-        by_date[e.date] = by_date.get(e.date, 0.0) + e.duration_hours()
+        key = (e.team_id or team_id, e.date)
+        by_key[key] = by_key.get(key, 0.0) + e.duration_hours()
 
-    if not by_date:
+    ua_hours = _overtime_reduction_hours(user_id, start, end, team_id=team_id)
+    if not by_key and ua_hours == 0.0:
         return 0.0
 
     total = 0.0
-    for _d, ist in by_date.items():
-        total += ist - daily
+    for (tid, d), ist in by_key.items():
+        if tid is not None and (tid, d) in planned_by_key:
+            target = planned_by_key[(tid, d)]
+        elif tid is None:
+            matching = [v for (_pt, pd), v in planned_by_key.items() if pd == d]
+            if matching:
+                target = sum(matching)
+            elif daily is not None and not roster_months:
+                target = daily
+            else:
+                target = 0.0
+        elif (tid, d.year, d.month) in roster_months:
+            target = 0.0
+        elif daily is not None:
+            target = daily
+        else:
+            target = 0.0
+        total += ist - target
+    total -= ua_hours
     return round(total, 2)
 
 
-def person_stats_for_team(team_id: int, user_id: int, ref_date: date | None = None) -> dict:
-    """Stats shown next to a person in the team editor."""
+def person_stats_for_team(
+    team_id: int,
+    user_id: int,
+    ref_date: date | None = None,
+    *,
+    vacation_year: int | None = None,
+    vacation_as_of: date | None = None,
+) -> dict:
+    """Stats shown next to a person in the team editor and private view."""
     ref = ref_date or date.today()
     # Current ISO week
     week_start = ref - timedelta(days=ref.weekday())
     week_end = week_start + timedelta(days=6)
-    # Year-to-date for overtime
+    # Current month
+    month_start = date(ref.year, ref.month, 1)
+    month_end = date(ref.year, ref.month, monthrange(ref.year, ref.month)[1])
+    # Year-to-date for overtime, full year for worked hours
     year_start = date(ref.year, 1, 1)
+    year_end = date(ref.year, 12, 31)
 
     cfg = DutyPersonConfig.query.filter_by(team_id=team_id, user_id=user_id).first()
     weekly_soll = cfg.weekly_hours_soll if cfg else None
-    vacation_remaining = cfg.vacation_days_remaining if cfg else None
+    vac_year = int(vacation_year) if vacation_year is not None else ref.year
+    vac = get_person_vacation_summary(
+        team_id,
+        user_id,
+        vac_year,
+        cfg=cfg,
+        as_of=vacation_as_of or ref,
+    )
 
     return {
         'weekly_hours_soll': weekly_soll,
-        'vacation_days_remaining': vacation_remaining,
-        'vacation_days_total': cfg.vacation_days_total if cfg else None,
+        'vacation_year': vac['year'],
+        'vacation_days_remaining': vac['remaining'],
+        'vacation_days_total': vac['total'],
+        'vacation_days_carryover': vac['carryover'],
+        'vacation_days_carryover_effective': vac['carryover_effective'],
+        'vacation_days_carryover_expired': vac['carryover_expired'],
+        'vacation_days_carryover_open': vac['carryover_open'],
+        'vacation_carryover_is_expired': vac['carryover_is_expired'],
+        'vacation_carryover_deadline': vac['carryover_deadline'],
+        'vacation_days_available': vac['available'],
+        'vacation_days_used': vac['used'],
         'available_for_roster': cfg.available_for_roster if cfg else True,
         'overtime_ytd': overtime_hours(user_id, weekly_soll, year_start, ref, team_id=team_id),
         'ist_week': work_hours_ist(user_id, week_start, week_end, team_id=team_id),
+        'ist_month': work_hours_ist(user_id, month_start, month_end, team_id=team_id),
+        'ist_year': work_hours_ist(user_id, year_start, year_end, team_id=team_id),
+        'ist_total': work_hours_ist(user_id, team_id=team_id),
+    }
+
+
+def private_overview_summary(
+    user_id: int,
+    visible_team_ids: list[int],
+    overtime_blocks: list[dict],
+    ref_date: date | None = None,
+    *,
+    is_team_filtered: bool = False,
+) -> dict:
+    """Aggregierte Übersicht für die Privat-Ansicht (Überstunden, Resturlaub, gearbeitete Stunden)."""
+    ref = ref_date or date.today()
+    month_start = date(ref.year, ref.month, 1)
+    month_end = date(ref.year, ref.month, monthrange(ref.year, ref.month)[1])
+    year_start = date(ref.year, 1, 1)
+    year_end = date(ref.year, 12, 31)
+
+    ot_values = [
+        b['stats']['overtime_ytd']
+        for b in overtime_blocks
+        if b.get('stats') and b['stats'].get('overtime_ytd') is not None
+    ]
+    overtime_total = round(sum(ot_values), 2) if ot_values else None
+
+    vac_rem_values = [
+        b['stats']['vacation_days_remaining']
+        for b in overtime_blocks
+        if b.get('stats') and b['stats'].get('vacation_days_remaining') is not None
+    ]
+    vac_avail_values = [
+        (
+            b['stats']['vacation_days_available']
+            if b['stats'].get('vacation_days_available') is not None
+            else b['stats'].get('vacation_days_total')
+        )
+        for b in overtime_blocks
+        if b.get('stats') and (
+            b['stats'].get('vacation_days_available') is not None
+            or b['stats'].get('vacation_days_total') is not None
+        )
+    ]
+    vac_tot_values = [
+        b['stats']['vacation_days_total']
+        for b in overtime_blocks
+        if b.get('stats') and b['stats'].get('vacation_days_total') is not None
+    ]
+    vac_carry_values = [
+        float(b['stats'].get('vacation_days_carryover_effective', b['stats'].get('vacation_days_carryover')) or 0.0)
+        for b in overtime_blocks
+        if b.get('stats') and (
+            b['stats'].get('vacation_days_available') is not None
+            or b['stats'].get('vacation_days_total') is not None
+        )
+    ]
+    vac_carry_expired_values = [
+        float(b['stats'].get('vacation_days_carryover_expired') or 0.0)
+        for b in overtime_blocks
+        if b.get('stats')
+    ]
+    vac_carry_open_values = [
+        float(b['stats'].get('vacation_days_carryover_open') or 0.0)
+        for b in overtime_blocks
+        if b.get('stats')
+    ]
+    active_deadlines = [
+        b['stats']['vacation_carryover_deadline']
+        for b in overtime_blocks
+        if b.get('stats')
+        and float(b['stats'].get('vacation_days_carryover_open') or 0.0) > 0.0
+        and b['stats'].get('vacation_carryover_deadline') is not None
+        and not b['stats'].get('vacation_carryover_is_expired')
+    ]
+    vac_used_values = [
+        b['stats'].get('vacation_days_used', 0.0) or 0.0
+        for b in overtime_blocks
+        if b.get('stats') and (
+            b['stats'].get('vacation_days_available') is not None
+            or b['stats'].get('vacation_days_total') is not None
+        )
+    ]
+
+    filter_kwargs = (
+        {'team_ids': visible_team_ids, 'include_unassigned': True}
+        if is_team_filtered
+        else {}
+    )
+
+    return {
+        'overtime_ytd': overtime_total,
+        'vacation_year': ref.year,
+        'vacation_days_remaining': round(sum(vac_rem_values), 2) if vac_rem_values else None,
+        'vacation_days_available': round(sum(vac_avail_values), 2) if vac_avail_values else None,
+        'vacation_days_total': round(sum(vac_tot_values), 2) if vac_tot_values else None,
+        'vacation_days_carryover': round(sum(vac_carry_values), 2) if vac_carry_values else 0.0,
+        'vacation_days_carryover_expired': round(sum(vac_carry_expired_values), 2) if vac_carry_expired_values else 0.0,
+        'vacation_days_carryover_open': round(sum(vac_carry_open_values), 2) if vac_carry_open_values else 0.0,
+        'vacation_carryover_deadline': min(active_deadlines) if active_deadlines else None,
+        'vacation_days_used': round(sum(vac_used_values), 2) if vac_used_values else None,
+        'worked_total': work_hours_ist(user_id, **filter_kwargs),
+        'worked_year': work_hours_ist(user_id, year_start, year_end, **filter_kwargs),
+        'worked_month': work_hours_ist(user_id, month_start, month_end, **filter_kwargs),
     }
 
 

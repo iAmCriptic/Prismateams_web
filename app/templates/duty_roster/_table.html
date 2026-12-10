@@ -1,4 +1,12 @@
 {# Excel-ähnliche Monatstabelle: volle KW Mo–So, Stunden mittig unter Person #}
+{% macro fmt_table_diff(d) -%}
+    {%- if d.total_minutes == 0 -%}
+        0
+    {%- else -%}
+        {%- set prefix = '+' if d.sign == '+' else '-' -%}
+        {{ prefix }}{{ d.hours }}:{{ '%02d'|format(d.minutes) }}
+    {%- endif -%}
+{%- endmacro %}
 <div class="duty-roster-table-wrap {% if view_mode in ('day', 'week') %}duty-roster-table-wrap--compact{% endif %}">
     <table class="duty-roster-table mb-0" data-roster-id="{{ roster.id }}" {% if editable %}data-editable="1"{% endif %}>
         <thead>
@@ -13,7 +21,8 @@
                         {% set st = person_stats.get(col.id) %}
                         {% if st and st.overtime_ytd is not none %}
                         {% set ot = st.overtime_ytd %}
-                        <span class="duty-mini-pill {% if ot > 0 %}duty-mini-pill--ok{% elif ot < 0 %}duty-mini-pill--warn{% endif %}"
+                        <span class="duty-mini-pill duty-overtime-pill {% if ot > 0 %}duty-mini-pill--ok{% elif ot < 0 %}duty-mini-pill--warn{% endif %}"
+                              data-overtime-col="{{ col.id }}"
                               title="{{ _('duty_roster.table.overtime') }}">
                             {%- if ot == 0 -%}+-0h
                             {%- elif ot > 0 -%}+{{ '%.1f'|format(ot) }}h
@@ -21,7 +30,7 @@
                             {%- endif -%}
                         </span>
                         {% else %}
-                        <span class="duty-mini-pill" title="{{ _('duty_roster.table.overtime') }}">+-0h</span>
+                        <span class="duty-mini-pill duty-overtime-pill" data-overtime-col="{{ col.id }}" title="{{ _('duty_roster.table.overtime') }}">+-0h</span>
                         {% endif %}
                         {% if st %}
                         {% if st.weekly_hours_soll is not none %}
@@ -30,7 +39,7 @@
                         {% if st.vacation_days_remaining is not none %}
                         <span class="duty-mini-pill duty-vacation-pill"
                               data-vacation-col="{{ col.id }}"
-                              title="{{ _('duty_roster.table.vacation_remaining') }}">{{ st.vacation_days_remaining }}U</span>
+                              title="{{ _('duty_roster.table.vacation_remaining') }} ({{ st.vacation_year or roster.year }})">{{ st.vacation_days_remaining }}U</span>
                         {% endif %}
                         {% endif %}
                     </div>
@@ -69,6 +78,7 @@
                            data-day-id="{{ day.id }}"
                            placeholder=""
                            maxlength="500"
+                           enterkeyhint="next"
                            aria-label="{{ _('duty_roster.table.whats_happening') }}">
                     {% else %}
                     {{ day.whats_happening or '' }}
@@ -79,6 +89,7 @@
                 {% set txt = entry.display_text() if entry else '' %}
                 {% set etype = entry.entry_type if entry else '' %}
                 {% set active = cell_active.get((day.id, col.id), True) if cell_active is defined else True %}
+                {% set cdiff = cell_diffs.get((day.id, col.id)) if cell_diffs is defined else none %}
                 <td class="duty-cell {% if editable and active %}duty-cell-editable{% endif %} {% if not active %}duty-cell-inactive{% endif %}"
                     data-day-id="{{ day.id }}"
                     data-column-id="{{ col.id }}"
@@ -86,14 +97,25 @@
                     {% if not active %}
                     <span class="duty-cell-inactive-mark" title="{{ _('duty_roster.table.outside_validity') }}">—</span>
                     {% elif editable %}
-                    <input type="text"
-                           class="duty-cell-input"
-                           value="{{ txt }}"
-                           placeholder=""
-                           title="{{ _('duty_roster.table.cell_hint') }}"
-                           aria-label="{{ col.display_name }}">
+                    <div class="duty-cell-edit-wrap">
+                        <input type="text"
+                               class="duty-cell-input"
+                               value="{{ txt }}"
+                               placeholder=""
+                               enterkeyhint="next"
+                               title="{{ _('duty_roster.table.cell_hint') }}"
+                               aria-label="{{ col.display_name }}">
+                        <span class="duty-diff-pill duty-diff-pill--table {% if cdiff %}{% if cdiff.sign == '+' %}duty-diff-pill--pos{% elif cdiff.sign == '-' %}duty-diff-pill--neg{% else %}duty-diff-pill--zero{% endif %}{% else %}d-none{% endif %}"
+                              title="{{ _('duty_roster.private.daily_diff_label') }}">{% if cdiff %}{{ fmt_table_diff(cdiff) }}{% endif %}</span>
+                    </div>
                     {% elif txt %}
-                    <span class="duty-cell-value duty-cell-value--{{ etype or 'note' }}">{{ txt }}</span>
+                    <div class="duty-cell-view-wrap">
+                        <span class="duty-cell-value duty-cell-value--{{ etype or 'note' }}">{{ txt }}</span>
+                        {% if cdiff %}
+                        <span class="duty-diff-pill duty-diff-pill--table {% if cdiff.sign == '+' %}duty-diff-pill--pos{% elif cdiff.sign == '-' %}duty-diff-pill--neg{% else %}duty-diff-pill--zero{% endif %}"
+                              title="{{ _('duty_roster.private.daily_diff_label') }}">{{ fmt_table_diff(cdiff) }}</span>
+                        {% endif %}
+                    </div>
                     {% endif %}
                 </td>
                 {% endfor %}

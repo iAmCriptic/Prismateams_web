@@ -167,17 +167,44 @@ def is_hycanvas_installed() -> bool:
 
 
 def get_hycanvas_db_url() -> str | None:
+    from urllib.parse import parse_qsl, quote_plus, urlencode, urlsplit, urlunsplit
+    from app.utils.env_file import read_env_var
+
     url = (
         current_app.config.get('HYCANVAS_DATABASE_URL')
         or os.environ.get('HYCANVAS_DATABASE_URL')
+        or read_env_var('HYCANVAS_DATABASE_URL')
         or ''
     ).strip()
+
     if not url:
-        return None
-    if url.startswith('postgresql://'):
-        url = 'postgresql+pg8000://' + url[len('postgresql://'):]
-    elif url.startswith('postgres://'):
-        url = 'postgresql+pg8000://' + url[len('postgres://'):]
+        # Fallback für native Ubuntu-Installation (Docker-Compose-Defaults für hycanvas-db)
+        user = read_env_var('HYCANVAS_DB_USER') or 'hycanvas'
+        password = read_env_var('HYCANVAS_DB_PASSWORD') or 'changeme-hycanvas-db'
+        name = read_env_var('HYCANVAS_DB_NAME') or 'hycanvas'
+        host = read_env_var('HYCANVAS_DB_HOST_BIND') or '127.0.0.1'
+        if host == '0.0.0.0':
+            host = '127.0.0.1'
+        port = read_env_var('HYCANVAS_DB_HOST_PORT') or '5433'
+        url = f'postgresql+pg8000://{quote_plus(user)}:{quote_plus(password)}@{host}:{port}/{name}'
+    else:
+        if url.startswith('postgresql://'):
+            url = 'postgresql+pg8000://' + url[len('postgresql://'):]
+        elif url.startswith('postgres://'):
+            url = 'postgresql+pg8000://' + url[len('postgres://'):]
+
+        # Prisma-Parameter (?schema=public) entfernen, da pg8000 ihn nicht kennt
+        parts = urlsplit(url)
+        filtered_qs = [(k, v) for k, v in parse_qsl(parts.query) if k.lower() != 'schema']
+        if len(filtered_qs) != len(parse_qsl(parts.query)):
+            url = urlunsplit((parts.scheme, parts.netloc, parts.path, urlencode(filtered_qs), parts.fragment))
+
+        # Falls Docker-Hostname außerhalb von Docker in .env steht, auf Host-Port umleiten
+        in_docker = os.path.exists('/.dockerenv') or os.environ.get('PRISMATEAMS_IN_DOCKER') == '1'
+        if not in_docker and '@hycanvas-db:' in url:
+            host_port = read_env_var('HYCANVAS_DB_HOST_PORT') or '5433'
+            url = url.replace('@hycanvas-db:5432', f'@127.0.0.1:{host_port}')
+
     return url
 
 
@@ -188,14 +215,18 @@ def _get_hycanvas_db_engine():
     engines = current_app.extensions.setdefault('hycanvas_db_engines', {})
     engine = engines.get(db_url)
     if engine is None:
-        engine = create_engine(
-            db_url,
-            pool_pre_ping=True,
-            pool_size=2,
-            max_overflow=3,
-            pool_recycle=1800,
-        )
-        engines[db_url] = engine
+        try:
+            engine = create_engine(
+                db_url,
+                pool_pre_ping=True,
+                pool_size=2,
+                max_overflow=3,
+                pool_recycle=1800,
+            )
+            engines[db_url] = engine
+        except Exception as exc:
+            logger.warning('HyCanvas DB engine creation failed: %s', exc)
+            return None
     return engine
 
 
@@ -205,6 +236,8 @@ def _provision_hycanvas_user(user) -> None:
     if not api_url or not user:
         return
     email, name, password = _hycanvas_user_credentials(user)
+    if is_email_hycanvas_blocked(email):
+        return
     sess = _get_shared_http_session()
     for endpoint in ('/api/v1/auth/signup', '/api/v1/auth/register'):
         try:
@@ -688,6 +721,8 @@ def authenticate_hycanvas_session(user) -> requests.Session | None:
             return g_cache[uid]
 
     email, name, password = _hycanvas_user_credentials(user)
+    if is_email_hycanvas_blocked(email):
+        return None
     sess = _new_pooled_session()
     sess.headers.update({'Accept': 'application/json'})
 
@@ -885,3 +920,436 @@ def remove_file_quietly(path: str | None) -> None:
             os.remove(path)
     except OSError:
         pass
+
+
+SETTING_HYCANVAS_REGISTRATION = 'hycanvas_registration_enabled'
+SETTING_HYCANVAS_BLOCKED_EMAILS = 'hycanvas_blocked_emails'
+SETTING_HYCANVAS_QUOTA_MB = 'hycanvas_asset_quota_mb'
+DEFAULT_HYCANVAS_QUOTA_BYTES = 1099511627776  # 1 TB
+
+
+def is_hycanvas_registration_enabled() -> bool:
+    """Gibt zurück, ob die öffentliche HyCanvas-Registrierung erlaubt ist (Standard: False)."""
+    from app.utils.system_settings_cache import setting_bool
+    return setting_bool(SETTING_HYCANVAS_REGISTRATION, default=False)
+
+
+def set_hycanvas_registration_enabled(enabled: bool) -> None:
+    """Aktiviert oder deaktiviert die öffentliche HyCanvas-Registrierung in SystemSettings."""
+    from app import db
+    from app.utils.bot_protection import upsert_setting
+    from app.utils.system_settings_cache import invalidate_system_settings_cache
+
+    upsert_setting(
+        SETTING_HYCANVAS_REGISTRATION,
+        'true' if enabled else 'false',
+        'HyCanvas öffentliche Registrierung erlaubt',
+    )
+    db.session.commit()
+    invalidate_system_settings_cache()
+
+
+_QUOTA_UNITS: dict[str, int] = {
+    'MB': 1024 * 1024,
+    'GB': 1024 * 1024 * 1024,
+    'TB': 1024 * 1024 * 1024 * 1024,
+    'PB': 1024 * 1024 * 1024 * 1024 * 1024,
+}
+
+
+def get_hycanvas_asset_quota_bytes() -> int:
+    """Liest das konfigurierte HyCanvas-Speicherlimit in Bytes (aus SystemSettings oder .env)."""
+    from app.utils.env_file import read_env_var
+    from app.utils.system_settings_cache import get_setting
+
+    raw_bytes = read_env_var('HYCANVAS_ASSET_QUOTA_BYTES')
+    if raw_bytes:
+        try:
+            b = int(raw_bytes)
+            if b >= 0:
+                return b
+        except (TypeError, ValueError):
+            pass
+
+    db_val = get_setting(SETTING_HYCANVAS_QUOTA_MB)
+    if db_val:
+        try:
+            parsed = int(db_val)
+            if parsed >= 0:
+                return parsed * _QUOTA_UNITS['MB']
+        except (TypeError, ValueError):
+            pass
+
+    return DEFAULT_HYCANVAS_QUOTA_BYTES
+
+
+def get_hycanvas_asset_quota_mb() -> int:
+    """Liest das konfigurierte HyCanvas-Speicherlimit in MB."""
+    b = get_hycanvas_asset_quota_bytes()
+    return max(1, b // _QUOTA_UNITS['MB']) if b > 0 else 0
+
+
+def get_hycanvas_asset_quota_display() -> tuple[int, str]:
+    """Gibt (Wert, Einheit) für das Speicherlimit in MB/GB/TB/PB zurück."""
+    total_bytes = get_hycanvas_asset_quota_bytes()
+    if total_bytes <= 0:
+        return 0, 'GB'
+    for unit in ('PB', 'TB', 'GB', 'MB'):
+        factor = _QUOTA_UNITS[unit]
+        if total_bytes >= factor and total_bytes % factor == 0:
+            return total_bytes // factor, unit
+    return max(1, total_bytes // _QUOTA_UNITS['MB']), 'MB'
+
+
+def set_hycanvas_asset_quota(value: int, unit: str = 'MB') -> bool:
+    """Speichert das HyCanvas-Speicherlimit (MB/GB/TB/PB) in SystemSettings und als HYCANVAS_ASSET_QUOTA_BYTES in .env."""
+    from app import db
+    from app.utils.bot_protection import upsert_setting
+    from app.utils.env_file import update_env_vars
+    from app.utils.system_settings_cache import invalidate_system_settings_cache
+
+    unit_key = str(unit or 'MB').strip().upper()
+    factor = _QUOTA_UNITS.get(unit_key, _QUOTA_UNITS['MB'])
+    safe_val = max(0, int(value))
+    quota_bytes = safe_val * factor
+    quota_mb = quota_bytes // _QUOTA_UNITS['MB']
+    upsert_setting(
+        SETTING_HYCANVAS_QUOTA_MB,
+        str(quota_mb),
+        'HyCanvas Asset-Speicherlimit in MB',
+    )
+    db.session.commit()
+    invalidate_system_settings_cache()
+    return update_env_vars({'HYCANVAS_ASSET_QUOTA_BYTES': str(quota_bytes)})
+
+
+def set_hycanvas_asset_quota_mb(quota_mb: int) -> bool:
+    """Speichert das HyCanvas-Speicherlimit in MB."""
+    return set_hycanvas_asset_quota(quota_mb, 'MB')
+
+
+def restart_hycanvas_container() -> tuple[bool, str]:
+    """Startet den HyCanvas-Container per docker compose up -d --force-recreate hycanvas neu."""
+    import shutil
+    import subprocess
+
+    docker_bin = shutil.which('docker') or ('/usr/bin/docker' if os.path.exists('/usr/bin/docker') else None)
+    if not docker_bin:
+        return False, 'Docker CLI nicht gefunden (läuft Prismateams im Container ohne Docker-Socket?)'
+
+    project_root = os.path.dirname(current_app.root_path)
+    commands: list[list[str]] = [
+        [docker_bin, 'compose', 'up', '-d', '--force-recreate', 'hycanvas'],
+    ]
+    sudo_bin = shutil.which('sudo') or ('/usr/bin/sudo' if os.path.exists('/usr/bin/sudo') else None)
+    if sudo_bin:
+        commands.append([sudo_bin, '-n', docker_bin, 'compose', 'up', '-d', '--force-recreate', 'hycanvas'])
+
+    errors: list[str] = []
+    for cmd in commands:
+        try:
+            proc = subprocess.run(
+                cmd,
+                cwd=project_root,
+                capture_output=True,
+                text=True,
+                timeout=90,
+            )
+            if proc.returncode == 0:
+                return True, ''
+            msg = (proc.stderr or proc.stdout or f'Exit {proc.returncode}').strip()
+            if msg:
+                errors.append(msg)
+        except Exception as exc:
+            errors.append(str(exc))
+
+    combined = errors[0] if errors else 'Unbekannter Fehler'
+    if 'permission denied' in combined.lower():
+        combined += ' (Tipp: sudo usermod -aG docker <service-user> && sudo systemctl restart teamportal)'
+    return False, combined
+
+
+def get_hycanvas_blocked_emails() -> set[str]:
+    """Gibt die Menge der für HyCanvas gesperrten E-Mail-Adressen (kleingeschrieben) zurück."""
+    import json
+    from app.utils.system_settings_cache import get_setting
+
+    raw = get_setting(SETTING_HYCANVAS_BLOCKED_EMAILS)
+    if not raw:
+        return set()
+    try:
+        items = json.loads(raw)
+        if isinstance(items, list):
+            return {str(x).strip().lower() for x in items if str(x).strip()}
+    except Exception:
+        pass
+    return set()
+
+
+def _save_hycanvas_blocked_emails(emails: set[str]) -> None:
+    import json
+    from app import db
+    from app.utils.bot_protection import upsert_setting
+    from app.utils.system_settings_cache import invalidate_system_settings_cache
+
+    sorted_list = sorted({e.strip().lower() for e in emails if e and e.strip()})
+    upsert_setting(
+        SETTING_HYCANVAS_BLOCKED_EMAILS,
+        json.dumps(sorted_list),
+        'Gesperrte HyCanvas-E-Mail-Adressen',
+    )
+    db.session.commit()
+    invalidate_system_settings_cache()
+
+
+def is_email_hycanvas_blocked(email: str | None) -> bool:
+    if not email:
+        return False
+    return email.strip().lower() in get_hycanvas_blocked_emails()
+
+
+def _hycanvas_table_columns(conn, table_name: str) -> set[str]:
+    from sqlalchemy import text
+    rows = conn.execute(
+        text(
+            'SELECT column_name FROM information_schema.columns '
+            "WHERE table_schema = 'public' AND table_name = :t"
+        ),
+        {'t': table_name},
+    ).fetchall()
+    return {str(r[0]) for r in rows}
+
+
+def _hycanvas_tables(conn) -> set[str]:
+    from sqlalchemy import text
+    rows = conn.execute(
+        text("SELECT table_name FROM information_schema.tables WHERE table_schema = 'public'")
+    ).fetchall()
+    return {str(r[0]) for r in rows}
+
+
+def _set_portal_canvas_access(email: str, allowed: bool) -> None:
+    """Aktualisiert die module_canvas-Berechtigung für einen passenden Portal-Benutzer."""
+    from sqlalchemy import func
+    from app import db
+    from app.models.user import User, UserModuleRole
+
+    user = User.query.filter(func.lower(User.email) == email.strip().lower()).first()
+    if not user:
+        return
+    role = UserModuleRole.query.filter_by(user_id=user.id, module_key='module_canvas').first()
+    if role:
+        role.has_access = bool(allowed)
+    else:
+        db.session.add(UserModuleRole(user_id=user.id, module_key='module_canvas', has_access=bool(allowed)))
+    db.session.commit()
+
+
+def list_hycanvas_accounts() -> tuple[list[dict], str | None]:
+    """Liest alle HyCanvas-Benutzer inkl. Design-/Speichernutzung aus der HyCanvas-Postgres-DB."""
+    from sqlalchemy import text
+    from app.models.user import User
+
+    engine = _get_hycanvas_db_engine()
+    if engine is None:
+        return [], 'no_db'
+
+    blocked_emails = get_hycanvas_blocked_emails()
+    portal_users_by_email = {
+        (u.email or '').strip().lower(): u
+        for u in User.query.all()
+        if getattr(u, 'email', None)
+    }
+
+    try:
+        with engine.connect() as conn:
+            tables = _hycanvas_tables(conn)
+            if 'users' not in tables:
+                return [], 'no_users_table'
+
+            user_cols = _hycanvas_table_columns(conn, 'users')
+            select_parts = ['id::text AS id', 'email', "COALESCE(name, '') AS name"]
+            select_parts.append('email_verified' if 'email_verified' in user_cols else 'true AS email_verified')
+            select_parts.append('created_at' if 'created_at' in user_cols else 'NULL AS created_at')
+            if 'is_active' in user_cols:
+                select_parts.append('is_active')
+            if 'disabled' in user_cols:
+                select_parts.append('disabled')
+
+            order_col = 'created_at DESC' if 'created_at' in user_cols else 'email ASC'
+            rows = conn.execute(
+                text(f'SELECT {", ".join(select_parts)} FROM users ORDER BY {order_col}')
+            ).fetchall()
+
+            design_counts: dict[str, int] = {}
+            if 'designs' in tables:
+                d_cols = _hycanvas_table_columns(conn, 'designs')
+                owner_col = 'user_id' if 'user_id' in d_cols else ('created_by_id' if 'created_by_id' in d_cols else None)
+                if owner_col:
+                    for dr in conn.execute(
+                        text(f'SELECT {owner_col}::text AS uid, COUNT(*) AS cnt FROM designs GROUP BY {owner_col}')
+                    ).fetchall():
+                        if dr.uid:
+                            design_counts[dr.uid] = int(dr.cnt or 0)
+
+            asset_bytes: dict[str, int] = {}
+            if 'assets' in tables:
+                a_cols = _hycanvas_table_columns(conn, 'assets')
+                owner_col = 'user_id' if 'user_id' in a_cols else ('uploaded_by_id' if 'uploaded_by_id' in a_cols else None)
+                size_col = next((c for c in ('size_bytes', 'size', 'file_size', 'bytes') if c in a_cols), None)
+                if owner_col and size_col:
+                    for ar in conn.execute(
+                        text(f'SELECT {owner_col}::text AS uid, COALESCE(SUM({size_col}), 0) AS total FROM assets GROUP BY {owner_col}')
+                    ).fetchall():
+                        if ar.uid:
+                            asset_bytes[ar.uid] = int(ar.total or 0)
+
+            accounts: list[dict] = []
+            for row in rows:
+                mapping = row._mapping
+                uid = str(mapping['id'])
+                email_raw = str(mapping['email'] or '').strip()
+                email_low = email_raw.lower()
+                portal_user = portal_users_by_email.get(email_low)
+
+                is_blocked = email_low in blocked_emails
+                if 'is_active' in mapping and mapping['is_active'] is False:
+                    is_blocked = True
+                if 'disabled' in mapping and mapping['disabled'] is True:
+                    is_blocked = True
+
+                created_val = mapping.get('created_at')
+                created_str = created_val.strftime('%d.%m.%Y %H:%M') if hasattr(created_val, 'strftime') else ''
+
+                used_b = asset_bytes.get(uid, 0)
+                accounts.append({
+                    'id': uid,
+                    'email': email_raw,
+                    'name': str(mapping.get('name') or ''),
+                    'email_verified': bool(mapping.get('email_verified', True)),
+                    'created_at': created_str,
+                    'is_portal_user': portal_user is not None,
+                    'portal_username': portal_user.username if portal_user else '',
+                    'portal_is_admin': bool(getattr(portal_user, 'is_admin', False)) if portal_user else False,
+                    'is_blocked': is_blocked,
+                    'design_count': design_counts.get(uid, 0),
+                    'used_bytes': used_b,
+                    'used_mb': round(used_b / (1024 * 1024), 2) if used_b else 0,
+                })
+            return accounts, None
+    except Exception as exc:
+        logger.warning('HyCanvas accounts query failed: %s', exc)
+        return [], str(exc)
+
+
+def set_hycanvas_account_blocked(hycanvas_user_id: str, blocked: bool) -> tuple[bool, str]:
+    """Sperrt oder entsperrt einen HyCanvas-Account in Postgres + Prismateams."""
+    from sqlalchemy import text
+
+    engine = _get_hycanvas_db_engine()
+    if engine is None:
+        return False, 'no_db'
+
+    try:
+        with engine.begin() as conn:
+            tables = _hycanvas_tables(conn)
+            if 'users' not in tables:
+                return False, 'no_users_table'
+            user_cols = _hycanvas_table_columns(conn, 'users')
+
+            row = conn.execute(
+                text('SELECT id::text AS id, email FROM users WHERE id::text = :uid'),
+                {'uid': hycanvas_user_id},
+            ).fetchone()
+            if not row:
+                return False, 'not_found'
+            email_low = str(row.email or '').strip().lower()
+
+            updates: list[str] = []
+            params: dict = {'uid': hycanvas_user_id}
+            if 'email_verified' in user_cols:
+                updates.append('email_verified = :verified')
+                params['verified'] = not blocked
+            if 'is_active' in user_cols:
+                updates.append('is_active = :active')
+                params['active'] = not blocked
+            if 'disabled' in user_cols:
+                updates.append('disabled = :disabled')
+                params['disabled'] = blocked
+            if 'updated_at' in user_cols:
+                updates.append('updated_at = NOW()')
+
+            if updates:
+                conn.execute(
+                    text(f'UPDATE users SET {", ".join(updates)} WHERE id::text = :uid'),
+                    params,
+                )
+
+            if blocked and 'sessions' in tables:
+                s_cols = _hycanvas_table_columns(conn, 'sessions')
+                if 'user_id' in s_cols:
+                    conn.execute(
+                        text('DELETE FROM sessions WHERE user_id::text = :uid'),
+                        {'uid': hycanvas_user_id},
+                    )
+
+        blocked_set = get_hycanvas_blocked_emails()
+        if blocked:
+            blocked_set.add(email_low)
+        else:
+            blocked_set.discard(email_low)
+        _save_hycanvas_blocked_emails(blocked_set)
+        _set_portal_canvas_access(email_low, allowed=not blocked)
+        return True, 'ok'
+    except Exception as exc:
+        logger.warning('HyCanvas account block/unblock failed: %s', exc)
+        return False, 'error'
+
+
+def delete_hycanvas_account(hycanvas_user_id: str) -> tuple[bool, str]:
+    """Löscht einen HyCanvas-Account aus der HyCanvas-Postgres-DB."""
+    from sqlalchemy import text
+
+    engine = _get_hycanvas_db_engine()
+    if engine is None:
+        return False, 'no_db'
+
+    try:
+        with engine.begin() as conn:
+            tables = _hycanvas_tables(conn)
+            if 'users' not in tables:
+                return False, 'no_users_table'
+
+            row = conn.execute(
+                text('SELECT id::text AS id, email FROM users WHERE id::text = :uid'),
+                {'uid': hycanvas_user_id},
+            ).fetchone()
+            if not row:
+                return False, 'not_found'
+            email_low = str(row.email or '').strip().lower()
+
+            if 'sessions' in tables:
+                s_cols = _hycanvas_table_columns(conn, 'sessions')
+                if 'user_id' in s_cols:
+                    conn.execute(
+                        text('DELETE FROM sessions WHERE user_id::text = :uid'),
+                        {'uid': hycanvas_user_id},
+                    )
+            if 'workspace_members' in tables:
+                conn.execute(
+                    text('DELETE FROM workspace_members WHERE user_id::text = :uid'),
+                    {'uid': hycanvas_user_id},
+                )
+            conn.execute(
+                text('DELETE FROM users WHERE id::text = :uid'),
+                {'uid': hycanvas_user_id},
+            )
+
+        blocked_set = get_hycanvas_blocked_emails()
+        if email_low in blocked_set:
+            blocked_set.discard(email_low)
+            _save_hycanvas_blocked_emails(blocked_set)
+        return True, 'ok'
+    except Exception as exc:
+        logger.warning('HyCanvas account delete failed: %s', exc)
+        return False, 'error'

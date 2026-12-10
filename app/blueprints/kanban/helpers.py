@@ -30,6 +30,7 @@ from app.models.kanban import (
     KanbanCardLabel,
     KanbanChecklist,
     KanbanChecklistItem,
+    KanbanChecklistItemAssignee,
     KanbanCustomField,
     KanbanList,
 )
@@ -89,7 +90,10 @@ def _card_detail_load_options():
         selectinload(KanbanCard.assignees).joinedload(KanbanCardAssignee.user),
         selectinload(KanbanCard.checklists)
         .selectinload(KanbanChecklist.items)
-        .joinedload(KanbanChecklistItem.assignee),
+        .options(
+            joinedload(KanbanChecklistItem.assignee),
+            selectinload(KanbanChecklistItem.assignees).joinedload(KanbanChecklistItemAssignee.user),
+        ),
         selectinload(KanbanCard.attachments),
         selectinload(KanbanCard.votes),
         selectinload(KanbanCard.field_values),
@@ -894,14 +898,25 @@ def _checklist_progress(card: KanbanCard) -> dict:
 
 
 def _serialize_checklist_item(it: KanbanChecklistItem) -> dict:
+    assignees: list[dict] = []
+    seen_uid: set[int] = set()
+    for a in (it.assignees or []):
+        if a.user and a.user_id not in seen_uid:
+            seen_uid.add(a.user_id)
+            assignees.append(_user_brief(a.user))
+    if not assignees and it.assignee_id and it.assignee:
+        assignees.append(_user_brief(it.assignee))
+    first_assignee = assignees[0] if assignees else None
     return {
         'id': it.id,
         'text': it.text,
         'done': it.done,
         'position': it.position,
         'due_date': it.due_date.isoformat() if it.due_date else None,
-        'assignee_id': it.assignee_id,
-        'assignee': _user_brief(it.assignee) if it.assignee_id else None,
+        'assignee_id': first_assignee['id'] if first_assignee else None,
+        'assignee': first_assignee,
+        'assignees': assignees,
+        'assignee_ids': [a['id'] for a in assignees],
     }
 
 

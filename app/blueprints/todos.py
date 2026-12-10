@@ -16,6 +16,7 @@ from app.models import (
     KanbanCard,
     KanbanChecklist,
     KanbanChecklistItem,
+    KanbanChecklistItemAssignee,
     KanbanList,
     Team,
     TeamMember,
@@ -252,9 +253,15 @@ def collect_todos(
                 .join(KanbanCard, KanbanChecklist.card_id == KanbanCard.id)
                 .join(KanbanList, KanbanCard.list_id == KanbanList.id)
                 .join(KanbanBoard, KanbanList.board_id == KanbanBoard.id)
-                .options(joinedload(KanbanChecklistItem.assignee))
+                .options(
+                    joinedload(KanbanChecklistItem.assignee),
+                    selectinload(KanbanChecklistItem.assignees).joinedload(KanbanChecklistItemAssignee.user),
+                )
                 .filter(
-                    KanbanChecklistItem.assignee_id == user.id,
+                    or_(
+                        KanbanChecklistItem.assignee_id == user.id,
+                        KanbanChecklistItem.assignees.any(KanbanChecklistItemAssignee.user_id == user.id),
+                    ),
                     KanbanBoard.closed_at.is_(None),
                 )
                 .all()

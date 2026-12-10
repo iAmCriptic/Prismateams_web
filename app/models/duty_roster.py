@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from calendar import monthrange
 from datetime import date, datetime, time, timedelta
+import json
 
 from app import db
 
@@ -11,12 +12,14 @@ ENTRY_TYPE_SHIFT = 'shift'
 ENTRY_TYPE_VACATION = 'vacation'
 ENTRY_TYPE_NOTE = 'note'
 ENTRY_TYPE_SICK = 'sick'
+ENTRY_TYPE_OVERTIME_REDUCTION = 'overtime_reduction'
 
 ROSTER_ENTRY_TYPES = frozenset({
     ENTRY_TYPE_SHIFT,
     ENTRY_TYPE_VACATION,
     ENTRY_TYPE_NOTE,
     ENTRY_TYPE_SICK,
+    ENTRY_TYPE_OVERTIME_REDUCTION,
 })
 
 TIME_ENTRY_WORK = 'work'
@@ -30,6 +33,31 @@ TIME_ENTRY_TYPES = frozenset({
     TIME_ENTRY_VACATION,
     TIME_ENTRY_OTHER,
 })
+
+AUTO_BREAK_THRESHOLD_6H = 6.0
+AUTO_BREAK_MINUTES_6H = 30
+AUTO_BREAK_THRESHOLD_9H = 9.0
+AUTO_BREAK_MINUTES_9H = 45
+
+
+def calculate_auto_break_minutes(gross_hours: float) -> int:
+    """Automatische Pausenberechnung für Zeiterfassung: ab 6 Std. 30 Min., ab 9 Std. 45 Min."""
+    if gross_hours >= AUTO_BREAK_THRESHOLD_9H:
+        return AUTO_BREAK_MINUTES_9H
+    if gross_hours >= AUTO_BREAK_THRESHOLD_6H:
+        return AUTO_BREAK_MINUTES_6H
+    return 0
+
+
+def _compute_gross_hours(start_time: time | None, end_time: time | None, ends_next_day: bool) -> float:
+    """Berechnet die Brutto-Zeitspanne zwischen Start und Ende in Stunden."""
+    if not start_time or not end_time:
+        return 0.0
+    start_dt = datetime.combine(date.today(), start_time)
+    end_dt = datetime.combine(date.today(), end_time)
+    if ends_next_day or end_time <= start_time:
+        end_dt += timedelta(days=1)
+    return max(0.0, (end_dt - start_dt).total_seconds() / 3600.0)
 
 WEEKDAY_NAMES_DE = (
     'Montag',
@@ -205,6 +233,7 @@ class DutyRosterEntry(db.Model):
     ends_next_day = db.Column(db.Boolean, default=False, nullable=False)
     entry_type = db.Column(db.String(20), nullable=False, default=ENTRY_TYPE_SHIFT)
     label = db.Column(db.String(200), nullable=True)
+    hours_value = db.Column(db.Float, nullable=True)  # ÜA-Stundenabbau oder Urlaubstage-Anteil (z.B. 0.5 / 1.0)
 
     day = db.relationship('DutyRosterDay', back_populates='entries')
     column = db.relationship('DutyRosterColumn', back_populates='entries')
@@ -213,20 +242,49 @@ class DutyRosterEntry(db.Model):
         db.UniqueConstraint('day_id', 'column_id', name='unique_duty_roster_entry_cell'),
     )
 
-    def duration_hours(self) -> float:
-        if self.entry_type != ENTRY_TYPE_SHIFT or not self.start_time or not self.end_time:
+    def gross_duration_hours(self) -> float:
+        """Brutto-Zeitspanne der geplanten Schicht in Stunden (ohne Pausenabzug)."""
+        if self.entry_type != ENTRY_TYPE_SHIFT:
             return 0.0
-        start_dt = datetime.combine(date.today(), self.start_time)
-        end_dt = datetime.combine(date.today(), self.end_time)
-        if self.ends_next_day or self.end_time <= self.start_time:
-            end_dt += timedelta(days=1)
-        return max(0.0, (end_dt - start_dt).total_seconds() / 3600.0)
+        return _compute_gross_hours(self.start_time, self.end_time, self.ends_next_day)
+
+    def break_minutes(self) -> int:
+        """Automatische Pause in Minuten (ab 6h -> 30 Min., ab 9h -> 45 Min.)."""
+        if self.entry_type != ENTRY_TYPE_SHIFT:
+            return 0
+        return calculate_auto_break_minutes(self.gross_duration_hours())
+
+    def duration_hours(self) -> float:
+        """Netto-Schichtdauer in Stunden nach automatischem Pausenabzug."""
+        gross = self.gross_duration_hours()
+        if gross <= 0.0:
+            return 0.0
+        return round(max(0.0, gross - self.break_minutes() / 60.0), 4)
+
+    def vacation_days_value(self) -> float:
+        """Anzahl Urlaubstage für diesen Eintrag (z.B. 0.5 oder 1.0)."""
+        if self.entry_type != ENTRY_TYPE_VACATION:
+            return 0.0
+        if self.hours_value is not None:
+            return max(0.0, float(self.hours_value))
+        lbl = (self.label or '').strip().lower()
+        if any(tok in lbl for tok in ('0,5', '0.5', '1/2', '½', 'halb')):
+            return 0.5
+        return 1.0
+
+    def overtime_reduction_hours(self) -> float:
+        """Abgebaute Überstunden (ÜA) für diesen Eintrag."""
+        if self.entry_type != ENTRY_TYPE_OVERTIME_REDUCTION:
+            return 0.0
+        return max(0.0, float(self.hours_value or 0.0))
 
     def display_text(self) -> str:
+        if self.entry_type == ENTRY_TYPE_OVERTIME_REDUCTION:
+            return 'ÜA'
         if self.label:
             return self.label
         if self.entry_type == ENTRY_TYPE_VACATION:
-            return 'URLAUB'
+            return '0,5 URLAUB' if self.vacation_days_value() == 0.5 else 'URLAUB'
         if self.entry_type == ENTRY_TYPE_SICK:
             return 'KRANK'
         if self.start_time and self.end_time:
@@ -303,6 +361,68 @@ class DutyPersonConfig(db.Model):
         return f'<DutyPersonConfig team={self.team_id} user={self.user_id}>'
 
 
+class DutyTeamVacationYear(db.Model):
+    """Teamweite Urlaubsregeln pro Kalenderjahr (z. B. generelles Fristdatum für Resturlaub)."""
+
+    __tablename__ = 'duty_team_vacation_years'
+
+    id = db.Column(db.Integer, primary_key=True)
+    team_id = db.Column(db.Integer, db.ForeignKey('teams.id', ondelete='CASCADE'), nullable=False, index=True)
+    year = db.Column(db.Integer, nullable=False, index=True)
+    carryover_deadline = db.Column(db.Date, nullable=True)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    team = db.relationship('Team', backref=db.backref('duty_team_vacation_years', cascade='all, delete-orphan'))
+
+    __table_args__ = (
+        db.UniqueConstraint('team_id', 'year', name='unique_duty_team_vacation_year'),
+    )
+
+    def __repr__(self):
+        return f'<DutyTeamVacationYear team={self.team_id} year={self.year}>'
+
+
+class DutyPersonVacationYear(db.Model):
+    """Jahresweise Urlaubsverwaltung pro Team-Mitglied (inkl. Resturlaub aus Vorjahr)."""
+
+    __tablename__ = 'duty_person_vacation_years'
+
+    id = db.Column(db.Integer, primary_key=True)
+    team_id = db.Column(db.Integer, db.ForeignKey('teams.id', ondelete='CASCADE'), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    year = db.Column(db.Integer, nullable=False, index=True)
+    vacation_days_total = db.Column(db.Float, nullable=True)
+    vacation_days_carryover = db.Column(db.Float, default=0.0, nullable=False)
+    carryover_deadline_override = db.Column(db.Date, nullable=True)
+    vacation_days_used = db.Column(db.Float, default=0.0, nullable=False)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    team = db.relationship('Team', backref=db.backref('duty_person_vacation_years', cascade='all, delete-orphan'))
+    user = db.relationship('User', backref=db.backref('duty_person_vacation_years', cascade='all, delete-orphan'))
+
+    __table_args__ = (
+        db.UniqueConstraint('team_id', 'user_id', 'year', name='unique_duty_person_vacation_year'),
+    )
+
+    @property
+    def vacation_days_available(self) -> float | None:
+        carry = float(self.vacation_days_carryover or 0.0)
+        if self.vacation_days_total is None and carry <= 0.0:
+            return None
+        return round(float(self.vacation_days_total or 0.0) + max(0.0, carry), 2)
+
+    @property
+    def vacation_days_remaining(self) -> float | None:
+        avail = self.vacation_days_available
+        if avail is None:
+            return None
+        used = float(self.vacation_days_used or 0.0)
+        return round(max(0.0, avail - used), 2)
+
+    def __repr__(self):
+        return f'<DutyPersonVacationYear team={self.team_id} user={self.user_id} year={self.year}>'
+
+
 class DutyExternalPerson(db.Model):
     """Externe / Zeitarbeiter auf Team-Ebene mit optionalem Start-/Enddatum."""
 
@@ -375,14 +495,25 @@ class DutyTimeEntry(db.Model):
     user = db.relationship('User', backref=db.backref('duty_time_entries', cascade='all, delete-orphan'))
     team = db.relationship('Team')
 
-    def duration_hours(self) -> float:
-        if self.entry_type != TIME_ENTRY_WORK or not self.start_time or not self.end_time:
+    def gross_duration_hours(self) -> float:
+        """Brutto-Zeitspanne zwischen Start und Ende in Stunden (ohne Pausenabzug)."""
+        if self.entry_type != TIME_ENTRY_WORK:
             return 0.0
-        start_dt = datetime.combine(date.today(), self.start_time)
-        end_dt = datetime.combine(date.today(), self.end_time)
-        if self.ends_next_day or self.end_time <= self.start_time:
-            end_dt += timedelta(days=1)
-        return max(0.0, (end_dt - start_dt).total_seconds() / 3600.0)
+        return _compute_gross_hours(self.start_time, self.end_time, self.ends_next_day)
+
+    def break_minutes(self) -> int:
+        """Automatische Pause in Minuten (ab 6h -> 30 Min., ab 9h -> 45 Min.)."""
+        if self.entry_type != TIME_ENTRY_WORK:
+            return 0
+        return calculate_auto_break_minutes(self.gross_duration_hours())
+
+    def duration_hours(self) -> float:
+        """Netto-Arbeitszeit in Stunden nach automatischem Pausenabzug."""
+        gross = self.gross_duration_hours()
+        if gross <= 0.0:
+            return 0.0
+        break_h = self.break_minutes() / 60.0
+        return round(max(0.0, gross - break_h), 4)
 
     def display_text(self) -> str:
         if self.entry_type == TIME_ENTRY_SICK:
@@ -395,3 +526,55 @@ class DutyTimeEntry(db.Model):
 
     def __repr__(self):
         return f'<DutyTimeEntry user={self.user_id} {self.date}>'
+
+
+class DutyPrivatePreference(db.Model):
+    """Persönliche Anzeige-Einstellungen für die private Dienstplan-Ansicht."""
+
+    __tablename__ = 'duty_private_preferences'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey('users.id', ondelete='CASCADE'),
+        nullable=False,
+        unique=True,
+        index=True,
+    )
+    visible_team_ids_json = db.Column(db.Text, nullable=True)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    user = db.relationship(
+        'User',
+        backref=db.backref('duty_private_preference', uselist=False, cascade='all, delete-orphan'),
+    )
+
+    def get_visible_team_ids(self) -> list[int] | None:
+        """Gibt die gespeicherten Team-IDs zurück oder None (= alle Teams anzeigen)."""
+        if self.visible_team_ids_json is None:
+            return None
+        try:
+            parsed = json.loads(self.visible_team_ids_json)
+        except Exception:
+            return None
+        if not isinstance(parsed, list):
+            return None
+        result: list[int] = []
+        for item in parsed:
+            try:
+                val = int(item)
+            except (TypeError, ValueError):
+                continue
+            if val not in result:
+                result.append(val)
+        return result
+
+    def set_visible_team_ids(self, team_ids: list[int] | None) -> None:
+        if team_ids is None:
+            self.visible_team_ids_json = None
+            return
+        unique_sorted = sorted({int(x) for x in team_ids})
+        self.visible_team_ids_json = json.dumps(unique_sorted)
+
+    def __repr__(self):
+        return f'<DutyPrivatePreference user={self.user_id}>'
