@@ -34,6 +34,7 @@ class Config:
             'connect_timeout': 5,  # Reduziert von 10 auf 5 Sekunden für schnellere Timeouts
             'read_timeout': 30,  # Reduziert von 300 auf 30 Sekunden (ausreichend für normale Abfragen)
             'write_timeout': 30,  # Reduziert von 300 auf 30 Sekunden
+            'charset': 'utf8mb4',  # Volle 4-Byte-UTF-8-Unterstützung (Emojis, Umlaute)
         }
     }
     

@@ -20,6 +20,7 @@ from app.blueprints.email.imap_client import (
     _imap_logout,
     _select_imap_folder,
     connect_imap,
+    decode_email_payload,
     decode_header_field,
     is_sent_folder,
     is_standard_mail_folder,
@@ -670,14 +671,7 @@ def upsert_folder_emails(mail_conn, folder_name, mailbox_id, fetched: FolderFetc
                                 filename = f"attachment_{len(attachments_data)}.{extension}"
                             
                             if filename:
-                                try:
-                                    from email.header import decode_header
-                                    decoded_filename = decode_header(filename)
-                                    if decoded_filename and decoded_filename[0][0]:
-                                        filename = decoded_filename[0][0]
-                                except:
-                                    pass
-                                
+                                filename = decode_header_field(filename)
                                 # Kürze Dateinamen auf maximal 500 Zeichen (Datenbanklimit)
                                 filename = truncate_filename(filename, max_length=500)
                             
@@ -762,22 +756,16 @@ def upsert_folder_emails(mail_conn, folder_name, mailbox_id, fetched: FolderFetc
                         try:
                             payload = part.get_payload(decode=True)
                             if payload:
-                                import chardet
-                                detected = chardet.detect(payload)
-                                encoding = detected.get('encoding', 'utf-8')
-                                decoded_text = payload.decode(encoding, errors='ignore')
+                                decoded_text = decode_email_payload(part, payload)
                                 if decoded_text.strip():
                                     body_text = decoded_text
-                        except:
-                            pass
+                        except Exception as e:
+                            logging.error(f"Error processing plain text part: {e}")
                     elif content_type == "text/html":
                         try:
                             payload = part.get_payload(decode=True)
                             if payload:
-                                import chardet
-                                detected = chardet.detect(payload)
-                                encoding = detected.get('encoding', 'utf-8')
-                                decoded_html = payload.decode(encoding, errors='ignore')
+                                decoded_html = decode_email_payload(part, payload)
                                 if decoded_html.strip():
                                     if body_html:
                                         body_html += "\n" + decoded_html
@@ -785,16 +773,12 @@ def upsert_folder_emails(mail_conn, folder_name, mailbox_id, fetched: FolderFetc
                                         body_html = decoded_html
                         except Exception as e:
                             logging.error(f"Error processing HTML part: {e}")
-                            pass
             else:
                 content_type = email_msg.get_content_type()
                 try:
                     payload = email_msg.get_payload(decode=True)
                     if payload:
-                        import chardet
-                        detected = chardet.detect(payload)
-                        encoding = detected.get('encoding', 'utf-8')
-                        decoded_content = payload.decode(encoding, errors='ignore')
+                        decoded_content = decode_email_payload(email_msg, payload)
                         
                         if content_type == "text/html":
                             if decoded_content.strip():
@@ -804,7 +788,6 @@ def upsert_folder_emails(mail_conn, folder_name, mailbox_id, fetched: FolderFetc
                                 body_text = decoded_content
                 except Exception as e:
                     logging.error(f"Error processing single part email: {e}")
-                    pass
             
             
             html_max_length = current_app.config.get('EMAIL_HTML_MAX_LENGTH', 0)

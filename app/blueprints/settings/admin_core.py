@@ -1885,13 +1885,16 @@ def admin_canvas_settings():
         get_hycanvas_asset_quota_display,
         is_hycanvas_registration_enabled,
         list_hycanvas_accounts,
+        sync_hycanvas_registration_db_guard,
     )
 
+    reg_enabled = is_hycanvas_registration_enabled()
+    sync_hycanvas_registration_db_guard(reg_enabled)
     quota_val, quota_unit = get_hycanvas_asset_quota_display()
     hycanvas_accounts, hycanvas_accounts_error = list_hycanvas_accounts()
     return render_template(
         'settings/admin_canvas.html',
-        hycanvas_registration_enabled=is_hycanvas_registration_enabled(),
+        hycanvas_registration_enabled=reg_enabled,
         hycanvas_asset_quota_value=quota_val,
         hycanvas_asset_quota_unit=quota_unit,
         hycanvas_accounts=hycanvas_accounts,

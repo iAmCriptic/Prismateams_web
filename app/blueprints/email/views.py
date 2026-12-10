@@ -56,7 +56,7 @@ from app.blueprints.email.html_render import (
     is_simple_html_email,
     process_email_body_html_for_inline_view,
 )
-from app.blueprints.email.imap_client import COLOR_DOT_CHOICES
+from app.blueprints.email.imap_client import COLOR_DOT_CHOICES, repair_mojibake
 from app.blueprints.email.mailbox import (
     _emails_for_folder,
     _escape_like,
@@ -298,9 +298,12 @@ def view_email(email_id):
                 raw_html = email_msg.body_html.decode('utf-8', errors='replace')
             else:
                 raw_html = str(email_msg.body_html)
+            raw_html = repair_mojibake(raw_html)
         except Exception as e:
             logging.error(f"HTML decode error: {e}")
             raw_html = None
+
+    plain_text = repair_mojibake(email_msg.body_text) if email_msg.body_text else None
 
     # Inline-Bilder (cid:) nachladen, falls sie bei einem früheren Sync nicht erfasst wurden
     if raw_html and re.search(r'src\s*=\s*["\']?cid:', raw_html, flags=re.IGNORECASE):
@@ -342,6 +345,7 @@ def view_email(email_id):
     return render_template(
         'email/view.html',
         email=email_msg,
+        plain_text=plain_text,
         html_content=html_content,
         html_iframe_html=html_iframe_html,
         is_simple_html=is_simple_html

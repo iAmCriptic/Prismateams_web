@@ -173,9 +173,9 @@
                                 srcdoc="{{ html_iframe_html|e }}"></iframe>
                     </div>
                 </div>
-                {% if email.body_text %}
+                {% if plain_text or email.body_text %}
                 <div id="textContent" class="email-text-content email-content-isolated" style="display: none;">
-                    <div class="email-plain-text">{{ email.body_text }}</div>
+                    <div class="email-plain-text">{{ plain_text if plain_text is not none else email.body_text }}</div>
                 </div>
                 {% endif %}
             </div>
@@ -209,16 +209,16 @@
                     </div>
                 </div>
                 <div id="htmlContent" class="email-html-content email-content-isolated{% if is_simple_html %} email-html-content--simple{% endif %}" style="width: 100%; max-width: 100%; box-sizing: border-box;">{{ html_content|safe }}</div>
-                {% if email.body_text %}
+                {% if plain_text or email.body_text %}
                 <div id="textContent" class="email-text-content email-content-isolated" style="display: none;">
-                    <div class="email-plain-text">{{ email.body_text }}</div>
+                    <div class="email-plain-text">{{ plain_text if plain_text is not none else email.body_text }}</div>
                 </div>
                 {% endif %}
             </div>
             </div>
-            {% elif email.body_text %}
+            {% elif plain_text or email.body_text %}
             <div class="email-text-content email-content-isolated">
-                <div class="email-plain-text">{{ email.body_text }}</div>
+                <div class="email-plain-text">{{ plain_text if plain_text is not none else email.body_text }}</div>
             </div>
             {% else %}
             <div class="alert portal-msg portal-msg--warning" role="alert">

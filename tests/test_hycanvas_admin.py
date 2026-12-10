@@ -442,3 +442,118 @@ def test_delete_hycanvas_account_cleans_owned_workspaces_and_fk_refs(app, monkey
         assert any('DELETE FROM workspaces WHERE id::text = :ws_id' in s for s in executed_sql)
         assert any('UPDATE "invitations" SET "invited_by_id" = NULL' in s for s in executed_sql)
         assert any('DELETE FROM users WHERE id::text = :uid' in s for s in executed_sql)
+
+
+def test_set_hycanvas_account_blocked_locks_and_restores_password_hash(app, monkeypatch):
+    executed: list[tuple[str, dict | None]] = []
+    stored_pw = {'ext-pw-uid': '$2b$12$originalbcryptpasswordhash'}
+
+    class _FakeRow:
+        def __init__(self, data: dict):
+            for k, v in data.items():
+                setattr(self, k, v)
+
+    class _FakeResult:
+        def __init__(self, row=None):
+            self._row = row
+
+        def fetchone(self):
+            return self._row
+
+    class _FakeConn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, stmt, params=None):
+            sql = str(stmt)
+            executed.append((sql, dict(params) if isinstance(params, dict) else None))
+            if 'SELECT id::text AS id, email' in sql:
+                uid = (params or {}).get('uid')
+                return _FakeResult(_FakeRow({
+                    'id': uid,
+                    'email': 'locked@example.com',
+                    'pw_hash': stored_pw[uid],
+                }))
+            if sql.startswith('UPDATE users SET') and params and 'pw_hash' in params:
+                stored_pw[params['uid']] = params['pw_hash']
+            return _FakeResult()
+
+    class _FakeEngine:
+        def begin(self):
+            return _FakeConn()
+
+    with app.app_context():
+        monkeypatch.setattr(canvas_mod, '_get_hycanvas_db_engine', lambda: _FakeEngine())
+        monkeypatch.setattr(canvas_mod, '_hycanvas_tables', lambda conn: {'users', 'sessions', 'refresh_tokens'})
+        monkeypatch.setattr(
+            canvas_mod,
+            '_hycanvas_table_columns',
+            lambda conn, table: {
+                'users': {'id', 'email', 'password_hash', 'email_verified', 'updated_at'},
+                'sessions': {'user_id'},
+                'refresh_tokens': {'user_id'},
+            }[table],
+        )
+
+        ok, err = canvas_mod.set_hycanvas_account_blocked('ext-pw-uid', True)
+        assert (ok, err) == (True, 'ok')
+        assert stored_pw['ext-pw-uid'] == canvas_mod._HYCANVAS_LOCKED_PW_SENTINEL
+        assert any('INSERT INTO _prismateams_blocked_emails' in s for s, _ in executed)
+        assert any('trg_prismateams_block_locked_user' in s for s, _ in executed)
+
+        ok, err = canvas_mod.set_hycanvas_account_blocked('ext-pw-uid', False)
+        assert (ok, err) == (True, 'ok')
+        assert stored_pw['ext-pw-uid'] == '$2b$12$originalbcryptpasswordhash'
+        assert any('DELETE FROM _prismateams_blocked_emails' in s for s, _ in executed)
+
+
+def test_sync_hycanvas_registration_db_guard_creates_and_drops_trigger(app, monkeypatch):
+    executed_sql: list[str] = []
+
+    class _FakeConn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, stmt, params=None):
+            executed_sql.append(str(stmt))
+            return None
+
+    class _FakeEngine:
+        def begin(self):
+            return _FakeConn()
+
+    with app.app_context():
+        monkeypatch.setattr(canvas_mod, '_get_hycanvas_db_engine', lambda: _FakeEngine())
+        monkeypatch.setattr(canvas_mod, '_hycanvas_tables', lambda conn: {'users'})
+
+        assert canvas_mod.sync_hycanvas_registration_db_guard(False) is True
+        assert any('CREATE TRIGGER trg_prismateams_block_public_signup' in s for s in executed_sql)
+
+        executed_sql.clear()
+        assert canvas_mod.sync_hycanvas_registration_db_guard(True) is True
+        assert any('DROP TRIGGER IF EXISTS trg_prismateams_block_public_signup' in s for s in executed_sql)
+        assert not any('CREATE TRIGGER trg_prismateams_block_public_signup' in s for s in executed_sql)
+
+
+def test_blocked_portal_user_cannot_access_canvas_or_get_sso_cookie(app, client):
+    with app.app_context():
+        admin = _create_admin()
+        canvas_mod._save_hycanvas_blocked_emails({admin.email})
+
+        login_resp = client.post(
+            '/login',
+            data={'email': admin.email, 'password': 'SecretPass123!'},
+            follow_redirects=True,
+        )
+        assert login_resp.status_code == 200
+
+        resp = client.get('/canvas/', follow_redirects=False)
+        assert resp.status_code == 302
+        set_cookies = '\n'.join(resp.headers.getlist('Set-Cookie'))
+        assert 'hycanvas_token=eyJ' not in set_cookies
