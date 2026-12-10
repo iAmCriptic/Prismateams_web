@@ -732,6 +732,15 @@ def admin_updates_docker_restart(container_id):
     """Startet einen einzelnen Docker-Container neu (nur Voll-Admin)."""
     if not getattr(current_user, 'is_admin', False):
         return jsonify({'ok': False, 'error': 'forbidden'}), 403
+    data = request.get_json(silent=True) or {}
+    if data.get('async'):
+        from app.utils.docker_manager import start_docker_batch_job
+        ok, msg = start_docker_batch_job(
+            current_app.instance_path,
+            action='restart_one',
+            container_id=container_id,
+        )
+        return jsonify({'ok': ok, 'async': True, 'status': msg, 'error': None if ok else msg}), (200 if ok else 409)
     from app.utils.docker_manager import restart_container
     res = restart_container(container_id)
     return jsonify(res), (200 if res.get('ok') else 400)
@@ -745,6 +754,15 @@ def admin_updates_docker_update(container_id):
         return jsonify({'ok': False, 'error': 'forbidden'}), 403
     data = request.get_json(silent=True) or {}
     force = bool(data.get('force'))
+    if data.get('async', True):
+        from app.utils.docker_manager import start_docker_batch_job
+        ok, msg = start_docker_batch_job(
+            current_app.instance_path,
+            action='update_one',
+            force=force,
+            container_id=container_id,
+        )
+        return jsonify({'ok': ok, 'async': True, 'status': msg, 'error': None if ok else msg}), (200 if ok else 409)
     from app.utils.docker_manager import update_container
     res = update_container(container_id, force=force)
     return jsonify(res), (200 if res.get('ok') else 400)
@@ -753,15 +771,21 @@ def admin_updates_docker_update(container_id):
 @settings_bp.route('/admin/updates/docker/batch', methods=['POST'])
 @login_required
 def admin_updates_docker_batch():
-    """Startet Batch-Update oder Batch-Neustart für alle Docker-Container (nur Voll-Admin)."""
+    """Startet Batch-Update oder Batch-Neustart für Docker-Container (nur Voll-Admin)."""
     if not getattr(current_user, 'is_admin', False):
         return jsonify({'ok': False, 'error': 'forbidden'}), 403
     data = request.get_json(silent=True) or {}
     action = str(data.get('action') or '').strip()
     force = bool(data.get('force'))
+    container_id = str(data.get('container_id') or '').strip() or None
     from app.utils.docker_manager import start_docker_batch_job
-    ok, msg = start_docker_batch_job(current_app.instance_path, action=action, force=force)
-    return jsonify({'ok': ok, 'status': msg}), (200 if ok else 409)
+    ok, msg = start_docker_batch_job(
+        current_app.instance_path,
+        action=action,
+        force=force,
+        container_id=container_id,
+    )
+    return jsonify({'ok': ok, 'status': msg, 'error': None if ok else msg}), (200 if ok else 409)
 
 
 @settings_bp.route('/admin/updates/docker/status', methods=['GET'])
@@ -1938,7 +1962,7 @@ def admin_hycanvas_account_toggle(hycanvas_user_id):
     from app.utils.canvas import set_hycanvas_account_blocked
 
     block = request.form.get('action') == 'block'
-    ok, _err = set_hycanvas_account_blocked(hycanvas_user_id, block)
+    ok, err = set_hycanvas_account_blocked(hycanvas_user_id, block)
     if ok:
         key = (
             'settings.admin.admin_modules.hycanvas.account_blocked_flash'
@@ -1947,7 +1971,11 @@ def admin_hycanvas_account_toggle(hycanvas_user_id):
         )
         flash(translate(key), 'success')
     else:
-        flash(translate('settings.admin.admin_modules.hycanvas.account_action_failed'), 'danger')
+        base_msg = translate('settings.admin.admin_modules.hycanvas.account_action_failed')
+        if err and err not in ('error', 'no_db', 'no_users_table', 'not_found'):
+            flash(f'{base_msg} ({err})', 'danger')
+        else:
+            flash(base_msg, 'danger')
     return redirect(url_for('settings.admin_canvas_settings'))
 
 
@@ -1961,11 +1989,15 @@ def admin_hycanvas_account_delete(hycanvas_user_id):
 
     from app.utils.canvas import delete_hycanvas_account
 
-    ok, _err = delete_hycanvas_account(hycanvas_user_id)
+    ok, err = delete_hycanvas_account(hycanvas_user_id)
     if ok:
         flash(translate('settings.admin.admin_modules.hycanvas.account_deleted_flash'), 'success')
     else:
-        flash(translate('settings.admin.admin_modules.hycanvas.account_action_failed'), 'danger')
+        base_msg = translate('settings.admin.admin_modules.hycanvas.account_action_failed')
+        if err and err not in ('error', 'no_db', 'no_users_table', 'not_found'):
+            flash(f'{base_msg} ({err})', 'danger')
+        else:
+            flash(base_msg, 'danger')
     return redirect(url_for('settings.admin_canvas_settings'))
 
 

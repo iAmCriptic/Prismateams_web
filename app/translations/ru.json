@@ -2850,6 +2850,16 @@
           "confirm_restart_all": "Действительно перезапустить все Docker-контейнеры по очереди?",
           "confirm_update_all": "Действительно обновить все Docker-контейнеры до последнего образа и перезапустить их?",
           "self_restart_title": "Перезапуск контейнера портала",
+          "overlay_update_title": "Обновление контейнера Docker",
+          "overlay_update_all_title": "Обновление контейнеров Docker",
+          "overlay_restart_title": "Перезапуск контейнера Docker",
+          "overlay_restart_all_title": "Перезапуск контейнеров Docker",
+          "steps": {
+            "prepare": "Проверка конфигурации контейнера",
+            "pull": "Загрузка актуального образа",
+            "recreate": "Остановка и пересоздание контейнера",
+            "start": "Запуск и проверка контейнера"
+          },
           "unavailable_socket": "Сокет Docker (/var/run/docker.sock) не подключен или недоступен.",
           "unavailable_permission": "Нет прав доступа к сокету Docker (/var/run/docker.sock).",
           "unavailable_unsupported": "Unix-сокет Docker не поддерживается в этой операционной системе.",

@@ -1337,6 +1337,16 @@
           "confirm_restart_all": "Reiniciar realmente todos os contêineres Docker um por um?",
           "confirm_update_all": "Atualizar realmente todos os contêineres Docker e reiniciá-los?",
           "self_restart_title": "Reiniciando o contêiner do portal",
+          "overlay_update_title": "Atualizando contêiner Docker",
+          "overlay_update_all_title": "Atualizando contêineres Docker",
+          "overlay_restart_title": "Reiniciando contêiner Docker",
+          "overlay_restart_all_title": "Reiniciando contêineres Docker",
+          "steps": {
+            "prepare": "Verificar configuração do contêiner",
+            "pull": "Baixar imagem mais recente",
+            "recreate": "Parar e recriar contêiner",
+            "start": "Iniciar e verificar contêiner"
+          },
           "unavailable_socket": "O socket do Docker (/var/run/docker.sock) não está montado ou inacessível.",
           "unavailable_permission": "Permissão negada ao acessar o socket do Docker (/var/run/docker.sock).",
           "unavailable_unsupported": "Socket Unix do Docker não é suportado neste sistema operacional.",

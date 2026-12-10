@@ -267,3 +267,46 @@ def test_docker_manager_filters_sidecars_and_checks_updates(monkeypatch):
     assert upd['updates']['1']['update_available'] is False
     assert upd['updates']['2']['update_available'] is True
     assert upd['updates']['3']['update_available'] is None
+
+
+def test_docker_manager_async_single_container_update_reports_steps(monkeypatch, tmp_path):
+    from app.utils import docker_manager
+
+    recorded_steps = []
+
+    def fake_update(cid, *, force=False, on_step=None):
+        if callable(on_step):
+            on_step('prepare', 'Prüfe Container...')
+            on_step('pull', 'Lade Image...')
+            on_step('recreate', 'Erstelle neu...')
+            on_step('start', 'Starte Container...')
+        recorded_steps.append((cid, force))
+        return {'ok': True, 'updated': True, 'self_restarting': False, 'name': 'excalidraw-room', 'message': 'excalidraw-room erfolgreich aktualisiert.'}
+
+    monkeypatch.setattr(docker_manager, 'get_docker_environment', lambda: {'available': True})
+    monkeypatch.setattr(
+        docker_manager,
+        'list_containers',
+        lambda: (True, [{'id': 'abcdef1234567890', 'short_id': 'abcdef123456', 'name': 'excalidraw-room', 'is_self': False}], None),
+    )
+    monkeypatch.setattr(docker_manager, 'update_container', fake_update)
+
+    ok, msg = docker_manager.start_docker_batch_job(
+        str(tmp_path),
+        action='update_one',
+        force=True,
+        container_id='abcdef1234567890',
+    )
+    assert ok is True
+    assert msg == 'started'
+
+    if docker_manager._active_docker_thread is not None:
+        docker_manager._active_docker_thread.join(timeout=5)
+
+    status = docker_manager.get_docker_job_status(str(tmp_path))
+    assert status['state'] == 'completed'
+    assert status['action'] == 'update_one'
+    assert status['target_name'] == 'excalidraw-room'
+    assert status['step'] == 'done'
+    assert status['progress'] == 100
+    assert recorded_steps == [('abcdef1234567890', True)]

@@ -3024,6 +3024,16 @@
           "confirm_restart_all": "Really restart all Docker containers one by one?",
           "confirm_update_all": "Really update all Docker containers to their latest image and restart them?",
           "self_restart_title": "Portal container is restarting",
+          "overlay_update_title": "Updating Docker container",
+          "overlay_update_all_title": "Updating Docker containers",
+          "overlay_restart_title": "Restarting Docker container",
+          "overlay_restart_all_title": "Restarting Docker containers",
+          "steps": {
+            "prepare": "Inspect container configuration",
+            "pull": "Pull latest image",
+            "recreate": "Stop & recreate container",
+            "start": "Start & verify container"
+          },
           "unavailable_socket": "Docker socket (/var/run/docker.sock) is not mounted or unreachable.",
           "unavailable_permission": "Permission denied accessing Docker socket (/var/run/docker.sock).",
           "unavailable_unsupported": "Docker Unix socket is not supported on this operating system.",

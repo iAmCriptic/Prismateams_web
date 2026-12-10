@@ -105,7 +105,7 @@ p = pathlib.Path(sys.argv[1])
 upstream = sys.argv[2]
 app_upstream = sys.argv[3]
 text = p.read_text(encoding='utf-8')
-guard_regex = 'location ~ ^/(?:hycanvas/(?:register|signup|auth/register|auth/signup|api/v1/auth/(?:register|signup))|signup|auth/register|auth/signup|api/v1/auth/(?:register|signup))(/|$)'
+guard_regex = 'location ~ ^/(?:hycanvas/(?:register|signup|auth/register|auth/signup|api/(?:v1/)?auth/(?:register|signup))|signup|auth/register|auth/signup|api/(?:v1/)?auth/(?:register|signup))(/|$)'
 if (
     'location = /_hycanvas_register_guard' in text
     and 'proxy_method GET;' in text
@@ -131,7 +131,7 @@ block = f"""    # HyCanvas (Canvas-Modul) – API & Subpath-Proxy per sub_filter
         proxy_set_header X-Original-URI $request_uri;
     }}
 
-    location ~ ^/(?:hycanvas/(?:register|signup|auth/register|auth/signup|api/v1/auth/(?:register|signup))|signup|auth/register|auth/signup|api/v1/auth/(?:register|signup))(/|$) {{
+    location ~ ^/(?:hycanvas/(?:register|signup|auth/register|auth/signup|api/(?:v1/)?auth/(?:register|signup))|signup|auth/register|auth/signup|api/(?:v1/)?auth/(?:register|signup))(/|$) {{
         auth_request /_hycanvas_register_guard;
         rewrite ^/hycanvas/(.*)$ /$1 break;
         proxy_pass http://{upstream};
@@ -315,20 +315,30 @@ block = f"""    # HyCanvas (Canvas-Modul) – API & Subpath-Proxy per sub_filter
 
 """
 
-# Falls ein alter HyCanvas-Block existiert, diesen sauber ersetzen
-old_hc = re.search(
-    r'[ \t]*# HyCanvas[^\n]*\n(?:[ \t]*location (?:= /_hycanvas_register_guard|~ \^/\([^)]*(?:register|signup|verify-email)[^\n]*|/(?:api/v1|_next(?:/static)?|hycanvas/_next/static|design|realtime|shared|hycanvas)/?) \{[^}]*\}\s*)+',
-    text,
+# Falls ein alter HyCanvas-Block existiert, ALLE Vorkommen (z. B. HTTP + HTTPS server-Blöcke) sauber ersetzen
+_hc_loc = (
+    r'[ \t]*location\s+'
+    r'(?:=\s*/_hycanvas_register_guard'
+    r'|~\s*\^/[^\n{]*(?:hycanvas|signup|verify-email)[^\n{]*'
+    r'|/(?:api/v1|_next(?:/static)?|hycanvas/_next/static|design|realtime|shared|hycanvas)/?)'
+    r'\s*\{[^}]*\}\s*'
 )
-if old_hc:
-    text = text[:old_hc.start()] + block + text[old_hc.end():]
-    p.write_text(text, encoding='utf-8')
-    print(f"  -> /hycanvas/ Block in {p} auf sub_filter aktualisiert.")
+old_hc_pattern = re.compile(r'[ \t]*# HyCanvas[^\n]*\n(?:' + _hc_loc + r')+')
+
+new_text, replaced = old_hc_pattern.subn(lambda _m: block, text)
+if replaced:
+    # Eventuelle verbliebene alte ungeschützte signup-Regeln bereinigen
+    new_text = new_text.replace(
+        'location ~ ^/(signup|verify-email|magic-link|forgot-password|invitations)(/|$)',
+        'location ~ ^/(verify-email|magic-link|forgot-password|invitations)(/|$)',
+    )
+    p.write_text(new_text, encoding='utf-8')
+    print(f"  -> /hycanvas/ Block in {p} ({replaced}x) auf sub_filter + Register-Guard aktualisiert.")
     sys.exit(0)
 
 for anchor in ("    # WebSockets für Socket.IO", "    location /socket.io/"):
     if anchor in text:
-        text = text.replace(anchor, block + anchor, 1)
+        text = text.replace(anchor, block + anchor)
         p.write_text(text, encoding='utf-8')
         print(f"  -> /hycanvas/ Proxy-Block in {p} eingefügt.")
         sys.exit(0)
@@ -348,18 +358,22 @@ if [[ -f "${DOCKER_NGINX_CONF}" ]]; then
     patch_nginx_file "${DOCKER_NGINX_CONF}" "hycanvas:8005" "app:5000"
 fi
 
-if [[ -d /etc/nginx/sites-available ]]; then
-    for site_conf in /etc/nginx/sites-available/*; do
-        [[ -f "${site_conf}" ]] || continue
-        [[ "${site_conf}" == *.bak* ]] && continue
-        if grep -qE "127\.0\.0\.1:5000|localhost:5000|teamportal" "${site_conf}"; then
-            patch_nginx_file "${site_conf}" "127.0.0.1:8005" "127.0.0.1:5000"
-        fi
-    done
-    if command -v nginx >/dev/null 2>&1 && nginx -t >/dev/null 2>&1; then
-        systemctl reload nginx >/dev/null 2>&1 || true
-        echo "  -> Host-Nginx neu geladen."
+NGINX_RELOAD_NEEDED=0
+for conf_dir in /etc/nginx/sites-available /etc/nginx/conf.d; do
+    if [[ -d "${conf_dir}" ]]; then
+        for site_conf in "${conf_dir}"/*; do
+            [[ -f "${site_conf}" ]] || continue
+            [[ "${site_conf}" == *.bak* ]] && continue
+            if grep -qE "127\.0\.0\.1:5000|localhost:5000|teamportal|hycanvas" "${site_conf}"; then
+                patch_nginx_file "${site_conf}" "127.0.0.1:8005" "127.0.0.1:5000"
+                NGINX_RELOAD_NEEDED=1
+            fi
+        done
     fi
+done
+if [[ "${NGINX_RELOAD_NEEDED}" -eq 1 ]] && command -v nginx >/dev/null 2>&1 && nginx -t >/dev/null 2>&1; then
+    systemctl reload nginx >/dev/null 2>&1 || true
+    echo "  -> Host-Nginx neu geladen."
 fi
 
 echo "[3/4] Starte HyCanvas Docker-Container (hycanvas & hycanvas-db)..."

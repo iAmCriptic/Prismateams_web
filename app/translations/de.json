@@ -3024,6 +3024,16 @@
           "confirm_restart_all": "Wirklich alle Docker-Container nacheinander neu starten?",
           "confirm_update_all": "Wirklich alle Docker-Container auf das neueste Image aktualisieren und neu starten?",
           "self_restart_title": "Portal-Container wird neu gestartet",
+          "overlay_update_title": "Docker-Container wird aktualisiert",
+          "overlay_update_all_title": "Docker-Container werden aktualisiert",
+          "overlay_restart_title": "Docker-Container wird neu gestartet",
+          "overlay_restart_all_title": "Docker-Container werden neu gestartet",
+          "steps": {
+            "prepare": "Container-Konfiguration prüfen",
+            "pull": "Neues Image herunterladen",
+            "recreate": "Container stoppen & neu erstellen",
+            "start": "Container starten & prüfen"
+          },
           "unavailable_socket": "Docker-Socket (/var/run/docker.sock) ist nicht eingebunden oder nicht erreichbar.",
           "unavailable_permission": "Kein Zugriff auf den Docker-Socket (/var/run/docker.sock). Berechtigungen prüfen.",
           "unavailable_unsupported": "Docker-Unix-Socket wird auf diesem Betriebssystem nicht unterstützt.",

@@ -479,9 +479,17 @@ def _spawn_self_recreate_helper(
     return True, None
 
 
-def update_container(container_id: str, *, force: bool = False) -> dict:
+def update_container(container_id: str, *, force: bool = False, on_step=None) -> dict:
     """Lädt das neueste Image für einen Container und erstellt ihn mit identischer Konfiguration neu."""
     cid = _validate_container_id(container_id)
+
+    def _notify(step_key: str, msg: str) -> None:
+        if callable(on_step):
+            try:
+                on_step(step_key, msg)
+            except Exception:
+                pass
+
     try:
         st_insp, insp = _docker_request('GET', f'/containers/{quote(cid)}/json', timeout=15)
         if st_insp != 200 or not isinstance(insp, dict):
@@ -490,6 +498,7 @@ def update_container(container_id: str, *, force: bool = False) -> dict:
 
         full_id = str(insp.get('Id') or cid)
         name = str(insp.get('Name') or cid[:12]).lstrip('/')
+        _notify('prepare', f'Prüfe Container {name}...')
         config = dict(insp.get('Config') or {})
         host_config = dict(insp.get('HostConfig') or {})
         net_settings = insp.get('NetworkSettings') or {}
@@ -499,12 +508,13 @@ def update_container(container_id: str, *, force: bool = False) -> dict:
         if not image_ref:
             return {'ok': False, 'name': name, 'error': 'Kein Image-Name am Container hinterlegt.'}
 
+        _notify('pull', f'Lade Image {image_ref} für {name}...')
         repo, tag = _parse_image_ref(image_ref)
         pull_query = urlencode({'fromImage': repo, 'tag': tag})
         st_pull, pull_events = _docker_request(
             'POST',
             f'/images/create?{pull_query}',
-            timeout=300,
+            timeout=600,
             stream_json_lines=True,
         )
         if st_pull != 200:
@@ -572,6 +582,7 @@ def update_container(container_id: str, *, force: bool = False) -> dict:
             }
 
         # Standard-Container: Stoppen -> Entfernen -> Neu erstellen -> Netzwerke -> Starten
+        _notify('recreate', f'Stoppe & erstelle Container {name} neu...')
         was_running = bool((insp.get('State') or {}).get('Running'))
         if was_running:
             st_stop, stop_resp = _docker_request('POST', f'/containers/{quote(full_id)}/stop?t=15', timeout=45)
@@ -595,6 +606,7 @@ def update_container(container_id: str, *, force: bool = False) -> dict:
             return {'ok': False, 'name': name, 'error': f'Container konnte nicht neu erstellt werden: {msg}'}
 
         new_id = str(create_resp['Id'])
+        _notify('start', f'Verbinde Netzwerke & starte Container {name}...')
         for net_name, ep_cfg in extra_networks:
             _docker_request(
                 'POST',
@@ -623,12 +635,14 @@ def update_container(container_id: str, *, force: bool = False) -> dict:
 
 
 def get_docker_job_status(instance_path: str) -> dict:
-    """Liest den aktuellen Batch-Job-Status aus instance/docker_job_status.json."""
+    """Liest den aktuellen Docker-Job-Status aus instance/docker_job_status.json."""
     data = _read_json_file(_job_status_path(instance_path))
     if not data:
         return {
             'state': 'idle',
             'action': '',
+            'step': 'prepare',
+            'target_name': '',
             'progress': 0,
             'message': '',
             'error': None,
@@ -644,11 +658,12 @@ def start_docker_batch_job(
     *,
     action: str,
     force: bool = False,
+    container_id: str | None = None,
 ) -> tuple[bool, str]:
-    """Startet ein Batch-Update oder einen Batch-Neustart für alle Docker-Container."""
+    """Startet ein Update oder einen Neustart für einen einzelnen oder alle Docker-Container."""
     global _active_docker_thread
 
-    if action not in ('update_all', 'restart_all'):
+    if action not in ('update_all', 'restart_all', 'update_one', 'restart_one'):
         return False, 'invalid_action'
 
     env = get_docker_environment()
@@ -658,8 +673,34 @@ def start_docker_batch_job(
     ok_list, containers, err_list = list_containers()
     if not ok_list:
         return False, err_list or 'list_failed'
-    if not containers:
-        return False, 'no_containers'
+
+    if action in ('update_one', 'restart_one'):
+        if not container_id:
+            return False, 'missing_container_id'
+        cid = _validate_container_id(container_id)
+        matched = [
+            c for c in containers
+            if c.get('id') == cid or str(c.get('id') or '').startswith(cid) or c.get('short_id') == cid
+        ]
+        if not matched:
+            st_insp, insp = _docker_request('GET', f'/containers/{quote(cid)}/json', timeout=10)
+            if st_insp != 200 or not isinstance(insp, dict):
+                return False, 'container_not_found'
+            full_id = str(insp.get('Id') or cid)
+            matched = [{
+                'id': full_id,
+                'short_id': full_id[:12],
+                'name': str(insp.get('Name') or cid[:12]).lstrip('/'),
+                'is_self': _is_self_container(full_id, insp),
+            }]
+        ordered = matched[:1]
+        target_name = str(ordered[0].get('name') or '')
+    else:
+        if not containers:
+            return False, 'no_containers'
+        # Nicht-eigene Container zuerst verarbeiten, eigenen Container immer zuletzt
+        ordered = [c for c in containers if not c['is_self']] + [c for c in containers if c['is_self']]
+        target_name = ''
 
     with _docker_job_lock:
         if _active_docker_thread is not None and _active_docker_thread.is_alive():
@@ -669,6 +710,8 @@ def start_docker_batch_job(
         _write_json_atomic(status_path, {
             'state': 'running',
             'action': action,
+            'step': 'prepare',
+            'target_name': target_name,
             'progress': 5,
             'message': 'Docker-Vorgang wird vorbereitet...',
             'error': None,
@@ -678,11 +721,9 @@ def start_docker_batch_job(
             'started_at': _utc_iso(),
         })
 
-        # Nicht-eigene Container zuerst verarbeiten, eigenen Container immer zuletzt
-        ordered = [c for c in containers if not c['is_self']] + [c for c in containers if c['is_self']]
         thread = threading.Thread(
             target=_run_docker_batch_worker,
-            args=(instance_path, action, ordered, force),
+            args=(instance_path, action, ordered, force, target_name),
             daemon=True,
             name='docker-batch-worker',
         )
@@ -697,18 +738,29 @@ def _run_docker_batch_worker(
     action: str,
     containers: list[dict],
     force: bool,
+    target_name: str = '',
 ) -> None:
     status_path = _job_status_path(instance_path)
     log_lines: list[str] = ['Docker-Vorgang gestartet.']
     results: list[dict] = []
     total = max(1, len(containers))
 
-    def _save(state: str, progress: int, message: str, *, error: str | None = None, self_restarting: bool = False):
+    def _save(
+        state: str,
+        progress: int,
+        message: str,
+        *,
+        step: str = 'prepare',
+        error: str | None = None,
+        self_restarting: bool = False,
+    ):
         if message:
             log_lines.append(message)
         _write_json_atomic(status_path, {
             'state': state,
             'action': action,
+            'step': step,
+            'target_name': target_name,
             'progress': progress,
             'message': message,
             'error': error,
@@ -720,16 +772,25 @@ def _run_docker_batch_worker(
 
     errors: list[str] = []
     self_restarting = False
+    is_restart = action in ('restart_all', 'restart_one')
+    step_offsets = {'prepare': 0.1, 'pull': 0.35, 'recreate': 0.72, 'start': 0.9}
 
     for idx, c in enumerate(containers, start=1):
         name = c['name']
-        pct = min(90, int(10 + ((idx - 1) / total) * 80))
-        if action == 'restart_all':
-            _save('running', pct, f'Starte Container {name} ({idx}/{total}) neu...')
+        base_pct = 10 + ((idx - 1) / total) * 80
+        span_pct = 80 / total
+        prefix = f'({idx}/{total}) ' if total > 1 else ''
+
+        if is_restart:
+            _save('running', min(90, int(base_pct + span_pct * 0.3)), f'{prefix}Starte Container {name} neu...', step='start')
             res = restart_container(c['id'])
         else:
-            _save('running', pct, f'Prüfe & aktualisiere Container {name} ({idx}/{total})...')
-            res = update_container(c['id'], force=force)
+            def _on_step(step_key: str, step_msg: str, _base=base_pct, _span=span_pct, _prefix=prefix):
+                frac = step_offsets.get(step_key, 0.5)
+                pct = min(92, int(_base + _span * frac))
+                _save('running', pct, f'{_prefix}{step_msg}', step=step_key)
+
+            res = update_container(c['id'], force=force, on_step=_on_step)
 
         results.append({'name': name, 'id': c['short_id'], **res})
         if res.get('ok'):
@@ -746,6 +807,7 @@ def _run_docker_batch_worker(
             'restarting',
             95,
             'Portal-Container wird neu gestartet – Verbindung wird automatisch wiederhergestellt...',
+            step='start',
             self_restarting=True,
         )
         return
@@ -754,8 +816,14 @@ def _run_docker_batch_worker(
         _save(
             'error',
             100,
-            f'Abgeschlossen mit {len(errors)} Fehler(n).',
+            f'Abgeschlossen mit {len(errors)} Fehler(n).' if total > 1 else errors[0],
+            step='recreate' if not is_restart else 'start',
             error='; '.join(errors),
         )
     else:
-        _save('completed', 100, f'Alle {total} Container erfolgreich verarbeitet.')
+        done_msg = (
+            results[0].get('message') or f'{containers[0]["name"]} erfolgreich aktualisiert.'
+            if total == 1 and results
+            else f'Alle {total} Container erfolgreich verarbeitet.'
+        )
+        _save('completed', 100, done_msg, step='done')

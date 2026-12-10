@@ -1132,7 +1132,8 @@ def _set_portal_canvas_access(email: str, allowed: bool) -> None:
     """Aktualisiert die module_canvas-Berechtigung für einen passenden Portal-Benutzer."""
     from sqlalchemy import func
     from app import db
-    from app.models.user import User, UserModuleRole
+    from app.models.role import UserModuleRole
+    from app.models.user import User
 
     user = User.query.filter(func.lower(User.email) == email.strip().lower()).first()
     if not user:
@@ -1143,6 +1144,45 @@ def _set_portal_canvas_access(email: str, allowed: bool) -> None:
     else:
         db.session.add(UserModuleRole(user_id=user.id, module_key='module_canvas', has_access=bool(allowed)))
     db.session.commit()
+
+
+def _hycanvas_fk_references(conn, target_table: str) -> list[tuple[str, str, bool]]:
+    """Gibt alle (table_name, column_name, is_nullable) im Schema public zurück, die target_table referenzieren."""
+    from sqlalchemy import text
+
+    rows = conn.execute(
+        text(
+            'SELECT kcu.table_name, kcu.column_name, col.is_nullable '
+            'FROM information_schema.table_constraints tc '
+            'JOIN information_schema.key_column_usage kcu '
+            '  ON tc.constraint_name = kcu.constraint_name '
+            ' AND tc.table_schema = kcu.table_schema '
+            'JOIN information_schema.constraint_column_usage ccu '
+            '  ON ccu.constraint_name = tc.constraint_name '
+            ' AND ccu.table_schema = tc.table_schema '
+            'JOIN information_schema.columns col '
+            '  ON col.table_schema = kcu.table_schema '
+            ' AND col.table_name = kcu.table_name '
+            ' AND col.column_name = kcu.column_name '
+            "WHERE tc.constraint_type = 'FOREIGN KEY' "
+            "  AND tc.table_schema = 'public' "
+            '  AND ccu.table_name = :target'
+        ),
+        {'target': target_table},
+    ).fetchall()
+    refs: list[tuple[str, str, bool]] = []
+    seen: set[tuple[str, str]] = set()
+    for r in rows:
+        tbl = str(r[0])
+        col = str(r[1])
+        if not re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', tbl) or not re.match(r'^[A-Za-z_][A-Za-z0-9_]*$', col):
+            continue
+        if (tbl, col) in seen:
+            continue
+        seen.add((tbl, col))
+        is_nullable = str(r[2]).upper() == 'YES'
+        refs.append((tbl, col, is_nullable))
+    return refs
 
 
 def list_hycanvas_accounts() -> tuple[list[dict], str | None]:
@@ -1289,13 +1329,15 @@ def set_hycanvas_account_blocked(hycanvas_user_id: str, blocked: bool) -> tuple[
                     params,
                 )
 
-            if blocked and 'sessions' in tables:
-                s_cols = _hycanvas_table_columns(conn, 'sessions')
-                if 'user_id' in s_cols:
-                    conn.execute(
-                        text('DELETE FROM sessions WHERE user_id::text = :uid'),
-                        {'uid': hycanvas_user_id},
-                    )
+            if blocked:
+                for tok_table in ('sessions', 'refresh_tokens'):
+                    if tok_table in tables:
+                        t_cols = _hycanvas_table_columns(conn, tok_table)
+                        if 'user_id' in t_cols:
+                            conn.execute(
+                                text(f'DELETE FROM "{tok_table}" WHERE user_id::text = :uid'),
+                                {'uid': hycanvas_user_id},
+                            )
 
         blocked_set = get_hycanvas_blocked_emails()
         if blocked:
@@ -1307,11 +1349,11 @@ def set_hycanvas_account_blocked(hycanvas_user_id: str, blocked: bool) -> tuple[
         return True, 'ok'
     except Exception as exc:
         logger.warning('HyCanvas account block/unblock failed: %s', exc)
-        return False, 'error'
+        return False, str(exc)
 
 
 def delete_hycanvas_account(hycanvas_user_id: str) -> tuple[bool, str]:
-    """Löscht einen HyCanvas-Account aus der HyCanvas-Postgres-DB."""
+    """Löscht einen HyCanvas-Account inkl. persönlicher Workspaces & FK-Referenzen aus der HyCanvas-Postgres-DB."""
     from sqlalchemy import text
 
     engine = _get_hycanvas_db_engine()
@@ -1332,18 +1374,81 @@ def delete_hycanvas_account(hycanvas_user_id: str) -> tuple[bool, str]:
                 return False, 'not_found'
             email_low = str(row.email or '').strip().lower()
 
-            if 'sessions' in tables:
-                s_cols = _hycanvas_table_columns(conn, 'sessions')
-                if 'user_id' in s_cols:
+            # 1. Workspaces behandeln, deren Owner dieser User ist
+            if 'workspaces' in tables:
+                ws_cols = _hycanvas_table_columns(conn, 'workspaces')
+                if 'owner_id' in ws_cols:
+                    kind_expr = 'kind::text AS kind' if 'kind' in ws_cols else "'PERSONAL' AS kind"
+                    owned_ws = conn.execute(
+                        text(f'SELECT id::text AS id, {kind_expr} FROM workspaces WHERE owner_id::text = :uid'),
+                        {'uid': hycanvas_user_id},
+                    ).fetchall()
+                    ws_refs = _hycanvas_fk_references(conn, 'workspaces')
+                    for ws in owned_ws:
+                        ws_id = str(ws.id)
+                        ws_kind = str(getattr(ws, 'kind', '') or '').upper()
+                        new_owner_id = None
+                        if ws_kind != 'PERSONAL' and 'workspace_members' in tables:
+                            other = conn.execute(
+                                text(
+                                    'SELECT user_id::text AS uid FROM workspace_members '
+                                    'WHERE workspace_id::text = :ws_id AND user_id::text != :uid '
+                                    'LIMIT 1'
+                                ),
+                                {'ws_id': ws_id, 'uid': hycanvas_user_id},
+                            ).fetchone()
+                            if other and other.uid:
+                                new_owner_id = str(other.uid)
+                        if new_owner_id:
+                            conn.execute(
+                                text('UPDATE workspaces SET owner_id = CAST(:new_owner AS uuid) WHERE id::text = :ws_id'),
+                                {'new_owner': new_owner_id, 'ws_id': ws_id},
+                            )
+                        else:
+                            for ref_tbl, ref_col, is_nullable in ws_refs:
+                                if ref_tbl == 'workspaces':
+                                    continue
+                                if is_nullable:
+                                    conn.execute(
+                                        text(f'UPDATE "{ref_tbl}" SET "{ref_col}" = NULL WHERE "{ref_col}"::text = :ws_id'),
+                                        {'ws_id': ws_id},
+                                    )
+                                else:
+                                    conn.execute(
+                                        text(f'DELETE FROM "{ref_tbl}" WHERE "{ref_col}"::text = :ws_id'),
+                                        {'ws_id': ws_id},
+                                    )
+                            conn.execute(
+                                text('DELETE FROM workspaces WHERE id::text = :ws_id'),
+                                {'ws_id': ws_id},
+                            )
+
+            # 2. Alle weiteren FK-Referenzen auf users(id) auflösen (nullable -> NULL, sonst DELETE)
+            user_refs = _hycanvas_fk_references(conn, 'users')
+            for ref_tbl, ref_col, is_nullable in user_refs:
+                if ref_tbl == 'users':
+                    continue
+                if is_nullable:
                     conn.execute(
-                        text('DELETE FROM sessions WHERE user_id::text = :uid'),
+                        text(f'UPDATE "{ref_tbl}" SET "{ref_col}" = NULL WHERE "{ref_col}"::text = :uid'),
                         {'uid': hycanvas_user_id},
                     )
-            if 'workspace_members' in tables:
-                conn.execute(
-                    text('DELETE FROM workspace_members WHERE user_id::text = :uid'),
-                    {'uid': hycanvas_user_id},
-                )
+                else:
+                    conn.execute(
+                        text(f'DELETE FROM "{ref_tbl}" WHERE "{ref_col}"::text = :uid'),
+                        {'uid': hycanvas_user_id},
+                    )
+
+            # Fallback für Tabellen ohne expliziten FK-Constraint
+            for tok_table in ('sessions', 'refresh_tokens', 'workspace_members'):
+                if tok_table in tables:
+                    t_cols = _hycanvas_table_columns(conn, tok_table)
+                    if 'user_id' in t_cols:
+                        conn.execute(
+                            text(f'DELETE FROM "{tok_table}" WHERE user_id::text = :uid'),
+                            {'uid': hycanvas_user_id},
+                        )
+
             conn.execute(
                 text('DELETE FROM users WHERE id::text = :uid'),
                 {'uid': hycanvas_user_id},
@@ -1356,4 +1461,4 @@ def delete_hycanvas_account(hycanvas_user_id: str) -> tuple[bool, str]:
         return True, 'ok'
     except Exception as exc:
         logger.warning('HyCanvas account delete failed: %s', exc)
-        return False, 'error'
+        return False, str(exc)

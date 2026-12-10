@@ -259,7 +259,7 @@ def test_nginx_configs_guard_hycanvas_registration_without_hijacking_portal_regi
     docker_nginx = (project_root / 'docker' / 'nginx' / 'default.conf').read_text(encoding='utf-8')
     migrate_script = (project_root / 'migrations' / 'migrate_hycanvas.sh').read_text(encoding='utf-8')
 
-    expected_pattern = r'^/(?:hycanvas/(?:register|signup|auth/register|auth/signup|api/v1/auth/(?:register|signup))|signup|auth/register|auth/signup|api/v1/auth/(?:register|signup))(/|$)'
+    expected_pattern = r'^/(?:hycanvas/(?:register|signup|auth/register|auth/signup|api/(?:v1/)?auth/(?:register|signup))|signup|auth/register|auth/signup|api/(?:v1/)?auth/(?:register|signup))(/|$)'
 
     for content in (docker_nginx, migrate_script):
         assert 'location = /_hycanvas_register_guard' in content
@@ -282,10 +282,163 @@ def test_nginx_configs_guard_hycanvas_registration_without_hijacking_portal_regi
         '/auth/signup',
         '/api/v1/auth/signup',
         '/api/v1/auth/register',
+        '/api/auth/signup',
+        '/api/auth/register',
         '/hycanvas/api/v1/auth/signup',
         '/hycanvas/api/v1/auth/register',
+        '/hycanvas/api/auth/signup',
     ):
         assert rx.search(blocked_path), f'Expected guard regex to match {blocked_path}'
 
     for portal_path in ('/register', '/register/confirm', '/login', '/hycanvas/login'):
         assert not rx.search(portal_path), f'Guard regex must not match {portal_path}'
+
+
+def test_set_hycanvas_account_blocked_updates_portal_role_and_external_user(app, monkeypatch):
+    from app.models.role import UserModuleRole
+
+    executed_sql: list[str] = []
+
+    class _FakeRow:
+        def __init__(self, data: dict):
+            for k, v in data.items():
+                setattr(self, k, v)
+
+    class _FakeResult:
+        def __init__(self, row=None):
+            self._row = row
+
+        def fetchone(self):
+            return self._row
+
+    class _FakeConn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, stmt, params=None):
+            sql = str(stmt)
+            executed_sql.append(sql)
+            if 'SELECT id::text AS id, email FROM users' in sql:
+                uid = (params or {}).get('uid')
+                if uid == 'portal-uid':
+                    return _FakeResult(_FakeRow({'id': uid, 'email': 'admin_hycanvas@example.com'}))
+                return _FakeResult(_FakeRow({'id': uid, 'email': 'external@example.com'}))
+            return _FakeResult()
+
+    class _FakeEngine:
+        def begin(self):
+            return _FakeConn()
+
+    with app.app_context():
+        admin = _create_admin()
+        monkeypatch.setattr(canvas_mod, '_get_hycanvas_db_engine', lambda: _FakeEngine())
+        monkeypatch.setattr(canvas_mod, '_hycanvas_tables', lambda conn: {'users', 'sessions', 'refresh_tokens'})
+        monkeypatch.setattr(
+            canvas_mod,
+            '_hycanvas_table_columns',
+            lambda conn, table: {
+                'users': {'id', 'email', 'email_verified', 'updated_at'},
+                'sessions': {'user_id'},
+                'refresh_tokens': {'user_id'},
+            }[table],
+        )
+
+        # External user block & unblock must succeed
+        ok, err = canvas_mod.set_hycanvas_account_blocked('ext-uid', True)
+        assert (ok, err) == (True, 'ok')
+        assert canvas_mod.is_email_hycanvas_blocked('external@example.com') is True
+
+        ok, err = canvas_mod.set_hycanvas_account_blocked('ext-uid', False)
+        assert (ok, err) == (True, 'ok')
+        assert canvas_mod.is_email_hycanvas_blocked('external@example.com') is False
+
+        # Portal user block & unblock must update UserModuleRole without ImportError
+        ok, err = canvas_mod.set_hycanvas_account_blocked('portal-uid', True)
+        assert (ok, err) == (True, 'ok')
+        role = UserModuleRole.query.filter_by(user_id=admin.id, module_key='module_canvas').first()
+        assert role is not None and role.has_access is False
+
+        ok, err = canvas_mod.set_hycanvas_account_blocked('portal-uid', False)
+        assert (ok, err) == (True, 'ok')
+        role = UserModuleRole.query.filter_by(user_id=admin.id, module_key='module_canvas').first()
+        assert role is not None and role.has_access is True
+
+
+def test_delete_hycanvas_account_cleans_owned_workspaces_and_fk_refs(app, monkeypatch):
+    executed_sql: list[str] = []
+
+    class _FakeRow:
+        def __init__(self, data: dict):
+            for k, v in data.items():
+                setattr(self, k, v)
+
+    class _FakeResult:
+        def __init__(self, rows=None):
+            self._rows = rows or []
+
+        def fetchone(self):
+            return self._rows[0] if self._rows else None
+
+        def fetchall(self):
+            return self._rows
+
+    class _FakeConn:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def execute(self, stmt, params=None):
+            sql = str(stmt)
+            executed_sql.append(sql)
+            if 'SELECT id::text AS id, email FROM users' in sql:
+                return _FakeResult([_FakeRow({'id': 'del-uid', 'email': 'delete-me@example.com'})])
+            if 'FROM workspaces WHERE owner_id::text' in sql:
+                return _FakeResult([
+                    _FakeRow({'id': 'ws-personal', 'kind': 'PERSONAL'}),
+                    _FakeRow({'id': 'ws-team', 'kind': 'TEAM'}),
+                ])
+            if 'FROM workspace_members WHERE workspace_id::text' in sql:
+                return _FakeResult([_FakeRow({'uid': 'other-uid'})])
+            return _FakeResult([])
+
+    class _FakeEngine:
+        def begin(self):
+            return _FakeConn()
+
+    with app.app_context():
+        monkeypatch.setattr(canvas_mod, '_get_hycanvas_db_engine', lambda: _FakeEngine())
+        monkeypatch.setattr(
+            canvas_mod,
+            '_hycanvas_tables',
+            lambda conn: {'users', 'workspaces', 'workspace_members', 'designs', 'sessions'},
+        )
+        monkeypatch.setattr(
+            canvas_mod,
+            '_hycanvas_table_columns',
+            lambda conn, table: {
+                'workspaces': {'id', 'owner_id', 'kind'},
+                'sessions': {'user_id'},
+                'workspace_members': {'user_id', 'workspace_id'},
+            }.get(table, set()),
+        )
+        monkeypatch.setattr(
+            canvas_mod,
+            '_hycanvas_fk_references',
+            lambda conn, target: {
+                'workspaces': [('designs', 'workspace_id', False), ('invitations', 'workspace_id', False)],
+                'users': [('invitations', 'invited_by_id', True), ('designs', 'created_by_id', True)],
+            }[target],
+        )
+
+        ok, err = canvas_mod.delete_hycanvas_account('del-uid')
+        assert (ok, err) == (True, 'ok')
+        assert any('UPDATE workspaces SET owner_id' in s for s in executed_sql)
+        assert any('DELETE FROM "designs" WHERE "workspace_id"::text = :ws_id' in s for s in executed_sql)
+        assert any('DELETE FROM workspaces WHERE id::text = :ws_id' in s for s in executed_sql)
+        assert any('UPDATE "invitations" SET "invited_by_id" = NULL' in s for s in executed_sql)
+        assert any('DELETE FROM users WHERE id::text = :uid' in s for s in executed_sql)
