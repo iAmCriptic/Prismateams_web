@@ -64,6 +64,7 @@ from app.utils.duty_roster import (
     get_team_carryover_deadline,
     get_team_vacation_years,
     get_user_teams,
+    get_weekly_soll_for_date,
     parse_cell_value,
     parse_time,
     build_team_month_slots,
@@ -813,11 +814,17 @@ def team_settings(team_id):
     get_or_create_person_configs(team_id)
     db.session.commit()
 
-    today_year = date.today().year
+    today_date = date.today()
+    today_year = today_date.year
     raw_year = request.form.get('year') if request.method == 'POST' else request.args.get('year')
     selected_year = _parse_int(raw_year, today_year)
     if not selected_year or selected_year < 2000 or selected_year > 2100:
         selected_year = today_year
+    raw_month = request.form.get('month') if request.method == 'POST' else request.args.get('month')
+    selected_month = _parse_int(raw_month, today_date.month)
+    if not selected_month or selected_month < 1 or selected_month > 12:
+        selected_month = today_date.month
+    effective_month_date = date(selected_year, selected_month, 1)
     prev_year = selected_year - 1
 
     if request.method == 'POST':
@@ -830,14 +837,16 @@ def team_settings(team_id):
                 soll = _parse_float(request.form.get(prefix + 'soll'))
                 overtime_adj = _parse_float(request.form.get(prefix + 'overtime_adj'), 0.0)
                 available = request.form.get(prefix + 'available') == 'on'
-                old_soll = cfg.weekly_hours_soll
+                old_soll = get_weekly_soll_for_date(team_id, m.user_id, effective_month_date, cfg=cfg)
                 record_weekly_soll_change(
                     team_id,
                     m.user_id,
                     soll,
+                    effective_date=effective_month_date,
                     previous_soll=old_soll,
                 )
-                cfg.weekly_hours_soll = soll
+                if effective_month_date <= today_date.replace(day=1):
+                    cfg.weekly_hours_soll = soll
                 cfg.overtime_adjustment = round(overtime_adj if overtime_adj is not None else 0.0, 2)
                 cfg.available_for_roster = available
                 cfg.valid_from = _parse_date_field(request.form.get(prefix + 'from'))
@@ -982,11 +991,17 @@ def team_settings(team_id):
                 db.session.delete(row)
                 db.session.commit()
                 flash(translate('duty_roster.flash.planner_removed'), 'info')
-        return redirect(url_for('duty_roster.team_settings', team_id=team_id, year=selected_year) + redirect_hash)
+        return redirect(url_for('duty_roster.team_settings', team_id=team_id, year=selected_year, month=selected_month) + redirect_hash)
 
     configs = {
         c.user_id: c
         for c in DutyPersonConfig.query.filter_by(team_id=team_id).all()
+    }
+    effective_solls = {
+        m.user_id: get_weekly_soll_for_date(
+            team_id, m.user_id, effective_month_date, cfg=configs.get(m.user_id)
+        )
+        for m in members
     }
     externals = (
         DutyExternalPerson.query.filter_by(team_id=team_id)
@@ -1036,14 +1051,16 @@ def team_settings(team_id):
         team=team,
         members=members,
         configs=configs,
+        effective_solls=effective_solls,
         externals=externals,
         planners=planners,
         planner_ids=planner_ids,
         stats=stats,
         selected_year=selected_year,
+        selected_month=selected_month,
         prev_year=prev_year,
         today_iso=today.isoformat(),
-        current_month_label=f'{MONTH_NAMES_DE[today.month - 1]} {today.year}',
+        current_month_label=f'{MONTH_NAMES_DE[selected_month - 1]} {selected_year}',
         vacation_years=vacation_years,
         team_carryover_deadline=team_carryover_deadline,
         vacation_summaries=vacation_summaries,

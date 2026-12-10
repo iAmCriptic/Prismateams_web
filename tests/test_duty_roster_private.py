@@ -203,13 +203,13 @@ def test_overtime_and_worked_hours_use_auto_break(app):
             date(today.year, 12, 31),
             team_id=team.id,
         )
-        assert ot == pytest.approx(0.0)  # Incomplete week (3 of 5 days): no negative hours shown
+        assert ot == pytest.approx(0.25)  # Incomplete week (3 of 5 days): interim vs daily Soll (0 + 0.25 + 0)
 
         total_all = work_hours_ist(user.id, team_id=team.id)
         assert total_all == pytest.approx(29.25)  # 8.0 + 8.25 + 8.0 + 5.0
 
         stats = person_stats_for_team(team.id, user.id, ref_date=date(today.year, 1, 20))
-        assert stats['overtime_ytd'] == pytest.approx(0.0)
+        assert stats['overtime_ytd'] == pytest.approx(0.25)
         assert stats['ist_year'] == pytest.approx(24.25)
         assert stats['ist_total'] == pytest.approx(29.25)
         assert stats['vacation_days_remaining'] == pytest.approx(24.0)
@@ -320,7 +320,7 @@ def test_private_view_overview_and_team_filter_preferences(client, app):
     assert 'Alpha-Arbeit' in body_filtered
     assert 'Beta-Arbeit' not in body_filtered
     assert '8.25h' in body_filtered
-    assert '-31.75h' not in body_filtered
+    assert '+0.25h' in body_filtered
     assert 'Woche offen' in body_filtered
     assert '20' in body_filtered  # Team A remaining vacation only (28 - 8)
 
@@ -545,7 +545,7 @@ def test_roster_cell_overtime_reduction_and_half_vacation_integration(client, ap
 
     _login(client, 'planner_special@example.com')
 
-    # 1. Enter -4 (ÜA) on Dec 10 -> displays ÜA; incomplete weeks do not show negative hours
+    # 1. Enter -4 (ÜA) on Dec 10 -> displays ÜA; interim: +1.25h (Jan) - 4.0h (ÜA) = -2.75h
     r1 = client.post(
         f'/duty-roster/team/{roster_id}/cell',
         data={'day_id': day_reg_id, 'column_id': col_id, 'value': '-4'},
@@ -554,7 +554,7 @@ def test_roster_cell_overtime_reduction_and_half_vacation_integration(client, ap
     j1 = r1.get_json()
     assert j1['ok'] is True
     assert j1['display'] == 'ÜA'
-    assert j1['overtime_ytd'] == pytest.approx(0.0)
+    assert j1['overtime_ytd'] == pytest.approx(-2.75)
 
     # 2. Enter URLAUB on Dec 24 and Dec 31 -> each counts as 0.5 day (30 - 0.5 - 0.5 = 29.0)
     r2 = client.post(
@@ -575,7 +575,7 @@ def test_roster_cell_overtime_reduction_and_half_vacation_integration(client, ap
     assert j3['display'] == '0,5 URLAUB'
     assert j3['vacation_remaining'] == pytest.approx(29.0)
 
-    # 3. Replace ÜA on Dec 10 with 0,5U -> incomplete Jan 10 week still 0.0h, vacation_remaining = 28.5
+    # 3. Replace ÜA on Dec 10 with 0,5U -> interim overtime restored to +1.25h, vacation_remaining = 28.5
     r4 = client.post(
         f'/duty-roster/team/{roster_id}/cell',
         data={'day_id': day_reg_id, 'column_id': col_id, 'value': '0,5U'},
@@ -583,7 +583,7 @@ def test_roster_cell_overtime_reduction_and_half_vacation_integration(client, ap
     assert r4.status_code == 200
     j4 = r4.get_json()
     assert j4['display'] == '0,5 URLAUB'
-    assert j4['overtime_ytd'] == pytest.approx(0.0)
+    assert j4['overtime_ytd'] == pytest.approx(1.25)
     assert j4['vacation_remaining'] == pytest.approx(28.5)
 
     with app.app_context():
@@ -1335,6 +1335,28 @@ def test_work_codes_soll_history_and_weekly_overtime(client, app):
     assert '36h' in html_priv
     assert 'Woche offen' in html_priv
     assert '-3h' not in html_priv
+
+    # 6. Opening settings from a future month (e.g. January next year) applies soll changes from that month onwards
+    next_year = today.year + 1
+    r_jan_get = client.get(f'/duty-roster/team/{team_id}/settings?year={next_year}&month=1')
+    assert r_jan_get.status_code == 200
+    assert f'Januar {next_year}' in r_jan_get.get_data(as_text=True)
+
+    r_jan_post = client.post(
+        f'/duty-roster/team/{team_id}/settings',
+        data={
+            'action': 'save_configs',
+            'year': str(next_year),
+            'month': '1',
+            f'user_{admin_id}_soll': '32',
+            f'user_{admin_id}_available': 'on',
+        },
+    )
+    assert r_jan_post.status_code in (200, 302)
+    with app.app_context():
+        from app.utils.duty_roster import get_weekly_soll_for_date
+        assert get_weekly_soll_for_date(team_id, admin_id, today) == pytest.approx(36.0)
+        assert get_weekly_soll_for_date(team_id, admin_id, date(next_year, 1, 15)) == pytest.approx(32.0)
 
 
 

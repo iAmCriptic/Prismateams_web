@@ -33,7 +33,7 @@
                         <i class="bi bi-filetype-pdf"></i> {{ _('duty_roster.nav.pdf') }}
                     </a>
                     {% if can_plan %}
-                    <a href="{{ url_for('duty_roster.team_settings', team_id=roster.team_id, year=roster.year) }}" class="btn mod-pill-btn mod-pill-btn--icon" title="{{ _('duty_roster.nav.settings') }}">
+                    <a href="{{ url_for('duty_roster.team_settings', team_id=roster.team_id, year=roster.year, month=roster.month) }}" class="btn mod-pill-btn mod-pill-btn--icon" title="{{ _('duty_roster.nav.settings') }}">
                         <i class="bi bi-gear"></i>
                     </a>
                     <form method="post" action="{{ url_for('duty_roster.team_publish', roster_id=roster.id) }}" class="d-inline">

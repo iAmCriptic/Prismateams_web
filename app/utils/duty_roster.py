@@ -1450,6 +1450,7 @@ def weekly_overtime_breakdown(
             return []
 
     ist_by_week: dict[tuple[int, int], float] = {}
+    ist_by_week_team_date: dict[tuple[int, int], dict[tuple[int | None, date], float]] = {}
     logged_dates_by_week: dict[tuple[int, int], set[date]] = {}
     credit_by_week_date: dict[tuple[int, int], dict[date, float]] = {}
     active_weeks: set[tuple[int, int]] = set()
@@ -1460,7 +1461,11 @@ def weekly_overtime_breakdown(
         logged_dates_by_week.setdefault(wk, set()).add(e.date)
         if e.entry_type == TIME_ENTRY_WORK:
             active_weeks.add(wk)
-            ist_by_week[wk] = ist_by_week.get(wk, 0.0) + e.duration_hours()
+            dur = e.duration_hours()
+            ist_by_week[wk] = ist_by_week.get(wk, 0.0) + dur
+            wk_td = ist_by_week_team_date.setdefault(wk, {})
+            td_key = (e.team_id or team_id, e.date)
+            wk_td[td_key] = wk_td.get(td_key, 0.0) + dur
         elif e.entry_type in (TIME_ENTRY_VACATION, TIME_ENTRY_SICK):
             active_weeks.add(wk)
             credit_by_week_date.setdefault(wk, {})[e.date] = 1.0
@@ -1489,6 +1494,21 @@ def weekly_overtime_breakdown(
             rq = None
 
     planned_shift_dates_by_week: dict[tuple[int, int], set[date]] = {}
+    planned_shift_hours_by_team_date: dict[tuple[int, date], float] = {}
+    ua_hours_by_week: dict[tuple[int, int], float] = {}
+    roster_months: set[tuple[int, int, int]] = set()
+
+    roster_m_q = db.session.query(DutyRoster.team_id, DutyRoster.year, DutyRoster.month)
+    if team_id is not None:
+        roster_m_q = roster_m_q.filter(DutyRoster.team_id == team_id)
+    elif team_ids is not None:
+        if team_ids:
+            roster_m_q = roster_m_q.filter(DutyRoster.team_id.in_(team_ids))
+        else:
+            roster_m_q = None
+    if roster_m_q is not None:
+        roster_months = {(tid, y, m) for tid, y, m in roster_m_q.all()}
+
     if rq is not None:
         best_roster_entries: dict[tuple[int, date], tuple[bool, DutyRosterEntry]] = {}
         for entry, day, roster in rq.all():
@@ -1499,14 +1519,18 @@ def weekly_overtime_breakdown(
                 continue
             best_roster_entries[key] = (is_owner, entry)
 
-        for (_tid, d), (_is_owner, entry) in best_roster_entries.items():
+        for (tid, d), (_is_owner, entry) in best_roster_entries.items():
             iso = d.isocalendar()
             wk = (iso[0], iso[1])
             if entry.entry_type == ENTRY_TYPE_OVERTIME_REDUCTION:
                 active_weeks.add(wk)
                 logged_dates_by_week.setdefault(wk, set()).add(d)
-            elif entry.entry_type == ENTRY_TYPE_SHIFT and entry.duration_hours() > 0:
-                planned_shift_dates_by_week.setdefault(wk, set()).add(d)
+                ua_hours_by_week[wk] = ua_hours_by_week.get(wk, 0.0) + entry.overtime_reduction_hours()
+            elif entry.entry_type == ENTRY_TYPE_SHIFT:
+                dur = entry.duration_hours()
+                if dur > 0:
+                    planned_shift_dates_by_week.setdefault(wk, set()).add(d)
+                    planned_shift_hours_by_team_date[(tid, d)] = dur
 
         for (_tid, d), (_is_owner, entry) in best_roster_entries.items():
             iso = d.isocalendar()
@@ -1568,9 +1592,31 @@ def weekly_overtime_breakdown(
             else:
                 is_complete = len(logged_dates) >= 5
 
-            # Solange die Woche noch nicht abgeschlossen ist, keine Minusstunden ausweisen
+            # Solange die Woche noch läuft/unvollständig ist: Zwischenstand gegen Dienstplan
+            # (damit bereits entstandene Minus-/Plusstunden sofort sichtbar sind).
+            # Am Ende der vollständigen Woche wird gegen das Wochen-Soll abgerechnet.
             if raw_diff < 0 and not is_complete:
-                diff = None
+                interim = 0.0
+                for (tid, d), day_ist in ist_by_week_team_date.get((iso_year, iso_week), {}).items():
+                    if tid is not None and (tid, d) in planned_shift_hours_by_team_date:
+                        target = planned_shift_hours_by_team_date[(tid, d)]
+                    elif tid is None:
+                        matching = [
+                            v for (_pt, pd), v in planned_shift_hours_by_team_date.items() if pd == d
+                        ]
+                        if matching:
+                            target = sum(matching)
+                        elif not roster_months:
+                            target = daily
+                        else:
+                            target = 0.0
+                    elif (tid, d.year, d.month) in roster_months:
+                        target = 0.0
+                    else:
+                        target = daily
+                    interim += day_ist - target
+                interim -= ua_hours_by_week.get((iso_year, iso_week), 0.0)
+                diff = round(interim, 2)
                 is_pending = True
             else:
                 diff = raw_diff
