@@ -3,8 +3,8 @@ from datetime import timedelta
 from dotenv import load_dotenv
 
 # About-Seite (Release / Build)
-ABOUT_RELEASE_VERSION = 'V3.5.8'
-ABOUT_BUILD_NUMBER = 'B358.10122026.01'
+ABOUT_RELEASE_VERSION = 'V3.5.9'
+ABOUT_BUILD_NUMBER = 'B359.10122026.01'
 WHATS_NEW_KEY = '3.5'
 
 load_dotenv()
