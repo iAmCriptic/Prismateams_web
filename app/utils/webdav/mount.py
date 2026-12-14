@@ -83,7 +83,8 @@ def create_webdav_wsgi_app(flask_app):
         ctx.push()
         try:
             try:
-                enabled = webdav_flags.is_webdav_enabled()
+                from app.utils.common import is_module_enabled
+                enabled = webdav_flags.is_webdav_enabled() and is_module_enabled('module_files')
             except Exception:
                 logger.exception('WebDAV flag check failed')
                 enabled = False

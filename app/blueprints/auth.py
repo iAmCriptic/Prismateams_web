@@ -774,6 +774,11 @@ def login():
         
         # Assessment-Login: gleicher Login-Endpunkt, aber Username statt E-Mail.
         if '@' not in login_input:
+            from app.utils.common import is_module_enabled
+            if not is_module_enabled('module_assessment'):
+                flash('Ungültiger Benutzername oder Passwort.', 'danger')
+                return render_template('auth/login.html', **_auth_template_kwargs())
+
             from app.models.assessment import AssessmentUser
 
             assessment_user = AssessmentUser.query.filter_by(username=login_input.lower()).first()

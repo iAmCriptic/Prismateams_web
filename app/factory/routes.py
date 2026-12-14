@@ -172,6 +172,10 @@ def register_app_routes(app):
         if parts[0] != 'booking_personal':
             abort(404)
 
+        from app.utils.common import is_module_enabled
+        if not is_module_enabled('module_booking_personal'):
+            abort(404)
+
         safe_rel_path = '/'.join(parts)
         full_path = os.path.abspath(os.path.join(upload_folder, *parts))
         base_folder = os.path.abspath(upload_folder)

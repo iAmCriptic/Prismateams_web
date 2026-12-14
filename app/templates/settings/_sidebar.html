@@ -280,7 +280,7 @@
         <i class="bi bi-easel2 me-2"></i>{{ _('settings.admin.cards.canvas.title') }}
     </a>
     {% endif %}
-    {% if has_admin_card('admin_files') %}
+    {% if is_module_enabled('module_files') and has_admin_card('admin_files') %}
     <a href="{{ url_for('settings.admin_file_settings') }}" class="nav-link mod-nav-link{% if files_active %} active{% endif %}"{% if dismiss_offcanvas %} data-settings-dismiss-offcanvas="1"{% endif %}>
         <i class="bi bi-folder me-2"></i>{{ _('settings.admin.cards.file_settings.title') }}
     </a>

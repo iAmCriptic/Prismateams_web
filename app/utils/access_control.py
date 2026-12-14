@@ -162,6 +162,10 @@ def has_module_access(user, module_key):
     Admins/Superadmins. Deep-Links verhalten sich dann wie die Navigation.
     Admins können das Modul unter Einstellungen wieder einschalten.
     """
+    # Global aus = für niemanden (auch nicht Admin oder AssessmentUser) — vor allen Bypässen
+    if not is_module_enabled(module_key):
+        return False
+
     # Gast-Accounts haben keinen Zugriff auf E-Mail und Credentials
     if hasattr(user, 'is_guest') and user.is_guest:
         if module_key in ['module_email', 'module_credentials']:
@@ -170,10 +174,6 @@ def has_module_access(user, module_key):
     # Assessment-Accounts dürfen ausschließlich auf ihr Modul zugreifen.
     if user.__class__.__name__ == 'AssessmentUser':
         return module_key == 'module_assessment'
-
-    # Global aus = für niemanden (auch nicht Admin) — vor Admin-Bypass
-    if not is_module_enabled(module_key):
-        return False
 
     if module_key == 'module_meetings':
         from app.utils.mirotalk import mirotalk_configured

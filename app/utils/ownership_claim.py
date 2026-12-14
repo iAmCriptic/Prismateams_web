@@ -60,6 +60,14 @@ def _user_in_team(user_id: int, team_id: int | None) -> bool:
     return TeamMember.query.filter_by(user_id=user_id, team_id=team_id).first() is not None
 
 
+def _canonical_module_key(access_module: str) -> str:
+    if access_module.startswith('module_'):
+        return access_module
+    if access_module == 'bookings':
+        return 'module_booking'
+    return f'module_{access_module}'
+
+
 def can_user_claim_resource(user, resource_type: str, obj: Any) -> bool:
     """True when `user` may claim ownership of `obj` from 'Deleted User'."""
     if not user or not getattr(user, 'is_authenticated', False):
@@ -71,6 +79,11 @@ def can_user_claim_resource(user, resource_type: str, obj: Any) -> bool:
 
     spec = CLAIMABLE_RESOURCES.get(resource_type)
     if spec is None or obj is None:
+        return False
+
+    from app.utils.common import is_module_enabled
+    module_key = _canonical_module_key(spec.access_module)
+    if not is_module_enabled(module_key):
         return False
 
     sentinel_id = _get_sentinel_id()
@@ -87,7 +100,7 @@ def can_user_claim_resource(user, resource_type: str, obj: Any) -> bool:
 
     from app.utils.access_control import has_module_access
 
-    if not has_module_access(user, spec.access_module):
+    if not has_module_access(user, module_key):
         return False
 
     visibility = (getattr(obj, 'visibility', None) or getattr(obj, 'space', None) or '').lower()
@@ -129,8 +142,12 @@ def list_claimable_resources_for_user(user, limit_per_type: int = 50) -> list[di
     if sentinel_id is None:
         return []
 
+    from app.utils.common import is_module_enabled
+
     results: list[dict[str, Any]] = []
     for rtype, spec in CLAIMABLE_RESOURCES.items():
+        if not is_module_enabled(_canonical_module_key(spec.access_module)):
+            continue
         try:
             model = _load_model(spec)
             col = getattr(model, spec.owner_field)
