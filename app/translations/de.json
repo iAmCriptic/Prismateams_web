@@ -8672,7 +8672,11 @@
       "preferences_saved": "Team-Auswahl gespeichert.",
       "vacation_saved": "Urlaubsdaten für {year} gespeichert.",
       "carryover_applied": "Resturlaub aus {prev_year} wurde für {year} übernommen.",
-      "carryover_none": "Für {prev_year} ist kein Resturlaub zum Übernehmen hinterlegt."
+      "carryover_none": "Für {prev_year} ist kein Resturlaub zum Übernehmen hinterlegt.",
+      "overtime_saved": "Überstundendaten für {year} gespeichert.",
+      "overtime_carryover_applied": "Überstunden aus {prev_year} wurden für {year} übernommen.",
+      "overtime_carryover_none": "Für {prev_year} sind keine Überstunden zum Übernehmen vorhanden.",
+      "overtime_carryover_reset": "Überstunden-Übertrag für {year} auf 0 zurückgesetzt."
     },
     "index": {
       "empty": "Noch keine Monatspläne.",
@@ -8759,7 +8763,16 @@
       "vac_carryover_expired_short": "−{days} verfallen",
       "overtime_adjustment": "Überstunden nachtragen",
       "overtime_adjustment_help": "Startguthaben / Korrektur bei Ersteinrichtung (h)",
-      "soll_effective_hint": "Änderungen am Wochen-Soll gelten ab dem aktuellen Monat ({month}) – vergangene Monate bleiben unverändert."
+      "soll_effective_hint": "Änderungen am Wochen-Soll gelten ab dem aktuellen Monat ({month}) – vergangene Monate bleiben unverändert.",
+      "overtime_heading": "Überstundenverwaltung",
+      "overtime_help": "Überstunden-Übertrag aus {prev_year}, Korrekturen und Stand für {year}. Ohne Übertrag starten Überstunden im neuen Jahr bei 0 h.",
+      "ot_carryover": "Übertrag aus {prev_year} (h)",
+      "ot_adjustment_year": "Korrektur ({year}) (h)",
+      "ot_earned_year": "Erfasst ({year})",
+      "ot_total_year": "Gesamt ({year})",
+      "ot_prev_hint": "Stand {prev_year}: {hours}h",
+      "ot_carryover_apply": "Überstunden aus {prev_year} übernehmen",
+      "ot_carryover_reset": "Übertrag auf 0 setzen"
     },
     "private": {
       "heading": "Meine Zeiten",
@@ -8825,7 +8838,8 @@
       "type_holiday": "Feiertag",
       "show_more_future_weeks": "{count} weitere zukünftige Wochen anzeigen",
       "show_more_past_weeks": "{count} weitere vergangene Wochen anzeigen",
-      "download_month_pdf": "Monat als PDF"
+      "download_month_pdf": "Monat als PDF",
+      "kpi_overtime_carryover": "inkl. {carryover}h aus {prev_year}"
     },
     "public": {
       "heading": "Freigegebene Dienstpläne",

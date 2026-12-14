@@ -524,6 +524,8 @@ def get_voucher_summary(event):
 
 def export_area_team_csv(event, area):
     """Erstellt UTF-8-BOM-CSV mit allen im Bereich eingeteilten Helfern inkl. Kontakt & Allergien."""
+    from app.utils.upload_policy import sanitize_spreadsheet_cell
+
     detail = get_area_detail_data(event, area)
     output = io.StringIO()
     writer = csv.writer(output, delimiter=';')
@@ -543,13 +545,13 @@ def export_area_team_csv(event, area):
     for item in detail['team_list']:
         h = item['helper']
         writer.writerow([
-            h.first_name or '',
-            h.last_name or '',
-            h.email or '',
-            h.phone or '',
-            h.tshirt_size or '',
-            h.allergies or '',
-            ', '.join(item['roles']),
+            sanitize_spreadsheet_cell(h.first_name or ''),
+            sanitize_spreadsheet_cell(h.last_name or ''),
+            sanitize_spreadsheet_cell(h.email or ''),
+            sanitize_spreadsheet_cell(h.phone or ''),
+            sanitize_spreadsheet_cell(h.tshirt_size or ''),
+            sanitize_spreadsheet_cell(h.allergies or ''),
+            sanitize_spreadsheet_cell(', '.join(item['roles'])),
             item['shifts'],
             item['hours'],
             item['food'],

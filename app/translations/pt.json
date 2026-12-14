@@ -3404,7 +3404,11 @@
       "preferences_saved": "Seleção de equipes salva.",
       "vacation_saved": "Dados de férias de {year} salvos.",
       "carryover_applied": "Férias restantes de {prev_year} transferidas para {year}.",
-      "carryover_none": "Não há saldo de férias em {prev_year} para transferir."
+      "carryover_none": "Não há saldo de férias em {prev_year} para transferir.",
+      "overtime_saved": "Dados de horas extras para {year} salvos.",
+      "overtime_carryover_applied": "Horas extras de {prev_year} transferidas para {year}.",
+      "overtime_carryover_none": "Não há horas extras de {prev_year} disponíveis para transferir.",
+      "overtime_carryover_reset": "Transferência de horas extras para {year} redefinida para 0."
     },
     "private": {
       "kpi_overtime": "Horas extras",
@@ -3443,7 +3447,8 @@
       "type_holiday": "Feriado",
       "show_more_future_weeks": "Mostrar mais {count} semanas futuras",
       "show_more_past_weeks": "Mostrar mais {count} semanas passadas",
-      "download_month_pdf": "PDF do mês"
+      "download_month_pdf": "PDF do mês",
+      "kpi_overtime_carryover": "incl. {carryover}h de {prev_year}"
     },
     "table": {
       "cell_hint": "ex. 09:00-17:30, URLAUB, 0,5U, -4 (ÜA) ou texto livre"
@@ -3466,7 +3471,16 @@
       "vac_carryover_expired_short": "−{days} expirados",
       "overtime_adjustment": "Ajustar horas extras",
       "overtime_adjustment_help": "Saldo inicial ou correção manual (h)",
-      "soll_effective_hint": "Alterações na meta semanal valem a partir do mês atual ({month}); meses anteriores permanecem inalterados."
+      "soll_effective_hint": "Alterações na meta semanal valem a partir do mês atual ({month}); meses anteriores permanecem inalterados.",
+      "overtime_heading": "Gestão de horas extras",
+      "overtime_help": "Transferência de horas extras de {prev_year}, ajustes e saldo para {year}. Sem transferência, as horas extras reiniciam em 0 h no novo ano.",
+      "ot_carryover": "Transferência de {prev_year} (h)",
+      "ot_adjustment_year": "Ajuste ({year}) (h)",
+      "ot_earned_year": "Registrado ({year})",
+      "ot_total_year": "Total ({year})",
+      "ot_prev_hint": "Saldo {prev_year}: {hours}h",
+      "ot_carryover_apply": "Transferir horas extras de {prev_year}",
+      "ot_carryover_reset": "Redefinir transferência para 0"
     }
   }
 }

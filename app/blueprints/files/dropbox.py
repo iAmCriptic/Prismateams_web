@@ -3,7 +3,7 @@
 from flask import Blueprint, render_template, request, redirect, url_for, flash, send_file, jsonify, current_app, session, abort, get_flashed_messages
 from flask_login import login_required, current_user
 from app.utils.i18n import get_current_language, translate
-from app import db
+from app import db, limiter
 from app.models.file import File, FileVersion, Folder, ResourceACL
 from app.utils import file_edit_lock as file_edit_lock_util
 from app.models.user import User
@@ -344,6 +344,7 @@ def dropbox_upload(token):
 
 
 @files_bp.route('/dropbox/<token>/upload', methods=['POST'])
+@limiter.limit('30 per 15 minutes')
 def dropbox_upload_file(token):
     """Öffentlicher Upload-Endpoint für Briefkasten (ohne Login)."""
     share, folder = resolve_dropbox_folder(token)
@@ -419,6 +420,13 @@ def dropbox_upload_file(token):
             if not original_name or not is_allowed_upload_filename(original_name):
                 skipped_count += 1
                 continue
+
+            from app.utils.upload_scanner import scan_uploaded_file
+            scan_res = scan_uploaded_file(file, original_name, strict_content_match=True)
+            if not scan_res.clean:
+                skipped_count += 1
+                continue
+
             file_name = original_name
             
             # Check for duplicate

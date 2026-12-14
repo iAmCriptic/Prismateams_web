@@ -192,4 +192,19 @@ def register_app_routes(app):
             ):
                 abort(403)
 
-        return send_from_directory(upload_folder, safe_rel_path)
+        import mimetypes
+        from app.utils.upload_scanner import matches_safe_inline_magic
+
+        guessed_mime = (mimetypes.guess_type(full_path)[0] or 'application/octet-stream').lower()
+        safe_inline_image = (
+            guessed_mime in {'image/png', 'image/jpeg', 'image/jpg', 'image/gif', 'image/webp'}
+            and matches_safe_inline_magic(full_path, guessed_mime)
+        )
+        resp = send_from_directory(
+            upload_folder,
+            safe_rel_path,
+            as_attachment=not safe_inline_image,
+            mimetype=guessed_mime if safe_inline_image else 'application/octet-stream',
+        )
+        resp.headers['X-Content-Type-Options'] = 'nosniff'
+        return resp

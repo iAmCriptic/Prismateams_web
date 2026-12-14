@@ -18,7 +18,7 @@ from sqlalchemy.orm import joinedload
 from werkzeug.security import check_password_hash, generate_password_hash
 from werkzeug.utils import secure_filename
 
-from app import db
+from app import db, limiter
 from app.models.excalidraw import ExcalidrawDrawing, ExcalidrawDrawingVersion
 from app.models.public_share import PublicShare
 from app.models.user import User
@@ -614,6 +614,7 @@ def api_drawing_share_detail(drawing_id, share_id):
 
 
 @excalidraw_bp.route('/share/<token>', methods=['GET', 'POST'])
+@limiter.limit('15 per 15 minutes', methods=['POST'])
 def public_share(token):
     share = get_share_by_token(token)
     if not share or share.resource_type != SHARE_RESOURCE or share_is_expired(share):
@@ -624,11 +625,25 @@ def public_share(token):
 
     if share.password_hash and not _share_guest_ok(token):
         if request.method == 'POST':
+            from app.utils.share_auth_lockout import (
+                clear_share_auth_failures,
+                register_share_auth_failure,
+                share_auth_locked,
+            )
+            locked, remaining = share_auth_locked('excalidraw', token)
+            if locked:
+                flash(f'Zu viele Fehlversuche. Bitte in {remaining} Sekunden erneut versuchen.', 'danger')
+                return render_template('excalidraw/share_auth.html', token=token, drawing=drawing), 429
             pwd = request.form.get('password') or ''
             if check_password_hash(share.password_hash, pwd):
+                clear_share_auth_failures('excalidraw', token)
                 session[f'share_auth_{token}'] = True
                 return redirect(url_for('excalidraw.public_share', token=token))
-            flash(_('excalidraw.share.wrong_password'), 'danger')
+            locked_now, remaining = register_share_auth_failure('excalidraw', token)
+            if locked_now:
+                flash(f'Zu viele Fehlversuche. Bitte in {remaining} Sekunden erneut versuchen.', 'danger')
+            else:
+                flash(_('excalidraw.share.wrong_password'), 'danger')
         return render_template('excalidraw/share_auth.html', token=token, drawing=drawing)
 
     can_edit_share = share.mode == 'edit'

@@ -19,7 +19,7 @@ from flask import (
 from flask_login import current_user, login_required
 from sqlalchemy import cast, or_, String
 
-from app import db
+from app import db, limiter
 from app.models.protocol import (
     PROTOCOL_STATUS_DRAFT,
     PROTOCOL_STATUS_FINALIZED,
@@ -1095,6 +1095,7 @@ def toggle_public_agenda(protocol_id):
 
 
 @protocols_bp.route('/public/<token>', methods=['GET', 'POST'])
+@limiter.limit('15 per 15 minutes', methods=['POST'])
 def public_agenda(token):
     protocol = Protocol.query.filter_by(public_agenda_token=token).first_or_404()
     is_open = protocol.is_upcoming and bool(protocol.public_agenda_enabled)
@@ -1103,8 +1104,8 @@ def public_agenda(token):
         if not is_open:
             flash(translate('protocols.public.closed'), 'warning')
             return redirect(url_for('protocols.public_agenda', token=token))
-        title = (request.form.get('title') or '').strip()
-        submitter_name = (request.form.get('submitter_name') or '').strip()
+        title = (request.form.get('title') or '').strip()[:300]
+        submitter_name = (request.form.get('submitter_name') or '').strip()[:120]
         if not title:
             flash(translate('protocols.public.title_required'), 'danger')
             return redirect(url_for('protocols.public_agenda', token=token))

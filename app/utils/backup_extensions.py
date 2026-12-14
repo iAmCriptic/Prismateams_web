@@ -26,8 +26,16 @@ from app.models import (
 )
 from app.models.role import UserModuleRole
 from app.models.booking import (
-    BookingForm, BookingFormField, BookingFormImage, BookingRequest, BookingRequestField,
+    BookingRoom, BookingForm, BookingFormField, BookingFormImage, BookingRequest, BookingRequestField,
     BookingFormRole, BookingFormRoleUser, BookingRequestApproval,
+)
+from app.utils.backup.file_io import (
+    parse_date,
+    parse_dt,
+    parse_time,
+    read_file_base64,
+    upload_root,
+    write_base64_file,
 )
 
 
@@ -562,48 +570,80 @@ def import_event_timeline_items(data: List[Dict], event_id_map: Dict[int, int]):
 
 
 def export_booking_forms() -> List[Dict]:
-    return [{
-        '_export_id': f.id,
-        'title': f.title,
-        'description': f.description,
-        'is_active': f.is_active,
-        'created_by_email': _user_email(f.created_by),
-        'archive_days': f.archive_days,
-        'enable_mailbox': f.enable_mailbox,
-        'enable_shared_folder': f.enable_shared_folder,
-        'pdf_application_text': f.pdf_application_text,
-        'pdf_footer_text': f.pdf_footer_text,
-    } for f in BookingForm.query.all()]
+    room_names = {r.id: r.name for r in BookingRoom.query.all()}
+    out = []
+    for f in BookingForm.query.order_by(BookingForm.id).all():
+        allowed_room_names = []
+        if f.allowed_room_ids:
+            try:
+                ids = json.loads(f.allowed_room_ids)
+                if isinstance(ids, list):
+                    allowed_room_names = [room_names[int(rid)] for rid in ids if int(rid) in room_names]
+            except Exception:
+                pass
+        entry = {
+            '_export_id': f.id,
+            'title': f.title,
+            'description': f.description,
+            'is_active': f.is_active,
+            'created_by_email': _user_email(f.created_by),
+            'room_name': room_names.get(f.room_id) if f.room_id else None,
+            'allow_room_selection': f.allow_room_selection,
+            'allowed_room_names': allowed_room_names,
+            'archive_days': f.archive_days,
+            'enable_mailbox': f.enable_mailbox,
+            'enable_shared_folder': f.enable_shared_folder,
+            'secondary_logo_path': f.secondary_logo_path,
+            'pdf_application_text': f.pdf_application_text,
+            'pdf_footer_text': f.pdf_footer_text,
+            'created_at': f.created_at.isoformat() if f.created_at else None,
+            'updated_at': f.updated_at.isoformat() if f.updated_at else None,
+        }
+        if f.secondary_logo_path:
+            b64 = read_file_base64([
+                f.secondary_logo_path,
+                os.path.join(upload_root(), 'booking_forms', str(f.id), os.path.basename(f.secondary_logo_path)),
+                os.path.join(upload_root(), 'bookings', os.path.basename(f.secondary_logo_path)),
+            ])
+            if b64:
+                entry['secondary_logo_base64'] = b64
+                entry['secondary_logo_name'] = os.path.basename(f.secondary_logo_path)
+        out.append(entry)
+    return out
 
 
 def export_booking_form_fields() -> List[Dict]:
     return [{
+        '_export_id': f.id,
         'form_export_id': f.form_id,
         'field_type': f.field_type,
         'field_name': f.field_name,
         'field_label': f.field_label,
         'is_required': f.is_required,
-        'field_order': getattr(f, 'field_order', 0),
-        'options': getattr(f, 'options', None),
-        '_export_id': f.id,
-    } for f in BookingFormField.query.all()]
+        'field_order': f.field_order,
+        'field_options': f.field_options,
+        'placeholder': f.placeholder,
+    } for f in BookingFormField.query.order_by(BookingFormField.id).all()]
 
 
 def export_booking_form_images() -> List[Dict]:
     out = []
-    for img in BookingFormImage.query.all():
+    for img in BookingFormImage.query.order_by(BookingFormImage.id).all():
         row = {
             'form_export_id': img.form_id,
-            'display_order': getattr(img, 'display_order', 0),
-            'file_path': getattr(img, 'file_path', None) or getattr(img, 'path', None),
+            'display_order': img.display_order,
+            'image_path': img.image_path,
+            'created_at': img.created_at.isoformat() if img.created_at else None,
         }
-        path = row['file_path']
-        if path and os.path.exists(path):
-            try:
-                with open(path, 'rb') as fh:
-                    row['content_base64'] = base64.b64encode(fh.read()).decode('utf-8')
-            except Exception:
-                pass
+        if img.image_path:
+            b64 = read_file_base64([
+                img.image_path,
+                os.path.join(upload_root(), 'booking_forms', str(img.form_id), os.path.basename(img.image_path)),
+                os.path.join(upload_root(), 'bookings', os.path.basename(img.image_path)),
+            ])
+            if b64:
+                row['content_base64'] = b64
+                row['original_name'] = os.path.basename(img.image_path)
         out.append(row)
     return out
 
@@ -612,47 +652,98 @@ def export_booking_form_roles() -> List[Dict]:
     return [{
         '_export_id': r.id,
         'form_export_id': r.form_id,
-        'name': getattr(r, 'name', None) or getattr(r, 'role_name', None),
-        'role_order': getattr(r, 'role_order', 0),
-    } for r in BookingFormRole.query.all()]
+        'role_name': r.role_name,
+        'name': r.role_name,
+        'role_order': r.role_order,
+        'is_required': r.is_required,
+    } for r in BookingFormRole.query.order_by(BookingFormRole.id).all()]
 
 
 def export_booking_form_role_users() -> List[Dict]:
     return [{
-        'role_export_id': ru.role_id if hasattr(ru, 'role_id') else getattr(ru, 'form_role_id', None),
+        'role_export_id': ru.role_id,
         'user_email': _user_email(ru.user_id),
-    } for ru in BookingFormRoleUser.query.all()]
+    } for ru in BookingFormRoleUser.query.order_by(BookingFormRoleUser.id).all()]
 
 
 def export_booking_requests() -> List[Dict]:
+    room_names = {r.id: r.name for r in BookingRoom.query.all()}
     return [{
         '_export_id': r.id,
         'form_export_id': r.form_id,
-        'status': getattr(r, 'status', None),
-        'created_by_email': _user_email(getattr(r, 'created_by', None) or getattr(r, 'user_id', None)),
-        'created_at': r.created_at.isoformat() if getattr(r, 'created_at', None) else None,
-    } for r in BookingRequest.query.all()]
+        'room_name': room_names.get(r.room_id) if r.room_id else None,
+        'booking_type': r.booking_type,
+        'booked_by_user_email': _user_email(r.booked_by_user_id) if r.booked_by_user_id else None,
+        'event_export_id': r.event_id,
+        'event_name': r.event_name,
+        'applicant_name': r.applicant_name,
+        'email': r.email,
+        'token': r.token,
+        'status': r.status,
+        'event_date': r.event_date.isoformat() if r.event_date else None,
+        'event_start_time': r.event_start_time.isoformat() if r.event_start_time else None,
+        'event_end_time': r.event_end_time.isoformat() if r.event_end_time else None,
+        'has_conflict': r.has_conflict,
+        'conflict_notes': r.conflict_notes,
+        'issue_reported': r.issue_reported,
+        'issue_comment': r.issue_comment,
+        'issue_reported_by_email': _user_email(r.issue_reported_by) if r.issue_reported_by else None,
+        'issue_reported_at': r.issue_reported_at.isoformat() if r.issue_reported_at else None,
+        'rejection_reason': r.rejection_reason,
+        'rejected_by_email': _user_email(r.rejected_by) if r.rejected_by else None,
+        'rejected_at': r.rejected_at.isoformat() if r.rejected_at else None,
+        'accepted_by_email': _user_email(r.accepted_by) if r.accepted_by else None,
+        'accepted_at': r.accepted_at.isoformat() if r.accepted_at else None,
+        'created_at': r.created_at.isoformat() if r.created_at else None,
+        'updated_at': r.updated_at.isoformat() if r.updated_at else None,
+    } for r in BookingRequest.query.order_by(BookingRequest.id).all()]
 
 
 def export_booking_request_fields() -> List[Dict]:
-    return [{
-        'request_export_id': f.request_id,
-        'field_name': getattr(f, 'field_name', None),
-        'value': getattr(f, 'value', None) or getattr(f, 'field_value', None),
-    } for f in BookingRequestField.query.all()]
+    out = []
+    for f in BookingRequestField.query.order_by(BookingRequestField.id).all():
+        item = {
+            'request_export_id': f.request_id,
+            'field_export_id': f.field_id,
+            'field_value': f.field_value,
+            'file_path': f.file_path,
+        }
+        if f.file_path:
+            b64 = read_file_base64([
+                f.file_path,
+                os.path.join(upload_root(), 'bookings', str(f.request_id), os.path.basename(f.file_path)),
+            ])
+            if b64:
+                item['file_content_base64'] = b64
+                item['file_original_name'] = os.path.basename(f.file_path)
+        out.append(item)
+    return out
 
 
 def export_booking_request_approvals() -> List[Dict]:
     return [{
         'request_export_id': a.request_id,
-        'user_email': _user_email(getattr(a, 'user_id', None) or getattr(a, 'approver_id', None)),
-        'status': getattr(a, 'status', None),
-        'comment': getattr(a, 'comment', None),
-    } for a in BookingRequestApproval.query.all()]
+        'role_export_id': a.role_id,
+        'user_email': _user_email(a.user_id) if a.user_id else None,
+        'status': a.status,
+        'comment': a.comment,
+        'approved_at': a.approved_at.isoformat() if a.approved_at else None,
+        'rejected_at': a.rejected_at.isoformat() if a.rejected_at else None,
+        'acknowledged_at': a.acknowledged_at.isoformat() if a.acknowledged_at else None,
+        'reported_at': a.reported_at.isoformat() if a.reported_at else None,
+        'created_at': a.created_at.isoformat() if a.created_at else None,
+    } for a in BookingRequestApproval.query.order_by(BookingRequestApproval.id).all()]
 
 
-def import_booking_bundle(backup_data: Dict, user_map: Dict[str, int], current_user_id, results: Dict):
-    form_map = {}
+def import_booking_bundle(
+    backup_data: Dict,
+    user_map: Dict[str, int],
+    current_user_id,
+    results: Dict,
+    event_id_map: Optional[Dict[int, int]] = None,
+) -> tuple[Dict[int, int], Dict[int, int]]:
+    event_id_map = event_id_map or {}
+    form_map: Dict[int, int] = {}
     if 'booking_forms' in backup_data:
         for row in backup_data['booking_forms']:
             creator = _resolve_user(row.get('created_by_email'), user_map, current_user_id)
@@ -667,53 +758,88 @@ def import_booking_bundle(backup_data: Dict, user_map: Dict[str, int], current_u
                     description=row.get('description'),
                     is_active=bool(row.get('is_active', True)),
                     created_by=creator,
-                    archive_days=row.get('archive_days') or 30,
+                    allow_room_selection=bool(row.get('allow_room_selection', False)),
+                    archive_days=row.get('archive_days') if row.get('archive_days') is not None else 30,
                     enable_mailbox=bool(row.get('enable_mailbox')),
                     enable_shared_folder=bool(row.get('enable_shared_folder')),
+                    secondary_logo_path=row.get('secondary_logo_path'),
                     pdf_application_text=row.get('pdf_application_text'),
                     pdf_footer_text=row.get('pdf_footer_text'),
+                    created_at=parse_dt(row.get('created_at')) or datetime.utcnow(),
                 )
                 db.session.add(form)
                 db.session.flush()
+                if row.get('secondary_logo_base64'):
+                    saved = write_base64_file(
+                        row['secondary_logo_base64'],
+                        os.path.join('booking_forms', str(form.id)),
+                        row.get('secondary_logo_name') or 'logo.png',
+                    )
+                    if saved:
+                        form.secondary_logo_path = saved
             if row.get('_export_id') is not None:
                 form_map[int(row['_export_id'])] = form.id
         results['imported'].append('booking_forms')
 
-    field_map = {}
+    field_map: Dict[int, int] = {}
     if 'booking_form_fields' in backup_data:
         for row in backup_data['booking_form_fields']:
             fid = form_map.get(row.get('form_export_id'))
             if not fid:
                 continue
+            field_options = row.get('field_options') if 'field_options' in row else row.get('options')
             field = BookingFormField(
                 form_id=fid,
                 field_type=row.get('field_type') or 'text',
                 field_name=row.get('field_name') or 'field',
                 field_label=row.get('field_label') or 'Feld',
                 is_required=bool(row.get('is_required')),
+                field_order=row.get('field_order') or 0,
+                field_options=field_options,
+                placeholder=row.get('placeholder'),
             )
-            if hasattr(BookingFormField, 'field_order'):
-                field.field_order = row.get('field_order') or 0
             db.session.add(field)
             db.session.flush()
             if row.get('_export_id') is not None:
                 field_map[int(row['_export_id'])] = field.id
         results['imported'].append('booking_form_fields')
 
-    role_map = {}
+    if 'booking_form_images' in backup_data:
+        for row in backup_data['booking_form_images']:
+            fid = form_map.get(row.get('form_export_id'))
+            if not fid:
+                continue
+            img_path = row.get('image_path') or row.get('file_path') or ''
+            if row.get('content_base64'):
+                saved = write_base64_file(
+                    row['content_base64'],
+                    os.path.join('booking_forms', str(fid)),
+                    row.get('original_name') or os.path.basename(img_path) or 'image.png',
+                )
+                if saved:
+                    img_path = saved
+            if not img_path:
+                continue
+            db.session.add(BookingFormImage(
+                form_id=fid,
+                image_path=img_path,
+                display_order=row.get('display_order') or 0,
+                created_at=parse_dt(row.get('created_at')) or datetime.utcnow(),
+            ))
+        results['imported'].append('booking_form_images')
+
+    role_map: Dict[int, int] = {}
     if 'booking_form_roles' in backup_data:
         for row in backup_data['booking_form_roles']:
             fid = form_map.get(row.get('form_export_id'))
             if not fid:
                 continue
-            kwargs = {'form_id': fid}
-            if hasattr(BookingFormRole, 'name'):
-                kwargs['name'] = row.get('name') or 'Role'
-            if hasattr(BookingFormRole, 'role_name'):
-                kwargs['role_name'] = row.get('name') or 'Role'
-            if hasattr(BookingFormRole, 'role_order'):
-                kwargs['role_order'] = row.get('role_order') or 0
-            role = BookingFormRole(**kwargs)
+            role = BookingFormRole(
+                form_id=fid,
+                role_name=row.get('role_name') or row.get('name') or 'Role',
+                role_order=row.get('role_order') or 0,
+                is_required=bool(row.get('is_required', True)),
+            )
             db.session.add(role)
             db.session.flush()
             if row.get('_export_id') is not None:
@@ -721,39 +847,73 @@ def import_booking_bundle(backup_data: Dict, user_map: Dict[str, int], current_u
         results['imported'].append('booking_form_roles')
 
     if 'booking_form_role_users' in backup_data:
+        seen_role_users = set()
         for row in backup_data['booking_form_role_users']:
             rid = role_map.get(row.get('role_export_id'))
             uid = _resolve_user(row.get('user_email'), user_map, current_user_id)
-            if not rid or not uid:
+            if not rid or not uid or (rid, uid) in seen_role_users:
                 continue
-            kwargs = {'user_id': uid}
-            if hasattr(BookingFormRoleUser, 'role_id'):
-                kwargs['role_id'] = rid
-            elif hasattr(BookingFormRoleUser, 'form_role_id'):
-                kwargs['form_role_id'] = rid
-            try:
-                db.session.add(BookingFormRoleUser(**kwargs))
-            except Exception:
-                pass
+            if BookingFormRoleUser.query.filter_by(role_id=rid, user_id=uid).first():
+                seen_role_users.add((rid, uid))
+                continue
+            seen_role_users.add((rid, uid))
+            db.session.add(BookingFormRoleUser(role_id=rid, user_id=uid))
         results['imported'].append('booking_form_role_users')
 
-    req_map = {}
+    req_map: Dict[int, int] = {}
     if 'booking_requests' in backup_data:
         for row in backup_data['booking_requests']:
-            fid = form_map.get(row.get('form_export_id'))
-            creator = _resolve_user(row.get('created_by_email'), user_map, current_user_id)
-            if not fid:
-                continue
-            kwargs = {'form_id': fid}
-            if hasattr(BookingRequest, 'status'):
-                kwargs['status'] = row.get('status') or 'pending'
-            if hasattr(BookingRequest, 'created_by') and creator:
-                kwargs['created_by'] = creator
-            if hasattr(BookingRequest, 'user_id') and creator:
-                kwargs['user_id'] = creator
-            req = BookingRequest(**kwargs)
-            db.session.add(req)
-            db.session.flush()
+            fid = form_map.get(row.get('form_export_id')) if row.get('form_export_id') is not None else None
+            tok = row.get('token')
+            existing = BookingRequest.query.filter_by(token=tok).first() if tok else None
+            if existing:
+                req = existing
+            else:
+                booked_by_uid = (
+                    _resolve_user(row.get('booked_by_user_email'), user_map, None)
+                    if row.get('booked_by_user_email') else None
+                )
+                issue_by_uid = (
+                    _resolve_user(row.get('issue_reported_by_email'), user_map, None)
+                    if row.get('issue_reported_by_email') else None
+                )
+                rejected_by_uid = (
+                    _resolve_user(row.get('rejected_by_email'), user_map, None)
+                    if row.get('rejected_by_email') else None
+                )
+                accepted_by_uid = (
+                    _resolve_user(row.get('accepted_by_email'), user_map, None)
+                    if row.get('accepted_by_email') else None
+                )
+                ev_id = event_id_map.get(row.get('event_export_id')) if row.get('event_export_id') is not None else None
+                req = BookingRequest(
+                    form_id=fid,
+                    booking_type=row.get('booking_type') or 'external',
+                    booked_by_user_id=booked_by_uid,
+                    event_id=ev_id,
+                    event_name=row.get('event_name') or 'Buchung',
+                    applicant_name=row.get('applicant_name'),
+                    email=row.get('email') or 'unknown@example.invalid',
+                    token=tok,
+                    status=row.get('status') or 'pending',
+                    event_date=parse_date(row.get('event_date')),
+                    event_start_time=parse_time(row.get('event_start_time')),
+                    event_end_time=parse_time(row.get('event_end_time')),
+                    has_conflict=bool(row.get('has_conflict', False)),
+                    conflict_notes=row.get('conflict_notes'),
+                    issue_reported=bool(row.get('issue_reported', False)),
+                    issue_comment=row.get('issue_comment'),
+                    issue_reported_by=issue_by_uid,
+                    issue_reported_at=parse_dt(row.get('issue_reported_at')),
+                    rejection_reason=row.get('rejection_reason'),
+                    rejected_by=rejected_by_uid,
+                    rejected_at=parse_dt(row.get('rejected_at')),
+                    accepted_by=accepted_by_uid,
+                    accepted_at=parse_dt(row.get('accepted_at')),
+                    created_at=parse_dt(row.get('created_at')) or datetime.utcnow(),
+                )
+                db.session.add(req)
+                db.session.flush()
             if row.get('_export_id') is not None:
                 req_map[int(row['_export_id'])] = req.id
         results['imported'].append('booking_requests')
@@ -761,41 +921,54 @@ def import_booking_bundle(backup_data: Dict, user_map: Dict[str, int], current_u
     if 'booking_request_fields' in backup_data:
         for row in backup_data['booking_request_fields']:
             rid = req_map.get(row.get('request_export_id'))
-            if not rid:
+            fld_id = field_map.get(row.get('field_export_id'))
+            if not rid or not fld_id:
                 continue
-            kwargs = {'request_id': rid}
-            if hasattr(BookingRequestField, 'field_name'):
-                kwargs['field_name'] = row.get('field_name') or 'field'
-            if hasattr(BookingRequestField, 'value'):
-                kwargs['value'] = row.get('value')
-            if hasattr(BookingRequestField, 'field_value'):
-                kwargs['field_value'] = row.get('value')
-            try:
-                db.session.add(BookingRequestField(**kwargs))
-            except Exception:
-                pass
+            fpath = row.get('file_path')
+            if row.get('file_content_base64'):
+                saved = write_base64_file(
+                    row['file_content_base64'],
+                    os.path.join('bookings', str(rid)),
+                    row.get('file_original_name') or 'upload.bin',
+                )
+                if saved:
+                    fpath = saved
+            val = row.get('field_value') if 'field_value' in row else row.get('value')
+            db.session.add(BookingRequestField(
+                request_id=rid,
+                field_id=fld_id,
+                field_value=val,
+                file_path=fpath,
+            ))
         results['imported'].append('booking_request_fields')
 
     if 'booking_request_approvals' in backup_data:
+        seen_approvals = set()
         for row in backup_data['booking_request_approvals']:
             rid = req_map.get(row.get('request_export_id'))
-            uid = _resolve_user(row.get('user_email'), user_map, current_user_id)
-            if not rid:
+            role_id = role_map.get(row.get('role_export_id'))
+            if not rid or not role_id or (rid, role_id) in seen_approvals:
                 continue
-            kwargs = {'request_id': rid}
-            if hasattr(BookingRequestApproval, 'user_id') and uid:
-                kwargs['user_id'] = uid
-            if hasattr(BookingRequestApproval, 'approver_id') and uid:
-                kwargs['approver_id'] = uid
-            if hasattr(BookingRequestApproval, 'status'):
-                kwargs['status'] = row.get('status')
-            if hasattr(BookingRequestApproval, 'comment'):
-                kwargs['comment'] = row.get('comment')
-            try:
-                db.session.add(BookingRequestApproval(**kwargs))
-            except Exception:
-                pass
+            if BookingRequestApproval.query.filter_by(request_id=rid, role_id=role_id).first():
+                seen_approvals.add((rid, role_id))
+                continue
+            seen_approvals.add((rid, role_id))
+            uid = _resolve_user(row.get('user_email'), user_map, None) if row.get('user_email') else None
+            db.session.add(BookingRequestApproval(
+                request_id=rid,
+                role_id=role_id,
+                user_id=uid,
+                status=row.get('status') or 'pending',
+                comment=row.get('comment'),
+                approved_at=parse_dt(row.get('approved_at')),
+                rejected_at=parse_dt(row.get('rejected_at')),
+                acknowledged_at=parse_dt(row.get('acknowledged_at')),
+                reported_at=parse_dt(row.get('reported_at')),
+                created_at=parse_dt(row.get('created_at')) or datetime.utcnow(),
+            ))
         results['imported'].append('booking_request_approvals')
+
+    return form_map, req_map
 
 
 def export_music_settings() -> List[Dict]:
@@ -827,206 +1000,257 @@ def import_music_settings(data: List[Dict]):
 
 def export_music_wishes() -> List[Dict]:
     return [{
-        'title': getattr(w, 'title', None) or getattr(w, 'track_name', None),
-        'artist': getattr(w, 'artist', None),
-        'user_email': _user_email(getattr(w, 'user_id', None) or getattr(w, 'requested_by', None)),
-        'status': getattr(w, 'status', None),
-    } for w in MusicWish.query.all()]
+        '_export_id': w.id,
+        'provider': w.provider,
+        'track_id': w.track_id,
+        'title': w.title,
+        'artist': w.artist,
+        'album': w.album,
+        'image_url': w.image_url,
+        'track_url': w.track_url,
+        'duration_ms': w.duration_ms,
+        'added_by_name': w.added_by_name,
+        'status': w.status,
+        'wish_count': w.wish_count,
+        'created_at': w.created_at.isoformat() if w.created_at else None,
+        'updated_at': w.updated_at.isoformat() if w.updated_at else None,
+    } for w in MusicWish.query.order_by(MusicWish.id).all()]
 
 
-def import_music_wishes(data: List[Dict], user_map: Dict[str, int], current_user_id=None):
+def import_music_wishes(data: List[Dict], user_map: Dict[str, int], current_user_id=None) -> Dict[int, int]:
+    wish_map: Dict[int, int] = {}
     for row in data:
-        uid = _resolve_user(row.get('user_email'), user_map, current_user_id)
-        kwargs = {}
-        if hasattr(MusicWish, 'title'):
-            kwargs['title'] = row.get('title') or 'Wish'
-        if hasattr(MusicWish, 'track_name'):
-            kwargs['track_name'] = row.get('title') or 'Wish'
-        if hasattr(MusicWish, 'artist'):
-            kwargs['artist'] = row.get('artist')
-        if hasattr(MusicWish, 'user_id') and uid:
-            kwargs['user_id'] = uid
-        if hasattr(MusicWish, 'requested_by') and uid:
-            kwargs['requested_by'] = uid
-        if hasattr(MusicWish, 'status') and row.get('status'):
-            kwargs['status'] = row['status']
+        provider = row.get('provider') or 'spotify'
+        track_id = row.get('track_id') or row.get('title') or 'unknown'
+        title = row.get('title') or 'Wish'
+        wish = MusicWish(
+            provider=provider,
+            track_id=track_id,
+            title=title,
+            artist=row.get('artist'),
+            album=row.get('album'),
+            image_url=row.get('image_url'),
+            track_url=row.get('track_url'),
+            duration_ms=row.get('duration_ms'),
+            added_by_name=row.get('added_by_name'),
+            status=row.get('status') or 'pending',
+            wish_count=row.get('wish_count') if row.get('wish_count') is not None else 1,
+            created_at=parse_dt(row.get('created_at')) or datetime.utcnow(),
+        )
         try:
-            db.session.add(MusicWish(**kwargs))
+            db.session.add(wish)
+            db.session.flush()
+            if row.get('_export_id') is not None:
+                wish_map[int(row['_export_id'])] = wish.id
         except Exception as e:
             current_app.logger.warning(f'music_wish skip: {e}')
+    return wish_map
 
 
 def export_music_queue() -> List[Dict]:
     return [{
-        'title': getattr(q, 'title', None) or getattr(q, 'track_name', None),
-        'artist': getattr(q, 'artist', None),
-        'position': getattr(q, 'position', None) or getattr(q, 'sort_order', None),
-        'user_email': _user_email(getattr(q, 'user_id', None) or getattr(q, 'added_by', None)),
-    } for q in MusicQueue.query.all()]
+        'wish_export_id': q.wish_id,
+        'position': q.position,
+        'status': q.status,
+        'added_by_email': _user_email(q.added_by) if q.added_by else None,
+        'added_at': q.added_at.isoformat() if q.added_at else None,
+        'played_at': q.played_at.isoformat() if q.played_at else None,
+    } for q in MusicQueue.query.order_by(MusicQueue.position, MusicQueue.id).all()]
 
 
-def import_music_queue(data: List[Dict], user_map: Dict[str, int], current_user_id=None):
-    for row in data:
-        uid = _resolve_user(row.get('user_email'), user_map, current_user_id)
-        kwargs = {}
-        if hasattr(MusicQueue, 'title'):
-            kwargs['title'] = row.get('title') or 'Track'
-        if hasattr(MusicQueue, 'track_name'):
-            kwargs['track_name'] = row.get('title') or 'Track'
-        if hasattr(MusicQueue, 'artist'):
-            kwargs['artist'] = row.get('artist')
-        if hasattr(MusicQueue, 'position') and row.get('position') is not None:
-            kwargs['position'] = row['position']
-        if hasattr(MusicQueue, 'user_id') and uid:
-            kwargs['user_id'] = uid
+def import_music_queue(
+    data: List[Dict],
+    user_map: Dict[str, int],
+    current_user_id=None,
+    wish_map: Optional[Dict[int, int]] = None,
+):
+    wish_map = wish_map or {}
+    for idx, row in enumerate(data):
+        wid = wish_map.get(row.get('wish_export_id'))
+        if not wid:
+            continue
+        uid = _resolve_user(row.get('added_by_email') or row.get('user_email'), user_map, None)
         try:
-            db.session.add(MusicQueue(**kwargs))
+            db.session.add(MusicQueue(
+                wish_id=wid,
+                position=row.get('position') if row.get('position') is not None else idx,
+                status=row.get('status') or 'queued',
+                added_by=uid,
+                added_at=parse_dt(row.get('added_at')) or datetime.utcnow(),
+                played_at=parse_dt(row.get('played_at')),
+            ))
         except Exception as e:
             current_app.logger.warning(f'music_queue skip: {e}')
 
 
 def export_media_download_jobs() -> List[Dict]:
     return [{
-        'url': getattr(j, 'url', None) or getattr(j, 'source_url', None),
-        'status': getattr(j, 'status', None),
-        'title': getattr(j, 'title', None),
-        'user_email': _user_email(getattr(j, 'user_id', None) or getattr(j, 'created_by', None)),
-        'created_at': j.created_at.isoformat() if getattr(j, 'created_at', None) else None,
-    } for j in MediaDownloadJob.query.all()]
+        'source_url': j.source_url,
+        'url': j.source_url,
+        'format': j.format,
+        'start_time': j.start_time,
+        'end_time': j.end_time,
+        'title': j.title,
+        'filename': j.filename,
+        'file_size': j.file_size,
+        'status': j.status,
+        'error_message': j.error_message,
+        'user_email': _user_email(j.user_id),
+        'created_at': j.created_at.isoformat() if j.created_at else None,
+        'completed_at': j.completed_at.isoformat() if j.completed_at else None,
+        'expires_at': j.expires_at.isoformat() if j.expires_at else None,
+    } for j in MediaDownloadJob.query.order_by(MediaDownloadJob.id).all()]
 
 
 def import_media_download_jobs(data: List[Dict], user_map: Dict[str, int], current_user_id=None):
     for row in data:
         uid = _resolve_user(row.get('user_email'), user_map, current_user_id)
-        kwargs = {}
-        if hasattr(MediaDownloadJob, 'url'):
-            kwargs['url'] = row.get('url')
-        if hasattr(MediaDownloadJob, 'source_url'):
-            kwargs['source_url'] = row.get('url')
-        if hasattr(MediaDownloadJob, 'status'):
-            kwargs['status'] = row.get('status') or 'completed'
-        if hasattr(MediaDownloadJob, 'title'):
-            kwargs['title'] = row.get('title')
-        if hasattr(MediaDownloadJob, 'user_id') and uid:
-            kwargs['user_id'] = uid
-        if hasattr(MediaDownloadJob, 'created_by') and uid:
-            kwargs['created_by'] = uid
-        if not kwargs.get('url') and not kwargs.get('source_url'):
+        source_url = row.get('source_url') or row.get('url')
+        if not source_url or not uid:
             continue
         try:
-            db.session.add(MediaDownloadJob(**kwargs))
+            db.session.add(MediaDownloadJob(
+                user_id=uid,
+                source_url=source_url,
+                format=row.get('format') or 'mp4',
+                start_time=row.get('start_time'),
+                end_time=row.get('end_time'),
+                title=row.get('title'),
+                filename=row.get('filename'),
+                file_size=row.get('file_size'),
+                status=row.get('status') or 'completed',
+                error_message=row.get('error_message'),
+                created_at=parse_dt(row.get('created_at')) or datetime.utcnow(),
+                completed_at=parse_dt(row.get('completed_at')),
+                expires_at=parse_dt(row.get('expires_at')),
+            ))
         except Exception as e:
             current_app.logger.warning(f'media_download_job skip: {e}')
 
 
 def export_assessment_bundle() -> Dict[str, List]:
     """Pragmatischer Assessment-Export (Kern-Entities)."""
-    data = {
-        'assessment_roles': [{'name': r.name, 'permissions': getattr(r, 'permissions', None)} for r in AssessmentRole.query.all()],
-        'assessment_stand_types': [{'name': t.name, 'description': getattr(t, 'description', None)} for t in AssessmentStandType.query.all()],
-        'assessment_app_settings': [],
-        'assessment_lists': [],
-    }
-    for s in AssessmentAppSetting.query.all():
-        data['assessment_app_settings'].append({
-            'key': getattr(s, 'key', None) or getattr(s, 'setting_key', None),
-            'value': getattr(s, 'value', None) or getattr(s, 'setting_value', None),
-        })
-    for lst in AssessmentList.query.all():
-        data['assessment_lists'].append({
-            '_export_id': lst.id,
-            'name': getattr(lst, 'name', None) or getattr(lst, 'title', None),
-            'is_active': getattr(lst, 'is_active', True),
-        })
-    data['assessment_rooms'] = [{
-        'name': r.name,
-        'list_export_id': getattr(r, 'list_id', None),
-    } for r in AssessmentRoom.query.all()]
-    data['assessment_criteria'] = [{
-        'name': c.name,
-        'list_export_id': getattr(c, 'list_id', None),
-        'max_score': getattr(c, 'max_score', None),
-    } for c in AssessmentCriterion.query.all()]
+    stand_types_by_id = id_name_map(AssessmentStandType)
     rooms_by_id = id_name_map(AssessmentRoom)
-    data['assessment_stands'] = [{
-        'name': getattr(s, 'name', None) or getattr(s, 'title', None),
-        'list_export_id': getattr(s, 'list_id', None),
-        'room_name': rooms_by_id.get(s.room_id) if getattr(s, 'room_id', None) else None,
-    } for s in AssessmentStand.query.all()]
-    data['assessment_users'] = [{
-        'username': u.username,
-        'display_name': u.display_name,
-        'is_admin': u.is_admin,
-        'role_names': u.role_names,
-        'list_names': [lst.name for lst in (u.evaluation_lists or [])],
-    } for u in AssessmentUser.query.all()]
+    data = {
+        'assessment_roles': [{'name': r.name} for r in AssessmentRole.query.order_by(AssessmentRole.id).all()],
+        'assessment_stand_types': [{
+            'name': t.name,
+            'sort_order': t.sort_order,
+            'color': t.color,
+        } for t in AssessmentStandType.query.order_by(AssessmentStandType.id).all()],
+        'assessment_app_settings': [{
+            'setting_key': s.setting_key,
+            'setting_value': s.setting_value,
+            'key': s.setting_key,
+            'value': s.setting_value,
+        } for s in AssessmentAppSetting.query.order_by(AssessmentAppSetting.id).all()],
+        'assessment_lists': [{
+            '_export_id': lst.id,
+            'name': lst.name,
+            'slug': lst.slug,
+            'description': lst.description,
+            'subject_mode': lst.subject_mode,
+            'stand_type_ids': lst.stand_type_ids,
+            'is_active': lst.is_active,
+            'sort_order': lst.sort_order,
+            'enable_visitor_rating': lst.enable_visitor_rating,
+            'ranking_mode': lst.ranking_mode,
+            'ranking_sort': lst.ranking_sort,
+            'welcome_label': lst.welcome_label,
+        } for lst in AssessmentList.query.order_by(AssessmentList.id).all()],
+        'assessment_rooms': [{
+            'name': r.name,
+        } for r in AssessmentRoom.query.order_by(AssessmentRoom.id).all()],
+        'assessment_criteria': [{
+            'name': c.name,
+            'list_export_id': c.list_id,
+            'max_score': c.max_score,
+            'description': c.description,
+        } for c in AssessmentCriterion.query.order_by(AssessmentCriterion.id).all()],
+        'assessment_stands': [{
+            'name': s.name,
+            'description': s.description,
+            'room_name': rooms_by_id.get(s.room_id) if s.room_id else None,
+            'stand_type_name': stand_types_by_id.get(s.stand_type_id) if s.stand_type_id else None,
+        } for s in AssessmentStand.query.order_by(AssessmentStand.id).all()],
+        'assessment_users': [{
+            'username': u.username,
+            'display_name': u.display_name,
+            'is_admin': u.is_admin,
+            'role_names': u.role_names,
+            'list_names': [lst.name for lst in (u.evaluation_lists or [])],
+        } for u in AssessmentUser.query.order_by(AssessmentUser.id).all()],
+    }
     return data
 
 
 def import_assessment_bundle(backup_data: Dict, results: Dict):
-    list_map = {}
+    import re as _re
+
+    list_map: Dict[int, int] = {}
     if 'assessment_roles' in backup_data:
         roles_by_name = objects_by_name(AssessmentRole)
         for row in backup_data['assessment_roles']:
             name = row.get('name')
-            if not name:
-                continue
-            if name not in roles_by_name:
-                kwargs = {'name': name}
-                if hasattr(AssessmentRole, 'permissions'):
-                    kwargs['permissions'] = row.get('permissions')
-                role = AssessmentRole(**kwargs)
+            if name and name not in roles_by_name:
+                role = AssessmentRole(name=name)
                 db.session.add(role)
                 roles_by_name[name] = role
         results['imported'].append('assessment_roles')
 
+    types_by_name = objects_by_name(AssessmentStandType)
     if 'assessment_stand_types' in backup_data:
-        types_by_name = objects_by_name(AssessmentStandType)
         for row in backup_data['assessment_stand_types']:
             name = row.get('name')
             if name and name not in types_by_name:
-                st = AssessmentStandType(name=name, description=row.get('description'))
+                st = AssessmentStandType(
+                    name=name,
+                    sort_order=row.get('sort_order') if row.get('sort_order') is not None else 0,
+                    color=row.get('color') or '#0d6efd',
+                )
                 db.session.add(st)
+                db.session.flush()
                 types_by_name[name] = st
         results['imported'].append('assessment_stand_types')
 
     if 'assessment_app_settings' in backup_data:
         for row in backup_data['assessment_app_settings']:
-            key = row.get('key')
+            key = row.get('setting_key') or row.get('key')
             if not key:
                 continue
-            try:
-                if hasattr(AssessmentAppSetting, 'key'):
-                    existing = AssessmentAppSetting.query.filter_by(key=key).first()
-                    if existing and hasattr(existing, 'value'):
-                        existing.value = row.get('value')
-                        continue
-                    kwargs = {'key': key}
-                    if hasattr(AssessmentAppSetting, 'value'):
-                        kwargs['value'] = row.get('value')
-                    db.session.add(AssessmentAppSetting(**kwargs))
-            except Exception:
-                pass
+            val = row.get('setting_value') if 'setting_value' in row else row.get('value')
+            existing = AssessmentAppSetting.query.filter_by(setting_key=key).first()
+            if existing:
+                existing.setting_value = val
+            else:
+                db.session.add(AssessmentAppSetting(setting_key=key, setting_value=val))
         results['imported'].append('assessment_app_settings')
 
     if 'assessment_lists' in backup_data:
-        lists_by_name = objects_by_name(AssessmentList) if hasattr(AssessmentList, 'name') else {}
+        lists_by_name = objects_by_name(AssessmentList)
         for row in backup_data['assessment_lists']:
             name = row.get('name')
             if not name:
                 continue
-            existing = lists_by_name.get(name)
+            slug = row.get('slug') or _re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-') or 'list'
+            existing = lists_by_name.get(name) or AssessmentList.query.filter_by(slug=slug).first()
             if existing:
                 lst = existing
             else:
-                kwargs = {}
-                if hasattr(AssessmentList, 'name'):
-                    kwargs['name'] = name
-                if hasattr(AssessmentList, 'title'):
-                    kwargs['title'] = name
-                if hasattr(AssessmentList, 'is_active'):
-                    kwargs['is_active'] = bool(row.get('is_active', True))
-                lst = AssessmentList(**kwargs)
+                lst = AssessmentList(
+                    name=name,
+                    slug=slug,
+                    description=row.get('description'),
+                    subject_mode=row.get('subject_mode') or 'stands',
+                    stand_type_ids=row.get('stand_type_ids'),
+                    is_active=bool(row.get('is_active', True)),
+                    sort_order=row.get('sort_order') if row.get('sort_order') is not None else 0,
+                    enable_visitor_rating=bool(row.get('enable_visitor_rating', False)),
+                    ranking_mode=row.get('ranking_mode') or 'sum',
+                    ranking_sort=row.get('ranking_sort') or 'desc',
+                    welcome_label=row.get('welcome_label'),
+                )
                 db.session.add(lst)
                 db.session.flush()
                 lists_by_name[name] = lst
@@ -1034,62 +1258,49 @@ def import_assessment_bundle(backup_data: Dict, results: Dict):
                 list_map[int(row['_export_id'])] = lst.id
         results['imported'].append('assessment_lists')
 
-    room_map = {}
+    room_map = {r.name: r.id for r in AssessmentRoom.query.all()}
     if 'assessment_rooms' in backup_data:
         for row in backup_data['assessment_rooms']:
-            lid = list_map.get(row.get('list_export_id'))
             name = row.get('name')
-            if not name:
+            if not name or name in room_map:
                 continue
-            kwargs = {'name': name}
-            if hasattr(AssessmentRoom, 'list_id') and lid:
-                kwargs['list_id'] = lid
-            try:
-                room = AssessmentRoom(**kwargs)
-                db.session.add(room)
-                db.session.flush()
-                room_map[name] = room.id
-            except Exception:
-                pass
+            room = AssessmentRoom(name=name)
+            db.session.add(room)
+            db.session.flush()
+            room_map[name] = room.id
         results['imported'].append('assessment_rooms')
 
     if 'assessment_criteria' in backup_data:
         for row in backup_data['assessment_criteria']:
             lid = list_map.get(row.get('list_export_id'))
             name = row.get('name')
-            if not name:
+            if not name or not lid:
                 continue
-            kwargs = {'name': name}
-            if hasattr(AssessmentCriterion, 'list_id') and lid:
-                kwargs['list_id'] = lid
-            if hasattr(AssessmentCriterion, 'max_score') and row.get('max_score') is not None:
-                kwargs['max_score'] = row['max_score']
-            try:
-                db.session.add(AssessmentCriterion(**kwargs))
-            except Exception:
-                pass
+            if AssessmentCriterion.query.filter_by(list_id=lid, name=name).first():
+                continue
+            db.session.add(AssessmentCriterion(
+                list_id=lid,
+                name=name,
+                max_score=row.get('max_score') if row.get('max_score') is not None else 10,
+                description=row.get('description'),
+            ))
         results['imported'].append('assessment_criteria')
 
     if 'assessment_stands' in backup_data:
         for row in backup_data['assessment_stands']:
-            lid = list_map.get(row.get('list_export_id'))
             name = row.get('name')
             if not name:
                 continue
-            kwargs = {}
-            if hasattr(AssessmentStand, 'name'):
-                kwargs['name'] = name
-            if hasattr(AssessmentStand, 'title'):
-                kwargs['title'] = name
-            if hasattr(AssessmentStand, 'list_id') and lid:
-                kwargs['list_id'] = lid
+            if AssessmentStand.query.filter_by(name=name).first():
+                continue
             room_id = room_map.get(row.get('room_name'))
-            if hasattr(AssessmentStand, 'room_id') and room_id:
-                kwargs['room_id'] = room_id
-            try:
-                db.session.add(AssessmentStand(**kwargs))
-            except Exception:
-                pass
+            st_obj = types_by_name.get(row.get('stand_type_name')) if row.get('stand_type_name') else None
+            db.session.add(AssessmentStand(
+                name=name,
+                description=row.get('description'),
+                room_id=room_id,
+                stand_type_id=st_obj.id if st_obj else None,
+            ))
         results['imported'].append('assessment_stands')
 
 

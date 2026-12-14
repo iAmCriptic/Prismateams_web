@@ -1,6 +1,6 @@
 from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, send_from_directory, current_app, session
 from flask_login import login_required, current_user
-from app import db
+from app import db, limiter
 from app.models.booking import (
     BookingRoom,
     BookingForm, BookingFormField, BookingFormImage,
@@ -250,6 +250,7 @@ def public_booking():
 
 
 @booking_bp.route('/form/<int:form_id>', methods=['GET', 'POST'])
+@limiter.limit('15 per 15 minutes', methods=['POST'])
 def public_form(form_id):
     """Öffentliches Buchungsformular anzeigen und verarbeiten."""
     form = BookingForm.query.get_or_404(form_id)
@@ -306,6 +307,42 @@ def public_form(form_id):
             for error in errors:
                 flash(error, 'danger')
             return _form_error()
+
+        # Validiere & scanne hochgeladene Dateien vor dem Anlegen der Buchung
+        from app.utils.upload_policy import is_allowed_booking_filename, upload_extension
+        from app.utils.upload_scanner import scan_uploaded_file
+        import uuid
+
+        max_upload_size = 50 * 1024 * 1024  # 50 MB
+        validated_uploads = []
+        for field in form.fields:
+            if field.field_type in ['file', 'image'] and f'field_{field.id}' in request.files:
+                file = request.files[f'field_{field.id}']
+                if file and file.filename:
+                    image_only = field.field_type == 'image'
+                    if not is_allowed_booking_filename(file.filename, image_only=image_only):
+                        flash(
+                            f'Dateityp für „{file.filename}“ ist nicht erlaubt. '
+                            f'Zulässig sind {"nur Bilddateien (PNG, JPG, GIF, WEBP)" if image_only else "nur Office-, PDF-, Bild-, Musik- und Videodateien"}.',
+                            'danger',
+                        )
+                        return _form_error()
+                    file.seek(0, 2)
+                    file_size = file.tell()
+                    file.seek(0)
+                    if file_size > max_upload_size:
+                        flash(translate('booking.flash.file_too_large', filename=file.filename), 'danger')
+                        return _form_error()
+                    scan_res = scan_uploaded_file(
+                        file,
+                        file.filename,
+                        strict_content_match=True,
+                        require_image=image_only,
+                    )
+                    if not scan_res.clean:
+                        flash(scan_res.reason or 'Die Datei wurde aus Sicherheitsgründen abgelehnt.', 'danger')
+                        return _form_error()
+                    validated_uploads.append((field, file))
         
         # Parse Event-Datum und Zeiten
         event_date = None
@@ -333,12 +370,15 @@ def public_form(form_id):
             except ValueError:
                 pass
         
-        # Raum ermitteln
+        # Raum ermitteln (nur erlaubte Räume des Formulars zulassen)
         chosen_room_id = None
         if form.allow_room_selection:
             raw_r = request.form.get('room_id')
             if raw_r and raw_r.isdigit():
-                chosen_room_id = int(raw_r)
+                candidate_room_id = int(raw_r)
+                allowed_room_ids = {r.id for r in allowed_rooms}
+                if not allowed_room_ids or candidate_room_id in allowed_room_ids:
+                    chosen_room_id = candidate_room_id
         if not chosen_room_id:
             chosen_room_id = form.room_id
 
@@ -396,42 +436,43 @@ def public_form(form_id):
                 )
                 db.session.add(request_field)
         
-        # Verarbeite Datei-Uploads
-        for field in form.fields:
-            if field.field_type in ['file', 'image']:
-                if f'field_{field.id}' in request.files:
-                    file = request.files[f'field_{field.id}']
-                    if file and file.filename:
-                        filename = secure_filename(file.filename)
-                        timestamp = datetime.utcnow().strftime('%Y%m%d_%H%M%S')
-                        filename = f"{timestamp}_{filename}"
-                        
-                        # Erstelle Upload-Ordner
-                        upload_dir = os.path.join(
-                            current_app.config['UPLOAD_FOLDER'],
-                            'bookings',
-                            str(booking_request.id)
-                        )
-                        os.makedirs(upload_dir, exist_ok=True)
-                        
-                        file_path = os.path.join(upload_dir, filename)
-                        file.save(file_path)
-                        
-                        # Speichere Datei-Referenz
-                        request_field = BookingRequestField.query.filter_by(
-                            request_id=booking_request.id,
-                            field_id=field.id
-                        ).first()
-                        
-                        if request_field:
-                            request_field.file_path = file_path
-                        else:
-                            request_field = BookingRequestField(
-                                request_id=booking_request.id,
-                                field_id=field.id,
-                                file_path=file_path
-                            )
-                            db.session.add(request_field)
+        # Verarbeite vorab validierte & gescannte Datei-Uploads
+        for field, file in validated_uploads:
+            ext = upload_extension(file.filename)
+            safe_name = secure_filename(file.filename) or f"upload.{ext}"
+            timestamp = datetime.utcnow().strftime('%Y%m%d_%H%M%S')
+            filename = f"{timestamp}_{uuid.uuid4().hex[:8]}_{safe_name}"
+
+            # Erstelle Upload-Ordner
+            upload_dir = os.path.join(
+                current_app.config['UPLOAD_FOLDER'],
+                'bookings',
+                str(booking_request.id)
+            )
+            os.makedirs(upload_dir, exist_ok=True)
+
+            file_path = os.path.join(upload_dir, filename)
+            file.save(file_path)
+            try:
+                os.chmod(file_path, 0o644)
+            except OSError:
+                pass
+
+            # Speichere Datei-Referenz
+            request_field = BookingRequestField.query.filter_by(
+                request_id=booking_request.id,
+                field_id=field.id
+            ).first()
+
+            if request_field:
+                request_field.file_path = file_path
+            else:
+                request_field = BookingRequestField(
+                    request_id=booking_request.id,
+                    field_id=field.id,
+                    file_path=file_path
+                )
+                db.session.add(request_field)
         
         db.session.commit()
         
@@ -492,6 +533,7 @@ def public_view(token):
 
 
 @booking_bp.route('/mailbox/<token>', methods=['GET', 'POST'])
+@limiter.limit('30 per 15 minutes', methods=['POST'])
 def mailbox_upload(token):
     """Briefkasten-Upload für Buchungskunden."""
     booking_request = BookingRequest.query.filter_by(token=token).first_or_404()
@@ -524,43 +566,74 @@ def mailbox_upload(token):
             flash(translate('booking.flash.no_file_selected'), 'danger')
             return redirect(url_for('booking.mailbox_upload', token=token))
         
+        from app.utils.upload_policy import is_allowed_booking_filename, upload_extension
+        from app.utils.upload_scanner import scan_uploaded_file
+        from app.utils.file_storage_limits import check_upload_allowed
+        import uuid
+
         files = request.files.getlist('file')
         uploaded_count = 0
-        
+        uploader_id = booking_request.form.created_by if booking_request.form.created_by else 1
+
         for file in files:
             if not file.filename:
                 continue
-            
+
+            # Nur typische Office-, PDF-, Bild-, Musik- & Videodateien zulassen
+            if not is_allowed_booking_filename(file.filename):
+                flash(
+                    f'Dateityp für „{file.filename}“ ist nicht erlaubt. '
+                    'Zulässig sind nur Office-, PDF-, Bild-, Musik- und Videodateien.',
+                    'danger',
+                )
+                continue
+
             # Dateigröße prüfen (max 50MB)
             file.seek(0, 2)  # Seek to end
             file_size = file.tell()
             file.seek(0)  # Reset to beginning
-            
+
             max_size = 50 * 1024 * 1024  # 50MB
             if file_size > max_size:
                 flash(translate('booking.flash.file_too_large', filename=file.filename), 'danger')
                 continue
-            
+
+            # Speicherkontingent prüfen
+            ok_quota, _code, quota_msg = check_upload_allowed(uploader_id, file_size)
+            if not ok_quota:
+                flash(quota_msg or 'Speicherkontingent überschritten.', 'danger')
+                continue
+
+            # Viren- & Inhaltsprüfung beim Upload
+            scan_res = scan_uploaded_file(file, file.filename, strict_content_match=True)
+            if not scan_res.clean:
+                flash(scan_res.reason or f'Datei „{file.filename}“ wurde aus Sicherheitsgründen abgelehnt.', 'danger')
+                continue
+
             # Datei speichern
-            original_name = secure_filename(file.filename)
+            ext = upload_extension(file.filename)
+            original_name = secure_filename(file.filename) or f"upload.{ext}"
             timestamp = datetime.utcnow().strftime('%Y%m%d_%H%M%S')
-            filename = f"{timestamp}_{original_name}"
-            
-            # Speichere im Veranstaltungen-Ordner
+            filename = f"{timestamp}_{uuid.uuid4().hex[:8]}_{original_name}"
+
+            # Speichere im Veranstaltungen-Ordner (Fallback auf Buchungs-ID falls event_name leer nach sanitize)
+            safe_event_dir = secure_filename(booking_request.event_name) or f"booking_{booking_request.id}"
             upload_dir = os.path.join(
                 current_app.config['UPLOAD_FOLDER'],
                 'veranstaltungen',
-                secure_filename(booking_request.event_name)
+                safe_event_dir
             )
             os.makedirs(upload_dir, exist_ok=True)
-            
+
             file_path = os.path.join(upload_dir, filename)
             file.save(file_path)
-            
+            try:
+                os.chmod(file_path, 0o644)
+            except OSError:
+                pass
+
             # Erstelle File-Eintrag in der Datenbank
             from app.models.file import File
-            # Verwende einen System-User oder den Ersteller der Buchung
-            uploader_id = booking_request.form.created_by if booking_request.form.created_by else 1
             new_file = File(
                 name=original_name,
                 original_name=original_name,

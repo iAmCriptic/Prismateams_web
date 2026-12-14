@@ -3,7 +3,7 @@
 from flask import Blueprint, render_template, request, redirect, url_for, flash, send_file, jsonify, current_app, session, abort, get_flashed_messages
 from flask_login import login_required, current_user
 from app.utils.i18n import get_current_language, translate
-from app import db
+from app import db, limiter
 from app.models.file import File, FileVersion, Folder, ResourceACL
 from app.utils import file_edit_lock as file_edit_lock_util
 from app.models.user import User
@@ -822,6 +822,7 @@ def public_share_folder_file_thumb(token, file_id):
 
 
 @files_bp.route('/share/<token>/upload', methods=['POST'])
+@limiter.limit('30 per 15 minutes')
 def public_share_upload(token):
     share = get_share_by_token(token) or abort(404)
     if normalize_share_mode(share.mode) != 'edit':
@@ -854,6 +855,11 @@ def public_share_upload(token):
             # Derive unique name
             original_name = secure_filename(f.filename)
             if not original_name or not is_allowed_upload_filename(original_name):
+                continue
+            from app.utils.upload_scanner import scan_uploaded_file
+            scan_res = scan_uploaded_file(f, original_name, strict_content_match=True)
+            if not scan_res.clean:
+                flash(scan_res.reason or f'Datei "{original_name}" wurde aus Sicherheitsgründen abgelehnt.', 'danger')
                 continue
             f.seek(0, 2)
             file_size = f.tell()

@@ -8293,7 +8293,11 @@
       "preferences_saved": "Selección de equipos guardada.",
       "vacation_saved": "Datos de vacaciones de {year} guardados.",
       "carryover_applied": "Los días restantes de {prev_year} se transfirieron a {year}.",
-      "carryover_none": "No hay días de vacaciones restantes en {prev_year} para transferir."
+      "carryover_none": "No hay días de vacaciones restantes en {prev_year} para transferir.",
+      "overtime_saved": "Datos de horas extra para {year} guardados.",
+      "overtime_carryover_applied": "Las horas extra de {prev_year} se transfirieron a {year}.",
+      "overtime_carryover_none": "No hay horas extra de {prev_year} disponibles para transferir.",
+      "overtime_carryover_reset": "El traspaso de horas extra para {year} se restableció a 0."
     },
     "index": {
       "empty": "Aún no hay planes mensuales.",
@@ -8380,7 +8384,16 @@
       "vac_carryover_expired_short": "−{days} caducados",
       "overtime_adjustment": "Ajustar horas extra",
       "overtime_adjustment_help": "Saldo inicial o corrección manual (h)",
-      "soll_effective_hint": "Los cambios en el objetivo semanal se aplican a partir del mes actual ({month}); los meses anteriores no se modifican."
+      "soll_effective_hint": "Los cambios en el objetivo semanal se aplican a partir del mes actual ({month}); los meses anteriores no se modifican.",
+      "overtime_heading": "Gestión de horas extra",
+      "overtime_help": "Traspaso de horas extra de {prev_year}, ajustes y saldo para {year}. Sin traspaso, las horas extra comienzan en 0 h en el nuevo año.",
+      "ot_carryover": "Traspaso de {prev_year} (h)",
+      "ot_adjustment_year": "Ajuste ({year}) (h)",
+      "ot_earned_year": "Registrado ({year})",
+      "ot_total_year": "Total ({year})",
+      "ot_prev_hint": "Saldo {prev_year}: {hours}h",
+      "ot_carryover_apply": "Transferir horas extra de {prev_year}",
+      "ot_carryover_reset": "Restablecer traspaso a 0"
     },
     "private": {
       "heading": "Mis horarios",
@@ -8446,7 +8459,8 @@
       "type_holiday": "Festivo",
       "show_more_future_weeks": "Mostrar {count} semanas futuras más",
       "show_more_past_weeks": "Mostrar {count} semanas pasadas más",
-      "download_month_pdf": "PDF del mes"
+      "download_month_pdf": "PDF del mes",
+      "kpi_overtime_carryover": "incl. {carryover}h de {prev_year}"
     },
     "public": {
       "heading": "Horarios publicados",

@@ -470,8 +470,8 @@ def import_backup(file_path: str, categories: List[str], current_user_id: Option
         if _category_selected(categories, 'helpers'):
             helper_event_map = import_helpers_bundle(backup_data_dict, results)
 
+        event_id_map = {}
         if _category_selected(categories, 'events'):
-            event_id_map = {}
             if 'portal_events' in backup_data_dict:
                 event_id_map = import_portal_events(backup_data_dict['portal_events'], user_map, current_user_id)
                 results['imported'].append('portal_events')
@@ -499,18 +499,21 @@ def import_backup(file_path: str, categories: List[str], current_user_id: Option
             )
 
         if _category_selected(categories, 'booking'):
-            import_booking_bundle(backup_data_dict, user_map, current_user_id, results)
-            import_booking_submodels(backup_data_dict, user_map)
+            form_map, req_map = import_booking_bundle(
+                backup_data_dict, user_map, current_user_id, results, event_id_map=event_id_map
+            )
+            import_booking_submodels(backup_data_dict, user_map, req_map=req_map, form_map=form_map)
 
         if _category_selected(categories, 'music'):
             if 'music_settings' in backup_data_dict:
                 import_music_settings(backup_data_dict['music_settings'])
                 results['imported'].append('music_settings')
+            wish_map = {}
             if 'music_wishes' in backup_data_dict:
-                import_music_wishes(backup_data_dict['music_wishes'], user_map, current_user_id)
+                wish_map = import_music_wishes(backup_data_dict['music_wishes'], user_map, current_user_id)
                 results['imported'].append('music_wishes')
             if 'music_queue' in backup_data_dict:
-                import_music_queue(backup_data_dict['music_queue'], user_map, current_user_id)
+                import_music_queue(backup_data_dict['music_queue'], user_map, current_user_id, wish_map=wish_map)
                 results['imported'].append('music_queue')
 
         if _category_selected(categories, 'media_downloader') and 'media_download_jobs' in backup_data_dict:

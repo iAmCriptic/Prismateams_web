@@ -282,6 +282,18 @@ def api_upload_attachment(card_id):
     if not uploaded_files:
         return jsonify({'error': 'No file'}), 400
 
+    from app.utils.upload_scanner import matches_safe_inline_magic, scan_uploaded_file
+
+    # Alle hochgeladenen Dateien vor dem Speichern mit dem Upload-Virenscanner prüfen
+    # (Kanban erlaubt bewusst jeden Dateityp, schützt aber beim Upload und Ausliefern)
+    for f in uploaded_files:
+        scan_res = scan_uploaded_file(f, f.filename, strict_content_match=False)
+        if not scan_res.clean:
+            return jsonify({
+                'error': scan_res.reason or 'Die Datei wurde aus Sicherheitsgründen abgelehnt.',
+                'threat': scan_res.threat,
+            }), 400
+
     saved_paths = []
     created_attachments = []
     actor_id = _actor_user_id(board)
@@ -293,6 +305,10 @@ def api_upload_attachment(card_id):
             stored = f'{uuid.uuid4().hex}_{original}'
             path = os.path.join(upload_root, stored)
             f.save(path)
+            try:
+                os.chmod(path, 0o644)
+            except OSError:
+                pass
             saved_paths.append(path)
             mime = mimetypes.guess_type(original)[0] or f.mimetype
             att = KanbanAttachment(
@@ -309,7 +325,11 @@ def api_upload_attachment(card_id):
         db.session.flush()
         for att, original, mime in created_attachments:
             safe_mime = (mime or '').split(';', 1)[0].strip().lower()
-            if not card.cover_attachment_id and safe_mime in _SAFE_INLINE_IMAGE_MIMES:
+            if (
+                not card.cover_attachment_id
+                and safe_mime in _SAFE_INLINE_IMAGE_MIMES
+                and matches_safe_inline_magic(att.storage_path, safe_mime)
+            ):
                 card.cover_attachment_id = att.id
             _log_activity(board.id, 'attachment_added', original, card.id)
         db.session.commit()
@@ -370,13 +390,23 @@ def _resolve_external_or_portal_redirect(att: KanbanAttachment, *, preview: bool
 
 
 def _send_attachment_preview(att: KanbanAttachment):
+    from app.utils.upload_scanner import matches_safe_inline_magic
+
     name = att.original_filename or att.filename or 'download'
     guessed = mimetypes.guess_type(name)[0]
     mime = (guessed or att.mime_type or 'application/octet-stream').split(';', 1)[0].strip().lower()
-    if mime in _SAFE_INLINE_IMAGE_MIMES or mime == 'application/pdf':
+    if (mime in _SAFE_INLINE_IMAGE_MIMES or mime == 'application/pdf') and matches_safe_inline_magic(
+        att.storage_path, mime
+    ):
         resp = send_file(att.storage_path, mimetype=mime, as_attachment=False)
+        resp.headers['Content-Security-Policy'] = 'sandbox'
     else:
-        resp = send_file(att.storage_path, as_attachment=True, download_name=name)
+        resp = send_file(
+            att.storage_path,
+            mimetype='application/octet-stream',
+            as_attachment=True,
+            download_name=name,
+        )
     resp.headers['X-Content-Type-Options'] = 'nosniff'
     return resp
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 from io import BytesIO
+from xml.sax.saxutils import escape as _xml_escape
 
 from flask import current_app
 from reportlab.lib.enums import TA_LEFT
@@ -107,14 +108,14 @@ def _apply_placeholders(text: str, booking_request) -> str:
         ):
             replacements[key] = role_text
 
-    result = text
+    result = _xml_escape(text or '')
     for placeholder, value in replacements.items():
-        result = result.replace(placeholder, str(value))
+        result = result.replace(placeholder, _xml_escape(str(value or '')))
 
     for idx, role in enumerate(roles, start=1):
-        role_text = _role_approver_name(booking_request, role)
+        role_text = _xml_escape(_role_approver_name(booking_request, role) or '')
         pattern = rf'\{{[Rr][Oo][Ll][Ee][_\s]*{idx}\}}'
-        result = re.sub(pattern, role_text, result)
+        result = re.sub(pattern, lambda _m, _rt=role_text: _rt, result)
 
     return result
 
@@ -163,8 +164,8 @@ def generate_booking_request_pdf(booking_request, output=None):
     story = []
 
     header = build_standard_header(
-        form.title,
-        subtitle=booking_request.event_name or None,
+        _xml_escape(form.title or ''),
+        subtitle=_xml_escape(booking_request.event_name) if booking_request.event_name else None,
         pagesize=A4,
         content_width=usable_width,
         module_key='module_booking',
@@ -198,12 +199,12 @@ def generate_booking_request_pdf(booking_request, output=None):
         spaceAfter=4,
     )
     story.append(Paragraph(
-        f"Antragsteller: {_applicant_display_name(booking_request)} · {booking_request.email or '—'}",
+        f"Antragsteller: {_xml_escape(_applicant_display_name(booking_request))} · {_xml_escape(booking_request.email or '—')}",
         meta_style,
     ))
     time_range = _build_time_range(booking_request)
     if time_range:
-        story.append(Paragraph(f"Zeitraum: {time_range}", meta_style))
+        story.append(Paragraph(f"Zeitraum: {_xml_escape(time_range)}", meta_style))
     story.append(Spacer(1, 0.35 * cm))
 
     if form.pdf_application_text:

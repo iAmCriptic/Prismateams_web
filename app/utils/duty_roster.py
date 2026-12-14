@@ -18,6 +18,7 @@ from app.models.duty_roster import (
     WEEKDAY_NAMES_DE,
     DutyExternalPerson,
     DutyPersonConfig,
+    DutyPersonOvertimeYear,
     DutyPersonSollHistory,
     DutyPersonVacationYear,
     DutyTeamVacationYear,
@@ -112,6 +113,17 @@ def ensure_duty_schema() -> bool:
             if 'carryover_deadline_override' not in vac_cols:
                 alters.append(
                     'ALTER TABLE duty_person_vacation_years ADD COLUMN carryover_deadline_override DATE'
+                )
+
+        if 'duty_person_overtime_years' in table_names:
+            ot_cols = {c['name'] for c in insp.get_columns('duty_person_overtime_years')}
+            if 'overtime_hours_carryover' not in ot_cols:
+                alters.append(
+                    'ALTER TABLE duty_person_overtime_years ADD COLUMN overtime_hours_carryover FLOAT NOT NULL DEFAULT 0.0'
+                )
+            if 'overtime_adjustment' not in ot_cols:
+                alters.append(
+                    'ALTER TABLE duty_person_overtime_years ADD COLUMN overtime_adjustment FLOAT NOT NULL DEFAULT 0.0'
                 )
 
         for stmt in alters:
@@ -422,12 +434,32 @@ def _resolve_fallback_vacation_total(
     return None
 
 
+def _can_use_legacy_year_value(
+    cfg: DutyPersonConfig | None,
+    target_year: int,
+    ref_year: int,
+) -> bool:
+    """Prüft, ob jahreslose Legacy-Werte aus DutyPersonConfig für target_year noch gelten.
+
+    Verhindert, dass genommene Urlaubstage oder Überstunden-Korrekturen aus einem
+    Vorjahr beim Jahreswechsel oder in Zukunftsjahren fälschlich übernommen werden.
+    """
+    if cfg is None:
+        return False
+    if int(target_year) != int(ref_year):
+        return False
+    if cfg.updated_at is not None and cfg.updated_at.year < int(target_year):
+        return False
+    return True
+
+
 def ensure_person_vacation_year(
     team_id: int,
     user_id: int,
     year: int,
     *,
     seed_from_legacy: bool = True,
+    ref_year: int | None = None,
 ) -> DutyPersonVacationYear:
     """Stellt sicher, dass ein Jahres-Urlaubsdatensatz für (team, user, year) existiert."""
     target_year = int(year)
@@ -454,7 +486,12 @@ def ensure_person_vacation_year(
             DutyPersonVacationYear.query.filter_by(team_id=team_id, user_id=user_id).first()
             is not None
         )
-        if not has_any and cfg and float(cfg.vacation_days_used or 0.0) > 0.0:
+        check_year = int(ref_year) if ref_year is not None else date.today().year
+        if (
+            not has_any
+            and _can_use_legacy_year_value(cfg, target_year, check_year)
+            and float(cfg.vacation_days_used or 0.0) > 0.0
+        ):
             used = float(cfg.vacation_days_used or 0.0)
 
     row = DutyPersonVacationYear(
@@ -517,7 +554,7 @@ def get_person_vacation_summary(
             user_id,
             target_year,
             cfg=cfg,
-            allow_cfg_fallback=allow_legacy_fallback,
+            allow_cfg_fallback=True,
         )
         carryover = 0.0
         used = 0.0
@@ -529,7 +566,10 @@ def get_person_vacation_summary(
             if not has_any:
                 if cfg is None:
                     cfg = DutyPersonConfig.query.filter_by(team_id=team_id, user_id=user_id).first()
-                if cfg and float(cfg.vacation_days_used or 0.0) > 0.0:
+                if (
+                    _can_use_legacy_year_value(cfg, target_year, check_date.year)
+                    and float(cfg.vacation_days_used or 0.0) > 0.0
+                ):
                     used = round(max(0.0, float(cfg.vacation_days_used or 0.0)), 2)
 
     roster_before = 0.0
@@ -596,10 +636,150 @@ def get_team_vacation_years(team_id: int, selected_year: int | None = None) -> l
     for (y,) in db.session.query(DutyTeamVacationYear.year).filter_by(team_id=team_id).distinct().all():
         if y is not None:
             years.add(int(y))
+    for (y,) in db.session.query(DutyPersonOvertimeYear.year).filter_by(team_id=team_id).distinct().all():
+        if y is not None:
+            years.add(int(y))
     for (y,) in db.session.query(DutyRoster.year).filter_by(team_id=team_id).distinct().all():
         if y is not None:
             years.add(int(y))
     return sorted(years)
+
+
+def ensure_person_overtime_year(
+    team_id: int,
+    user_id: int,
+    year: int,
+    *,
+    seed_from_legacy: bool = False,
+    ref_year: int | None = None,
+) -> DutyPersonOvertimeYear:
+    """Stellt sicher, dass ein Jahres-Überstundendatensatz für (team, user, year) existiert."""
+    target_year = int(year)
+    row = DutyPersonOvertimeYear.query.filter_by(
+        team_id=team_id,
+        user_id=user_id,
+        year=target_year,
+    ).first()
+    if row:
+        return row
+
+    adj = 0.0
+    if seed_from_legacy:
+        has_any = (
+            DutyPersonOvertimeYear.query.filter_by(team_id=team_id, user_id=user_id).first()
+            is not None
+        )
+        if not has_any:
+            cfg = DutyPersonConfig.query.filter_by(team_id=team_id, user_id=user_id).first()
+            check_year = int(ref_year) if ref_year is not None else date.today().year
+            if (
+                _can_use_legacy_year_value(cfg, target_year, check_year)
+                and float(cfg.overtime_adjustment or 0.0) != 0.0
+            ):
+                adj = round(float(cfg.overtime_adjustment or 0.0), 2)
+
+    row = DutyPersonOvertimeYear(
+        team_id=team_id,
+        user_id=user_id,
+        year=target_year,
+        overtime_hours_carryover=0.0,
+        overtime_adjustment=adj,
+    )
+    db.session.add(row)
+    return row
+
+
+def get_person_overtime_summary(
+    team_id: int,
+    user_id: int,
+    year: int,
+    *,
+    cfg: DutyPersonConfig | None = None,
+    allow_legacy_fallback: bool = True,
+    as_of: date | None = None,
+) -> dict:
+    """Liefert Übertrag aus Vorjahr, Korrektur, erfasste Stunden und Gesamt-Überstunden pro Jahr."""
+    target_year = int(year)
+    today = date.today()
+    if as_of is not None:
+        ref = as_of
+    elif target_year == today.year:
+        ref = today
+    else:
+        ref = date(target_year, 12, 31)
+
+    year_start = date(target_year, 1, 1)
+    year_end = date(target_year, 12, 31)
+    effective_ref = min(max(ref, year_start), year_end)
+
+    if cfg is None:
+        cfg = DutyPersonConfig.query.filter_by(team_id=team_id, user_id=user_id).first()
+
+    weekly_soll = get_weekly_soll_for_date(team_id, user_id, effective_ref, cfg=cfg)
+
+    row = DutyPersonOvertimeYear.query.filter_by(
+        team_id=team_id,
+        user_id=user_id,
+        year=target_year,
+    ).first()
+    has_year_record = row is not None
+
+    if row is not None:
+        carryover = round(float(row.overtime_hours_carryover or 0.0), 2)
+        adj = round(float(row.overtime_adjustment or 0.0), 2)
+    else:
+        carryover = 0.0
+        adj = 0.0
+        if allow_legacy_fallback:
+            has_any = (
+                DutyPersonOvertimeYear.query.filter_by(team_id=team_id, user_id=user_id).first()
+                is not None
+            )
+            if (
+                not has_any
+                and _can_use_legacy_year_value(cfg, target_year, effective_ref.year)
+                and float(cfg.overtime_adjustment or 0.0) != 0.0
+            ):
+                adj = round(float(cfg.overtime_adjustment or 0.0), 2)
+
+    weeks = weekly_overtime_breakdown(user_id, year_start, effective_ref, team_id=team_id)
+    ot_vals = [w['overtime_hours'] for w in weeks if w['overtime_hours'] is not None]
+    if ot_vals:
+        earned = round(sum(ot_vals), 2)
+    elif weekly_soll is not None:
+        earned = 0.0
+    else:
+        earned = None
+
+    future_ua = 0.0
+    if effective_ref < year_end:
+        future_ua = _overtime_reduction_hours(
+            user_id,
+            effective_ref + timedelta(days=1),
+            year_end,
+            team_id=team_id,
+        )
+    if future_ua > 0:
+        if earned is not None:
+            earned = round(earned - future_ua, 2)
+        else:
+            earned = round(-future_ua, 2)
+
+    if earned is not None:
+        total = round(earned + carryover + adj, 2)
+    elif carryover != 0.0 or adj != 0.0:
+        total = round(carryover + adj, 2)
+    else:
+        total = None
+
+    return {
+        'year': target_year,
+        'carryover': carryover,
+        'adjustment': adj,
+        'earned': earned,
+        'total': total,
+        'has_year_record': has_year_record,
+    }
 
 
 def adjust_vacation_days_for_entry_change(
@@ -630,7 +810,13 @@ def adjust_vacation_days_for_entry_change(
             return None
         return get_person_vacation_summary(team_id, user_id, target_year, as_of=as_of)['remaining']
 
-    vac_row = ensure_person_vacation_year(team_id, user_id, target_year, seed_from_legacy=True)
+    vac_row = ensure_person_vacation_year(
+        team_id,
+        user_id,
+        target_year,
+        seed_from_legacy=True,
+        ref_year=(as_of.year if as_of else date.today().year),
+    )
     used = float(vac_row.vacation_days_used or 0.0)
     used = max(0.0, used + delta)
     vac_row.vacation_days_used = round(used, 2)
@@ -1777,32 +1963,17 @@ def person_stats_for_team(
         as_of=vacation_as_of or ref,
     )
 
-    weeks = weekly_overtime_breakdown(user_id, year_start, ref, team_id=team_id)
-    ot_vals = [w['overtime_hours'] for w in weeks if w['overtime_hours'] is not None]
-    if ot_vals:
-        ot = round(sum(ot_vals), 2)
-    elif weekly_soll is not None:
-        ot = 0.0
-    else:
-        ot = None
-
-    adj = float(cfg.overtime_adjustment or 0.0) if cfg else 0.0
-    if ot is not None:
-        ot = round(ot + adj, 2)
-    elif adj != 0.0:
-        ot = round(adj, 2)
-
-    future_ua = _overtime_reduction_hours(
+    ot_summary = get_person_overtime_summary(
+        team_id,
         user_id,
-        ref + timedelta(days=1),
-        None,
-        team_id=team_id,
+        ref.year,
+        cfg=cfg,
+        as_of=ref,
     )
-    if future_ua > 0:
-        if ot is not None:
-            ot = round(ot - future_ua, 2)
-        else:
-            ot = round(-future_ua, 2)
+    ot = ot_summary['total']
+    adj = ot_summary['adjustment']
+    ot_carryover = ot_summary['carryover']
+    ot_earned = ot_summary['earned']
 
     return {
         'weekly_hours_soll': weekly_soll,
@@ -1819,6 +1990,8 @@ def person_stats_for_team(
         'vacation_days_used': vac['used'],
         'available_for_roster': cfg.available_for_roster if cfg else True,
         'overtime_ytd': ot,
+        'overtime_carryover': ot_carryover,
+        'overtime_earned': ot_earned,
         'overtime_adjustment': adj,
         'sick_days_year': count_sick_days(user_id, ref.year, team_id=team_id),
         'ist_week': work_hours_ist(user_id, week_start, week_end, team_id=team_id),
@@ -1849,6 +2022,12 @@ def private_overview_summary(
         if b.get('stats') and b['stats'].get('overtime_ytd') is not None
     ]
     overtime_total = round(sum(ot_values), 2) if ot_values else None
+    ot_carry_values = [
+        float(b['stats'].get('overtime_carryover') or 0.0)
+        for b in overtime_blocks
+        if b.get('stats')
+    ]
+    overtime_carryover_total = round(sum(ot_carry_values), 2) if ot_carry_values else 0.0
 
     vac_rem_values = [
         b['stats']['vacation_days_remaining']
@@ -1915,6 +2094,7 @@ def private_overview_summary(
 
     return {
         'overtime_ytd': overtime_total,
+        'overtime_carryover': overtime_carryover_total,
         'vacation_year': ref.year,
         'vacation_days_remaining': round(sum(vac_rem_values), 2) if vac_rem_values else None,
         'vacation_days_available': round(sum(vac_avail_values), 2) if vac_avail_values else None,

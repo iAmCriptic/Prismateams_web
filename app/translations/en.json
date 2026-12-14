@@ -8672,7 +8672,11 @@
       "preferences_saved": "Team selection saved.",
       "vacation_saved": "Leave data for {year} saved.",
       "carryover_applied": "Remaining leave from {prev_year} carried over to {year}.",
-      "carryover_none": "No remaining leave found for {prev_year} to carry over."
+      "carryover_none": "No remaining leave found for {prev_year} to carry over.",
+      "overtime_saved": "Overtime data for {year} saved.",
+      "overtime_carryover_applied": "Overtime from {prev_year} was carried over to {year}.",
+      "overtime_carryover_none": "No overtime data from {prev_year} available to carry over.",
+      "overtime_carryover_reset": "Overtime carryover for {year} reset to 0."
     },
     "index": {
       "empty": "No monthly plans yet.",
@@ -8759,7 +8763,16 @@
       "vac_carryover_expired_short": "−{days} expired",
       "overtime_adjustment": "Carry over / adjust overtime",
       "overtime_adjustment_help": "Initial balance or manual adjustment (h)",
-      "soll_effective_hint": "Changes to the weekly target apply from the current month ({month}) onwards – past months remain unchanged."
+      "soll_effective_hint": "Changes to the weekly target apply from the current month ({month}) onwards – past months remain unchanged.",
+      "overtime_heading": "Overtime management",
+      "overtime_help": "Overtime carryover from {prev_year}, adjustments, and balance for {year}. Without carryover, overtime resets to 0 h in a new year.",
+      "ot_carryover": "Carryover from {prev_year} (h)",
+      "ot_adjustment_year": "Adjustment ({year}) (h)",
+      "ot_earned_year": "Recorded ({year})",
+      "ot_total_year": "Total ({year})",
+      "ot_prev_hint": "Balance {prev_year}: {hours}h",
+      "ot_carryover_apply": "Carry over overtime from {prev_year}",
+      "ot_carryover_reset": "Reset carryover to 0"
     },
     "private": {
       "heading": "My times",
@@ -8825,7 +8838,8 @@
       "type_holiday": "Public holiday",
       "show_more_future_weeks": "Show {count} more upcoming weeks",
       "show_more_past_weeks": "Show {count} more past weeks",
-      "download_month_pdf": "Month PDF"
+      "download_month_pdf": "Month PDF",
+      "kpi_overtime_carryover": "incl. {carryover}h from {prev_year}"
     },
     "public": {
       "heading": "Published rosters",

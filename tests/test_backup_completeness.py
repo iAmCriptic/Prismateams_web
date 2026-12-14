@@ -1065,3 +1065,347 @@ def test_backup_roundtrip_duty_contacts_inventory_keys(app, tmp_path):
         assert r_hi is not None
         assert r_hi.condition_note == 'Neuwertig'
         assert r_hi.tag_number_snapshot == 'TAG-7'
+
+
+def test_booking_backup_roundtrip_and_submodels(app, tmp_path):
+    """Regression test for BookingRequest.token / BookingForm.title & full booking round-trip."""
+    from app.models.booking import (
+        BookingForm,
+        BookingFormField,
+        BookingFormImage,
+        BookingFormRole,
+        BookingFormRoleUser,
+        BookingRequest,
+        BookingRequestApproval,
+        BookingRequestField,
+        BookingRequestFile,
+        BookingRequestMessage,
+        BookingRoom,
+    )
+    from app.models.calendar import Calendar
+    from app.utils.backup import estimate_backup_sizes
+
+    upload_dir = str(tmp_path / 'uploads')
+    os.makedirs(upload_dir, exist_ok=True)
+    app.config['UPLOAD_FOLDER'] = upload_dir
+
+    with app.app_context():
+        admin = User(email='booking-admin@example.com', first_name='B', last_name='Admin', is_admin=True)
+        admin.set_password('Secret123!')
+        db.session.add(admin)
+        db.session.flush()
+
+        cal = Calendar(name='Aula-Kalender', calendar_type='public', owner_id=admin.id)
+        db.session.add(cal)
+        db.session.flush()
+
+        room = BookingRoom(
+            name='Große Aula',
+            description='Hauptsaal',
+            location='Haus A',
+            capacity=250,
+            color='#2563eb',
+            is_active=True,
+            calendar_id=cal.id,
+        )
+        db.session.add(room)
+        db.session.flush()
+
+        room_img_dir = os.path.join(upload_dir, 'booking_rooms', str(room.id))
+        os.makedirs(room_img_dir, exist_ok=True)
+        room_img_path = os.path.join(room_img_dir, 'aula.png')
+        with open(room_img_path, 'wb') as f:
+            f.write(b'ROOM_PNG_BYTES')
+        room.image_path = 'aula.png'
+
+        form = BookingForm(
+            title='Raumanfrage Aula',
+            description='Formular für externe Anfragen',
+            is_active=True,
+            created_by=admin.id,
+            room_id=room.id,
+            allow_room_selection=True,
+            allowed_room_ids=json.dumps([room.id]),
+            archive_days=45,
+            enable_mailbox=True,
+            enable_shared_folder=True,
+            pdf_application_text='Antragstext',
+            pdf_footer_text='Fußzeile',
+        )
+        db.session.add(form)
+        db.session.flush()
+        room.default_form_id = form.id
+
+        form_img_dir = os.path.join(upload_dir, 'booking_forms', str(form.id))
+        os.makedirs(form_img_dir, exist_ok=True)
+        form_img_path = os.path.join(form_img_dir, 'plan.png')
+        with open(form_img_path, 'wb') as f:
+            f.write(b'FORM_PLAN_PNG')
+        db.session.add(BookingFormImage(form_id=form.id, image_path=form_img_path, display_order=1))
+
+        fld = BookingFormField(
+            form_id=form.id,
+            field_type='select',
+            field_name='bestuhlung',
+            field_label='Bestuhlung',
+            is_required=True,
+            field_order=1,
+            field_options=json.dumps(['Reihe', 'Parlament']),
+            placeholder='Bitte wählen',
+        )
+        db.session.add(fld)
+        db.session.flush()
+
+        role = BookingFormRole(form_id=form.id, role_name='Hausmeister', role_order=1, is_required=True)
+        db.session.add(role)
+        db.session.flush()
+        db.session.add(BookingFormRoleUser(role_id=role.id, user_id=admin.id))
+
+        req_ext = BookingRequest(
+            form_id=form.id,
+            room_id=room.id,
+            booking_type='external',
+            event_name='Schulkonzert',
+            applicant_name='Max Mustermann',
+            email='max@example.com',
+            token='tok-ext-12345',
+            status='accepted',
+            event_date=date(2026, 6, 15),
+            event_start_time=time(18, 0),
+            event_end_time=time(21, 30),
+            accepted_by=admin.id,
+            accepted_at=datetime(2026, 5, 1, 10, 0),
+        )
+        req_int = BookingRequest(
+            form_id=None,
+            room_id=room.id,
+            booking_type='internal',
+            booked_by_user_id=admin.id,
+            event_name='Interne Probe',
+            applicant_name='B Admin',
+            email='booking-admin@example.com',
+            token=None,
+            status='accepted',
+            event_date=date(2026, 6, 16),
+            event_start_time=time(14, 0),
+            event_end_time=time(16, 0),
+        )
+        db.session.add_all([req_ext, req_int])
+        db.session.flush()
+
+        db.session.add(BookingRequestField(request_id=req_ext.id, field_id=fld.id, field_value='Reihe'))
+        db.session.add(BookingRequestApproval(
+            request_id=req_ext.id,
+            role_id=role.id,
+            user_id=admin.id,
+            status='approved',
+            comment='Passt!',
+            approved_at=datetime(2026, 5, 1, 9, 30),
+        ))
+        db.session.add(BookingRequestMessage(
+            request_id=req_ext.id,
+            direction='inbound',
+            subject='Rückfrage zum Konzert',
+            body_text='Gibt es Mikrofone?',
+            from_email='max@example.com',
+            to_email='schule@example.com',
+            message_id='<msg-ext-1@example.com>',
+            is_read=False,
+        ))
+        db.session.add(BookingRequestMessage(
+            request_id=req_int.id,
+            direction='outbound',
+            subject='Hinweis Probe',
+            body_text='Bühne ist frei.',
+            from_email='schule@example.com',
+            to_email='booking-admin@example.com',
+            message_id='<msg-int-1@example.com>',
+            created_by=admin.id,
+            is_read=True,
+        ))
+
+        req_file_dir = os.path.join(upload_dir, 'bookings', str(req_ext.id))
+        os.makedirs(req_file_dir, exist_ok=True)
+        req_file_path = os.path.join(req_file_dir, 'rider.pdf')
+        with open(req_file_path, 'wb') as f:
+            f.write(b'%PDF-1.4\nTECH_RIDER')
+        db.session.add(BookingRequestFile(
+            request_id=req_ext.id,
+            file_path=req_file_path,
+            original_filename='rider.pdf',
+        ))
+        db.session.commit()
+
+        # Verify estimate_backup_sizes works without swallowing AttributeError
+        sizes = estimate_backup_sizes()
+        assert sizes['booking'] > 0
+        assert sizes['appointments'] > 0
+
+        backup_path = str(tmp_path / 'booking_backup.json')
+        res_exp = export_backup(['users', 'appointments', 'booking'], backup_path)
+        assert res_exp['success'] is True
+
+        # Wipe & re-import
+        db.session.remove()
+        db.drop_all()
+        db.create_all()
+
+        res_imp = import_backup(backup_path, ['users', 'appointments', 'booking'])
+        assert res_imp['success'] is True
+
+        r_admin = User.query.filter_by(email='booking-admin@example.com').first()
+        assert r_admin is not None
+
+        r_room = BookingRoom.query.filter_by(name='Große Aula').first()
+        assert r_room is not None
+        assert r_room.capacity == 250
+        assert r_room.calendar is not None and r_room.calendar.name == 'Aula-Kalender'
+        assert r_room.default_form is not None and r_room.default_form.title == 'Raumanfrage Aula'
+        assert r_room.image_path is not None
+
+        r_form = BookingForm.query.filter_by(title='Raumanfrage Aula').first()
+        assert r_form is not None
+        assert r_form.room_id == r_room.id
+        assert r_form.allow_room_selection is True
+        assert json.loads(r_form.allowed_room_ids) == [r_room.id]
+        assert len(r_form.images) == 1
+        assert os.path.isfile(r_form.images[0].image_path)
+        with open(r_form.images[0].image_path, 'rb') as f:
+            assert f.read() == b'FORM_PLAN_PNG'
+
+        r_fld = BookingFormField.query.filter_by(form_id=r_form.id, field_name='bestuhlung').first()
+        assert r_fld is not None
+        assert r_fld.get_options() == ['Reihe', 'Parlament']
+        assert r_fld.placeholder == 'Bitte wählen'
+
+        r_role = BookingFormRole.query.filter_by(form_id=r_form.id, role_name='Hausmeister').first()
+        assert r_role is not None and r_role.is_required is True
+        assert BookingFormRoleUser.query.filter_by(role_id=r_role.id, user_id=r_admin.id).first() is not None
+
+        r_ext = BookingRequest.query.filter_by(token='tok-ext-12345').first()
+        assert r_ext is not None
+        assert r_ext.event_name == 'Schulkonzert'
+        assert r_ext.applicant_name == 'Max Mustermann'
+        assert r_ext.email == 'max@example.com'
+        assert r_ext.room_id == r_room.id
+        assert r_ext.form_id == r_form.id
+        assert r_ext.event_date == date(2026, 6, 15)
+        assert r_ext.event_start_time == time(18, 0)
+        assert r_ext.accepted_by == r_admin.id
+
+        r_int = BookingRequest.query.filter_by(event_name='Interne Probe').first()
+        assert r_int is not None
+        assert r_int.booking_type == 'internal'
+        assert r_int.form_id is None
+        assert r_int.room_id == r_room.id
+        assert r_int.booked_by_user_id == r_admin.id
+
+        r_rf = BookingRequestField.query.filter_by(request_id=r_ext.id, field_id=r_fld.id).first()
+        assert r_rf is not None and r_rf.field_value == 'Reihe'
+
+        r_app = BookingRequestApproval.query.filter_by(request_id=r_ext.id, role_id=r_role.id).first()
+        assert r_app is not None and r_app.status == 'approved' and r_app.comment == 'Passt!'
+
+        assert BookingRequestMessage.query.filter_by(request_id=r_ext.id, message_id='<msg-ext-1@example.com>').first() is not None
+        assert BookingRequestMessage.query.filter_by(request_id=r_int.id, message_id='<msg-int-1@example.com>').first() is not None
+
+        r_bf = BookingRequestFile.query.filter_by(request_id=r_ext.id, original_filename='rider.pdf').first()
+        assert r_bf is not None and os.path.isfile(r_bf.file_path)
+        with open(r_bf.file_path, 'rb') as f:
+            assert f.read() == b'%PDF-1.4\nTECH_RIDER'
+
+
+def test_music_media_assessment_backup_roundtrip(app, tmp_path):
+    """Round-trip test for music, media_downloader, and assessment backups."""
+    from app.models import (
+        AssessmentAppSetting,
+        AssessmentCriterion,
+        AssessmentList,
+        AssessmentRole,
+        AssessmentRoom,
+        AssessmentStand,
+        AssessmentStandType,
+        MediaDownloadJob,
+        MusicQueue,
+        MusicSettings,
+        MusicWish,
+    )
+    from app.utils.backup import estimate_backup_sizes
+
+    with app.app_context():
+        admin = User(email='mma-admin@example.com', first_name='M', last_name='Admin', is_admin=True)
+        admin.set_password('Secret123!')
+        db.session.add(admin)
+        db.session.flush()
+
+        db.session.add(MusicSettings(key='music_enabled', value='true'))
+        wish = MusicWish(
+            provider='spotify',
+            track_id='sp_track_42',
+            title='Bohemian Rhapsody',
+            artist='Queen',
+            album='A Night at the Opera',
+            duration_ms=354000,
+            added_by_name='DJ Test',
+            status='queued',
+            wish_count=3,
+        )
+        db.session.add(wish)
+        db.session.flush()
+        db.session.add(MusicQueue(wish_id=wish.id, position=1, status='queued', added_by=admin.id))
+
+        db.session.add(MediaDownloadJob(
+            user_id=admin.id,
+            source_url='https://example.com/video',
+            format='mp3',
+            title='Beispiel Audio',
+            status='completed',
+        ))
+
+        db.session.add(AssessmentRole(name='Jury'))
+        st = AssessmentStandType(name='Projektstand', sort_order=2, color='#10b981')
+        db.session.add(st)
+        db.session.add(AssessmentAppSetting(setting_key='event_title', setting_value='Tag der offenen Tür'))
+        alst = AssessmentList(name='Hauptwertung', slug='hauptwertung', description='Alle Stände', is_active=True)
+        aroom = AssessmentRoom(name='Raum 101')
+        db.session.add_all([alst, aroom])
+        db.session.flush()
+        db.session.add(AssessmentCriterion(list_id=alst.id, name='Kreativität', max_score=15, description='Originalität'))
+        db.session.add(AssessmentStand(name='Robotik AG', description='Lego Mindstorms', room_id=aroom.id, stand_type_id=st.id))
+        db.session.commit()
+
+        sizes = estimate_backup_sizes()
+        assert sizes['music'] > 0
+        assert sizes['media_downloader'] > 0
+        assert sizes['assessment'] > 0
+
+        backup_path = str(tmp_path / 'mma_backup.json')
+        cats = ['users', 'music', 'media_downloader', 'assessment']
+        assert export_backup(cats, backup_path)['success'] is True
+
+        db.session.remove()
+        db.drop_all()
+        db.create_all()
+
+        assert import_backup(backup_path, cats)['success'] is True
+
+        assert MusicSettings.query.filter_by(key='music_enabled', value='true').first() is not None
+        r_wish = MusicWish.query.filter_by(provider='spotify', track_id='sp_track_42').first()
+        assert r_wish is not None and r_wish.title == 'Bohemian Rhapsody' and r_wish.wish_count == 3
+        r_q = MusicQueue.query.filter_by(wish_id=r_wish.id).first()
+        assert r_q is not None and r_q.position == 1
+
+        r_job = MediaDownloadJob.query.filter_by(source_url='https://example.com/video').first()
+        assert r_job is not None and r_job.format == 'mp3' and r_job.title == 'Beispiel Audio'
+
+        assert AssessmentRole.query.filter_by(name='Jury').first() is not None
+        r_st = AssessmentStandType.query.filter_by(name='Projektstand').first()
+        assert r_st is not None and r_st.sort_order == 2 and r_st.color == '#10b981'
+        r_set = AssessmentAppSetting.query.filter_by(setting_key='event_title').first()
+        assert r_set is not None and r_set.setting_value == 'Tag der offenen Tür'
+        r_lst = AssessmentList.query.filter_by(slug='hauptwertung').first()
+        assert r_lst is not None and r_lst.name == 'Hauptwertung'
+        r_crit = AssessmentCriterion.query.filter_by(list_id=r_lst.id, name='Kreativität').first()
+        assert r_crit is not None and r_crit.max_score == 15
+        r_stand = AssessmentStand.query.filter_by(name='Robotik AG').first()
+        assert r_stand is not None and r_stand.stand_type_id == r_st.id and r_stand.room is not None and r_stand.room.name == 'Raum 101'

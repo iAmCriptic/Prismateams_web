@@ -266,9 +266,16 @@ def test_nginx_configs_guard_hycanvas_registration_without_hijacking_portal_regi
         assert 'proxy_method GET;' in content
         assert 'auth_request /_hycanvas_register_guard;' in content
         assert expected_pattern in content
-        assert 'location ~ ^/(verify-email|magic-link|forgot-password|invitations)(/|$)' in content
+        assert 'location ~ ^/(verify-email|magic-link|invitations)(/|$)' in content
 
     assert 'location ~ ^/(signup|verify-email' not in docker_nginx
+    assert 'location ~ ^/(verify-email|magic-link|forgot-password|invitations)(/|$)' not in docker_nginx
+
+    hycanvas_aux_rx = re.compile(r'^/(verify-email|magic-link|invitations)(/|$)')
+    for portal_auth_path in ('/forgot-password', '/forgot-password/', '/reset-password', '/reset-password/'):
+        assert not hycanvas_aux_rx.search(portal_auth_path), (
+            f'HyCanvas proxy regex must not hijack portal route {portal_auth_path}'
+        )
 
     rx = re.compile(expected_pattern)
     for blocked_path in (
@@ -290,7 +297,7 @@ def test_nginx_configs_guard_hycanvas_registration_without_hijacking_portal_regi
     ):
         assert rx.search(blocked_path), f'Expected guard regex to match {blocked_path}'
 
-    for portal_path in ('/register', '/register/confirm', '/login', '/hycanvas/login'):
+    for portal_path in ('/register', '/register/confirm', '/login', '/hycanvas/login', '/forgot-password', '/reset-password'):
         assert not rx.search(portal_path), f'Guard regex must not match {portal_path}'
 
 

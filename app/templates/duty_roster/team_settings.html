@@ -99,9 +99,10 @@
                                     {% if st.overtime_ytd is not none %}{{ '%+.1f'|format(st.overtime_ytd) }}h{% else %}—{% endif %}
                                 </td>
                                 <td>
+                                    {% set ot_sum = overtime_summaries.get(m.user_id, {}) %}
                                     <input type="number" step="0.25" class="form-control form-control-sm duty-pill-input"
                                            name="user_{{ m.user_id }}_overtime_adj"
-                                           value="{{ cfg.overtime_adjustment if cfg and cfg.overtime_adjustment else '' }}"
+                                           value="{{ ot_sum.adjustment if ot_sum and ot_sum.adjustment else '' }}"
                                            placeholder="0"
                                            title="{{ _('duty_roster.settings.overtime_adjustment_help') }}">
                                 </td>
@@ -375,6 +376,142 @@
             {% endif %}
         </div>
 
+        {# ——— Überstundenverwaltung (nach Jahr inkl. Übertrag aus Vorjahr) ——— #}
+        <div class="duty-panel mb-4" id="dutyOvertimePanel">
+            <div class="duty-vacation-head">
+                <div>
+                    <h2 class="mb-1">
+                        <i class="bi bi-clock-history me-1 duty-vacation-head__icon" aria-hidden="true"></i>
+                        {{ _('duty_roster.settings.overtime_heading') }}
+                    </h2>
+                    <p class="small text-muted mb-0">
+                        {{ _('duty_roster.settings.overtime_help', year=selected_year, prev_year=prev_year) }}
+                    </p>
+                </div>
+                <div class="duty-year-switcher" role="group" aria-label="{{ _('duty_roster.settings.vacation_year') }}">
+                    <a href="{{ url_for('duty_roster.team_settings', team_id=team.id, year=selected_year - 1) }}#dutyOvertimePanel"
+                       class="btn mod-pill-btn mod-pill-btn--outline mod-pill-btn--icon"
+                       aria-label="{{ _('duty_roster.settings.vacation_prev_year') }}"
+                       title="{{ selected_year - 1 }}">
+                        <i class="bi bi-chevron-left" aria-hidden="true"></i>
+                    </a>
+                    <label for="dutyOvertimeYearSelect" class="visually-hidden">{{ _('duty_roster.settings.vacation_year') }}</label>
+                    <select id="dutyOvertimeYearSelect"
+                            class="form-select form-select-sm mod-pill-input duty-year-switcher__select"
+                            data-mod-pill-select
+                            data-settings-url="{{ url_for('duty_roster.team_settings', team_id=team.id) }}">
+                        {% for y in vacation_years %}
+                        <option value="{{ y }}" {% if y == selected_year %}selected{% endif %}>{{ y }}</option>
+                        {% endfor %}
+                    </select>
+                    <a href="{{ url_for('duty_roster.team_settings', team_id=team.id, year=selected_year + 1) }}#dutyOvertimePanel"
+                       class="btn mod-pill-btn mod-pill-btn--outline mod-pill-btn--icon"
+                       aria-label="{{ _('duty_roster.settings.vacation_next_year') }}"
+                       title="{{ selected_year + 1 }}">
+                        <i class="bi bi-chevron-right" aria-hidden="true"></i>
+                    </a>
+                </div>
+            </div>
+
+            <form method="post" id="dutyOvertimeForm">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="save_overtime">
+                <input type="hidden" name="year" value="{{ selected_year }}">
+
+                <div class="table-responsive mb-3">
+                    <table class="table table-sm align-middle duty-settings-table">
+                        <thead>
+                            <tr>
+                                <th>{{ _('duty_roster.settings.person') }}</th>
+                                <th>{{ _('duty_roster.settings.ot_carryover', prev_year=prev_year) }}</th>
+                                <th>{{ _('duty_roster.settings.ot_adjustment_year', year=selected_year) }}</th>
+                                <th>{{ _('duty_roster.settings.ot_earned_year', year=selected_year) }}</th>
+                                <th>{{ _('duty_roster.settings.ot_total_year', year=selected_year) }}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for m in members %}
+                            {% set ot = overtime_summaries.get(m.user_id, {}) %}
+                            {% set prev_ot = prev_overtime_summaries.get(m.user_id, {}) %}
+                            <tr data-ot-row="{{ m.user_id }}"
+                                data-ot-earned="{{ ot.earned if ot and ot.earned is not none else '' }}">
+                                <td>
+                                    {{ m.user.full_name if m.user else m.user_id }}
+                                    {% if team.leader_id == m.user_id %}
+                                    <span class="duty-badge duty-badge--published">{{ _('duty_roster.settings.leader') }}</span>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <input type="number" step="0.25"
+                                           class="form-control form-control-sm duty-pill-input"
+                                           name="user_{{ m.user_id }}_ot_carryover"
+                                           data-ot-field="carryover"
+                                           placeholder="0"
+                                           value="{{ ot.carryover if ot.has_year_record or (ot.carryover and ot.carryover != 0) else '' }}">
+                                    {% if prev_ot.total is not none %}
+                                    <div class="small text-muted mt-1">
+                                        {{ _('duty_roster.settings.ot_prev_hint', prev_year=prev_year, hours=('%+.2f'|format(prev_ot.total)).rstrip('0').rstrip('.')) }}
+                                    </div>
+                                    {% endif %}
+                                </td>
+                                <td>
+                                    <input type="number" step="0.25"
+                                           class="form-control form-control-sm duty-pill-input"
+                                           name="user_{{ m.user_id }}_ot_adj"
+                                           data-ot-field="adjustment"
+                                           placeholder="0"
+                                           value="{{ ot.adjustment if ot and ot.adjustment else '' }}">
+                                </td>
+                                <td class="small text-muted">
+                                    {% if ot.earned is not none %}{{ '%+.1f'|format(ot.earned) }}h{% else %}—{% endif %}
+                                </td>
+                                <td>
+                                    <span class="fw-semibold {% if ot.total is not none and ot.total < 0 %}text-danger{% elif ot.total is not none and ot.total > 0 %}text-success{% endif %}"
+                                          data-ot-total>
+                                        {% if ot.total is not none %}{{ '%+.1f'|format(ot.total) }}h{% else %}—{% endif %}
+                                    </span>
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <button type="submit" class="btn mod-pill-btn mod-pill-btn--accent">
+                        {{ _('duty_roster.settings.save') }}
+                    </button>
+                    {% if has_prev_year_overtime_data %}
+                    <button type="submit" form="dutyOvertimeCarryoverForm" class="btn mod-pill-btn mod-pill-btn--outline">
+                        <i class="bi bi-arrow-return-right" aria-hidden="true"></i>
+                        <span>{{ _('duty_roster.settings.ot_carryover_apply', prev_year=prev_year) }}</span>
+                    </button>
+                    {% endif %}
+                    {% if has_overtime_carryover %}
+                    <button type="submit" form="dutyOvertimeResetForm" class="btn mod-pill-btn mod-pill-btn--outline-muted">
+                        <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
+                        <span>{{ _('duty_roster.settings.ot_carryover_reset') }}</span>
+                    </button>
+                    {% endif %}
+                </div>
+            </form>
+
+            {% if has_prev_year_overtime_data %}
+            <form method="post" id="dutyOvertimeCarryoverForm" class="d-none">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="carryover_overtime_from_prev_year">
+                <input type="hidden" name="year" value="{{ selected_year }}">
+            </form>
+            {% endif %}
+            {% if has_overtime_carryover %}
+            <form method="post" id="dutyOvertimeResetForm" class="d-none">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                <input type="hidden" name="action" value="reset_overtime_carryover">
+                <input type="hidden" name="year" value="{{ selected_year }}">
+            </form>
+            {% endif %}
+        </div>
+
         <div class="duty-panel">
             <h2>{{ _('duty_roster.settings.planners') }}</h2>
             <p class="small text-muted">{{ _('duty_roster.settings.planners_help') }}</p>
@@ -536,6 +673,51 @@
         teamDeadlineInput.addEventListener('input', syncAll);
         teamDeadlineInput.addEventListener('change', syncAll);
     }
+
+    var otYearSelect = document.getElementById('dutyOvertimeYearSelect');
+    if (otYearSelect) {
+        otYearSelect.addEventListener('change', function () {
+            var baseUrl = otYearSelect.getAttribute('data-settings-url') || '';
+            var yearVal = encodeURIComponent(otYearSelect.value || '');
+            if (baseUrl && yearVal) {
+                window.location.href = baseUrl + '?year=' + yearVal + '#dutyOvertimePanel';
+            }
+        });
+    }
+
+    document.querySelectorAll('tr[data-ot-row]').forEach(function (row) {
+        var carryInput = row.querySelector('[data-ot-field="carryover"]');
+        var adjInput = row.querySelector('[data-ot-field="adjustment"]');
+        var totalEl = row.querySelector('[data-ot-total]');
+        if (!totalEl) return;
+        var earnedRaw = row.getAttribute('data-ot-earned');
+        var earned = earnedRaw !== '' && earnedRaw !== null ? parseNum(earnedRaw) : null;
+
+        function updateOtTotal() {
+            var carry = parseNum(carryInput && carryInput.value) || 0;
+            var adj = parseNum(adjInput && adjInput.value) || 0;
+            totalEl.classList.remove('text-success', 'text-danger');
+            if (earned === null && carry === 0 && adj === 0) {
+                totalEl.textContent = '—';
+                return;
+            }
+            var total = Math.round(((earned || 0) + carry + adj) * 100) / 100;
+            var sign = total > 0 ? '+' : (total < 0 ? '-' : '+');
+            totalEl.textContent = sign + Math.abs(total).toFixed(1) + 'h';
+            if (total > 0) {
+                totalEl.classList.add('text-success');
+            } else if (total < 0) {
+                totalEl.classList.add('text-danger');
+            }
+        }
+
+        [carryInput, adjInput].forEach(function (el) {
+            if (el) {
+                el.addEventListener('input', updateOtTotal);
+                el.addEventListener('change', updateOtTotal);
+            }
+        });
+    });
 })();
 </script>
 {% endblock %}

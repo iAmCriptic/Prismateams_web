@@ -1,8 +1,10 @@
+import mimetypes
 import os
+import uuid
 from datetime import datetime
 from flask import render_template, request, jsonify, flash, redirect, url_for, current_app, abort
 from werkzeug.utils import secure_filename
-from app import db
+from app import db, limiter
 from app.models.booking_personal import (
     BookingPersonalEvent,
     BookingPersonalEntry,
@@ -10,12 +12,14 @@ from app.models.booking_personal import (
     BookingPersonalFile,
 )
 from app.utils.booking_personal_presets import infer_category
+from app.utils.upload_scanner import scan_uploaded_file
 from . import booking_personal_bp
 from .mail import get_available_placeholders, render_template_string
 
 
 ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'webp', 'gif', 'pdf', 'zip', 'doc', 'docx'}
 IMAGE_EXTENSIONS = {'png', 'jpg', 'jpeg', 'webp', 'gif'}
+MAX_PUBLIC_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
 
 CATEGORY_EN_MAP = {
     'Stammdaten & Status': 'Basic Information & Status',
@@ -36,8 +40,35 @@ STATUS_EN_MAP = {
 }
 
 
-def _allowed_file(filename):
-    return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
+def _allowed_file(filename, *, image_only: bool = False):
+    if not filename or '.' not in filename:
+        return False
+    ext = filename.rsplit('.', 1)[1].lower()
+    return ext in (IMAGE_EXTENSIONS if image_only else ALLOWED_EXTENSIONS)
+
+
+def _validate_and_scan_upload(file_item, *, image_only: bool = False):
+    """Prüft Dateityp, Größe und Viren-/Inhaltssicherheit für Personal-Booking-Uploads."""
+    if not _allowed_file(file_item.filename, image_only=image_only):
+        return (
+            'Es sind nur gültige Bilddateien (PNG, JPG, WEBP, GIF) erlaubt.'
+            if image_only
+            else f'Dateityp für „{file_item.filename}“ ist nicht erlaubt.'
+        )
+    file_item.seek(0, 2)
+    file_size = file_item.tell()
+    file_item.seek(0)
+    if file_size > MAX_PUBLIC_UPLOAD_BYTES:
+        return f'Datei „{file_item.filename}“ überschreitet die maximale Größe (50 MB).'
+    scan_res = scan_uploaded_file(
+        file_item,
+        file_item.filename,
+        strict_content_match=True,
+        require_image=image_only,
+    )
+    if not scan_res.clean:
+        return scan_res.reason or f'Datei „{file_item.filename}“ wurde aus Sicherheitsgründen abgelehnt.'
+    return None
 
 
 @booking_personal_bp.route('/form/<token>', methods=['GET'])
@@ -81,6 +112,7 @@ def public_form(token):
 
 
 @booking_personal_bp.route('/form/<token>/submit', methods=['POST'])
+@limiter.limit('20 per 15 minutes')
 def public_form_submit(token):
     """Verarbeitet die Antworten des externen Künstler-Formulars."""
     entry = BookingPersonalEntry.query.filter_by(form_token=token).first_or_404()
@@ -102,25 +134,45 @@ def public_form_submit(token):
             uploaded_paths = custom_data.get(f_key, [])
             if not isinstance(uploaded_paths, list):
                 uploaded_paths = [uploaded_paths] if uploaded_paths else []
+            image_only = f_type == 'image_upload'
 
             for file_item in files:
-                if file_item and file_item.filename and _allowed_file(file_item.filename):
-                    filename = secure_filename(f"{entry.id}_{f_key}_{datetime.utcnow().strftime('%Y%m%d%H%M%S')}_{file_item.filename}")
-                    save_path = os.path.join(upload_dir, filename)
-                    file_item.save(save_path)
-                    rel_url = f"/uploads/booking_personal/{event.id}/{filename}"
-                    uploaded_paths.append(rel_url)
+                if not file_item or not file_item.filename:
+                    continue
+                err_msg = _validate_and_scan_upload(file_item, image_only=image_only)
+                if err_msg:
+                    db.session.rollback()
+                    if request.is_json:
+                        return jsonify({'success': False, 'error': err_msg}), 400
+                    flash(err_msg, 'danger')
+                    lang = request.args.get('lang', 'de')
+                    return redirect(url_for('booking_personal.public_form', token=token, lang=lang))
 
-                    is_img = file_item.filename.rsplit('.', 1)[1].lower() in IMAGE_EXTENSIONS
-                    db_file = BookingPersonalFile(
-                        entry_id=entry.id,
-                        field_key=f_key,
-                        file_path=rel_url,
-                        file_name=file_item.filename,
-                        is_image=is_img,
-                        mime_type=file_item.mimetype,
-                    )
-                    db.session.add(db_file)
+                ext = file_item.filename.rsplit('.', 1)[1].lower()
+                safe_base = secure_filename(file_item.filename) or f"upload.{ext}"
+                filename = secure_filename(
+                    f"{entry.id}_{f_key}_{datetime.utcnow().strftime('%Y%m%d%H%M%S')}_{uuid.uuid4().hex[:8]}_{safe_base}"
+                )
+                save_path = os.path.join(upload_dir, filename)
+                file_item.save(save_path)
+                try:
+                    os.chmod(save_path, 0o644)
+                except OSError:
+                    pass
+                rel_url = f"/uploads/booking_personal/{event.id}/{filename}"
+                uploaded_paths.append(rel_url)
+
+                is_img = ext in IMAGE_EXTENSIONS
+                safe_mime = mimetypes.guess_type(safe_base)[0] or 'application/octet-stream'
+                db_file = BookingPersonalFile(
+                    entry_id=entry.id,
+                    field_key=f_key,
+                    file_path=rel_url,
+                    file_name=safe_base,
+                    is_image=is_img,
+                    mime_type=safe_mime,
+                )
+                db.session.add(db_file)
 
             if uploaded_paths:
                 custom_data[f_key] = uploaded_paths
@@ -251,6 +303,7 @@ def public_apply(token):
 
 
 @booking_personal_bp.route('/apply/<token>/submit', methods=['POST'])
+@limiter.limit('10 per 15 minutes')
 def public_apply_submit(token):
     """Verarbeitet eine neue Bewerbung / Anmeldung und legt einen neuen Act an."""
     event = BookingPersonalEvent.query.filter_by(apply_token=token).first()
@@ -300,24 +353,44 @@ def public_apply_submit(token):
         if f_type in ('file_upload', 'image_upload'):
             files = request.files.getlist(f_key)
             uploaded_paths = []
+            image_only = f_type == 'image_upload'
             for file_item in files:
-                if file_item and file_item.filename and _allowed_file(file_item.filename):
-                    filename = secure_filename(f"{entry.id}_{f_key}_{datetime.utcnow().strftime('%Y%m%d%H%M%S')}_{file_item.filename}")
-                    save_path = os.path.join(upload_dir, filename)
-                    file_item.save(save_path)
-                    rel_url = f"/uploads/booking_personal/{event.id}/{filename}"
-                    uploaded_paths.append(rel_url)
+                if not file_item or not file_item.filename:
+                    continue
+                err_msg = _validate_and_scan_upload(file_item, image_only=image_only)
+                if err_msg:
+                    db.session.rollback()
+                    if request.is_json:
+                        return jsonify({'success': False, 'error': err_msg}), 400
+                    flash(err_msg, 'danger')
+                    lang = request.args.get('lang', 'de')
+                    return redirect(url_for('booking_personal.public_apply', token=token, lang=lang))
 
-                    is_img = file_item.filename.rsplit('.', 1)[1].lower() in IMAGE_EXTENSIONS
-                    db_file = BookingPersonalFile(
-                        entry_id=entry.id,
-                        field_key=f_key,
-                        file_path=rel_url,
-                        file_name=file_item.filename,
-                        is_image=is_img,
-                        mime_type=file_item.mimetype,
-                    )
-                    db.session.add(db_file)
+                ext = file_item.filename.rsplit('.', 1)[1].lower()
+                safe_base = secure_filename(file_item.filename) or f"upload.{ext}"
+                filename = secure_filename(
+                    f"{entry.id}_{f_key}_{datetime.utcnow().strftime('%Y%m%d%H%M%S')}_{uuid.uuid4().hex[:8]}_{safe_base}"
+                )
+                save_path = os.path.join(upload_dir, filename)
+                file_item.save(save_path)
+                try:
+                    os.chmod(save_path, 0o644)
+                except OSError:
+                    pass
+                rel_url = f"/uploads/booking_personal/{event.id}/{filename}"
+                uploaded_paths.append(rel_url)
+
+                is_img = ext in IMAGE_EXTENSIONS
+                safe_mime = mimetypes.guess_type(safe_base)[0] or 'application/octet-stream'
+                db_file = BookingPersonalFile(
+                    entry_id=entry.id,
+                    field_key=f_key,
+                    file_path=rel_url,
+                    file_name=safe_base,
+                    is_image=is_img,
+                    mime_type=safe_mime,
+                )
+                db.session.add(db_file)
 
             if uploaded_paths:
                 custom_data[f_key] = uploaded_paths
@@ -333,10 +406,16 @@ def public_apply_submit(token):
                     else val.strip()
                 )
 
-    # Alle übermittelten Formularwerte erfassen
-    for k, v in request.form.items():
-        if k not in custom_data and v is not None:
-            custom_data[k] = v.strip()
+    # Nur explizit erlaubte Basis-Felder übernehmen (kein blindes Mass-Assignment fremder Keys)
+    _public_base_keys = (
+        'contact_name', 'pronouns', 'bereich', 'soundcloud', 'instagram',
+        'promotext', 'techrider_djs', 'techrider_other',
+    )
+    for base_key in _public_base_keys:
+        if base_key not in custom_data:
+            raw_val = request.form.get(base_key)
+            if raw_val is not None and raw_val.strip():
+                custom_data[base_key] = raw_val.strip()
 
     if entry_name:
         custom_data['project_name'] = entry_name
