@@ -241,6 +241,8 @@ def can_view_board(user, board: KanbanBoard, *, allow_closed: bool = False) -> b
     if membership:
         if board.visibility == VISIBILITY_PRIVATE and VISIBILITY_PRIVATE not in allowed:
             return False
+        if board.visibility == VISIBILITY_TEAM and VISIBILITY_TEAM not in allowed:
+            return False
         if board.visibility == VISIBILITY_PUBLIC and VISIBILITY_PUBLIC not in allowed:
             return False
         return True

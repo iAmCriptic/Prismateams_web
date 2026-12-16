@@ -355,6 +355,14 @@
       .replace(/"/g, '&quot;');
   }
 
+  function safeUrl(u) {
+    const val = String(u == null ? '' : u).replace(/[\u0000-\u001f\u007f]/g, '').trim();
+    if (!val || val === '#') return '#';
+    if (/^https?:\/\//i.test(val)) return val;
+    if (val.startsWith('/') && !val.startsWith('//')) return val;
+    return '#';
+  }
+
   function notify(message, category) {
     const msg = String(message || '');
     if (typeof window.showAppBanner === 'function') {
@@ -2643,7 +2651,7 @@
         <div class="kanban-attach-row__info">
           ${openDisabled
             ? `<span class="kanban-attach-row__name text-warning"><i class="bi bi-lock-fill me-1"></i>${esc(a.filename)}</span>`
-            : `<a class="kanban-attach-row__name${accessBlocked ? ' text-warning' : ''}" href="${esc(viewUrl)}"${lbIdx != null ? lbAttr : ` target="${openTarget}" rel="noopener"`}>${accessBlocked ? '<i class="bi bi-lock-fill me-1"></i>' : ''}${esc(a.filename)}</a>`}
+            : `<a class="kanban-attach-row__name${accessBlocked ? ' text-warning' : ''}" href="${esc(safeUrl(viewUrl))}"${lbIdx != null ? lbAttr : ` target="${openTarget}" rel="noopener"`}>${accessBlocked ? '<i class="bi bi-lock-fill me-1"></i>' : ''}${esc(a.filename)}</a>`}
           ${showSubUrl ? `<div class="kanban-attach-row__url" title="${esc(rawUrl)}">${esc(rawUrl)}</div>` : ''}
           <div class="kanban-attach-row__meta">
             ${a.created_at ? `<span>${formatAddedAt(a.created_at)}</span>` : ''}
@@ -2651,8 +2659,8 @@
           </div>
         </div>
         <div class="kanban-attach-row__actions">
-          ${openDisabled ? '' : `<a class="btn btn-sm mod-pill-btn mod-pill-btn--icon" href="${esc(viewUrl)}"${useLightboxForAction ? lbAttr : ` target="${openTarget}" rel="noopener"`} title="${esc(useEuroOffice ? (i18n.editEuroOffice || 'In Euro-Office bearbeiten') : (i18n.view || 'Ansehen'))}"><i class="bi ${useEuroOffice ? 'bi-pencil-square' : (useLightboxForAction ? 'bi-arrows-fullscreen' : 'bi-box-arrow-up-right')}"></i></a>`}
-          ${!openDisabled && useEuroOffice && downloadUrl ? `<a class="btn btn-sm mod-pill-btn mod-pill-btn--icon" href="${esc(downloadUrl)}" target="_blank" rel="noopener" title="${esc(i18n.download || 'Herunterladen')}"><i class="bi bi-download"></i></a>` : ''}
+          ${openDisabled ? '' : `<a class="btn btn-sm mod-pill-btn mod-pill-btn--icon" href="${esc(safeUrl(viewUrl))}"${useLightboxForAction ? lbAttr : ` target="${openTarget}" rel="noopener"`} title="${esc(useEuroOffice ? (i18n.editEuroOffice || 'In Euro-Office bearbeiten') : (i18n.view || 'Ansehen'))}"><i class="bi ${useEuroOffice ? 'bi-pencil-square' : (useLightboxForAction ? 'bi-arrows-fullscreen' : 'bi-box-arrow-up-right')}"></i></a>`}
+          ${!openDisabled && useEuroOffice && downloadUrl ? `<a class="btn btn-sm mod-pill-btn mod-pill-btn--icon" href="${esc(safeUrl(downloadUrl))}" target="_blank" rel="noopener" title="${esc(i18n.download || 'Herunterladen')}"><i class="bi bi-download"></i></a>` : ''}
           ${!openDisabled && !accessBlocked ? `<button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--icon" data-share-att="${a.id}" title="${esc(i18n.shareFile || 'Datei teilen')}"><i class="bi bi-share"></i></button>` : ''}
           ${canEdit && a.is_image && !isCover ? `<button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--icon" data-set-cover="${a.id}" title="${esc(i18n.setCover || 'Titelbild')}"><i class="bi bi-image"></i></button>` : ''}
           ${canEdit && isCover ? `<button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--icon" data-clear-cover="1" title="${esc(i18n.removeCover || 'Titelbild entfernen')}"><i class="bi bi-image-fill text-warning"></i></button>` : ''}

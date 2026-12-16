@@ -21,6 +21,7 @@ from app.utils.file_storage_limits import check_upload_allowed, format_bytes_de
 from app.utils.notifications import send_file_notification
 from app.utils.private_files import sanitize_files_item_name
 from app.utils.upload_policy import is_allowed_upload_filename
+from app.utils.upload_scanner import scan_uploaded_file
 
 from app.blueprints.files.helpers import (
     _create_new_file_version,
@@ -156,6 +157,12 @@ def handle_folder_upload(folder_id, conflict_strategy, files_view, team_id, max_
             skipped_files.append(file_storage.filename)
             continue
 
+        scan_res = scan_uploaded_file(file_storage, file_name, strict_content_match=True)
+        if not scan_res.clean:
+            skipped_count += 1
+            skipped_files.append(file_storage.filename)
+            continue
+
         target_folder_id = folder_id
         if len(file_path_parts) > 1:
             target_folder_id = ensure_nested_upload_folder_path(
@@ -224,6 +231,12 @@ def handle_multi_file_upload(uploaded_files, folder_id, conflict_strategy, max_s
             skipped_files.append(uploaded_file.filename)
             continue
 
+        scan_res = scan_uploaded_file(uploaded_file, original_name, strict_content_match=True)
+        if not scan_res.clean:
+            skipped_count += 1
+            skipped_files.append(uploaded_file.filename)
+            continue
+
         try:
             with db.session.begin_nested():
                 status, grew = apply_conflict_or_create(
@@ -270,6 +283,14 @@ def handle_single_file_upload(file_storage, folder_id, conflict_strategy, max_si
         return finish_upload(_safe_referrer_or(url_for("files.index")))
     if not is_allowed_upload_filename(original_name):
         flash("Dieser Dateityp ist nicht erlaubt.", "danger")
+        return finish_upload(_safe_referrer_or(url_for("files.index")))
+
+    scan_res = scan_uploaded_file(file_storage, original_name, strict_content_match=True)
+    if not scan_res.clean:
+        flash(
+            scan_res.reason or f'Datei "{original_name}" wurde aus Sicherheitsgründen abgelehnt.',
+            "danger",
+        )
         return finish_upload(_safe_referrer_or(url_for("files.index")))
 
     existing_file = (

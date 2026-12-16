@@ -122,6 +122,7 @@ def onlyoffice_document(file_id):
         else:
             origin = f"{request.scheme}://{request.host}"
         
+        response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['Access-Control-Allow-Origin'] = origin
         response.headers['Access-Control-Allow-Methods'] = 'GET, HEAD, OPTIONS'
         response.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization'
@@ -172,6 +173,8 @@ def onlyoffice_document(file_id):
     logging.info('ONLYOFFICE document access granted via token for file %s', file_id)
 
     file = File.query.get_or_404(file_id)
+    if file.deleted_at is not None:
+        return jsonify({'error': 'File not found'}), 404
     logging.info(
         'ONLYOFFICE document request - file_id=%s name=%s',
         file_id,
@@ -246,6 +249,7 @@ def onlyoffice_document(file_id):
     else:
         origin = f"{request.scheme}://{request.host}"
     
+    response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['Access-Control-Allow-Origin'] = origin
     response.headers['Access-Control-Allow-Methods'] = 'GET, HEAD, OPTIONS'
     response.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization'
@@ -269,6 +273,7 @@ def share_onlyoffice_document(token, file_id):
         else:
             origin = f"{request.scheme}://{request.host}"
         
+        response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['Access-Control-Allow-Origin'] = origin
         response.headers['Access-Control-Allow-Methods'] = 'GET, HEAD, OPTIONS'
         response.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization'
@@ -376,6 +381,7 @@ def share_onlyoffice_document(token, file_id):
     else:
         origin = f"{request.scheme}://{request.host}"
     
+    response.headers['X-Content-Type-Options'] = 'nosniff'
     response.headers['Access-Control-Allow-Origin'] = origin
     response.headers['Access-Control-Allow-Methods'] = 'GET, HEAD, OPTIONS'
     response.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization'
@@ -412,6 +418,8 @@ def _onlyoffice_forcesave_response(document_key, expected_file_id=None):
 def onlyoffice_forcesave(file_id):
     """Force-save an open OnlyOffice document for a logged-in user."""
     file = File.query.get_or_404(file_id)
+    if file.deleted_at is not None:
+        return jsonify({'error': 'File not found'}), 404
     if file.deleted_at is not None:
         return jsonify({'success': False, 'error': 'Datei nicht gefunden'}), 404
     if _is_guest_user():
@@ -458,6 +466,8 @@ def onlyoffice_save(file_id):
         return jsonify({'error': 'ONLYOFFICE not enabled'}), 404
     
     file = File.query.get_or_404(file_id)
+    if file.deleted_at is not None:
+        return jsonify({'error': 'File not found'}), 404
 
     if _is_guest_user():
         from app.utils.access_control import GUEST_EDIT_MODES, guest_has_file_access
@@ -498,13 +508,7 @@ def onlyoffice_save(file_id):
         db.session.delete(oldest)
     
     # Save new version
-    timestamp = datetime.utcnow().strftime('%Y%m%d_%H%M%S')
-    safe_name = _disk_safe_upload_basename(file.original_name)
-    filename = f"{timestamp}_{safe_name}"
-    filepath = os.path.join('uploads', 'files', filename)
-    
-    # Ensure directory exists
-    os.makedirs(os.path.dirname(filepath), exist_ok=True)
+    filepath = _unique_disk_filepath(file.original_name)
     
     uploaded_file.save(filepath)
     
@@ -563,8 +567,9 @@ def share_onlyoffice_save(token, file_id):
     uploaded_file.seek(0)
     if upload_size > get_global_max_file_size():
         return jsonify({'error': 'Maximale Dateigröße überschritten'}), 413
-    if getattr(file, 'uploaded_by', None):
-        ok_quota, _code, quota_err = check_upload_allowed(file.uploaded_by, upload_size)
+    quota_owner_id = _resolve_quota_owner_id(file)
+    if quota_owner_id:
+        ok_quota, _code, quota_err = check_upload_allowed(quota_owner_id, upload_size)
         if not ok_quota:
             return jsonify({'error': quota_err or 'Speicherkontingent überschritten'}), 413
     anonymous_user = User.query.filter_by(email='anonymous@system.local').first()
@@ -603,13 +608,7 @@ def share_onlyoffice_save(token, file_id):
         db.session.delete(oldest)
     
     # Save new version
-    timestamp = datetime.utcnow().strftime('%Y%m%d_%H%M%S')
-    safe_name = _disk_safe_upload_basename(file.original_name)
-    filename = f"{timestamp}_{safe_name}"
-    filepath = os.path.join('uploads', 'files', filename)
-    
-    # Ensure directory exists
-    os.makedirs(os.path.dirname(filepath), exist_ok=True)
+    filepath = _unique_disk_filepath(file.original_name)
     
     uploaded_file.save(filepath)
     
@@ -635,6 +634,7 @@ def _onlyoffice_cors_response(payload, status_code=200):
         from urllib.parse import urlparse
         parsed = urlparse(onlyoffice_url)
         origin = f"{parsed.scheme}://{parsed.netloc}"
+        response.headers['X-Content-Type-Options'] = 'nosniff'
         response.headers['Access-Control-Allow-Origin'] = origin
         response.headers['Access-Control-Allow-Methods'] = 'POST, OPTIONS'
         response.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization'
@@ -662,8 +662,23 @@ def _onlyoffice_validate_callback_payload():
     return payload, None
 
 
+def _resolve_quota_owner_id(file):
+    """Return a non-anonymous user id for storage quota checks (fallback: parent folder owner)."""
+    uid = getattr(file, 'uploaded_by', None)
+    if uid:
+        uploader = getattr(file, 'uploader', None) or User.query.get(uid)
+        if uploader and getattr(uploader, 'email', None) != 'anonymous@system.local':
+            return uid
+    folder = getattr(file, 'folder', None) or (
+        Folder.query.get(file.folder_id) if getattr(file, 'folder_id', None) else None
+    )
+    if folder and getattr(folder, 'created_by', None):
+        return folder.created_by
+    return None
+
+
 def _download_onlyoffice_saved_content(saved_file_url):
-    """Download saved content from ONLYOFFICE with SSRF safeguards."""
+    """Download saved content from ONLYOFFICE with SSRF and max-size safeguards."""
     from app.utils.onlyoffice import is_onlyoffice_callback_download_url_allowed
 
     is_allowed, reason = is_onlyoffice_callback_download_url_allowed(saved_file_url)
@@ -671,12 +686,31 @@ def _download_onlyoffice_saved_content(saved_file_url):
         logging.warning("ONLYOFFICE callback URL blocked (%s): %s", reason, saved_file_url)
         return None
 
+    max_size = get_global_max_file_size()
     try:
-        response = requests.get(saved_file_url, timeout=15, allow_redirects=False)
-        if response.status_code != 200:
-            logging.warning("ONLYOFFICE callback download failed: status=%s", response.status_code)
-            return None
-        return response.content
+        with requests.get(saved_file_url, timeout=15, allow_redirects=False, stream=True) as response:
+            if response.status_code != 200:
+                logging.warning("ONLYOFFICE callback download failed: status=%s", response.status_code)
+                return None
+            content_len = response.headers.get('Content-Length')
+            if content_len:
+                try:
+                    if int(content_len) > max_size:
+                        logging.warning("ONLYOFFICE callback download rejected: Content-Length %s > %s", content_len, max_size)
+                        return None
+                except ValueError:
+                    pass
+            chunks = []
+            total = 0
+            for chunk in response.iter_content(chunk_size=64 * 1024):
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > max_size:
+                    logging.warning("ONLYOFFICE callback download exceeded max size (%s)", max_size)
+                    return None
+                chunks.append(chunk)
+            return b''.join(chunks)
     except Exception as exc:
         logging.error("ONLYOFFICE callback download error: %s", exc)
         return None
@@ -696,11 +730,7 @@ def _onlyoffice_save_callback_file(file, saved_content, increment_version=True):
             logging.error("Fehler beim Senden der Datei-Benachrichtigung: %s", e)
         return
 
-    timestamp = datetime.utcnow().strftime('%Y%m%d_%H%M%S')
-    safe_name = _disk_safe_upload_basename(file.original_name)
-    filename = f"{timestamp}_{safe_name}"
-    filepath = os.path.join('uploads', 'files', filename)
-    os.makedirs(os.path.dirname(filepath), exist_ok=True)
+    filepath = _unique_disk_filepath(file.original_name)
 
     with open(filepath, 'wb') as f:
         f.write(saved_content)
@@ -780,6 +810,13 @@ def _onlyoffice_handle_save_callback(file, payload):
     saved_content = _download_onlyoffice_saved_content(saved_file_url)
     if not saved_content:
         return False
+
+    quota_owner_id = _resolve_quota_owner_id(file)
+    if quota_owner_id:
+        ok_quota, _code, quota_err = check_upload_allowed(quota_owner_id, len(saved_content))
+        if not ok_quota:
+            logging.warning("ONLYOFFICE callback rejected (quota): %s", quota_err)
+            return False
 
     _onlyoffice_save_callback_file(file, saved_content, increment_version=True)
     return True
@@ -931,6 +968,13 @@ def share_onlyoffice_callback(token):
             if saved_content is None:
                 logging.error('ONLYOFFICE share callback: Failed to download saved content for file=%s', file.id)
                 return _onlyoffice_cors_response({'error': 1}, 500)
+
+            quota_owner_id = _resolve_quota_owner_id(file)
+            if quota_owner_id:
+                ok_quota, _code, quota_err = check_upload_allowed(quota_owner_id, len(saved_content))
+                if not ok_quota:
+                    logging.warning('ONLYOFFICE share callback rejected (quota): %s', quota_err)
+                    return _onlyoffice_cors_response({'error': 1}, 413)
 
             # Get anonymous user for guest edits
             anonymous_user = User.query.filter_by(email='anonymous@system.local').first()

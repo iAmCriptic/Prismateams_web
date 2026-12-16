@@ -463,14 +463,16 @@ def _is_markdown_extension(file_ext):
 
 def _render_view_content(content, file_ext):
     """Render file content with the same interpreter used by /view."""
+    from markupsafe import escape
+
     if _is_markdown_extension(file_ext):
         try:
             from app.utils.markdown import process_markdown
             return process_markdown(content, wiki_mode=False)
         except Exception as exc:
             current_app.logger.error(f"Markdown processing error: {exc}")
-            return content
-    return content
+            return f'<pre class="text-content">{escape(content or "")}</pre>'
+    return f'<pre class="text-content">{escape(content or "")}</pre>'
 
 
 def _normalize_share_mode(raw_mode):
@@ -537,6 +539,8 @@ def _validate_mailbox_bot(token):
 
 def _get_public_share_context(token):
     """Return (share, item) for an enabled, non-expired public share."""
+    if not _is_sharing_enabled():
+        return None, None
     share = get_share_by_token(token)
     if not share or share_is_expired(share):
         return None, None

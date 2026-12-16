@@ -282,6 +282,12 @@ def resolve_token_to_share_and_resource(
 
 def resolve_dropbox_folder(token: str) -> tuple[PublicShare | None, Folder | None]:
     """Resolve dropbox token via public_shares first, then legacy Folder.dropbox_token."""
+    from app.models.settings import SystemSettings
+
+    dropbox_setting = SystemSettings.query.filter_by(key='files_dropbox_enabled').first()
+    if not (dropbox_setting and str(dropbox_setting.value).lower() == 'true'):
+        return None, None
+
     share = PublicShare.query.filter_by(token=token, mode='dropbox', enabled=True).first()
     if share and not share_is_expired(share):
         item = resolve_resource(share)

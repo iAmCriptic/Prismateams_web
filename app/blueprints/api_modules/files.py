@@ -116,6 +116,11 @@ def _is_sharing_enabled():
     return bool(setting and str(setting.value).lower() == "true")
 
 
+def _is_dropbox_enabled():
+    setting = SystemSettings.query.filter_by(key="files_dropbox_enabled").first()
+    return bool(setting and str(setting.value).lower() == "true")
+
+
 from app.utils.public_share import (
     create_share_link,
     disable_share_link,
@@ -274,11 +279,31 @@ def api_download_file(file_id):
     access_err = _ensure_can_view_file(file_obj)
     if access_err:
         return access_err
+    if getattr(file_obj, "storage_backend", "local") == "nextcloud":
+        import io
+        from app.utils.nextcloud_storage import read_file_bytes
+        data = read_file_bytes(file_obj)
+        resp = send_file(
+            io.BytesIO(data),
+            as_attachment=True,
+            download_name=file_obj.original_name,
+            mimetype=file_obj.mime_type or "application/octet-stream",
+        )
+        resp.headers["X-Content-Type-Options"] = "nosniff"
+        return resp
+
     file_path = _resolve_path(file_obj.file_path)
     if not os.path.exists(file_path):
         return jsonify({"success": False, "error": "Datei nicht gefunden"}), 404
 
-    return send_file(file_path, as_attachment=True, download_name=file_obj.original_name, mimetype=file_obj.mime_type or "application/octet-stream")
+    resp = send_file(
+        file_path,
+        as_attachment=True,
+        download_name=file_obj.original_name,
+        mimetype=file_obj.mime_type or "application/octet-stream",
+    )
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    return resp
 
 def get_file_content(file_id):
     if not _check_files_access():
@@ -572,12 +597,14 @@ def api_create_file_share(file_id):
         )
         links.append({"id": share.id, "mode": mode, "share_url": url_for("files.public_share", token=share.token, _external=True)})
     db.session.commit()
+    if not links:
+        return jsonify({"success": False, "error": "Freigaben für diesen Typ sind deaktiviert"}), 403
     return jsonify({"success": True, "links": links}), 200
 
 def api_create_folder_share(folder_id):
     if not _check_files_access():
         return _files_access_denied_response()
-    if not _is_sharing_enabled():
+    if not _is_sharing_enabled() and not _is_dropbox_enabled():
         return jsonify({"success": False, "error": "Freigaben sind deaktiviert"}), 403
 
     folder = Folder.query.get_or_404(folder_id)
@@ -594,6 +621,10 @@ def api_create_folder_share(folder_id):
         return jsonify({"success": False, "error": "Mindestens ein Link-Typ erforderlich"}), 400
     links = []
     for mode in modes:
+        if mode == "dropbox" and not _is_dropbox_enabled():
+            continue
+        if mode in ("view", "edit") and not _is_sharing_enabled():
+            continue
         passwords = data.get(f"password_{mode}") or data.get("password") or ""
         expires = data.get(f"expires_at_{mode}") or data.get("expires_at") or ""
         label = data.get(f"label_{mode}") or data.get("label") or ""
@@ -609,6 +640,8 @@ def api_create_folder_share(folder_id):
         from app.utils.public_share import share_url
         links.append({"id": share.id, "mode": mode, "share_url": share_url(share)})
     db.session.commit()
+    if not links:
+        return jsonify({"success": False, "error": "Freigaben für diesen Typ sind deaktiviert"}), 403
     return jsonify({"success": True, "links": links}), 200
 
 def api_get_file_share_settings(file_id):
@@ -700,6 +733,8 @@ def api_update_folder_share(folder_id):
 def api_enable_dropbox(folder_id):
     if not _check_files_access():
         return _files_access_denied_response()
+    if not _is_dropbox_enabled():
+        return jsonify({"success": False, "error": "Briefkästen sind deaktiviert"}), 403
 
     folder = Folder.query.get_or_404(folder_id)
     access_err = _ensure_can_edit_folder(folder)
