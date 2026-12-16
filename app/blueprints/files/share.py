@@ -849,6 +849,7 @@ def public_share_upload(token):
     uploader_name = request.form.get('uploader_name', '').strip() or guest_name or 'Anonym'
     if 'file' in request.files:
         files = request.files.getlist('file')
+        pending_bytes = 0
         for f in files:
             if not f.filename:
                 continue
@@ -868,7 +869,9 @@ def public_share_upload(token):
                 flash(f'Datei "{original_name}" überschreitet die maximale Dateigröße.', 'danger')
                 continue
             if getattr(shared_folder, 'created_by', None):
-                ok_quota, _code, quota_err = check_upload_allowed(shared_folder.created_by, file_size)
+                ok_quota, _code, quota_err = check_upload_allowed(
+                    shared_folder.created_by, file_size, pending_bytes=pending_bytes
+                )
                 if not ok_quota:
                     flash(quota_err or 'Speicherkontingent des Empfängers überschritten.', 'danger')
                     continue
@@ -897,6 +900,7 @@ def public_share_upload(token):
                 db.session.add(anonymous_user)
                 db.session.flush()
             _process_file_upload(f, name, shared_folder.id, anonymous_user.id)
+            pending_bytes += file_size
         log_share_access(share, 'upload', request, guest_name=uploader_name)
         db.session.commit()
         flash('Upload abgeschlossen.', 'success')
@@ -952,10 +956,17 @@ def public_share_create_folder(token):
         db.session.add(anonymous_user)
         db.session.flush()
 
+    parent_space = getattr(parent_folder, 'space', None) or 'public'
     new_folder = Folder(
         name=folder_name,
         parent_id=parent_folder.id,
-        created_by=anonymous_user.id
+        created_by=anonymous_user.id,
+        space=resolve_space_for_parent(parent_folder, parent_space),
+        team_id=resolve_team_id_for_parent(
+            parent_folder,
+            parent_space,
+            getattr(parent_folder, 'team_id', None),
+        ),
     )
     db.session.add(new_folder)
     log_share_access(share, 'create_folder', request, guest_name=uploader_name)

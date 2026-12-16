@@ -522,6 +522,8 @@ def folder_is_under_personal_root(folder, personal_root_id):
 def can_view_folder(folder, user, private_enabled=None, team_enabled=None):
     if not folder:
         return False
+    if getattr(user, 'is_guest', False):
+        return False
     if private_enabled is None:
         private_enabled = is_private_folders_enabled()
     if team_enabled is None:
@@ -574,7 +576,7 @@ def can_view_folder(folder, user, private_enabled=None, team_enabled=None):
         return True
 
     if not private_enabled:
-        return True
+        return False
     if getattr(folder, 'is_personal_root', False) and folder.created_by != user.id:
         return False
     if _folder_owned_by(folder, user.id):
@@ -591,6 +593,8 @@ def can_view_folder(folder, user, private_enabled=None, team_enabled=None):
 
 def can_view_file(file_obj, user, private_enabled=None, team_enabled=None):
     if not file_obj:
+        return False
+    if getattr(user, 'is_guest', False):
         return False
     if private_enabled is None:
         private_enabled = is_private_folders_enabled()
@@ -642,7 +646,7 @@ def can_view_file(file_obj, user, private_enabled=None, team_enabled=None):
         return True
 
     if not private_enabled:
-        return True
+        return False
     if _file_owned_by(file_obj, user.id):
         return True
     if has_acl_access('file', file_obj.id, user.id):
@@ -656,6 +660,8 @@ def can_view_file(file_obj, user, private_enabled=None, team_enabled=None):
 
 def can_edit_folder(folder, user, private_enabled=None, team_enabled=None):
     if not folder:
+        return False
+    if getattr(user, 'is_guest', False):
         return False
     if folder.deleted_at is not None:
         return False
@@ -709,7 +715,7 @@ def can_edit_folder(folder, user, private_enabled=None, team_enabled=None):
         return True
 
     if not private_enabled:
-        return True
+        return False
     if _folder_owned_by(folder, user.id):
         return True
     return has_acl_access('folder', folder.id, user.id, need_edit=True)
@@ -717,6 +723,8 @@ def can_edit_folder(folder, user, private_enabled=None, team_enabled=None):
 
 def can_edit_file(file_obj, user, private_enabled=None, team_enabled=None):
     if not file_obj:
+        return False
+    if getattr(user, 'is_guest', False):
         return False
     if file_obj.deleted_at is not None:
         return False
@@ -768,7 +776,7 @@ def can_edit_file(file_obj, user, private_enabled=None, team_enabled=None):
         return True
 
     if not private_enabled:
-        return True
+        return False
     if _file_owned_by(file_obj, user.id):
         return True
     return has_acl_access('file', file_obj.id, user.id, need_edit=True)

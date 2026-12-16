@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import os
 import re
@@ -412,22 +414,7 @@ def _boards_upload_root():
 
 
 def _board_cover_file_path(board: KanbanBoard) -> str | None:
-    path = (board.cover_path or '').strip()
-    if not path:
-        return None
-    if path.startswith(('http://', 'https://')):
-        return None
-    if os.path.isfile(path):
-        return path
-    candidates = [
-        path,
-        os.path.join(_upload_root(), path),
-        os.path.join(_boards_upload_root(), os.path.basename(path)),
-    ]
-    for candidate in candidates:
-        if os.path.isfile(candidate):
-            return candidate
-    return None
+    return _resolve_kanban_file_path(board.cover_path)
 
 
 def _board_cover_url(board: KanbanBoard) -> str | None:
@@ -756,9 +743,12 @@ def _serialize_attachment(att: KanbanAttachment, share_token: str | None = None)
     portal_file_id_val = None
     portal_download_url = None
     if is_link:
-        file_url = att.url
-        preview_url = att.url if is_image else None
         raw_att_url = (att.url or '').strip()
+        is_safe_link = raw_att_url.lower().startswith(('http://', 'https://')) or (
+            raw_att_url.startswith('/') and not raw_att_url.startswith('//')
+        )
+        file_url = raw_att_url if is_safe_link else '#'
+        preview_url = raw_att_url if (is_image and is_safe_link) else None
         portal_match = re.match(r'^portal-file://(\d+)$', raw_att_url)
         if not portal_match:
             try:
@@ -1342,8 +1332,19 @@ def _track_view(board: KanbanBoard):
     board.last_viewed_at = now
 
 
-def _share_guest_ok(token: str) -> bool:
-    return bool(session.get(f'share_auth_{token}'))
+def _share_auth_digest(password_hash: str) -> str:
+    return hashlib.sha256(password_hash.encode('utf-8')).hexdigest()[:16]
+
+
+def _share_guest_ok(token: str, share: PublicShare | None = None) -> bool:
+    val = session.get(f'share_auth_{token}')
+    if not val:
+        return False
+    if share is None:
+        share = get_share_by_token(token)
+    if not share or not share.password_hash:
+        return bool(val)
+    return hmac.compare_digest(str(val), _share_auth_digest(share.password_hash))
 
 
 def _user_kanban_teams(user):
@@ -1427,6 +1428,7 @@ __all__ = [
     '_require_card_edit',
     '_require_list_edit',
     '_track_view',
+    '_share_auth_digest',
     '_share_guest_ok',
     '_user_kanban_teams',
     '_user_may_use_team',

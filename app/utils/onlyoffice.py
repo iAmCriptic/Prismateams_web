@@ -623,8 +623,14 @@ def is_onlyoffice_callback_download_url_allowed(saved_file_url):
     # Same-host/proxy deployments: relative /eurooffice or /onlyoffice.
     # Document Server often returns https://portal-host/cache/... after save.
     if configured_ds_url.startswith('/'):
-        allowed_hosts.update({'localhost', '127.0.0.1', '::1'})
-        if has_request_context():
+        for loopback in ('localhost', '127.0.0.1', '::1'):
+            for port in (80, 443, 8080):
+                add_host_port(loopback, port)
+        server_name = (current_app.config.get('SERVER_NAME') or '').strip()
+        if server_name:
+            add_url_host(f'https://{server_name}')
+            add_url_host(f'http://{server_name}')
+        elif has_request_context() and (current_app.debug or current_app.testing):
             try:
                 parsed_req = urlparse(f'//{request.host}')
                 add_host_port(parsed_req.hostname, parsed_req.port)

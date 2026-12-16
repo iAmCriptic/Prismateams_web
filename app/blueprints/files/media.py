@@ -109,6 +109,8 @@ from app.blueprints.files.helpers import *  # noqa: F401,F403
 def serve_pdf(file_id):
     """Serve a PDF file for inline viewing (without forcing download)."""
     file = File.query.get_or_404(file_id)
+    if file.deleted_at is not None:
+        abort(404)
     if not _can_serve_file_media(file):
         flash('Sie haben keinen Zugriff auf diese Datei.', 'danger')
         return redirect(url_for('files.index'))
@@ -145,6 +147,8 @@ def serve_pdf(file_id):
 def serve_media(file_id):
     """Serve image/video/audio inline for browser preview."""
     file = File.query.get_or_404(file_id)
+    if file.deleted_at is not None:
+        abort(404)
     if not _can_serve_file_media(file):
         abort(403)
     return _send_inline_media(file)
@@ -163,6 +167,8 @@ def _can_serve_file_media(file):
 def serve_thumb(file_id):
     """Small WebP preview for the files grid (not the full original)."""
     file = File.query.get_or_404(file_id)
+    if file.deleted_at is not None:
+        abort(404)
     if not _can_serve_file_media(file):
         abort(403)
     return _send_image_preview(file)
@@ -174,6 +180,8 @@ def serve_thumb(file_id):
 def download_file(file_id):
     """Download a file."""
     file = File.query.get_or_404(file_id)
+    if file.deleted_at is not None:
+        abort(404)
     if not _can_serve_file_media(file):
         flash('Sie haben keinen Zugriff auf diese Datei.', 'danger')
         return redirect(url_for('files.index'))
@@ -218,6 +226,8 @@ def download_version(version_id):
     """Download a specific file version."""
     version = FileVersion.query.get_or_404(version_id)
     file = File.query.get_or_404(version.file_id)
+    if file.deleted_at is not None:
+        abort(404)
     if not _can_serve_file_media(file):
         flash('Sie haben keinen Zugriff auf diese Datei.', 'danger')
         return redirect(url_for('files.index'))
@@ -254,6 +264,8 @@ def download_version(version_id):
 def edit_file(file_id):
     """Edit a text file online."""
     file = File.query.get_or_404(file_id)
+    if file.deleted_at is not None:
+        abort(404)
     
     # Für Gast-Accounts: Bearbeiten nur mit edit-Freigabe (nicht view/dropbox)
     guest_accessible_folder_ids = None
@@ -371,10 +383,7 @@ def edit_file(file_id):
                 db.session.delete(oldest)
             
             # Save new version
-            timestamp = datetime.utcnow().strftime('%Y%m%d_%H%M%S')
-            safe_name = _disk_safe_upload_basename(file.original_name)
-            filename = f"{timestamp}_{safe_name}"
-            filepath = os.path.join('uploads', 'files', filename)
+            filepath = _unique_disk_filepath(file.original_name)
             
             # Kein Newline-Transform auf Windows, sonst entstehen doppelte Leerzeilen.
             with open(filepath, 'w', encoding='utf-8', newline='') as f:
@@ -506,6 +515,8 @@ def link_preview():
 def view_file(file_id):
     """View a file in fullscreen mode (for markdown/text/PDF files)."""
     file = File.query.get_or_404(file_id)
+    if file.deleted_at is not None:
+        abort(404)
     
     # Für Gast-Accounts: Prüfe ob Zugriff über Freigabelink besteht
     guest_accessible_folder_ids = None

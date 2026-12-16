@@ -19,7 +19,7 @@ from flask import (
 from flask_login import current_user, login_required
 from sqlalchemy.orm import joinedload
 from werkzeug.security import check_password_hash, generate_password_hash
-from app import db
+from app import db, limiter
 from app.models.public_share import PublicShare
 from app.models.kanban import (
     KanbanActivity,
@@ -58,6 +58,7 @@ from app.blueprints.kanban.helpers import (
     _require_board_view,
     _serialize_board,
     _serialize_board_members,
+    _share_auth_digest,
     _share_guest_ok,
     _user_brief,
     card_search_text,
@@ -98,12 +99,16 @@ def api_board_members(board_id):
     target_user = User.query.get(user_id)
     if not target_user or not target_user.is_active:
         return jsonify({'error': 'User not found or inactive'}), 404
+    if not has_module_access(target_user, 'module_kanban'):
+        return jsonify({'error': 'User does not have access to Boards module'}), 400
 
     role = (data.get('role') or 'member').strip().lower()
-    if role not in ('owner', 'admin', 'member'):
-        role = 'member'
     if user_id == board.created_by:
         role = 'owner'
+    elif role == 'owner':
+        return jsonify({'error': 'Forbidden'}), 403
+    elif role not in ('admin', 'member'):
+        role = 'member'
     existing = KanbanBoardMember.query.filter_by(board_id=board.id, user_id=user_id).first()
     is_update = existing is not None
     if existing:
@@ -130,11 +135,16 @@ def api_transfer_board_ownership(board_id):
     if err:
         return err
     my_member = KanbanBoardMember.query.filter_by(board_id=board.id, user_id=current_user.id).first()
-    is_owner = bool(
-        (board.created_by and board.created_by == current_user.id)
-        or getattr(current_user, 'is_admin', False)
-        or (my_member is not None and my_member.role == 'owner')
-    )
+    if board.created_by:
+        is_owner = bool(
+            board.created_by == current_user.id
+            or getattr(current_user, 'is_admin', False)
+        )
+    else:
+        is_owner = bool(
+            getattr(current_user, 'is_admin', False)
+            or (my_member is not None and my_member.role == 'owner')
+        )
     if not is_owner:
         return jsonify({'error': 'Forbidden'}), 403
     data = request.get_json(silent=True) or {}
@@ -563,12 +573,15 @@ def api_mark_notifications_read(board_id):
     elif activity_id:
         try:
             aid = int(activity_id)
-            existing = KanbanActivityRead.query.filter_by(activity_id=aid, user_id=current_user.id).first()
-            if not existing:
-                db.session.add(KanbanActivityRead(activity_id=aid, user_id=current_user.id, read_at=now))
-                db.session.commit()
         except (ValueError, TypeError):
-            pass
+            return jsonify({'error': 'Invalid activity_id'}), 400
+        act = KanbanActivity.query.filter_by(id=aid, board_id=board.id).first()
+        if not act:
+            return jsonify({'error': 'Not found'}), 404
+        existing = KanbanActivityRead.query.filter_by(activity_id=aid, user_id=current_user.id).first()
+        if not existing:
+            db.session.add(KanbanActivityRead(activity_id=aid, user_id=current_user.id, read_at=now))
+            db.session.commit()
 
     unread_count = _get_unread_notifications_count(board.id, current_user.id)
     return jsonify({
@@ -859,15 +872,7 @@ def api_board_shares(board_id):
         if card_map:
             filters.append(db.and_(PublicShare.resource_type == 'kanban_card', PublicShare.resource_id.in_(list(card_map.keys()))))
         shares = PublicShare.query.filter(db.or_(*filters)).order_by(PublicShare.id.asc()).all()
-        pw_map = session.get('kanban_share_passwords') or {}
-        out = []
-        for s in shares:
-            row = _serialize_kanban_share(s, list_map=list_map, card_map=card_map)
-            known = pw_map.get(str(s.id))
-            if known and s.password_hash:
-                row['password'] = known
-            out.append(row)
-        return jsonify({'shares': out})
+        return jsonify({'shares': [_serialize_kanban_share(s, list_map=list_map, card_map=card_map) for s in shares]})
 
     data = request.get_json(silent=True) or {}
     mode = (data.get('mode') or 'view').strip().lower()
@@ -928,10 +933,6 @@ def api_board_shares(board_id):
     payload = _serialize_kanban_share(share, list_map=list_map, card_map=card_map)
     if password:
         payload['password'] = password
-        pw_map = session.get('kanban_share_passwords') or {}
-        pw_map[str(share.id)] = password
-        session['kanban_share_passwords'] = pw_map
-        session.modified = True
     return jsonify({'success': True, 'share': payload}), 201
 
 
@@ -950,10 +951,6 @@ def api_board_share_detail(board_id, share_id):
         return jsonify({'error': 'Not found'}), 404
 
     if request.method == 'DELETE':
-        pw_map = session.get('kanban_share_passwords') or {}
-        pw_map.pop(str(share.id), None)
-        session['kanban_share_passwords'] = pw_map
-        session.modified = True
         db.session.delete(share)
         db.session.commit()
         return jsonify({'success': True})
@@ -966,19 +963,11 @@ def api_board_share_detail(board_id, share_id):
     new_password = None
     if data.get('clear_password'):
         share.password_hash = None
-        pw_map = session.get('kanban_share_passwords') or {}
-        pw_map.pop(str(share.id), None)
-        session['kanban_share_passwords'] = pw_map
-        session.modified = True
     elif 'password' in data:
         raw = (data.get('password') or '').strip()
         if raw:
             share.password_hash = generate_password_hash(raw)
             new_password = raw
-            pw_map = session.get('kanban_share_passwords') or {}
-            pw_map[str(share.id)] = raw
-            session['kanban_share_passwords'] = pw_map
-            session.modified = True
     if 'enabled' in data:
         share.enabled = bool(data.get('enabled'))
     if 'expires_at' in data:
@@ -994,14 +983,11 @@ def api_board_share_detail(board_id, share_id):
     payload = _serialize_kanban_share(share)
     if new_password:
         payload['password'] = new_password
-    else:
-        known = (session.get('kanban_share_passwords') or {}).get(str(share.id))
-        if known and share.password_hash:
-            payload['password'] = known
     return jsonify({'success': True, 'share': payload})
 
 
 @kanban_bp.route('/share/<token>', methods=['GET', 'POST'])
+@limiter.limit('15 per 15 minutes', methods=['POST'])
 def public_share(token):
     share = get_share_by_token(token)
     if not share or share.resource_type not in ('kanban_board', 'kanban_list', 'kanban_card') or share_is_expired(share):
@@ -1035,13 +1021,27 @@ def public_share(token):
         shared_card_id = card.id
         share_title = card.title
 
-    if share.password_hash and not _share_guest_ok(token):
+    if share.password_hash and not _share_guest_ok(token, share):
         if request.method == 'POST':
+            from app.utils.share_auth_lockout import (
+                clear_share_auth_failures,
+                register_share_auth_failure,
+                share_auth_locked,
+            )
+            locked, remaining = share_auth_locked('kanban', token)
+            if locked:
+                flash(f'Zu viele Fehlversuche. Bitte in {remaining} Sekunden erneut versuchen.', 'danger')
+                return render_template('kanban/share_auth.html', token=token, board=board, share_title=share_title), 429
             pwd = request.form.get('password') or ''
             if check_password_hash(share.password_hash, pwd):
-                session[f'share_auth_{token}'] = True
+                clear_share_auth_failures('kanban', token)
+                session[f'share_auth_{token}'] = _share_auth_digest(share.password_hash)
                 return redirect(url_for('kanban.public_share', token=token))
-            flash(translate('kanban.share.wrong_password'), 'danger')
+            locked_now, remaining = register_share_auth_failure('kanban', token)
+            if locked_now:
+                flash(f'Zu viele Fehlversuche. Bitte in {remaining} Sekunden erneut versuchen.', 'danger')
+            else:
+                flash(translate('kanban.share.wrong_password'), 'danger')
         return render_template('kanban/share_auth.html', token=token, board=board, share_title=share_title)
 
     session['kanban_share_token'] = token

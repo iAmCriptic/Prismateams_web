@@ -270,6 +270,9 @@ def _user_can_delete_folder(folder):
 
 
 def _user_can_view_file_item(file_obj):
+    if _is_guest_user():
+        from app.utils.access_control import guest_has_file_access
+        return bool(guest_has_file_access(current_user, file_obj))
     return (
         can_view_file(file_obj, current_user)
         or file_obj.uploaded_by == current_user.id
@@ -277,6 +280,9 @@ def _user_can_view_file_item(file_obj):
 
 
 def _user_can_view_folder_item(folder):
+    if _is_guest_user():
+        from app.utils.access_control import guest_has_folder_access
+        return bool(guest_has_folder_access(current_user, folder))
     return (
         can_view_folder(folder, current_user)
         or folder.created_by == current_user.id
@@ -552,6 +558,13 @@ def resource_acl_api(resource_type, resource_id):
     acl_allowed = resource_space != 'public'
 
     if request.method == 'GET':
+        has_view = (
+            can_view_file(resource, current_user)
+            if resource_type == 'file'
+            else can_view_folder(resource, current_user)
+        )
+        if not can_share and not has_view:
+            return jsonify({'success': False, 'error': 'Keine Berechtigung.'}), 403
         rows = list_acl_for_resource(resource_type, resource_id)
         teams_payload = []
         users_payload = []

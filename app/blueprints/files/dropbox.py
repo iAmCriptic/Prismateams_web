@@ -246,6 +246,8 @@ def _get_dropbox_session_uploads(token, folder_id):
 @files_bp.route('/dropbox/<token>', methods=['GET', 'POST'])
 def dropbox_upload(token):
     """Öffentliche Upload-Seite für Briefkasten (ohne Login)."""
+    if not _is_dropbox_enabled():
+        abort(404)
     share, folder = resolve_dropbox_folder(token)
     if not folder or getattr(folder, 'deleted_at', None) is not None:
         abort(404)
@@ -347,6 +349,8 @@ def dropbox_upload(token):
 @limiter.limit('30 per 15 minutes')
 def dropbox_upload_file(token):
     """Öffentlicher Upload-Endpoint für Briefkasten (ohne Login)."""
+    if not _is_dropbox_enabled():
+        abort(404)
     share, folder = resolve_dropbox_folder(token)
     if not folder or getattr(folder, 'deleted_at', None) is not None:
         abort(404)
@@ -394,6 +398,7 @@ def dropbox_upload_file(token):
     # Handle single file or multiple files
     if 'file' in request.files:
         files = request.files.getlist('file')
+        pending_bytes = 0
         for file in files:
             if not file.filename:
                 continue
@@ -410,7 +415,7 @@ def dropbox_upload_file(token):
             # Optional: Kontingent des Briefkasten-Besitzers
             owner_id = getattr(folder, 'created_by', None)
             if owner_id:
-                ok, _code, _msg = check_upload_allowed(owner_id, file_size)
+                ok, _code, _msg = check_upload_allowed(owner_id, file_size, pending_bytes=pending_bytes)
                 if not ok:
                     skipped_count += 1
                     continue
@@ -468,6 +473,7 @@ def dropbox_upload_file(token):
                     db.session.flush()
                 
                 new_file = _process_file_upload(file, file_name, folder.id, anonymous_user.id)
+                pending_bytes += file_size
                 db.session.flush()
                 if new_file and new_file.id:
                     uploaded_file_ids.append(new_file.id)

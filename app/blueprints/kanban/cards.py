@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import datetime
+import re
 from flask import jsonify, request
 from flask_login import current_user, login_required
 from app import db
@@ -266,10 +267,13 @@ def api_create_label(board_id):
     if err:
         return err
     data = request.get_json(silent=True) or {}
+    raw_color = (data.get('color') or '#0d6efd').strip()
+    if not re.match(r'^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$', raw_color):
+        raw_color = '#0d6efd'
     label = KanbanLabel(
         board_id=board.id,
         name=(data.get('name') or '').strip()[:100],
-        color=(data.get('color') or '#0d6efd').strip(),
+        color=raw_color,
         position=len(board.labels),
     )
     db.session.add(label)

@@ -70,15 +70,22 @@ class BorrowScannerManager {
                 this._zxingMultiReader.setHints(hints);
             }
             const luminance = new ZX.HTMLCanvasElementLuminanceSource(canvas);
+            // @zxing/library HTMLCanvasElementLuminanceSource.rotateCounterClockwise() mutates buffer without updating width/height;
+            // _decodeWithZxing already handles 90-degree rotation via _zxingRotCanvas.
+            luminance.isRotateSupported = () => false;
             const binary = new ZX.BinaryBitmap(new ZX.HybridBinarizer(luminance));
             try {
-                const result = this._zxingMultiReader.decode(binary);
+                const result = this._zxingMultiReader.decodeWithState(binary);
                 if (result && result.getText) return result.getText();
             } catch (_normalErr) {
                 if (typeof luminance.invert === 'function') {
                     const invBinary = new ZX.BinaryBitmap(new ZX.HybridBinarizer(luminance.invert()));
-                    const invResult = this._zxingMultiReader.decode(invBinary);
+                    const invResult = this._zxingMultiReader.decodeWithState(invBinary);
                     return invResult && invResult.getText ? invResult.getText() : null;
+                }
+            } finally {
+                if (typeof this._zxingMultiReader.reset === 'function') {
+                    this._zxingMultiReader.reset();
                 }
             }
             return null;

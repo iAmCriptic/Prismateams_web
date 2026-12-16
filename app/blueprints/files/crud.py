@@ -614,9 +614,12 @@ def create_file():
         flash('Gast-Accounts können keine Dateien erstellen.', 'danger')
         return redirect(_safe_referrer_or(url_for('files.index')))
     
-    filename = request.form.get('filename', '').strip()
+    filename = sanitize_files_item_name(request.form.get('filename', ''))
     content = request.form.get('content', '')
-    file_type = request.form.get('file_type', 'txt')
+    file_type = (request.form.get('file_type') or 'txt').strip().lower()
+    if file_type not in {'txt', 'md'}:
+        flash('Ungültiger Dateityp.', 'danger')
+        return redirect(_safe_referrer_or(url_for('files.index')))
     folder_id = request.form.get('folder_id')
     if folder_id in (None, '', 'null'):
         folder_id = None
@@ -648,6 +651,10 @@ def create_file():
     elif file_type == 'txt' and not filename.endswith('.txt'):
         filename += '.txt'
 
+    if not is_allowed_upload_filename(filename):
+        flash('Dieser Dateityp ist nicht erlaubt.', 'danger')
+        return redirect(_safe_referrer_or(url_for('files.index')))
+
     # Check if file with same name exists in folder
     existing_file = File.query.filter(File.deleted_at.is_(None)).filter_by(
         name=filename,
@@ -661,7 +668,11 @@ def create_file():
 
     if not parent_folder and folder_id:
         parent_folder = Folder.query.get(folder_id)
-    if (private_enabled or team_enabled) and parent_folder and not can_edit_folder(parent_folder, current_user):
+    if (
+        (private_enabled or team_enabled or (parent_folder and getattr(parent_folder, 'storage_backend', 'local') == 'nextcloud'))
+        and parent_folder
+        and not can_edit_folder(parent_folder, current_user)
+    ):
         flash('Keine Berechtigung für diesen Ordner.', 'danger')
         return redirect(_safe_referrer_or(url_for('files.index')))
     space = resolve_space_for_parent(parent_folder, files_view or 'public')
@@ -754,7 +765,7 @@ def create_office_file():
         flash('Gast-Accounts können keine Dateien erstellen.', 'danger')
         return redirect(_safe_referrer_or(url_for('files.index')))
     
-    filename = request.form.get('filename', '').strip()
+    filename = sanitize_files_item_name(request.form.get('filename', ''))
     create_types = get_create_type_map()
     allowed_types = get_allowed_create_types()
     file_type = (request.form.get('file_type') or create_types['document']).strip().lower()
@@ -791,6 +802,10 @@ def create_office_file():
     # Add file extension if not present
     if not filename.endswith(f'.{file_type}'):
         filename += f'.{file_type}'
+
+    if not is_allowed_upload_filename(filename):
+        flash('Dieser Dateityp ist nicht erlaubt.', 'danger')
+        return redirect(_safe_referrer_or(url_for('files.index')))
     
     # Check if file with same name exists in folder
     existing_file = File.query.filter(File.deleted_at.is_(None)).filter_by(
@@ -805,7 +820,11 @@ def create_office_file():
 
     if not parent_folder and folder_id:
         parent_folder = Folder.query.get(folder_id)
-    if (private_enabled or team_enabled) and parent_folder and not can_edit_folder(parent_folder, current_user):
+    if (
+        (private_enabled or team_enabled or (parent_folder and getattr(parent_folder, 'storage_backend', 'local') == 'nextcloud'))
+        and parent_folder
+        and not can_edit_folder(parent_folder, current_user)
+    ):
         flash('Keine Berechtigung für diesen Ordner.', 'danger')
         return redirect(_safe_referrer_or(url_for('files.index')))
     space = resolve_space_for_parent(parent_folder, files_view or 'public')

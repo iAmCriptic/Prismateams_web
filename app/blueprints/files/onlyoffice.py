@@ -511,6 +511,8 @@ def edit_onlyoffice(file_id):
         return redirect(url_for('files.index'))
     
     file = File.query.get_or_404(file_id)
+    if file.deleted_at is not None:
+        abort(404)
     
     # Für Gast-Accounts: OnlyOffice-Edit nur mit edit-Freigabe
     guest_accessible_folder_ids = None

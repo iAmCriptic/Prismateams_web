@@ -213,6 +213,10 @@ def import_boards_from_zip(
 ) -> tuple[list[KanbanBoard], list[dict]]:
     import zipfile
 
+    _ZIP_MAX_ENTRIES = 100
+    _ZIP_MAX_ENTRY_BYTES = 25 * 1024 * 1024
+    _ZIP_MAX_TOTAL_BYTES = 100 * 1024 * 1024
+
     boards: list[KanbanBoard] = []
     errors: list[dict] = []
     try:
@@ -220,33 +224,57 @@ def import_boards_from_zip(
     except Exception as exc:
         raise KanbanImportError('invalid_zip') from exc
 
-    members = [
-        info for info in zf.infolist()
-        if not info.is_dir()
-        and not info.filename.startswith('__MACOSX/')
-        and not os.path.basename(info.filename).startswith('.')
-        and info.filename.lower().endswith(('.json', '.csv'))
-    ]
-    if not members:
-        raise KanbanImportError('empty_zip')
+    with zf:
+        members = [
+            info for info in zf.infolist()
+            if not info.is_dir()
+            and not info.filename.startswith('__MACOSX/')
+            and not os.path.basename(info.filename).startswith('.')
+            and info.filename.lower().endswith(('.json', '.csv'))
+        ]
+        if not members:
+            raise KanbanImportError('empty_zip')
+        if len(members) > _ZIP_MAX_ENTRIES:
+            raise KanbanImportError('invalid_zip')
 
-    for info in members:
-        base = os.path.basename(info.filename)
-        try:
-            entry_raw = zf.read(info)
-            board = import_board_from_bytes(
-                raw=entry_raw,
-                filename=base,
-                user=user,
-                visibility=visibility,
-                team_id=team_id,
-                trello_auth=trello_auth,
-            )
-            boards.append(board)
-        except (KanbanImportError, KanbanImportPermissionError) as exc:
-            errors.append({'file': base, 'code': str(exc) or 'invalid'})
-        except Exception:
-            errors.append({'file': base, 'code': 'failed'})
+        total_uncompressed = 0
+        for info in members:
+            base = os.path.basename(info.filename)
+            if info.file_size > _ZIP_MAX_ENTRY_BYTES:
+                errors.append({'file': base, 'code': 'file_too_large'})
+                continue
+            try:
+                with zf.open(info, 'r') as entry_fh:
+                    chunks = []
+                    entry_size = 0
+                    too_large = False
+                    while True:
+                        chunk = entry_fh.read(65536)
+                        if not chunk:
+                            break
+                        entry_size += len(chunk)
+                        if entry_size > _ZIP_MAX_ENTRY_BYTES or (total_uncompressed + entry_size) > _ZIP_MAX_TOTAL_BYTES:
+                            too_large = True
+                            break
+                        chunks.append(chunk)
+                    if too_large:
+                        errors.append({'file': base, 'code': 'file_too_large'})
+                        continue
+                    total_uncompressed += entry_size
+                    entry_raw = b''.join(chunks)
+                board = import_board_from_bytes(
+                    raw=entry_raw,
+                    filename=base,
+                    user=user,
+                    visibility=visibility,
+                    team_id=team_id,
+                    trello_auth=trello_auth,
+                )
+                boards.append(board)
+            except (KanbanImportError, KanbanImportPermissionError) as exc:
+                errors.append({'file': base, 'code': str(exc) or 'invalid'})
+            except Exception:
+                errors.append({'file': base, 'code': 'failed'})
 
     if not boards and errors:
         raise KanbanImportError(errors[0].get('code') or 'invalid')
@@ -480,6 +508,16 @@ def _download_remote_file(
                     except OSError:
                         pass
                     return None
+                from app.utils.upload_scanner import scan_uploaded_file
+                with open(path, 'rb') as scan_fh:
+                    scan_res = scan_uploaded_file(scan_fh, original, strict_content_match=False)
+                if not scan_res.clean:
+                    logger.warning('kanban import blocked unsafe downloaded file %s: %s', current_url, scan_res.reason)
+                    try:
+                        os.remove(path)
+                    except OSError:
+                        pass
+                    return None
                 if not mime:
                     mime = mimetypes.guess_type(original)[0] or 'application/octet-stream'
                 return {
@@ -533,6 +571,18 @@ def _map_trello_background(
     return key, cover_path
 
 
+def _sanitize_attachment_url(raw_url: str | None) -> str | None:
+    cleaned = ''.join(ch for ch in (raw_url or '') if ord(ch) >= 32).strip()
+    if not cleaned:
+        return None
+    lower = cleaned.lower()
+    if lower.startswith(('http://', 'https://')):
+        return cleaned
+    if re.match(r'^portal-file://\d+$', lower):
+        return cleaned
+    return None
+
+
 def _create_attachment_from_url(
     *,
     card_id: int,
@@ -543,8 +593,12 @@ def _create_attachment_from_url(
     user_id: int,
     trello_auth: tuple[str, str] | None = None,
     download: bool = True,
-) -> KanbanAttachment:
-    downloaded = _download_remote_file(url, preferred_name=name, trello_auth=trello_auth) if download else None
+) -> KanbanAttachment | None:
+    safe_url = _sanitize_attachment_url(url)
+    if not safe_url:
+        logger.warning('kanban import rejected unsafe attachment URL scheme: %r', (url or '')[:80])
+        return None
+    downloaded = _download_remote_file(safe_url, preferred_name=name, trello_auth=trello_auth) if download else None
     if downloaded:
         return KanbanAttachment(
             card_id=card_id,
@@ -563,7 +617,7 @@ def _create_attachment_from_url(
         mime_type=mime_hint or 'text/uri-list',
         file_size=file_size_hint,
         storage_path='',
-        url=url,
+        url=safe_url,
         uploaded_by=user_id,
     )
 
@@ -810,6 +864,8 @@ def _import_trello_json(
                 trello_auth=trello_auth,
                 download=should_download,
             )
+            if ka is None:
+                continue
             db.session.add(ka)
             db.session.flush()
             if cover_tid and att.get('id') == cover_tid:
@@ -970,6 +1026,8 @@ def _import_trello_csv(
                     user_id=user.id,
                     trello_auth=trello_auth,
                 )
+                if ka is None:
+                    continue
                 db.session.add(ka)
                 db.session.flush()
                 if first_image_cover is None and not ka.url and _is_image_name_or_mime(

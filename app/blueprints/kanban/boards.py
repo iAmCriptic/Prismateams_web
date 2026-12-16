@@ -412,9 +412,6 @@ def board_background(board_id):
         return err
     path = _board_cover_file_path(board)
     if not path:
-        url = (board.cover_path or '').strip()
-        if url.startswith(('http://', 'https://')):
-            return redirect(url)
         return ('', 404)
     mime = (mimetypes.guess_type(path)[0] or 'image/jpeg').split(';', 1)[0].strip().lower()
     if mime in _SAFE_BOARD_COVER_MIMES:
@@ -652,11 +649,24 @@ def api_copy_board(board_id):
         return err
 
     data = request.get_json(silent=True) or {}
-    vis = data.get('visibility') or source_board.visibility
+    vis = (data.get('visibility') or source_board.visibility or VISIBILITY_PRIVATE).strip().lower()
+    if vis not in (VISIBILITY_PRIVATE, VISIBILITY_TEAM, VISIBILITY_PUBLIC):
+        return jsonify({'error': 'Invalid visibility'}), 400
     if not visibility_allowed(vis, current_user):
         vis = VISIBILITY_PRIVATE
     team_id = data.get('team_id') if 'team_id' in data else source_board.team_id
-    if vis != VISIBILITY_TEAM:
+    if vis == VISIBILITY_TEAM:
+        if team_id in ('', None):
+            return jsonify({'error': 'Team required'}), 400
+        try:
+            team_id = int(team_id)
+        except (TypeError, ValueError):
+            return jsonify({'error': 'Invalid team_id'}), 400
+        if not db.session.get(Team, team_id):
+            return jsonify({'error': 'Team not found'}), 404
+        if not _user_may_use_team(current_user, team_id):
+            return jsonify({'error': 'Forbidden'}), 403
+    else:
         team_id = None
 
     new_board = copy_board(

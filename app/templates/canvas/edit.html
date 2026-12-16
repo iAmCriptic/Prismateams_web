@@ -158,6 +158,16 @@
 </div>
 
 <script>
+window.PRISMATEAMS_PDF_I18N = {{ {
+    'back': _('layout.nav.back'),
+    'close': _('common.close'),
+    'download': _('files.viewer.download'),
+    'pdf_loading': _('files.viewer.pdf_loading'),
+    'pdf_error': _('files.viewer.pdf_error')
+} | tojson }};
+</script>
+<script src="{{ url_for('static', filename='js/apple-pdf-helper.js') }}"></script>
+<script>
 document.addEventListener('DOMContentLoaded', function () {
     const saveBtn = document.getElementById('canvasSaveBtn');
     const statusEl = document.getElementById('canvasSaveStatus');

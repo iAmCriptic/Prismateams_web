@@ -440,10 +440,18 @@
         'confirm_delete_title': _('common.confirm_delete_title'),
         'confirm_delete_default': _('common.confirm_delete_default')
     } | tojson }};
+    window.PRISMATEAMS_PDF_I18N = {{ {
+        'back': _('layout.nav.back'),
+        'close': _('common.close'),
+        'download': _('files.viewer.download'),
+        'pdf_loading': _('files.viewer.pdf_loading'),
+        'pdf_error': _('files.viewer.pdf_error')
+    } | tojson }};
     window.PRISMATEAMS_I18N_PACKS_URL = {{ url_for('api.i18n_packs')|tojson }};
     </script>
     <script src="{{ url_for('static', filename='js/csrf.js') }}"></script>
     <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/apple-pdf-helper.js') }}"></script>
     <script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}"></script>
     <script src="{{ url_for('static', filename='js/mod-wheel-picker.js') }}?v=20261130-leftalign"></script>
     {% if current_user.is_authenticated and session.get('user_scope') != 'assessment' %}

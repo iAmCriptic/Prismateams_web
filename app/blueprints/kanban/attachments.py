@@ -16,10 +16,10 @@ from flask import (
 )
 from flask_login import current_user, login_required
 from werkzeug.utils import secure_filename
-from app import db
+from app import db, limiter
 from app.models.kanban import KanbanAttachment, KanbanBoard
 from app.utils.access_control import check_module_access
-from app.utils.kanban_access import can_edit_board, can_manage_board, can_view_board
+from app.utils.kanban_access import can_edit_board, can_manage_board, can_view_board, is_kanban_module_enabled
 from app.utils.onlyoffice import (
     is_onlyoffice_enabled,
     is_onlyoffice_file_type,
@@ -36,6 +36,7 @@ from app.blueprints.kanban.helpers import (
     _require_card_edit,
     _serialize_attachment,
     _serialize_card_detail,
+    _share_auth_digest,
     _share_guest_ok,
     _share_token_from_request,
     _upload_root,
@@ -146,7 +147,10 @@ def api_fetch_url_title():
 
 @kanban_bp.route('/api/portal-files', methods=['GET'])
 @login_required
+@check_module_access('module_kanban')
 def api_portal_files():
+    if not is_kanban_module_enabled():
+        return jsonify({'error': 'Forbidden', 'code': 'module_disabled'}), 403
     from sqlalchemy.orm import joinedload
     from app.models.file import File
     from app.utils.nextcloud_settings import is_nextcloud_active
@@ -384,8 +388,6 @@ def _resolve_external_or_portal_redirect(att: KanbanAttachment, *, preview: bool
         file_id = int(portal_match.group(1))
         endpoint = 'files.view_file' if preview else 'files.download_file'
         return redirect(url_for(endpoint, file_id=file_id))
-    if raw_url.startswith(('http://', 'https://')):
-        return redirect(raw_url)
     abort(404)
 
 
@@ -841,15 +843,7 @@ def api_attachment_shares(attachment_id):
 
     if request.method == 'GET':
         shares = get_shares_for_resource('kanban_attachment', att.id)
-        pw_map = session.get('kanban_share_passwords') or {}
-        out = []
-        for s in shares:
-            row = _serialize_attachment_share(s)
-            known = pw_map.get(str(s.id))
-            if known and s.password_hash:
-                row['password'] = known
-            out.append(row)
-        return jsonify({'shares': out})
+        return jsonify({'shares': [_serialize_attachment_share(s) for s in shares]})
 
     if not can_edit_board(current_user, board):
         return jsonify({'error': 'Forbidden'}), 403
@@ -870,10 +864,6 @@ def api_attachment_shares(attachment_id):
     payload = _serialize_attachment_share(share)
     if password:
         payload['password'] = password
-        pw_map = session.get('kanban_share_passwords') or {}
-        pw_map[str(share.id)] = password
-        session['kanban_share_passwords'] = pw_map
-        session.modified = True
     return jsonify({'success': True, 'share': payload}), 201
 
 
@@ -898,6 +888,7 @@ def api_attachment_share_delete(attachment_id, share_id):
 
 
 @kanban_bp.route('/share/file/<token>', methods=['GET', 'POST'])
+@limiter.limit('15 per 15 minutes', methods=['POST'])
 def public_share_file(token):
     from flask import session
     from werkzeug.security import check_password_hash
@@ -923,13 +914,27 @@ def public_share_file(token):
     board = att.card.list.board
     filename = att.original_filename or att.filename or 'file'
 
-    if share.password_hash and not _share_guest_ok(token):
+    if share.password_hash and not _share_guest_ok(token, share):
         if request.method == 'POST':
+            from app.utils.share_auth_lockout import (
+                clear_share_auth_failures,
+                register_share_auth_failure,
+                share_auth_locked,
+            )
+            locked, remaining = share_auth_locked('kanban_file', token)
+            if locked:
+                flash(f'Zu viele Fehlversuche. Bitte in {remaining} Sekunden erneut versuchen.', 'danger')
+                return render_template('kanban/share_auth.html', token=token, board=board, share_title=filename), 429
             pwd = request.form.get('password') or ''
             if check_password_hash(share.password_hash, pwd):
-                session[f'share_auth_{token}'] = True
+                clear_share_auth_failures('kanban_file', token)
+                session[f'share_auth_{token}'] = _share_auth_digest(share.password_hash)
                 return redirect(url_for('kanban.public_share_file', token=token))
-            flash(translate('kanban.share.wrong_password'), 'danger')
+            locked_now, remaining = register_share_auth_failure('kanban_file', token)
+            if locked_now:
+                flash(f'Zu viele Fehlversuche. Bitte in {remaining} Sekunden erneut versuchen.', 'danger')
+            else:
+                flash(translate('kanban.share.wrong_password'), 'danger')
         return render_template('kanban/share_auth.html', token=token, board=board, share_title=filename)
 
     if request.args.get('download') == '1':
