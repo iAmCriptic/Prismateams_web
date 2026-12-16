@@ -460,6 +460,30 @@ class DutyPersonVacationYear(db.Model):
         return f'<DutyPersonVacationYear team={self.team_id} user={self.user_id} year={self.year}>'
 
 
+class DutyPersonOvertimeYear(db.Model):
+    """Jahresweise Überstundenverwaltung pro Team-Mitglied (inkl. Übertrag aus Vorjahr)."""
+
+    __tablename__ = 'duty_person_overtime_years'
+
+    id = db.Column(db.Integer, primary_key=True)
+    team_id = db.Column(db.Integer, db.ForeignKey('teams.id', ondelete='CASCADE'), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    year = db.Column(db.Integer, nullable=False, index=True)
+    overtime_hours_carryover = db.Column(db.Float, default=0.0, nullable=False)
+    overtime_adjustment = db.Column(db.Float, default=0.0, nullable=False)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    team = db.relationship('Team', backref=db.backref('duty_person_overtime_years', cascade='all, delete-orphan'))
+    user = db.relationship('User', backref=db.backref('duty_person_overtime_years', cascade='all, delete-orphan'))
+
+    __table_args__ = (
+        db.UniqueConstraint('team_id', 'user_id', 'year', name='unique_duty_person_overtime_year'),
+    )
+
+    def __repr__(self):
+        return f'<DutyPersonOvertimeYear team={self.team_id} user={self.user_id} year={self.year}>'
+
+
 class DutyExternalPerson(db.Model):
     """Externe / Zeitarbeiter auf Team-Ebene mit optionalem Start-/Enddatum."""
 

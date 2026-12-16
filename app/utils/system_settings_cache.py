@@ -6,7 +6,7 @@ import threading
 import time
 from typing import Any, Optional
 
-from flask import current_app, g, has_app_context, has_request_context
+from flask import current_app, g, has_app_context, has_request_context, request
 
 _G_KEY = "_system_settings_map"
 _REDIS_VERSION_KEY = "prismateams:system_settings:ver"
@@ -108,15 +108,23 @@ def _get_process_cached_map() -> dict[str, Any]:
 
 def get_settings_map() -> dict[str, Any]:
     """Return all system settings as key → value (request + process cache)."""
-    if has_request_context():
+    req_id = id(request._get_current_object()) if has_request_context() else None
+    if req_id is not None:
         cached = getattr(g, _G_KEY, None)
-        if isinstance(cached, dict) and cached:
-            return cached
+        if (
+            isinstance(cached, tuple)
+            and len(cached) == 2
+            and cached[0] == req_id
+            and isinstance(cached[1], dict)
+            and cached[1]
+            and cached[1] is _process_map
+        ):
+            return cached[1]
 
     mapping = _get_process_cached_map()
 
-    if has_request_context() and mapping:
-        setattr(g, _G_KEY, mapping)
+    if req_id is not None and mapping:
+        setattr(g, _G_KEY, (req_id, mapping))
     return mapping
 
 

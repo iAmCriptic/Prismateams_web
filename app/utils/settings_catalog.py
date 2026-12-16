@@ -304,7 +304,7 @@ def build_settings_catalog(user) -> list[dict]:
             'admin',
             'canvas hycanvas benutzer registrierung speicher kontingent sperren',
         ))
-    if has_admin_card_access(user, 'admin_files'):
+    if is_module_enabled('module_files') and has_admin_card_access(user, 'admin_files'):
         catalog.append(_entry(
             translate('settings.admin.cards.file_settings.title'),
             'settings.admin_file_settings',

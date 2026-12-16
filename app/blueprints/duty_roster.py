@@ -31,6 +31,7 @@ from app.models.duty_roster import (
     WEEKDAY_NAMES_DE,
     DutyExternalPerson,
     DutyPersonConfig,
+    DutyPersonOvertimeYear,
     DutyPersonVacationYear,
     DutyPrivatePreference,
     DutyRoster,
@@ -56,11 +57,13 @@ from app.utils.duty_roster import (
     daily_soll_hours,
     ensure_duty_schema,
     ensure_person_config,
+    ensure_person_overtime_year,
     ensure_person_vacation_year,
     ensure_team_vacation_year,
     entry_map_for_roster,
     filter_days_by_view,
     get_or_create_person_configs,
+    get_person_overtime_summary,
     get_person_vacation_summary,
     get_private_visible_teams,
     get_team_carryover_deadline,
@@ -282,10 +285,8 @@ def _table_context(
     person_stats = {}
     if show_person_stats:
         today = date.today()
-        if (roster.year, roster.month) < (today.year, today.month):
+        if (roster.year, roster.month) < (today.year, today.month) or roster.year > today.year:
             stats_ref = roster.month_end
-        elif (roster.year, roster.month) == (today.year, today.month):
-            stats_ref = today
         else:
             stats_ref = today
         for col in cols:
@@ -707,7 +708,11 @@ def team_update_cell(roster_id):
     cell_diff = None
     cell_diff_details = None
     if col.user_id:
-        stats_ref = roster.month_end if (roster.year, roster.month) < (today.year, today.month) else today
+        stats_ref = (
+            roster.month_end
+            if ((roster.year, roster.month) < (today.year, today.month) or roster.year > today.year)
+            else today
+        )
         col_stats = person_stats_for_team(
             roster.team_id,
             col.user_id,
@@ -915,7 +920,17 @@ def team_settings(team_id):
                 )
                 if effective_month_date <= today_date.replace(day=1):
                     cfg.weekly_hours_soll = soll
-                cfg.overtime_adjustment = round(overtime_adj if overtime_adj is not None else 0.0, 2)
+                overtime_adj_val = round(overtime_adj if overtime_adj is not None else 0.0, 2)
+                if (prefix + 'overtime_adj') in request.form:
+                    ot_row = ensure_person_overtime_year(
+                        team_id,
+                        m.user_id,
+                        selected_year,
+                        seed_from_legacy=False,
+                    )
+                    ot_row.overtime_adjustment = overtime_adj_val
+                    if selected_year == today_year:
+                        cfg.overtime_adjustment = overtime_adj_val
                 cfg.available_for_roster = available
                 cfg.valid_from = _parse_date_field(request.form.get(prefix + 'from'))
                 cfg.valid_until = _parse_date_field(request.form.get(prefix + 'until'))
@@ -1003,7 +1018,7 @@ def team_settings(team_id):
                     team_id,
                     m.user_id,
                     selected_year,
-                    seed_from_legacy=True,
+                    seed_from_legacy=False,
                 )
                 if vac_row.vacation_days_total is None and prev_sum.get('total') is not None:
                     vac_row.vacation_days_total = float(prev_sum['total'])
@@ -1025,6 +1040,75 @@ def team_settings(team_id):
                     'info',
                 )
             redirect_hash = '#dutyVacationPanel'
+        elif action == 'save_overtime':
+            for m in members:
+                prefix = f'user_{m.user_id}_'
+                ot_carryover = _parse_float(request.form.get(prefix + 'ot_carryover'), 0.0)
+                ot_adj = _parse_float(request.form.get(prefix + 'ot_adj'), 0.0)
+                ot_row = ensure_person_overtime_year(
+                    team_id, m.user_id, selected_year, seed_from_legacy=False
+                )
+                ot_row.overtime_hours_carryover = round(ot_carryover if ot_carryover is not None else 0.0, 2)
+                ot_row.overtime_adjustment = round(ot_adj if ot_adj is not None else 0.0, 2)
+                if selected_year == today_year:
+                    cfg = ensure_person_config(team_id, m.user_id)
+                    cfg.overtime_adjustment = ot_row.overtime_adjustment
+            db.session.commit()
+            flash(translate('duty_roster.flash.overtime_saved', year=selected_year), 'success')
+            redirect_hash = '#dutyOvertimePanel'
+        elif action == 'carryover_overtime_from_prev_year':
+            existing_cfgs = {
+                c.user_id: c
+                for c in DutyPersonConfig.query.filter_by(team_id=team_id).all()
+            }
+            carried_count = 0
+            for m in members:
+                prev_ot = get_person_overtime_summary(
+                    team_id,
+                    m.user_id,
+                    prev_year,
+                    cfg=existing_cfgs.get(m.user_id),
+                    allow_legacy_fallback=(prev_year == today_year),
+                    as_of=(today_date if prev_year == today_year else date(prev_year, 12, 31)),
+                )
+                if prev_ot['total'] is None:
+                    continue
+                ot_row = ensure_person_overtime_year(
+                    team_id,
+                    m.user_id,
+                    selected_year,
+                    seed_from_legacy=False,
+                )
+                ot_row.overtime_hours_carryover = round(float(prev_ot['total']), 2)
+                carried_count += 1
+            db.session.commit()
+            if carried_count > 0:
+                flash(
+                    translate(
+                        'duty_roster.flash.overtime_carryover_applied',
+                        prev_year=prev_year,
+                        year=selected_year,
+                    ),
+                    'success',
+                )
+            else:
+                flash(
+                    translate('duty_roster.flash.overtime_carryover_none', prev_year=prev_year),
+                    'info',
+                )
+            redirect_hash = '#dutyOvertimePanel'
+        elif action == 'reset_overtime_carryover':
+            for m in members:
+                ot_row = DutyPersonOvertimeYear.query.filter_by(
+                    team_id=team_id,
+                    user_id=m.user_id,
+                    year=selected_year,
+                ).first()
+                if ot_row is not None:
+                    ot_row.overtime_hours_carryover = 0.0
+            db.session.commit()
+            flash(translate('duty_roster.flash.overtime_carryover_reset', year=selected_year), 'info')
+            redirect_hash = '#dutyOvertimePanel'
         elif action == 'add_external':
             name = (request.form.get('external_name') or '').strip()[:120]
             if name:
@@ -1078,14 +1162,22 @@ def team_settings(team_id):
     )
     planners = DutyRosterPlanner.query.filter_by(team_id=team_id).all()
     planner_ids = {p.user_id for p in planners}
+    today = date.today()
+    selected_stats_ref = today if selected_year == today_year else date(selected_year, 12, 31)
+    prev_stats_ref = today if prev_year == today_year else date(prev_year, 12, 31)
     stats = {
-        m.user_id: person_stats_for_team(team_id, m.user_id, vacation_year=selected_year)
+        m.user_id: person_stats_for_team(
+            team_id,
+            m.user_id,
+            selected_stats_ref,
+            vacation_year=selected_year,
+            vacation_as_of=today,
+        )
         for m in members
     }
     vacation_years = get_team_vacation_years(team_id, selected_year)
     team_carryover_deadline = get_team_carryover_deadline(team_id, selected_year)
     prev_team_carryover_deadline = get_team_carryover_deadline(team_id, prev_year)
-    today = date.today()
     vacation_summaries = {
         m.user_id: get_person_vacation_summary(
             team_id,
@@ -1113,6 +1205,34 @@ def team_settings(team_id):
     has_prev_year_carryover_data = any(
         v['remaining'] is not None for v in prev_vacation_summaries.values()
     )
+    overtime_summaries = {
+        m.user_id: get_person_overtime_summary(
+            team_id,
+            m.user_id,
+            selected_year,
+            cfg=configs.get(m.user_id),
+            allow_legacy_fallback=(selected_year == today_year),
+            as_of=selected_stats_ref,
+        )
+        for m in members
+    }
+    prev_overtime_summaries = {
+        m.user_id: get_person_overtime_summary(
+            team_id,
+            m.user_id,
+            prev_year,
+            cfg=configs.get(m.user_id),
+            allow_legacy_fallback=(prev_year == today_year),
+            as_of=prev_stats_ref,
+        )
+        for m in members
+    }
+    has_prev_year_overtime_data = any(
+        v['total'] is not None for v in prev_overtime_summaries.values()
+    )
+    has_overtime_carryover = any(
+        abs(float(v.get('carryover') or 0.0)) > 0.0 for v in overtime_summaries.values()
+    )
 
     return render_template(
         'duty_roster/team_settings.html',
@@ -1134,6 +1254,10 @@ def team_settings(team_id):
         vacation_summaries=vacation_summaries,
         prev_vacation_summaries=prev_vacation_summaries,
         has_prev_year_carryover_data=has_prev_year_carryover_data,
+        overtime_summaries=overtime_summaries,
+        prev_overtime_summaries=prev_overtime_summaries,
+        has_prev_year_overtime_data=has_prev_year_overtime_data,
+        has_overtime_carryover=has_overtime_carryover,
         **_nav_context('team', team_id),
     )
 

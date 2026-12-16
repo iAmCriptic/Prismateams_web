@@ -29,7 +29,7 @@ def get_uploaded_profile_picture(files) -> Optional[FileStorage]:
 
 
 def validate_profile_picture_file(file: Optional[FileStorage]) -> Optional[str]:
-    """Prüft Typ und Größe. Gibt 'type', 'size' oder None (gültig / leer) zurück."""
+    """Prüft Typ, Größe, Bild-Integrität und Virenscanner. Gibt 'type', 'size' oder None zurück."""
     if not file or not file.filename:
         return None
     if _extension(file.filename) not in ALLOWED_PROFILE_PICTURE_EXTENSIONS:
@@ -39,6 +39,15 @@ def validate_profile_picture_file(file: Optional[FileStorage]) -> Optional[str]:
     file.seek(0)
     if size > MAX_PROFILE_PICTURE_BYTES:
         return 'size'
+    from app.utils.upload_scanner import scan_uploaded_file
+    scan_res = scan_uploaded_file(
+        file,
+        file.filename,
+        strict_content_match=True,
+        require_image=True,
+    )
+    if not scan_res.clean:
+        return 'type'
     return None
 
 

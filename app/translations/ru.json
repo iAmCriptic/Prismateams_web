@@ -8288,7 +8288,11 @@
       "preferences_saved": "Выбор команд сохранён.",
       "vacation_saved": "Данные об отпуске за {year} сохранены.",
       "carryover_applied": "Остаток отпуска за {prev_year} перенесён на {year}.",
-      "carryover_none": "За {prev_year} не указан остаток отпуска для переноса."
+      "carryover_none": "За {prev_year} не указан остаток отпуска для переноса.",
+      "overtime_saved": "Данные по переработкам за {year} сохранены.",
+      "overtime_carryover_applied": "Переработки из {prev_year} перенесены в {year}.",
+      "overtime_carryover_none": "За {prev_year} нет переработок для переноса.",
+      "overtime_carryover_reset": "Перенос переработок за {year} сброшен на 0."
     },
     "index": {
       "empty": "Месячных планов пока нет.",
@@ -8375,7 +8379,16 @@
       "vac_carryover_expired_short": "−{days} сгорело",
       "overtime_adjustment": "Скорректировать переработки",
       "overtime_adjustment_help": "Начальный баланс или ручная корректировка (ч)",
-      "soll_effective_hint": "Изменения недельной нормы действуют с текущего месяца ({month}) — прошлые месяцы не изменяются."
+      "soll_effective_hint": "Изменения недельной нормы действуют с текущего месяца ({month}) — прошлые месяцы не изменяются.",
+      "overtime_heading": "Управление переработками",
+      "overtime_help": "Перенос переработок из {prev_year}, корректировки и баланс за {year}. Без переноса переработки в новом году начинаются с 0 ч.",
+      "ot_carryover": "Перенос из {prev_year} (ч)",
+      "ot_adjustment_year": "Корректировка ({year}) (ч)",
+      "ot_earned_year": "Учтено ({year})",
+      "ot_total_year": "Итого ({year})",
+      "ot_prev_hint": "Баланс {prev_year}: {hours}h",
+      "ot_carryover_apply": "Перенести переработки из {prev_year}",
+      "ot_carryover_reset": "Сбросить перенос на 0"
     },
     "private": {
       "heading": "Моё время",
@@ -8441,7 +8454,8 @@
       "type_holiday": "Праздник",
       "show_more_future_weeks": "Показать ещё {count} будущих недель",
       "show_more_past_weeks": "Показать ещё {count} прошлых недель",
-      "download_month_pdf": "PDF за месяц"
+      "download_month_pdf": "PDF за месяц",
+      "kpi_overtime_carryover": "вкл. {carryover}h из {prev_year}"
     },
     "public": {
       "heading": "Опубликованные графики",

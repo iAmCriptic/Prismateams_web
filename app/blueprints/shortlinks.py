@@ -9,7 +9,7 @@ from sqlalchemy import and_, case, or_
 from urllib.parse import urlparse
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from app import db
+from app import db, limiter
 from app.models.shortlink import ShortLink
 from app.utils.access_control import check_module_access
 from app.utils.common import portal_now_naive
@@ -349,6 +349,7 @@ def delete(link_id):
 
 
 @shortlinks_bp.route('/fw-<slug>', methods=['GET', 'POST'])
+@limiter.limit('15 per 15 minutes', methods=['POST'])
 def resolve(slug):
     link = ShortLink.query.filter_by(slug=slug).first()
     if not link or not link.is_accessible():
@@ -356,10 +357,24 @@ def resolve(slug):
 
     submitted_password = request.form.get('password') if request.method == 'POST' else None
     if link.password_hash:
+        from app.utils.share_auth_lockout import (
+            clear_share_auth_failures,
+            register_share_auth_failure,
+            share_auth_locked,
+        )
+        locked, remaining = share_auth_locked('shortlink', slug)
+        if locked:
+            flash(f'Zu viele Fehlversuche. Bitte in {remaining} Sekunden erneut versuchen.', 'danger')
+            return render_template('shortlinks/password.html', shortlink=link), 429
         if not submitted_password or not check_password_hash(link.password_hash, submitted_password):
             if request.method == 'POST' and submitted_password is not None:
-                flash('Passwort ist falsch.', 'danger')
+                locked_now, remaining = register_share_auth_failure('shortlink', slug)
+                if locked_now:
+                    flash(f'Zu viele Fehlversuche. Bitte in {remaining} Sekunden erneut versuchen.', 'danger')
+                else:
+                    flash('Passwort ist falsch.', 'danger')
             return render_template('shortlinks/password.html', shortlink=link), 401
+        clear_share_auth_failures('shortlink', slug)
 
     confirmed_external = (
         request.method == 'POST' and request.form.get('confirm_external') == '1'

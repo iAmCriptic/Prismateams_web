@@ -1326,15 +1326,21 @@ def test_work_codes_soll_history_and_weekly_overtime(client, app):
         stats = person_stats_for_team(team_id, admin_id, ref_date=week_mon + timedelta(days=6))
         assert stats['overtime_ytd'] == pytest.approx(5.25)  # 41.25h - 36.0h = +5.25h
 
-    # 5. Private view renders Wochenansicht panel: incomplete current week shows 'Woche offen' (no minus hours!)
+    # 5. Private view renders Wochenansicht panel (weekday-independent check)
     r_priv = client.get('/duty-roster/private')
     assert r_priv.status_code == 200
     html_priv = r_priv.get_data(as_text=True)
     assert 'duty-week-block' in html_priv
-    assert '33h' in html_priv
     assert '36h' in html_priv
-    assert 'Woche offen' in html_priv
-    assert '-3h' not in html_priv
+    days_logged_so_far = min(5, today.weekday() + 1)
+    expected_ist = days_logged_so_far * 8.25
+    expected_ist_str = f'{expected_ist:g}h'
+    assert expected_ist_str in html_priv
+    if expected_ist < 36.0:
+        assert 'Woche offen' in html_priv
+        assert '-3h' not in html_priv
+    else:
+        assert '+5.25h' in html_priv
 
     # 6. Opening settings from a future month (e.g. January next year) applies soll changes from that month onwards
     next_year = today.year + 1
@@ -1586,6 +1592,261 @@ def test_private_pdf_includes_planned_shift_and_disables_caching(app, client, mo
     assert row['net_text'] == '2h'
     assert row['diff_text'] == '+1:00'
     assert captured['kwargs']['month_overtime'] == pytest.approx(1.0)
+
+
+def test_vacation_used_resets_to_zero_on_year_change(app, client):
+    """On year change (or when carrying over / planning next year), taken vacation days reset to 0."""
+    from datetime import datetime as _dt
+    from app.models.duty_roster import DutyPersonVacationYear
+    from app.utils.duty_roster import (
+        adjust_vacation_days_for_entry_change,
+        get_person_vacation_summary,
+    )
+
+    today = date.today()
+    curr_year = today.year
+    next_year = curr_year + 1
+
+    with app.app_context():
+        planner = User(
+            email='vac_reset_year@example.com',
+            first_name='Hannah',
+            last_name='Urlaub',
+            is_admin=True,
+            has_full_access=True,
+            is_active=True,
+            is_email_confirmed=True,
+        )
+        planner.set_password('Secret123!@#')
+        db.session.add(planner)
+        db.session.flush()
+
+        team = Team(name='Urlaub Jahreswechsel', leader_id=planner.id)
+        db.session.add(team)
+        db.session.flush()
+        db.session.add(TeamMember(team_id=team.id, user_id=planner.id))
+
+        # Only legacy DutyPersonConfig exists for curr_year with 12 taken days (no DutyPersonVacationYear yet)
+        cfg = DutyPersonConfig(
+            team_id=team.id,
+            user_id=planner.id,
+            weekly_hours_soll=40.0,
+            vacation_days_total=30.0,
+            vacation_days_used=12.0,
+            updated_at=_dt(curr_year, 6, 15, 10, 0, 0),
+        )
+        db.session.add(cfg)
+        db.session.commit()
+
+        team_id = team.id
+        user_id = planner.id
+
+        # Current year still sees 12 used / 18 remaining
+        curr_sum = get_person_vacation_summary(team_id, user_id, curr_year, as_of=today)
+        assert curr_sum['used'] == pytest.approx(12.0)
+        assert curr_sum['remaining'] == pytest.approx(18.0)
+
+        # Next year (viewed during curr_year AND after rolling into next_year) resets used to 0!
+        next_sum_preview = get_person_vacation_summary(team_id, user_id, next_year, as_of=today)
+        assert next_sum_preview['used'] == pytest.approx(0.0)
+        assert next_sum_preview['total'] == pytest.approx(30.0)
+        assert next_sum_preview['remaining'] == pytest.approx(30.0)
+
+        next_sum_after_rollover = get_person_vacation_summary(
+            team_id, user_id, next_year, as_of=date(next_year, 1, 5)
+        )
+        assert next_sum_after_rollover['used'] == pytest.approx(0.0)
+        assert next_sum_after_rollover['remaining'] == pytest.approx(30.0)
+
+    _login(client, 'vac_reset_year@example.com')
+
+    # Carry over remaining vacation from curr_year to next_year -> used in next_year must stay 0!
+    r_carry = client.post(
+        f'/duty-roster/team/{team_id}/settings',
+        data={
+            'action': 'carryover_from_prev_year',
+            'year': str(next_year),
+        },
+        follow_redirects=False,
+    )
+    assert r_carry.status_code == 302
+
+    with app.app_context():
+        vac_next = DutyPersonVacationYear.query.filter_by(
+            team_id=team_id, user_id=user_id, year=next_year
+        ).first()
+        assert vac_next is not None
+        assert vac_next.vacation_days_used == pytest.approx(0.0)
+        assert vac_next.vacation_days_carryover == pytest.approx(18.0)
+        assert vac_next.vacation_days_total == pytest.approx(30.0)
+
+        # Taking 1 vacation day in next_year increments from 0 -> 1 (never 12 -> 13)
+        rem = adjust_vacation_days_for_entry_change(
+            team_id,
+            user_id,
+            old_days=0.0,
+            new_days=1.0,
+            year=next_year,
+            as_of=date(next_year, 1, 10),
+        )
+        assert rem == pytest.approx(47.0)
+        db.session.refresh(vac_next)
+        assert vac_next.vacation_days_used == pytest.approx(1.0)
+
+
+def test_overtime_resets_to_zero_on_year_change_and_optional_carryover(app, client):
+    """Overtime resets to 0 in a new year unless explicitly carried over, and can be reset back to 0."""
+    from datetime import datetime as _dt
+    from app.models.duty_roster import DutyPersonOvertimeYear
+    from app.utils.duty_roster import get_person_overtime_summary
+
+    today = date.today()
+    curr_year = today.year
+    next_year = curr_year + 1
+
+    with app.app_context():
+        planner = User(
+            email='ot_carryover@example.com',
+            first_name='Lukas',
+            last_name='Zeitkonto',
+            is_admin=True,
+            has_full_access=True,
+            is_active=True,
+            is_email_confirmed=True,
+        )
+        planner.set_password('Secret123!@#')
+        db.session.add(planner)
+        db.session.flush()
+
+        team = Team(name='Überstunden Jahreswechsel', leader_id=planner.id)
+        db.session.add(team)
+        db.session.flush()
+        db.session.add(TeamMember(team_id=team.id, user_id=planner.id))
+
+        cfg = DutyPersonConfig(
+            team_id=team.id,
+            user_id=planner.id,
+            weekly_hours_soll=40.0,
+            overtime_adjustment=4.5,
+            updated_at=_dt(curr_year, 6, 15, 10, 0, 0),
+        )
+        db.session.add(cfg)
+
+        # Log one complete week in curr_year (Jan 5..9 of curr_year -> Mon..Fri if weekday==0, else find first Monday)
+        first_mon = date(curr_year, 1, 1)
+        while first_mon.weekday() != 0:
+            first_mon += timedelta(days=1)
+        # 5 days * 08:00-18:00 (10h gross - 0.75h break = 9.25h net) = 46.25h -> +6.25h overtime
+        for i in range(5):
+            db.session.add(
+                DutyTimeEntry(
+                    user_id=planner.id,
+                    team_id=team.id,
+                    date=first_mon + timedelta(days=i),
+                    start_time=time(8, 0),
+                    end_time=time(18, 0),
+                    entry_type=TIME_ENTRY_WORK,
+                )
+            )
+
+        roster_next = DutyRoster(team_id=team.id, year=next_year, month=1, is_published=True)
+        db.session.add(roster_next)
+        db.session.flush()
+        db.session.add(DutyRosterColumn(roster_id=roster_next.id, user_id=planner.id, sort_order=0, show_in_plan=True))
+        db.session.add(DutyRosterDay(roster_id=roster_next.id, date=date(next_year, 1, 2)))
+        db.session.commit()
+
+        team_id = team.id
+        user_id = planner.id
+        roster_next_id = roster_next.id
+
+        # Current year: +6.25h earned + 4.5h adjustment = +10.75h
+        curr_ot = get_person_overtime_summary(team_id, user_id, curr_year, as_of=today)
+        assert curr_ot['earned'] == pytest.approx(6.25)
+        assert curr_ot['adjustment'] == pytest.approx(4.5)
+        assert curr_ot['total'] == pytest.approx(10.75)
+
+        # Next year without carryover: resets to 0.0h (neither earned nor old adjustment leaks!)
+        next_ot = get_person_overtime_summary(team_id, user_id, next_year, as_of=date(next_year, 1, 15))
+        assert next_ot['carryover'] == pytest.approx(0.0)
+        assert next_ot['adjustment'] == pytest.approx(0.0)
+        assert next_ot['earned'] == pytest.approx(0.0)
+        assert next_ot['total'] == pytest.approx(0.0)
+
+        next_stats = person_stats_for_team(team_id, user_id, ref_date=date(next_year, 1, 15))
+        assert next_stats['overtime_ytd'] == pytest.approx(0.0)
+        assert next_stats['overtime_carryover'] == pytest.approx(0.0)
+
+    _login(client, 'ot_carryover@example.com')
+
+    # Settings page for next_year renders Überstundenverwaltung with previous year balance hint
+    r_get = client.get(f'/duty-roster/team/{team_id}/settings?year={next_year}')
+    assert r_get.status_code == 200
+    html_settings = r_get.get_data(as_text=True)
+    assert 'dutyOvertimePanel' in html_settings
+    assert f'Stand {curr_year}: +10.75h' in html_settings
+
+    # Apply carryover from curr_year to next_year
+    r_carry = client.post(
+        f'/duty-roster/team/{team_id}/settings',
+        data={
+            'action': 'carryover_overtime_from_prev_year',
+            'year': str(next_year),
+        },
+        follow_redirects=False,
+    )
+    assert r_carry.status_code == 302
+
+    with app.app_context():
+        row = DutyPersonOvertimeYear.query.filter_by(
+            team_id=team_id, user_id=user_id, year=next_year
+        ).first()
+        assert row is not None
+        assert row.overtime_hours_carryover == pytest.approx(10.75)
+        next_stats = person_stats_for_team(team_id, user_id, ref_date=date(next_year, 1, 15))
+        assert next_stats['overtime_ytd'] == pytest.approx(10.75)
+        assert next_stats['overtime_carryover'] == pytest.approx(10.75)
+
+    # Next year's January roster view reflects the carried-over overtime (+10.8h formatted to 1 decimal)
+    r_roster = client.get(f'/duty-roster/team/{roster_next_id}')
+    assert r_roster.status_code == 200
+    assert '+10.8h' in r_roster.get_data(as_text=True)
+
+    # Reset carryover back to 0
+    r_reset = client.post(
+        f'/duty-roster/team/{team_id}/settings',
+        data={
+            'action': 'reset_overtime_carryover',
+            'year': str(next_year),
+        },
+        follow_redirects=False,
+    )
+    assert r_reset.status_code == 302
+
+    with app.app_context():
+        next_stats = person_stats_for_team(team_id, user_id, ref_date=date(next_year, 1, 15))
+        assert next_stats['overtime_ytd'] == pytest.approx(0.0)
+        assert next_stats['overtime_carryover'] == pytest.approx(0.0)
+
+    # Manual save_overtime supports negative carryover + adjustment
+    r_manual = client.post(
+        f'/duty-roster/team/{team_id}/settings',
+        data={
+            'action': 'save_overtime',
+            'year': str(next_year),
+            f'user_{user_id}_ot_carryover': '-3.5',
+            f'user_{user_id}_ot_adj': '1.0',
+        },
+        follow_redirects=False,
+    )
+    assert r_manual.status_code == 302
+
+    with app.app_context():
+        next_stats = person_stats_for_team(team_id, user_id, ref_date=date(next_year, 1, 15))
+        assert next_stats['overtime_carryover'] == pytest.approx(-3.5)
+        assert next_stats['overtime_adjustment'] == pytest.approx(1.0)
+        assert next_stats['overtime_ytd'] == pytest.approx(-2.5)
+
 
 
 

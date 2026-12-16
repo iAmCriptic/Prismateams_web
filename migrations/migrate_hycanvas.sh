@@ -115,8 +115,9 @@ if (
     and 'location /_next/' in text
     and 'location /realtime' in text
     and 'location /shared/' in text
-    and 'verify-email|magic-link' in text
+    and 'location ~ ^/(verify-email|magic-link|invitations)(/|$)' in text
     and 'location ~ ^/(signup|verify-email' not in text
+    and 'verify-email|magic-link|forgot-password' not in text
     and 'proxy_redirect / /hycanvas/' in text
 ):
     sys.exit(0)
@@ -218,7 +219,7 @@ block = f"""    # HyCanvas (Canvas-Modul) – API & Subpath-Proxy per sub_filter
         proxy_read_timeout 600;
     }}
 
-    location ~ ^/(verify-email|magic-link|forgot-password|invitations)(/|$) {{
+    location ~ ^/(verify-email|magic-link|invitations)(/|$) {{
         proxy_pass http://{upstream};
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
@@ -327,10 +328,14 @@ old_hc_pattern = re.compile(r'[ \t]*# HyCanvas[^\n]*\n(?:' + _hc_loc + r')+')
 
 new_text, replaced = old_hc_pattern.subn(lambda _m: block, text)
 if replaced:
-    # Eventuelle verbliebene alte ungeschützte signup-Regeln bereinigen
+    # Eventuelle verbliebene alte ungeschützte signup-/forgot-password-Regeln bereinigen
     new_text = new_text.replace(
         'location ~ ^/(signup|verify-email|magic-link|forgot-password|invitations)(/|$)',
+        'location ~ ^/(verify-email|magic-link|invitations)(/|$)',
+    )
+    new_text = new_text.replace(
         'location ~ ^/(verify-email|magic-link|forgot-password|invitations)(/|$)',
+        'location ~ ^/(verify-email|magic-link|invitations)(/|$)',
     )
     p.write_text(new_text, encoding='utf-8')
     print(f"  -> /hycanvas/ Block in {p} ({replaced}x) auf sub_filter + Register-Guard aktualisiert.")

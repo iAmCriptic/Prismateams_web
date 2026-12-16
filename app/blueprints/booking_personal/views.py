@@ -1357,12 +1357,14 @@ def template_apply(template_id):
 @booking_personal_bp.route('/event/<int:event_id>/export')
 def export_csv(event_id):
     """Exportiert alle Einträge der Veranstaltung als CSV."""
+    from app.utils.upload_policy import sanitize_spreadsheet_cell
+
     event = BookingPersonalEvent.query.get_or_404(event_id)
     output = io.StringIO()
     writer = csv.writer(output, delimiter=';')
 
     # Header
-    header = [f.label for f in event.fields]
+    header = [sanitize_spreadsheet_cell(f.label) for f in event.fields]
     writer.writerow(header)
 
     # Rows
@@ -1373,7 +1375,7 @@ def export_csv(event_id):
             val = entry.get_value(f.field_key, '')
             if isinstance(val, list):
                 val = ', '.join([str(v) for v in val])
-            row.append(str(val) if val is not None else '')
+            row.append(sanitize_spreadsheet_cell(val) if val is not None else '')
         writer.writerow(row)
 
     output.seek(0)
@@ -1390,6 +1392,7 @@ def export_excel(event_id):
     """Exportiert alle Einträge der Veranstaltung als Excel-Datei (.xlsx)."""
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill, Alignment
+    from app.utils.upload_policy import sanitize_spreadsheet_cell
 
     event = BookingPersonalEvent.query.get_or_404(event_id)
     wb = Workbook()
@@ -1400,7 +1403,7 @@ def export_excel(event_id):
     header_font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
     header_fill = PatternFill(start_color="0D6EFD", end_color="0D6EFD", fill_type="solid")
 
-    headers = [f.label for f in event.fields]
+    headers = [sanitize_spreadsheet_cell(f.label) for f in event.fields]
     ws.append(headers)
 
     for col_idx in range(1, len(headers) + 1):
@@ -1417,7 +1420,7 @@ def export_excel(event_id):
             val = entry.get_value(f.field_key, '')
             if isinstance(val, list):
                 val = ', '.join([str(v) for v in val])
-            row.append(str(val) if val is not None else '')
+            row.append(sanitize_spreadsheet_cell(val) if val is not None else '')
         ws.append(row)
 
     # Auto-adjust column widths

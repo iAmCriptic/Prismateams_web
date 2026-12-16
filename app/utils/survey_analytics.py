@@ -188,12 +188,14 @@ def build_survey_summary(survey, responses) -> dict:
 
 def export_responses_csv(survey, responses) -> str:
     """Return CSV string for all submitted responses."""
+    from app.utils.upload_policy import sanitize_spreadsheet_cell
+
     questions = survey.all_questions()
     output = io.StringIO()
     writer = csv.writer(output, delimiter=';', quoting=csv.QUOTE_MINIMAL)
 
     headers = ['ID', 'E-Mail', 'Eingereicht am', 'Status']
-    headers.extend(q.label for q in questions)
+    headers.extend(sanitize_spreadsheet_cell(q.label) for q in questions)
     writer.writerow(headers)
 
     for resp in responses:
@@ -201,16 +203,16 @@ def export_responses_csv(survey, responses) -> str:
             continue
         row = [
             resp.id,
-            resp.respondent_email or '',
+            sanitize_spreadsheet_cell(resp.respondent_email or ''),
             resp.submitted_at.isoformat() if resp.submitted_at else '',
-            resp.status,
+            sanitize_spreadsheet_cell(resp.status),
         ]
         for q in questions:
             raw = _answer_values(resp.answers, q.id)
             if isinstance(raw, list):
-                row.append('; '.join(str(x) for x in raw))
+                row.append(sanitize_spreadsheet_cell('; '.join(str(x) for x in raw)))
             elif raw is not None:
-                row.append(str(raw))
+                row.append(sanitize_spreadsheet_cell(str(raw)))
             else:
                 row.append('')
         writer.writerow(row)

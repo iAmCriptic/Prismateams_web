@@ -76,6 +76,11 @@ def get_portal_assessment_roles(user):
 
 
 def get_assessment_identity():
+    from app.utils.common import is_module_enabled
+
+    if not is_module_enabled("module_assessment"):
+        return None, None, []
+
     if not current_user.is_authenticated:
         return None, None, []
 

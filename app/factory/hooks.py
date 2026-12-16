@@ -85,6 +85,14 @@ def register_request_hooks(app):
             pass
 
     @app.before_request
+    def disabled_modules_guard():
+        """Blockiert alle öffentlichen, privaten, API- und Upload-Routen deaktivierter Module."""
+        if request.path.startswith('/static/') or request.path == '/healthz' or request.path.startswith('/socket.io/'):
+            return
+        from app.utils.module_guard import enforce_enabled_modules_guard
+        return enforce_enabled_modules_guard()
+
+    @app.before_request
     def csrf_same_origin_guard():
         """
         CSRF mitigation without breaking existing forms/AJAX:

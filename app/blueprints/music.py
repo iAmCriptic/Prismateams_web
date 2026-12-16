@@ -157,6 +157,12 @@ def public_wishlist():
         track_url = request.form.get('track_url', '').strip()
         image_url = request.form.get('image_url', '').strip()
         duration_ms = request.form.get('duration_ms', '').strip()
+
+        from app.utils.link_preview import is_public_http_url
+        if track_url and not is_public_http_url(track_url):
+            track_url = ''
+        if image_url and not (image_url.startswith('https://') and is_public_http_url(image_url)):
+            image_url = ''
         
         if not all([provider, track_id, title]):
             return jsonify({'error': translate('music.flash.missing_data')}), 400

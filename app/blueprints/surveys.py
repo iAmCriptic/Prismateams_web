@@ -683,7 +683,14 @@ def download_file(survey_id, response_id, filename):
         if ans.file_path and ans.file_path.endswith(filename):
             from flask import send_from_directory
             directory = os.path.dirname(os.path.join(current_app.config['UPLOAD_FOLDER'], ans.file_path))
-            return send_from_directory(directory, os.path.basename(ans.file_path))
+            out = send_from_directory(
+                directory,
+                os.path.basename(ans.file_path),
+                as_attachment=True,
+                download_name=os.path.basename(ans.value_text or ans.file_path),
+            )
+            out.headers['X-Content-Type-Options'] = 'nosniff'
+            return out
     return _surveys_denied()
 
 
@@ -862,6 +869,7 @@ def public_confirm_code(token):
 
 
 @surveys_bp.route('/fill/<token>/submit', methods=['POST'])
+@limiter.limit('20 per 15 minutes')
 def public_submit(token):
     survey = _survey_by_public_token(token)
     if not survey:
@@ -911,17 +919,42 @@ def public_submit(token):
         if question.question_type == 'file_upload':
             f = request.files.get(f'q_{question.id}')
             if f and f.filename:
-                ext = f.filename.rsplit('.', 1)[-1].lower() if '.' in f.filename else ''
+                from app.utils.upload_policy import sanitize_survey_allowed_extensions, upload_extension
+                from app.utils.upload_scanner import scan_uploaded_file
+
+                ext = upload_extension(f.filename)
                 cfg = question.get_config()
-                allowed = cfg.get('allowed_extensions') or ['pdf', 'png', 'jpg', 'jpeg', 'doc', 'docx']
-                if ext in allowed:
-                    fname = secure_filename(f'{question.id}_{uuid.uuid4().hex[:8]}.{ext}')
-                    dest = _upload_dir(survey.id, draft.id)
-                    fpath = os.path.join(dest, fname)
-                    f.save(fpath)
-                    rel = os.path.join('surveys', str(survey.id), str(draft.id), fname).replace('\\', '/')
-                    ans.file_path = rel
-                    ans.value_text = f.filename
+                allowed = sanitize_survey_allowed_extensions(cfg.get('allowed_extensions'))
+                if not ext or ext not in allowed:
+                    db.session.rollback()
+                    flash(f'Dateityp für „{f.filename}“ ist nicht erlaubt.', 'danger')
+                    return redirect(url_for('surveys.public_fill', token=token))
+
+                f.seek(0, 2)
+                fsize = f.tell()
+                f.seek(0)
+                if fsize > 50 * 1024 * 1024:
+                    db.session.rollback()
+                    flash(f'Datei „{f.filename}“ überschreitet die maximale Größe (50 MB).', 'danger')
+                    return redirect(url_for('surveys.public_fill', token=token))
+
+                scan_res = scan_uploaded_file(f, f.filename, strict_content_match=True)
+                if not scan_res.clean:
+                    db.session.rollback()
+                    flash(scan_res.reason or 'Die Datei wurde aus Sicherheitsgründen abgelehnt.', 'danger')
+                    return redirect(url_for('surveys.public_fill', token=token))
+
+                fname = secure_filename(f'{question.id}_{uuid.uuid4().hex[:8]}.{ext}')
+                dest = _upload_dir(survey.id, draft.id)
+                fpath = os.path.join(dest, fname)
+                f.save(fpath)
+                try:
+                    os.chmod(fpath, 0o644)
+                except OSError:
+                    pass
+                rel = os.path.join('surveys', str(survey.id), str(draft.id), fname).replace('\\', '/')
+                ans.file_path = rel
+                ans.value_text = secure_filename(f.filename) or fname
         elif question.question_type == 'multiple_choice':
             ans.set_value_json(val if isinstance(val, list) else [val] if val else [])
         else:

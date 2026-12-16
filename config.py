@@ -3,8 +3,8 @@ from datetime import timedelta
 from dotenv import load_dotenv
 
 # About-Seite (Release / Build)
-ABOUT_RELEASE_VERSION = 'V3.5.9'
-ABOUT_BUILD_NUMBER = 'B359.10122026.01'
+ABOUT_RELEASE_VERSION = 'V3.5.10'
+ABOUT_BUILD_NUMBER = 'B3510.16122026.01'
 WHATS_NEW_KEY = '3.5'
 
 load_dotenv()
@@ -138,6 +138,18 @@ class Config:
         'odt', 'ods', 'odp', 'csv', 'rtf',
         'zip', 'rar', '7z',
     }
+
+    # Upload-Virenscanner (läuft ausschließlich beim Upload; optionaler ClamAV-Daemon via zINSTREAM)
+    UPLOAD_SCANNER_ENABLED = os.environ.get('UPLOAD_SCANNER_ENABLED', 'True').lower() in (
+        '1', 'true', 'yes', 'on',
+    )
+    CLAMAV_HOST = (os.environ.get('CLAMAV_HOST') or '').strip()
+    CLAMAV_PORT = int(os.environ.get('CLAMAV_PORT', '3310'))
+    CLAMAV_SOCKET = (os.environ.get('CLAMAV_SOCKET') or '').strip()
+    CLAMAV_TIMEOUT = float(os.environ.get('CLAMAV_TIMEOUT', '15'))
+    UPLOAD_SCANNER_FAIL_CLOSED = os.environ.get('UPLOAD_SCANNER_FAIL_CLOSED', 'False').lower() in (
+        '1', 'true', 'yes', 'on',
+    )
     
     APP_NAME = os.environ.get('APP_NAME', 'Prismateams')
     APP_LOGO = os.environ.get('APP_LOGO', 'static/img/logo.png')

@@ -201,6 +201,9 @@ def init_base_extensions(app):
     @login_manager.user_loader
     def load_user(user_id):
         if isinstance(user_id, str) and user_id.startswith('ass:'):
+            from app.utils.common import is_module_enabled
+            if not is_module_enabled('module_assessment'):
+                return None
             raw_id = user_id.split(':', 1)[1]
             if raw_id.isdigit():
                 return AssessmentUser.query.get(int(raw_id))

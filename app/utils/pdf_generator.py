@@ -1701,12 +1701,14 @@ def generate_booking_personal_pdf(event, fields, entries, output=None):
         textColor=PDF_COLORS['text'],
     )
 
+    from xml.sax.saxutils import escape as _xml_escape
+
     stand = datetime.now().strftime('%d.%m.%Y %H:%M')
     content_width = 27.3 * cm
 
     story = [
         build_standard_header(
-            title=f"Booking: {event.name}",
+            title=f"Booking: {_xml_escape(str(event.name or ''))}",
             subtitle=f"Stand: {stand} · {len(entries)} Act(s) / Einträge",
             pagesize=landscape(A4),
             content_width=content_width,
@@ -1734,7 +1736,7 @@ def generate_booking_personal_pdf(event, fields, entries, output=None):
     # Header Row
     header_row = [Paragraph("#", th_style)]
     for f in export_fields:
-        header_row.append(Paragraph(f.label or f.field_key, th_style))
+        header_row.append(Paragraph(_xml_escape(str(f.label or f.field_key or '')), th_style))
     table_data = [header_row]
 
     # Data Rows
@@ -1747,16 +1749,17 @@ def generate_booking_personal_pdf(event, fields, entries, output=None):
             raw_val = custom.get(f.field_key, '')
             if f.field_key in ('auftrittsname_projektname', 'project_name', 'artist_name', 'name') or f == export_fields[0]:
                 val_text = str(raw_val or getattr(entry, 'name', '') or '—')
-                row.append(Paragraph(val_text, td_bold_style))
+                row.append(Paragraph(_xml_escape(val_text), td_bold_style))
             elif isinstance(raw_val, list):
                 val_text = ', '.join([str(v) for v in raw_val]) or '—'
-                row.append(Paragraph(val_text, td_style))
+                row.append(Paragraph(_xml_escape(val_text), td_style))
             elif f.field_type == 'form_link':
                 val_text = getattr(entry, 'form_token', '') or '—'
-                row.append(Paragraph(val_text[:12] + '…' if len(val_text) > 14 else val_text, td_style))
+                short_tok = val_text[:12] + '…' if len(val_text) > 14 else val_text
+                row.append(Paragraph(_xml_escape(short_tok), td_style))
             else:
                 val_text = str(raw_val) if raw_val not in (None, '') else '—'
-                row.append(Paragraph(val_text, td_style))
+                row.append(Paragraph(_xml_escape(val_text), td_style))
         table_data.append(row)
 
     # Column widths calculation

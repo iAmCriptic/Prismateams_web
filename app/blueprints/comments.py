@@ -298,6 +298,9 @@ def create_comment(content_type, content_id):
 def update_comment(comment_id):
     """Aktualisiert einen Kommentar."""
     comment = Comment.query.get_or_404(comment_id)
+    _target, error = _check_comment_target_access(comment.content_type, comment.content_id)
+    if error:
+        return error
     
     # Prüfe Berechtigung
     if comment.author_id != current_user.id:
@@ -332,6 +335,9 @@ def update_comment(comment_id):
 def delete_comment(comment_id):
     """Löscht einen Kommentar (Soft Delete)."""
     comment = Comment.query.get_or_404(comment_id)
+    _target, error = _check_comment_target_access(comment.content_type, comment.content_id)
+    if error:
+        return error
     
     # Prüfe Berechtigung
     if comment.author_id != current_user.id:

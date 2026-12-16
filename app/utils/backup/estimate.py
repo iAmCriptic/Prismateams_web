@@ -244,12 +244,10 @@ def _sum_file_paths(
 
 
 def _estimate_settings() -> int:
-    total = _tables_bytes([
-        (SystemSettings, (), 900),
+    return _tables_bytes([
+        (SystemSettings, (SystemSettings.value, SystemSettings.description), 900),
         (WhitelistEntry, (), 180),
     ])
-    total += _b64_bytes(_sum_file_paths(SystemSettings, SystemSettings.logo_path))
-    return total
 
 
 def _estimate_users() -> int:
@@ -285,7 +283,7 @@ def _estimate_emails() -> int:
 
 def _estimate_appointments() -> int:
     return _tables_bytes([
-        (Calendar, (Calendar.description,), 320),
+        (Calendar, (), 320),
         (CalendarSyncSource, (), 350),
         (PublicCalendarFeed, (), 280),
         (CalendarEvent, (CalendarEvent.description,), 420),
@@ -433,8 +431,8 @@ def _estimate_booking() -> int:
         (BookingFormImage, (), 220),
         (BookingFormRole, (), 180),
         (BookingFormRoleUser, (), 160),
-        (BookingRequest, (BookingRequest.notes,), 380),
-        (BookingRequestField, (BookingRequestField.value,), 200),
+        (BookingRequest, (BookingRequest.conflict_notes, BookingRequest.issue_comment, BookingRequest.rejection_reason), 380),
+        (BookingRequestField, (BookingRequestField.field_value,), 200),
         (BookingRequestApproval, (BookingRequestApproval.comment,), 240),
         (BookingRequestFile, (), 240),
     ])
@@ -484,10 +482,15 @@ def _estimate_shortlinks() -> int:
 
 
 def _estimate_excalidraw() -> int:
-    return _tables_bytes([
-        (ExcalidrawDrawing, (ExcalidrawDrawing.scene_data,), 450),
-        (ExcalidrawDrawingVersion, (ExcalidrawDrawingVersion.scene_data,), 380),
+    total = _tables_bytes([
+        (ExcalidrawDrawing, (), 450),
+        (ExcalidrawDrawingVersion, (), 380),
     ])
+    total += _b64_bytes(
+        _sum_file_paths(ExcalidrawDrawing, ExcalidrawDrawing.file_path)
+        + _sum_file_paths(ExcalidrawDrawingVersion, ExcalidrawDrawingVersion.file_path)
+    )
+    return total
 
 
 def _estimate_teams() -> int:
@@ -500,7 +503,7 @@ def _estimate_teams() -> int:
     total += _b64_bytes(
         _sum_file_paths(
             Team,
-            Team.avatar_path,
+            Team.image,
             lambda p: (
                 os.path.join(upload_root(), "teams", p),
                 p,
@@ -550,23 +553,23 @@ def _estimate_surveys() -> int:
     return _tables_bytes([
         (Survey, (Survey.description,), 360),
         (SurveyPage, (SurveyPage.description,), 260),
-        (SurveyQuestion, (SurveyQuestion.options_json,), 320),
+        (SurveyQuestion, (SurveyQuestion.config_json,), 320),
         (SurveyLogicRule, (), 240),
         (SurveyResponse, (), 280),
-        (SurveyAnswer, (SurveyAnswer.answer_text,), 220),
+        (SurveyAnswer, (SurveyAnswer.value_text, SurveyAnswer.value_json), 220),
     ])
 
 
 def _estimate_protocols() -> int:
     return _tables_bytes([
-        (Protocol, (Protocol.content,), 450),
-        (ProtocolAgendaItem, (ProtocolAgendaItem.notes,), 280),
+        (Protocol, (Protocol.participants_text,), 450),
+        (ProtocolAgendaItem, (ProtocolAgendaItem.content_html,), 280),
     ])
 
 
 def _estimate_meetings() -> int:
     return _tables_bytes([
-        (Meeting, (Meeting.description,), 340),
+        (Meeting, (), 340),
         (MeetingInvite, (), 200),
     ])
 

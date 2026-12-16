@@ -191,11 +191,20 @@ def register_windows_routes(api_bp, require_api_auth):
         if not user:
             return jsonify({"success": False, "error": "Authentifizierung erforderlich"}), 401
 
+        can_files = has_module_access(user, "module_files")
+        can_excalidraw = has_module_access(user, "module_excalidraw")
+        if not can_files and not can_excalidraw:
+            return jsonify({
+                "success": False,
+                "error": "Keine Berechtigung für dieses Modul",
+                "code": "module_disabled",
+            }), 403
+
         raw_path = request.args.get("path", "").strip()
         if not raw_path:
             return jsonify({"success": False, "error": "Pfad fehlt"}), 400
 
-        file_obj = resolve_webdav_path_to_file(raw_path, user)
+        file_obj = resolve_webdav_path_to_file(raw_path, user) if can_files else None
         filename = os.path.basename(raw_path.replace("\\", "/"))
         ext = os.path.splitext(filename)[1].lower()
 
@@ -222,7 +231,7 @@ def register_windows_routes(api_bp, require_api_auth):
                 "edit_url": edit_url,
             }), 200
 
-        if ext == ".excalidraw" or "excalidraw" in raw_path.lower():
+        if can_excalidraw and (ext == ".excalidraw" or "excalidraw" in raw_path.lower()):
             stem = os.path.splitext(filename)[0]
             drawing = ExcalidrawDrawing.query.filter(
                 db.func.lower(ExcalidrawDrawing.name) == stem.lower()
@@ -245,5 +254,5 @@ def register_windows_routes(api_bp, require_api_auth):
             "filename": filename,
             "extension": ext,
             "action": "none",
-            "edit_url": url_for("files.index"),
+            "edit_url": url_for("files.index") if can_files else url_for("dashboard.index"),
         }), 200

@@ -6,7 +6,7 @@ from datetime import datetime
 
 from flask import abort, render_template, request
 
-from app import db
+from app import db, limiter
 from app.models.helpers import Helper, HelperArea, HelperAreaWish, HelperEvent
 from app.utils.helpers_seed import ensure_helper_schema
 from app.utils.i18n import translate
@@ -36,6 +36,7 @@ def _resolve_public_event(token=None):
 
 @helpers_bp.route('/anmeldung', methods=['GET', 'POST'])
 @helpers_bp.route('/anmeldung/<token>', methods=['GET', 'POST'])
+@limiter.limit('10 per 15 minutes', methods=['POST'])
 def public_register(token=None):
     """Öffentliche Helfer-Anmeldeseite (ohne Login zugänglich)."""
     event = _resolve_public_event(token=token)

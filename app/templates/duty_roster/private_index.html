@@ -190,6 +190,9 @@
                     <div class="duty-kpi-card__sub">
                         {% if summary.overtime_ytd is not none %}
                         {{ _('duty_roster.private.kpi_overtime_sub', year=today.year) }}
+                        {% if summary.overtime_carryover and summary.overtime_carryover != 0 %}
+                        · {{ _('duty_roster.private.kpi_overtime_carryover', carryover=fmt_signed(summary.overtime_carryover), prev_year=today.year - 1) }}
+                        {% endif %}
                         {% else %}
                         {{ _('duty_roster.private.not_configured') }}
                         {% endif %}

@@ -132,7 +132,7 @@
         {% if is_module_enabled('module_canvas') and has_admin_card('admin_canvas') %}
         {{ sp_hub_tile(url_for('settings.admin_canvas_settings'), 'bi-easel2', _('settings.admin.cards.canvas.title'), _('settings.admin.cards.canvas.short')) }}
         {% endif %}
-        {% if has_admin_card('admin_files') %}
+        {% if is_module_enabled('module_files') and has_admin_card('admin_files') %}
         {{ sp_hub_tile(url_for('settings.admin_file_settings'), 'bi-folder', _('settings.admin.cards.file_settings.title'), _('settings.admin.cards.file_settings.short')) }}
         {% endif %}
       </div>

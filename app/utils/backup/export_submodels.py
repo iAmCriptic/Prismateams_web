@@ -321,12 +321,13 @@ def export_booking_submodels() -> Dict:
     from app.models.calendar import Calendar
 
     cal_names = {c.id: c.name for c in Calendar.query.all()}
-    form_names = {f.id: f.name for f in BookingForm.query.all()}
-    req_tokens = {r.id: r.access_token for r in BookingRequest.query.all()}
+    form_titles = {f.id: f.title for f in BookingForm.query.all()}
+    req_tokens = {r.id: r.token for r in BookingRequest.query.all()}
 
     rooms_out = []
     for r in BookingRoom.query.order_by(BookingRoom.id).all():
         entry = {
+            "old_id": r.id,
             "name": r.name,
             "description": r.description,
             "location": r.location,
@@ -335,7 +336,7 @@ def export_booking_submodels() -> Dict:
             "image_path": r.image_path,
             "is_active": r.is_active,
             "calendar_name": cal_names.get(r.calendar_id) if r.calendar_id else None,
-            "default_form_name": form_names.get(r.default_form_id) if r.default_form_id else None,
+            "default_form_name": form_titles.get(r.default_form_id) if r.default_form_id else None,
             "created_at": r.created_at.isoformat() if r.created_at else None,
             "updated_at": r.updated_at.isoformat() if r.updated_at else None,
         }
@@ -350,7 +351,8 @@ def export_booking_submodels() -> Dict:
         rooms_out.append(entry)
 
     messages_out = [{
-        "request_access_token": req_tokens.get(m.request_id),
+        "request_export_id": m.request_id,
+        "request_token": req_tokens.get(m.request_id),
         "direction": m.direction,
         "subject": m.subject,
         "body_text": m.body_text,
@@ -367,7 +369,8 @@ def export_booking_submodels() -> Dict:
     files_out = []
     for bf in BookingRequestFile.query.order_by(BookingRequestFile.id).all():
         item = {
-            "request_access_token": req_tokens.get(bf.request_id),
+            "request_export_id": bf.request_id,
+            "request_token": req_tokens.get(bf.request_id),
             "file_path": bf.file_path,
             "original_filename": bf.original_filename,
             "uploaded_at": bf.uploaded_at.isoformat() if bf.uploaded_at else None,

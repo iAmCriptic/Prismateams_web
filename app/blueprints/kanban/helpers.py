@@ -1239,6 +1239,9 @@ def find_board(board_ref) -> KanbanBoard | None:
 
 
 def _require_board_view(board_id):
+    from app.utils.kanban_access import is_kanban_module_enabled
+    if not is_kanban_module_enabled():
+        return None, (jsonify({'error': 'Forbidden', 'code': 'module_disabled'}), 403)
     board = find_board(board_id)
     if not board:
         return None, (jsonify({'error': 'Not found'}), 404)
@@ -1277,6 +1280,9 @@ def _require_board_manage(board_id):
 
 
 def _require_card_view(card_id: int):
+    from app.utils.kanban_access import is_kanban_module_enabled
+    if not is_kanban_module_enabled():
+        return None, (jsonify({'error': 'Forbidden', 'code': 'module_disabled'}), 403)
     card = KanbanCard.query.get(card_id)
     if not card or not card.list or not card.list.board:
         return None, (jsonify({'error': 'Not found'}), 404)
@@ -1300,6 +1306,9 @@ def _require_card_edit(card_id: int):
 
 
 def _require_list_edit(list_id: int):
+    from app.utils.kanban_access import is_kanban_module_enabled
+    if not is_kanban_module_enabled():
+        return None, (jsonify({'error': 'Forbidden', 'code': 'module_disabled'}), 403)
     lst = db.session.get(KanbanList, list_id)
     if not lst or not lst.board:
         return None, (jsonify({'error': 'Not found'}), 404)

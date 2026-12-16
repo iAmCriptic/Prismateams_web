@@ -473,29 +473,46 @@ def import_event_submodels(
             ))
 
 
-def import_booking_submodels(backup_data: Dict, user_map: Dict[str, int]):
-    cal_by_name = {c.name: c.id for c in Calendar.query.all()}
-    form_by_name = {f.name: f.id for f in BookingForm.query.all()}
-    req_by_token = {r.access_token: r.id for r in BookingRequest.query.all() if r.access_token}
+def import_booking_submodels(
+    backup_data: Dict,
+    user_map: Dict[str, int],
+    req_map: Optional[Dict[int, int]] = None,
+    form_map: Optional[Dict[int, int]] = None,
+):
+    import json as _json
 
+    cal_by_name = {c.name: c.id for c in Calendar.query.all()}
+    form_by_title = {f.title: f.id for f in BookingForm.query.all()}
+    req_by_token = {r.token: r.id for r in BookingRequest.query.all() if r.token}
+    req_map = req_map or {}
+    form_map = form_map or {}
+
+    room_by_name = {r.name: r.id for r in BookingRoom.query.all()}
     for row in backup_data.get("booking_rooms") or []:
         name = row.get("name")
-        if not name or BookingRoom.query.filter_by(name=name).first():
+        if not name:
+            continue
+        existing = BookingRoom.query.filter_by(name=name).first()
+        if existing:
+            room_by_name[name] = existing.id
+            if not existing.default_form_id and row.get("default_form_name"):
+                existing.default_form_id = form_by_title.get(row.get("default_form_name"))
             continue
         room = BookingRoom(
             name=name,
             description=row.get("description"),
             location=row.get("location"),
             capacity=row.get("capacity"),
-            color=row.get("color"),
+            color=row.get("color") or "#4f46e5",
             is_active=bool(row.get("is_active", True)),
             calendar_id=cal_by_name.get(row.get("calendar_name")) if row.get("calendar_name") else None,
-            default_form_id=form_by_name.get(row.get("default_form_name")) if row.get("default_form_name") else None,
+            default_form_id=form_by_title.get(row.get("default_form_name")) if row.get("default_form_name") else None,
             created_at=parse_dt(row.get("created_at")),
             updated_at=parse_dt(row.get("updated_at")),
         )
         db.session.add(room)
         db.session.flush()
+        room_by_name[name] = room.id
         if row.get("image_content_base64"):
             saved = write_base64_file(
                 row["image_content_base64"],
@@ -505,9 +522,52 @@ def import_booking_submodels(backup_data: Dict, user_map: Dict[str, int]):
             if saved:
                 room.image_path = os.path.basename(saved)
 
+    # Wire up BookingForm.room_id / allowed_room_ids and BookingRequest.room_id now that rooms exist
+    if room_by_name:
+        for row in backup_data.get("booking_forms") or []:
+            fid = form_map.get(row.get("_export_id")) or form_by_title.get(row.get("title"))
+            if not fid:
+                continue
+            form = db.session.get(BookingForm, fid)
+            if not form:
+                continue
+            if row.get("room_name") and not form.room_id:
+                form.room_id = room_by_name.get(row["room_name"])
+            if row.get("allowed_room_names"):
+                resolved_ids = [
+                    room_by_name[rn]
+                    for rn in row["allowed_room_names"]
+                    if rn in room_by_name
+                ]
+                if resolved_ids:
+                    form.allowed_room_ids = _json.dumps(resolved_ids)
+
+        for row in backup_data.get("booking_requests") or []:
+            if not row.get("room_name"):
+                continue
+            rid = req_map.get(row.get("_export_id"))
+            if not rid and row.get("token"):
+                rid = req_by_token.get(row["token"])
+            if not rid:
+                continue
+            req = db.session.get(BookingRequest, rid)
+            if req and not req.room_id:
+                req.room_id = room_by_name.get(row["room_name"])
+
+    def _resolve_request_id(row: Dict) -> Optional[int]:
+        if row.get("request_export_id") is not None and row["request_export_id"] in req_map:
+            return req_map[row["request_export_id"]]
+        tok = row.get("request_token") or row.get("request_access_token")
+        if tok:
+            return req_by_token.get(tok)
+        return None
+
     for row in backup_data.get("booking_request_messages") or []:
-        rid = req_by_token.get(row.get("request_access_token"))
+        rid = _resolve_request_id(row)
         if not rid:
+            continue
+        msg_id = row.get("message_id")
+        if msg_id and BookingRequestMessage.query.filter_by(message_id=msg_id).first():
             continue
         db.session.add(BookingRequestMessage(
             request_id=rid,
@@ -517,7 +577,7 @@ def import_booking_submodels(backup_data: Dict, user_map: Dict[str, int]):
             body_html=row.get("body_html"),
             from_email=row.get("from_email"),
             to_email=row.get("to_email"),
-            message_id=row.get("message_id"),
+            message_id=msg_id,
             in_reply_to=row.get("in_reply_to"),
             is_read=bool(row.get("is_read", True)),
             created_by=resolve_user_id(row.get("created_by_email"), user_map),
@@ -525,7 +585,7 @@ def import_booking_submodels(backup_data: Dict, user_map: Dict[str, int]):
         ))
 
     for row in backup_data.get("booking_request_files") or []:
-        rid = req_by_token.get(row.get("request_access_token"))
+        rid = _resolve_request_id(row)
         if not rid:
             continue
         fpath = row.get("file_path") or ""
