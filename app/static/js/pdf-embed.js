@@ -14,7 +14,16 @@
     var loadPromise = null;
     var DESKTOP_MQ = '(pointer: fine) and (min-width: 768px)';
 
+    function isAppleMobileOrTablet() {
+        var ua = (global.navigator && global.navigator.userAgent) || '';
+        return /iPad|iPhone|iPod/.test(ua)
+            || (/Macintosh/.test(ua) && ((global.navigator && global.navigator.maxTouchPoints) || 0) > 1);
+    }
+
     function isDesktopNativePdf() {
+        if (isAppleMobileOrTablet()) {
+            return false;
+        }
         try {
             return window.matchMedia(DESKTOP_MQ).matches;
         } catch (e) {
