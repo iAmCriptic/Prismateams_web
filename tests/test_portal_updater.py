@@ -445,3 +445,46 @@ def test_update_endpoints_require_2fa_or_passkey(app, client, monkeypatch):
     r_restart_all = client.post('/settings/admin/updates/docker/batch', json={'action': 'restart_all'})
     assert r_restart_all.status_code == 200
     assert r_restart_all.get_json()['ok'] is True
+
+
+def test_cleanup_pip_leftovers_removes_tilde_entries(tmp_path):
+    from app.utils.portal_updater import _cleanup_pip_leftovers
+
+    venv_dir = tmp_path / 'venv'
+    py_bin = venv_dir / 'bin' / 'python3'
+    py_bin.parent.mkdir(parents=True)
+    py_bin.write_text('', encoding='utf-8')
+
+    sp = venv_dir / 'lib' / 'python3.12' / 'site-packages'
+    sp.mkdir(parents=True)
+    (sp / '~ngineio').mkdir()
+    (sp / '~ngineio' / 'stale.py').write_text('x = 1', encoding='utf-8')
+    (sp / '~g8000-1.31.2.dist-info').mkdir()
+    (sp / '~leftover_file').write_text('tmp', encoding='utf-8')
+    (sp / 'flask').mkdir()
+    (sp / 'flask' / '__init__.py').write_text('', encoding='utf-8')
+
+    removed = _cleanup_pip_leftovers(str(py_bin))
+    assert removed == 3
+    assert not (sp / '~ngineio').exists()
+    assert not (sp / '~g8000-1.31.2.dist-info').exists()
+    assert not (sp / '~leftover_file').exists()
+    assert (sp / 'flask' / '__init__.py').exists()
+
+
+def test_summarize_pip_error_prioritizes_error_lines_and_bounds_length():
+    from app.utils.portal_updater import _summarize_pip_error
+
+    warnings = '\n'.join(
+        f'WARNING: Ignoring incompletely removed distribution ~pkg{i} (/venv/site-packages)'
+        for i in range(50)
+    )
+    stderr = f'{warnings}\nERROR: Could not find a version that satisfies the requirement foo==9.9.9'
+    summary = _summarize_pip_error(stderr, '')
+    assert 'WARNING:' not in summary
+    assert 'ERROR: Could not find a version that satisfies the requirement foo==9.9.9' in summary
+
+    long_err = 'ERROR: ' + ('x' * 1500)
+    bounded = _summarize_pip_error(long_err, '', max_len=200)
+    assert len(bounded) <= 200
+    assert bounded.startswith('…')

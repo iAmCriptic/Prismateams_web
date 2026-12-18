@@ -4669,6 +4669,7 @@ body.pt-update-locked {
   align-items: center;
   justify-content: center;
   padding: 1.5rem;
+  overflow-y: auto;
   background: color-mix(in srgb, var(--portal-bg, var(--bs-body-bg)) 84%, transparent);
   backdrop-filter: blur(8px);
   -webkit-backdrop-filter: blur(8px);
@@ -4683,6 +4684,9 @@ body.pt-update-locked {
 .pt-update-overlay__card {
   width: 100%;
   max-width: 34rem;
+  max-height: calc(100dvh - 3rem);
+  display: flex;
+  flex-direction: column;
   background: var(--bs-body-bg);
   color: var(--bs-body-color);
   border: 1px solid color-mix(in srgb, var(--bs-border-color) 85%, transparent);
@@ -4720,6 +4724,7 @@ body.pt-update-locked {
 }
 
 .pt-update-overlay__topbar {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -4774,6 +4779,9 @@ body.pt-update-locked {
   display: flex;
   flex-direction: column;
   gap: 1.25rem;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .pt-update-overlay__header {
@@ -4918,6 +4926,10 @@ body.pt-update-locked {
   font-size: 0.875rem;
   font-weight: 500;
   color: var(--bs-body-color);
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-height: 8.5rem;
+  overflow-y: auto;
 }
 
 .pt-update-overlay__progress {
@@ -4942,6 +4954,7 @@ body.pt-update-locked {
 }
 
 .pt-update-overlay__footer {
+  flex-shrink: 0;
   display: flex;
   flex-wrap: wrap;
   align-items: center;

@@ -1214,7 +1214,7 @@ def test_overtime_adjustment_external_soll_and_portal_pickers(client, app):
     r_set = client.get(f'/duty-roster/team/{team_id}/settings')
     assert r_set.status_code == 200
     html_set = r_set.get_data(as_text=True)
-    assert f'name="user_{planner_id}_overtime_adj"' in html_set
+    assert f'name="user_{planner_id}_ot_adj"' in html_set
     assert f'name="ext_{ext_id}_soll"' in html_set
     assert 'data-mod-pill-datetime' in html_set
     assert 'data-mod-pill-select' in html_set
