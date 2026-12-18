@@ -69,6 +69,7 @@ from app.blueprints.email.mailbox import (
     check_duplicate_email,
     check_email_permission,
     generate_email_idempotency_key,
+    user_can_access_email_message,
 )
 
 def prefix_subject(subject: str, prefix: str) -> str:
@@ -268,6 +269,39 @@ def build_forward_context(email_msg: EmailMessage, include_attachments: bool):
     }
 
 
+def _explicit_mailbox_requested() -> bool:
+    """Return True if the request explicitly specifies a non-main mailbox ID."""
+    raw = request.args.get('mailbox') or request.form.get('mailbox_id') or request.form.get('mailbox')
+    if raw is None and request.is_json:
+        payload = request.get_json(silent=True) or {}
+        raw = payload.get('mailbox_id') or payload.get('mailbox')
+    return str(raw or '').strip().lower() not in ('', 'main', '0', 'none')
+
+
+def _attach_existing_email_attachments(msg, raw_ids: str) -> None:
+    """Attach existing EmailAttachments only if the current user may read their parent email."""
+    if not raw_ids:
+        return
+    for aid in [i.strip() for i in raw_ids.split(',') if i.strip()]:
+        try:
+            att = EmailAttachment.query.get(int(aid))
+        except (TypeError, ValueError):
+            continue
+        if not att or not att.email or not user_can_access_email_message(att.email, 'read'):
+            continue
+        try:
+            if att.is_large_file and att.file_path:
+                with open(att.file_path, 'rb') as f:
+                    data = f.read()
+                msg.attach(att.filename, att.content_type or 'application/octet-stream', data)
+            else:
+                data = att.get_content()
+                if data:
+                    msg.attach(att.filename, att.content_type or 'application/octet-stream', data)
+        except Exception:
+            continue
+
+
 @email_bp.route('/reply/<int:email_id>')
 @login_required
 @check_module_access('module_email')
@@ -276,6 +310,9 @@ def reply(email_id: int):
         flash(translate('email.flash.no_send_permission'), 'danger')
         return redirect(url_for('email.view_email', email_id=email_id))
     email_msg = EmailMessage.query.get_or_404(email_id)
+    if not user_can_access_email_message(email_msg, 'read'):
+        flash(translate('email.flash.no_read_permission'), 'danger')
+        return redirect(url_for('email.index'))
     ctx = build_reply_context(email_msg, 'reply')
     ctx['is_reply'] = True
     ctx.update(_compose_multi_context())
@@ -290,6 +327,9 @@ def reply_all(email_id: int):
         flash(translate('email.flash.no_send_permission'), 'danger')
         return redirect(url_for('email.view_email', email_id=email_id))
     email_msg = EmailMessage.query.get_or_404(email_id)
+    if not user_can_access_email_message(email_msg, 'read'):
+        flash(translate('email.flash.no_read_permission'), 'danger')
+        return redirect(url_for('email.index'))
     ctx = build_reply_context(email_msg, 'reply_all')
     ctx['is_reply'] = True
     ctx.update(_compose_multi_context())
@@ -304,6 +344,9 @@ def forward(email_id: int):
         flash(translate('email.flash.no_send_permission'), 'danger')
         return redirect(url_for('email.view_email', email_id=email_id))
     email_msg = EmailMessage.query.get_or_404(email_id)
+    if not user_can_access_email_message(email_msg, 'read'):
+        flash(translate('email.flash.no_read_permission'), 'danger')
+        return redirect(url_for('email.index'))
     ctx = build_forward_context(email_msg, include_attachments=True)
     ctx.update(_compose_multi_context())
     return render_template('email/compose.html', **ctx)
@@ -363,13 +406,16 @@ def compose():
             or request.headers.get('Accept', '').startswith('application/json')
         )
         
-        to = request.form.get('to', '').strip()
-        cc = request.form.get('cc', '').strip()
-        bcc = request.form.get('bcc', '').strip()
-        subject = request.form.get('subject', '').strip()
+        def _strip_crlf(val: str) -> str:
+            return val.replace('\r', '').replace('\n', '').strip()
+
+        to = _strip_crlf(request.form.get('to', ''))
+        cc = _strip_crlf(request.form.get('cc', ''))
+        bcc = _strip_crlf(request.form.get('bcc', ''))
+        subject = _strip_crlf(request.form.get('subject', ''))
         body_html = request.form.get('body', '').strip()
-        in_reply_to = request.form.get('in_reply_to', '').strip()
-        references = request.form.get('references', '').strip()
+        in_reply_to = _strip_crlf(request.form.get('in_reply_to', ''))
+        references = _strip_crlf(request.form.get('references', ''))
         forward_attachment_ids = request.form.get('forward_attachment_ids', '').strip()
         original_attachment_ids = request.form.get('original_attachment_ids', '').strip()
         # New reply flow: client posts the id of the email we are replying to.
@@ -380,13 +426,20 @@ def compose():
         use_html_design = request.form.get('use_html_design', 'on') == 'on'
         active_mailbox, mailbox_id = _resolve_request_mailbox('send')
         if active_mailbox is None and request.form.get('mailbox_id'):
-            from app.utils.multi_mailboxes import get_mailbox_for_user
-            try:
-                mid = int(request.form.get('mailbox_id'))
-                active_mailbox = get_mailbox_for_user(current_user, mid, 'send')
-                mailbox_id = active_mailbox.id if active_mailbox else None
-            except (TypeError, ValueError):
-                pass
+            from app.utils.multi_mailboxes import get_mailbox_for_user, is_email_multi_enabled
+            if is_email_multi_enabled():
+                try:
+                    mid = int(request.form.get('mailbox_id'))
+                    active_mailbox = get_mailbox_for_user(current_user, mid, 'send')
+                    mailbox_id = active_mailbox.id if active_mailbox else None
+                except (TypeError, ValueError):
+                    pass
+        if active_mailbox is None and _explicit_mailbox_requested():
+            error_msg = translate('email.errors.unauthorized')
+            if is_ajax_request:
+                return jsonify({'success': False, 'message': error_msg}), 403
+            flash(error_msg, 'danger')
+            return redirect(url_for('email.index'))
 
         use_mailbox_logo = True
         if active_mailbox and active_mailbox.mailbox_type == 'team' and active_mailbox.logo_filename:
@@ -433,6 +486,12 @@ def compose():
             try:
                 original = EmailMessage.query.get(int(reply_to_email_id_raw))
                 if original is not None:
+                    if not user_can_access_email_message(original, 'read'):
+                        error_msg = translate('email.errors.unauthorized')
+                        if is_ajax_request:
+                            return jsonify({'success': False, 'message': error_msg}), 403
+                        flash(error_msg, 'danger')
+                        return redirect(url_for('email.index'))
                     quoted_reply_html = build_quoted_reply_html(original)
             except (ValueError, TypeError):
                 logging.warning(f"Ungültige reply_to_email_id: {reply_to_email_id_raw}")
@@ -442,6 +501,12 @@ def compose():
             try:
                 original_fwd = EmailMessage.query.get(int(forward_from_email_id_raw))
                 if original_fwd is not None:
+                    if not user_can_access_email_message(original_fwd, 'read'):
+                        error_msg = translate('email.errors.unauthorized')
+                        if is_ajax_request:
+                            return jsonify({'success': False, 'message': error_msg}), 403
+                        flash(error_msg, 'danger')
+                        return redirect(url_for('email.index'))
                     quoted_reply_html = build_quoted_forward_html(original_fwd)
             except (ValueError, TypeError):
                 logging.warning(f"Ungültige forward_from_email_id: {forward_from_email_id_raw}")
@@ -523,43 +588,9 @@ def compose():
                         )
                         attachment.seek(0)
 
-            # Forward attachments
-            if forward_attachment_ids:
-                id_list = [i for i in forward_attachment_ids.split(',') if i]
-                for aid in id_list:
-                    try:
-                        att = EmailAttachment.query.get(int(aid))
-                        if not att:
-                            continue
-                        if att.is_large_file and att.file_path:
-                            with open(att.file_path, 'rb') as f:
-                                data = f.read()
-                            msg.attach(att.filename, att.content_type or 'application/octet-stream', data)
-                        else:
-                            data = att.get_content()
-                            if data:
-                                msg.attach(att.filename, att.content_type or 'application/octet-stream', data)
-                    except Exception as _:
-                        continue
-            
-            # Original attachments (from reply)
-            if original_attachment_ids:
-                id_list = [i for i in original_attachment_ids.split(',') if i]
-                for aid in id_list:
-                    try:
-                        att = EmailAttachment.query.get(int(aid))
-                        if not att:
-                            continue
-                        if att.is_large_file and att.file_path:
-                            with open(att.file_path, 'rb') as f:
-                                data = f.read()
-                            msg.attach(att.filename, att.content_type or 'application/octet-stream', data)
-                        else:
-                            data = att.get_content()
-                            if data:
-                                msg.attach(att.filename, att.content_type or 'application/octet-stream', data)
-                    except Exception as _:
-                        continue
+            # Forward & original attachments (access-checked per parent email)
+            _attach_existing_email_attachments(msg, forward_attachment_ids)
+            _attach_existing_email_attachments(msg, original_attachment_ids)
 
             if logo_cid:
                 from app.utils.email_sender import _mark_logo_inline
@@ -579,7 +610,9 @@ def compose():
                     and draft_msg.sent_by_user_id == current_user.id
                 ):
                     if draft_msg.imap_uid:
-                        imap_ok, imap_err = delete_email_from_imap(draft_msg.imap_uid, draft_msg.folder)
+                        imap_ok, imap_err = delete_email_from_imap(
+                            draft_msg.imap_uid, draft_msg.folder, mailbox=draft_msg.mailbox
+                        )
                         if not imap_ok:
                             logging.warning(
                                 'Entwurf %s konnte auf IMAP nicht gelöscht werden: %s',
@@ -596,7 +629,7 @@ def compose():
             # E-Mail im IMAP Sent-Ordner speichern und Ordner-Namen ermitteln
             sent_folder_name = 'Sent'  # Fallback-Wert
             try:
-                save_success, imap_sent_folder = save_email_to_imap_sent(msg)
+                save_success, imap_sent_folder = save_email_to_imap_sent(msg, mailbox=active_mailbox)
                 if imap_sent_folder:
                     sent_folder_name = imap_sent_folder
                 elif save_success:
@@ -799,14 +832,20 @@ def save_draft():
         if not has_content:
             return jsonify({'success': False, 'message': 'Kein Entwurf zum Speichern'}), 400
         
+        active_mailbox, mailbox_id = _resolve_request_mailbox('send')
+        if active_mailbox is None and _explicit_mailbox_requested():
+            return jsonify({'success': False, 'message': translate('email.errors.unauthorized')}), 403
+
         # Stelle sicher, dass der Drafts-Ordner existiert
-        drafts_folder = EmailFolder.query.filter_by(name='Drafts').first()
+        from app.blueprints.email.mailbox import _find_email_folder
+        drafts_folder = _find_email_folder('Drafts', mailbox_id)
         if not drafts_folder:
             drafts_folder = EmailFolder(
                 name='Drafts',
                 display_name='Entwürfe',
                 folder_type='standard',
-                is_system=True
+                is_system=True,
+                mailbox_id=mailbox_id,
             )
             db.session.add(drafts_folder)
             db.session.commit()
@@ -851,7 +890,8 @@ def save_draft():
                 is_read=False,
                 sent_by_user_id=current_user.id,
                 received_at=datetime.utcnow(),
-                has_attachments=False
+                has_attachments=False,
+                mailbox_id=mailbox_id,
             )
         
         # Speichere Anhänge, falls vorhanden (nur bei FormData)
@@ -961,6 +1001,8 @@ def preview_custom_email():
             try:
                 original = EmailMessage.query.get(int(reply_to_email_id_raw))
                 if original is not None:
+                    if not user_can_access_email_message(original, 'read'):
+                        return jsonify({'error': translate('email.errors.unauthorized')}), 403
                     quoted_reply_html = build_quoted_reply_html(original)
             except (ValueError, TypeError):
                 pass
@@ -968,6 +1010,8 @@ def preview_custom_email():
             try:
                 original_fwd = EmailMessage.query.get(int(forward_from_email_id_raw))
                 if original_fwd is not None:
+                    if not user_can_access_email_message(original_fwd, 'read'):
+                        return jsonify({'error': translate('email.errors.unauthorized')}), 403
                     quoted_reply_html = build_quoted_forward_html(original_fwd)
             except (ValueError, TypeError):
                 pass

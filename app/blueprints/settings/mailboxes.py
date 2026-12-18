@@ -625,6 +625,12 @@ def mailbox_test_smtp():
             'success': False,
             'message': translate('settings.mailboxes.test_smtp_incomplete'),
         })
+    from app.utils.mailbox_autodiscover import is_safe_public_mail_host
+    if not is_safe_public_mail_host(server):
+        return jsonify({
+            'success': False,
+            'message': translate('settings.mailboxes.test_fail', error='Ungültiger oder interner Host'),
+        }), 400
 
     use_ssl = p['smtp_use_ssl']
     use_tls = p['smtp_use_tls'] and not use_ssl
@@ -689,6 +695,12 @@ def mailbox_test_imap():
                 fields=', '.join(missing),
             ) if missing else translate('settings.mailboxes.test_imap_incomplete'),
         })
+    from app.utils.mailbox_autodiscover import is_safe_public_mail_host
+    if not is_safe_public_mail_host(server):
+        return jsonify({
+            'success': False,
+            'message': translate('settings.mailboxes.test_fail', error='Ungültiger oder interner Host'),
+        }), 400
 
     port = p['imap_port'] or 993
     use_ssl = p['imap_use_ssl']
@@ -1164,8 +1176,15 @@ def my_mailbox_edit(mailbox_id):
 @settings_bp.route('/mailbox-logo/<path:filename>')
 @login_required
 def mailbox_logo(filename):
-    from app.utils.multi_mailboxes import mailbox_upload_dir
+    from app.models.email import Mailbox
+    from app.utils.multi_mailboxes import mailbox_upload_dir, user_has_mailbox_access
     from flask import send_from_directory
+
+    mb = Mailbox.query.filter_by(logo_filename=filename).first()
+    if not mb:
+        abort(404)
+    if not getattr(current_user, 'is_admin', False) and not user_has_mailbox_access(current_user, mb, 'read'):
+        abort(403)
     return send_from_directory(mailbox_upload_dir(), filename)
 
 

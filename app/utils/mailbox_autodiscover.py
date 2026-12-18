@@ -3,10 +3,15 @@
 from __future__ import annotations
 
 import imaplib
+import ipaddress
 import re
 import smtplib
+import socket
 import ssl
-import xml.etree.ElementTree as ET
+try:
+    import defusedxml.ElementTree as ET
+except ImportError:  # pragma: no cover - fallback when defusedxml is absent
+    import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from typing import Iterable, Optional
 
@@ -14,6 +19,52 @@ import dns.resolver
 import requests
 
 _DOMAIN_RE = re.compile(r'^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$')
+_BLOCKED_HOST_SUFFIXES = ('.local', '.localhost', '.internal', '.lan', '.home', '.corp', '.intranet')
+
+
+def _is_public_ip(ip_obj) -> bool:
+    return not (
+        ip_obj.is_private
+        or ip_obj.is_loopback
+        or ip_obj.is_link_local
+        or ip_obj.is_multicast
+        or ip_obj.is_reserved
+        or ip_obj.is_unspecified
+    )
+
+
+def is_safe_public_mail_host(host: str) -> bool:
+    """Reject loopback, link-local, private IPs, and internal hostnames (SSRF guard)."""
+    cleaned = (host or '').strip().lower().rstrip('.')
+    if not cleaned or any(ch.isspace() for ch in cleaned):
+        return False
+    if cleaned in ('localhost', 'localhost.localdomain') or any(
+        cleaned.endswith(sfx) for sfx in _BLOCKED_HOST_SUFFIXES
+    ):
+        return False
+    try:
+        ip_obj = ipaddress.ip_address(cleaned.strip('[]'))
+        return _is_public_ip(ip_obj)
+    except ValueError:
+        pass
+    if '.' not in cleaned:
+        return False
+    try:
+        infos = socket.getaddrinfo(cleaned, None)
+    except socket.gaierror:
+        return True
+    except Exception:
+        return False
+    if not infos:
+        return False
+    for info in infos:
+        addr = info[4][0].split('%', 1)[0]
+        try:
+            if not _is_public_ip(ipaddress.ip_address(addr)):
+                return False
+        except ValueError:
+            return False
+    return True
 
 # Known consumer and business mail provider presets keyed by email domain.
 _KNOWN_DOMAIN_SETTINGS: dict[str, dict] = {
@@ -235,8 +286,19 @@ def _fetch_autoconfig_candidates(
 
     for url in urls:
         try:
-            resp = requests.get(url, timeout=http_timeout, headers={'Accept': 'application/xml,text/xml'})
+            from urllib.parse import urlparse
+            parsed_host = (urlparse(url).hostname or '').strip()
+            if not is_safe_public_mail_host(parsed_host):
+                continue
+            resp = requests.get(
+                url,
+                timeout=http_timeout,
+                headers={'Accept': 'application/xml,text/xml'},
+                allow_redirects=False,
+            )
             if resp.status_code != 200 or not resp.text:
+                continue
+            if '<!doctype' in resp.text.lower() or '<!entity' in resp.text.lower():
                 continue
             root = ET.fromstring(resp.text)
         except Exception:
@@ -523,6 +585,8 @@ def test_imap_connection(
     server: str, port: int, use_ssl: bool, username: str, password: str, timeout: float = 6.0
 ) -> tuple[bool, bool, str]:
     """Test IMAP connection and login. Returns (ok, is_auth_error, error_message)."""
+    if not is_safe_public_mail_host(server):
+        return False, False, 'Ungültiger oder interner Mailserver-Host'
     try:
         if use_ssl:
             context = ssl.create_default_context()
@@ -558,6 +622,8 @@ def test_smtp_connection(
     server: str, port: int, use_tls: bool, use_ssl: bool, username: str, password: str, timeout: float = 6.0
 ) -> tuple[bool, bool, str]:
     """Test SMTP connection and login. Returns (ok, is_auth_error, error_message)."""
+    if not is_safe_public_mail_host(server):
+        return False, False, 'Ungültiger oder interner Mailserver-Host'
     try:
         if use_ssl:
             context = ssl.create_default_context()

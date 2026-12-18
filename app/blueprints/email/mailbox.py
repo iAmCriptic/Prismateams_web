@@ -75,9 +75,10 @@ def user_can_access_email_message(email_msg, permission: str = 'read') -> bool:
     if email_msg.mailbox_id is not None:
         from app.utils.multi_mailboxes import is_email_multi_enabled, user_has_mailbox_access
 
-        if is_email_multi_enabled():
-            mb = email_msg.mailbox
-            return bool(mb and user_has_mailbox_access(current_user, mb, permission))
+        if not is_email_multi_enabled():
+            return False
+        mb = email_msg.mailbox
+        return bool(mb and user_has_mailbox_access(current_user, mb, permission))
     return True
 
 

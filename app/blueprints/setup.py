@@ -812,6 +812,8 @@ def setup_mail_autodiscover():
     """Autodiscover für das Hauptpostfach während des Setups (JSON)."""
     if not is_setup_needed():
         return jsonify({'success': False, 'message': 'Setup bereits abgeschlossen'}), 403
+    if not getattr(current_user, 'is_admin', False):
+        return jsonify({'success': False, 'message': 'Nicht autorisiert'}), 403
     from app.utils.main_mail_config import main_mail_autodiscover_response
 
     data = request.get_json(silent=True) or {}
@@ -824,6 +826,8 @@ def setup_mail_test_smtp():
     """SMTP-Live-Test während des Setups (JSON)."""
     if not is_setup_needed():
         return jsonify({'success': False, 'message': 'Setup bereits abgeschlossen'}), 403
+    if not getattr(current_user, 'is_admin', False):
+        return jsonify({'success': False, 'message': 'Nicht autorisiert'}), 403
     from app.utils.main_mail_config import main_mail_test_smtp_response
 
     data = request.get_json(silent=True) or {}
@@ -836,6 +840,8 @@ def setup_mail_test_imap():
     """IMAP-Live-Test während des Setups (JSON)."""
     if not is_setup_needed():
         return jsonify({'success': False, 'message': 'Setup bereits abgeschlossen'}), 403
+    if not getattr(current_user, 'is_admin', False):
+        return jsonify({'success': False, 'message': 'Nicht autorisiert'}), 403
     from app.utils.main_mail_config import main_mail_test_imap_response
 
     data = request.get_json(silent=True) or {}

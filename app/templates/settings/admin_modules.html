@@ -50,19 +50,15 @@
             ('module_keys', 'bi-building-lock', _('settings.admin.admin_modules.module_keys'), module_keys_enabled)
           ] %}
           {% for key, icon, label, enabled in modules %}
-          {% if key != 'module_canvas' or hycanvas_installed %}
-          <div class="sp-row settings-admin-modules-switch{% if key == 'module_meetings' and not mirotalk_ready %} settings-admin-modules-switch--disabled{% endif %}">
+          {% if (key != 'module_canvas' or hycanvas_installed) and (key != 'module_meetings' or mirotalk_ready) %}
+          <div class="sp-row settings-admin-modules-switch">
             <div class="sp-row-label">
               <label class="sp-row-label-text" for="{{ key }}"><i class="bi {{ icon }}" aria-hidden="true"></i> <span>{{ label }}</span></label>
-              {% if key == 'module_meetings' and not mirotalk_ready %}
-              <p class="sp-row-meta mb-0">{{ _('settings.admin.admin_modules.meetings_needs_mirotalk') }}</p>
-              {% endif %}
             </div>
             <div class="sp-row-control">
               <div class="form-check form-switch mb-0">
                 <input class="form-check-input" type="checkbox" role="switch" id="{{ key }}" name="{{ key }}"
-                       {% if enabled and (key != 'module_meetings' or mirotalk_ready) %}checked{% endif %}
-                       {% if key == 'module_meetings' and not mirotalk_ready %}disabled{% endif %}>
+                       {% if enabled %}checked{% endif %}>
               </div>
             </div>
           </div>

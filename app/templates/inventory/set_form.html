@@ -110,22 +110,26 @@ function addProductRow() {
     row.className = 'inventory-set-product-row product-row';
 
     const productsData = {{ products_data | tojson }};
-    let optionsHtml = '<option value="">Produkt auswählen...</option>';
-    if (productsData && productsData.length > 0) {
-        productsData.forEach(product => {
-            optionsHtml += `<option value="${product.id}">${product.name}</option>`;
-        });
-    }
 
     row.innerHTML = `
         <select class="form-select product-select mod-pill-input" name="product_ids" required>
-            ${optionsHtml}
+            <option value="">Produkt auswählen...</option>
         </select>
         <input type="number" class="form-control inventory-set-qty mod-pill-input" name="quantities" value="1" min="1" required aria-label="Menge">
         <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--outline-danger" onclick="removeProductRow(this)" aria-label="Entfernen">
             <i class="bi bi-trash"></i>
         </button>
     `;
+
+    const selectEl = row.querySelector('select.product-select');
+    if (selectEl && Array.isArray(productsData)) {
+        productsData.forEach(product => {
+            const option = document.createElement('option');
+            option.value = String(product.id ?? '');
+            option.textContent = product.name ?? '';
+            selectEl.appendChild(option);
+        });
+    }
 
     container.appendChild(row);
 }

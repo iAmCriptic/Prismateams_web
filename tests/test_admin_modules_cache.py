@@ -116,3 +116,22 @@ def test_admin_modules_get_ignores_stale_process_cache(app, client):
     # module_chat checkbox must NOT be checked
     assert 'id="module_chat" name="module_chat"\n                       checked' not in html
     assert 'id="module_chat" name="module_chat" checked' not in html
+
+
+def test_admin_modules_lists_mirotalk_only_when_configured(app, client, monkeypatch):
+    _create_admin()
+    login_resp = client.post('/login', data={
+        'email': 'admin_mod_test@example.com',
+        'password': 'SecretPass123!',
+    }, follow_redirects=False)
+    assert login_resp.status_code in (302, 303)
+
+    monkeypatch.setattr('app.utils.mirotalk.mirotalk_configured', lambda: False)
+    resp = client.get('/settings/admin/modules')
+    assert resp.status_code == 200
+    assert 'id="module_meetings"' not in resp.get_data(as_text=True)
+
+    monkeypatch.setattr('app.utils.mirotalk.mirotalk_configured', lambda: True)
+    resp = client.get('/settings/admin/modules')
+    assert resp.status_code == 200
+    assert 'id="module_meetings"' in resp.get_data(as_text=True)

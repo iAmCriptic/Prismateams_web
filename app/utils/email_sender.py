@@ -45,13 +45,16 @@ def _smtp_connect(timeout=20):
     if not server:
         raise RuntimeError('SMTP-Server ist nicht konfiguriert')
 
+    import ssl as ssl_mod
+
+    ctx = ssl_mod.create_default_context()
     if use_ssl:
-        smtp = smtplib.SMTP_SSL(server, port, timeout=timeout)
+        smtp = smtplib.SMTP_SSL(server, port, timeout=timeout, context=ctx)
     else:
         smtp = smtplib.SMTP(server, port, timeout=timeout)
         smtp.ehlo()
         if use_tls:
-            smtp.starttls()
+            smtp.starttls(context=ctx)
             smtp.ehlo()
 
     if username and password:
