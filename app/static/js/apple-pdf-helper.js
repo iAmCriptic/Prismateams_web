@@ -192,7 +192,7 @@
         if (!document.querySelector('link[href*="/static/css/pdf-embed.css"]')) {
             var link = document.createElement('link');
             link.rel = 'stylesheet';
-            link.href = '/static/css/pdf-embed.css';
+            link.href = '/static/css/pdf-embed.css?v=20261218';
             document.head.appendChild(link);
         }
         if (!global.PortalPdfEmbed) {
@@ -253,7 +253,7 @@
             'z-index: 2050',
             'display: flex',
             'flex-direction: column',
-            'background: rgba(10, 12, 16, 0.82)',
+            'background: rgba(10, 12, 16, 0.78)',
             'backdrop-filter: blur(6px)',
             '-webkit-backdrop-filter: blur(6px)',
             'color: var(--bs-body-color)',
@@ -271,7 +271,7 @@
             '    <i class="bi bi-download me-1" aria-hidden="true"></i>' + escapeHtml(i18n.download) +
             '  </button>' +
             '</div>' +
-            '<div class="flex-grow-1 position-relative" style="min-height:0;overflow:auto;" data-apple-pdf-mount ' +
+            '<div class="flex-grow-1 position-relative" style="min-height:0;overflow:auto;background:transparent;" data-apple-pdf-mount ' +
             '  data-pdf-url="' + escapeHtml(blobUrl) + '" ' +
             '  data-download-url="' + escapeHtml(blobUrl) + '" ' +
             '  data-loading="' + escapeHtml(i18n.loading) + '" ' +
