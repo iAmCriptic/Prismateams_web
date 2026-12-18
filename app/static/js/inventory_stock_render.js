@@ -657,11 +657,16 @@ Object.assign(StockManager.prototype, {
             listEl.innerHTML = `<ul class="list-unstyled mb-0 inventory-detail-docs-list">${recent.map((doc) => {
                 const name = this.escapeHtml(doc.display_name || doc.file_name || doc.manual_title || 'Dokument');
                 const href = doc.download_url || doc.manual_view_url || `/inventory/products/${productId}/documents`;
+                const isPdf = Boolean(doc.download_url) && (
+                    /\.pdf$/i.test(doc.file_name || '') ||
+                    /\.pdf$/i.test(doc.display_name || '') ||
+                    doc.file_type === 'dguv'
+                );
                 const meta = doc.manual_title && !doc.has_file
                     ? '<span class="badge rounded-pill bg-secondary-subtle text-secondary">Anleitung</span>'
                     : (doc.file_type ? `<span class="text-muted">${this.escapeHtml(doc.file_type)}</span>` : '');
                 return `<li class="inventory-detail-doc-item d-flex align-items-center justify-content-between gap-2 py-1">
-                    <a href="${this.escapeHtml(href)}" class="text-decoration-none text-truncate" target="_blank" rel="noopener">
+                    <a href="${this.escapeHtml(href)}" class="text-decoration-none text-truncate" target="_blank" rel="noopener"${isPdf ? ' data-pdf-view' : ''}>
                         <i class="bi bi-file-earmark me-1"></i>${name}
                     </a>
                     ${meta}

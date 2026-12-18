@@ -420,10 +420,13 @@
             if (!explicitPdf && !isPdfUrl(href, dlAttr)) return;
             if (!isSameOriginUrl(href)) return;
 
-            var hasDownloadIntent = target.hasAttribute('download')
+            var explicitView = target.hasAttribute('data-pdf-view');
+            var hasDownloadIntent = !explicitView && (
+                target.hasAttribute('download')
                 || target.hasAttribute('data-pdf-download')
                 || target.hasAttribute('data-duty-pdf-link')
-                || isDownloadPath(href);
+                || isDownloadPath(href)
+            );
             var mode = hasDownloadIntent ? 'download' : 'view';
             e.preventDefault();
             handlePdfUrl(href, dlAttr, function () {

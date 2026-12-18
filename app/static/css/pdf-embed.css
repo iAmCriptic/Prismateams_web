@@ -11,7 +11,9 @@
 }
 
 .kanban-lightbox__pdf.file-viewer-pdf-embed,
-.kanban-lightbox__pdf[data-pdf-embed] {
+.kanban-lightbox__pdf[data-pdf-embed],
+[data-apple-pdf-mount].file-viewer-pdf-embed,
+[data-apple-pdf-mount][data-pdf-embed] {
     background: transparent;
 }
 

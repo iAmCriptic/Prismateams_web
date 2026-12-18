@@ -114,7 +114,7 @@
                         <div class="row g-2 mb-3">
                             <div class="col-12">
                                 <label class="form-label" for="devicePreset">{{ _('inventory.dguv_exam.device_preset') }}</label>
-                                <select class="form-select mod-pill-select" id="devicePreset">
+                                <select class="form-select mod-pill-input" id="devicePreset" data-mod-pill-select>
                                     <option value="">{{ _('inventory.dguv_exam.device_preset_none') }}</option>
                                     {% for d in recent_devices %}
                                     <option value="{{ loop.index0 }}"
@@ -146,7 +146,7 @@
                         <div class="row g-2 mb-3">
                             <div class="col-md-6">
                                 <label class="form-label" for="visualOk">{{ _('inventory.dguv_exam.visual') }}</label>
-                                <select class="form-select mod-pill-select" id="visualOk" required>
+                                <select class="form-select mod-pill-input" id="visualOk" data-mod-pill-select required>
                                     <option value="">—</option>
                                     <option value="true">{{ _('inventory.dguv_exam.pass') }}</option>
                                     <option value="false">{{ _('inventory.dguv_exam.fail') }}</option>
@@ -154,7 +154,7 @@
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label" for="functionOk">{{ _('inventory.dguv_exam.function') }}</label>
-                                <select class="form-select mod-pill-select" id="functionOk" required>
+                                <select class="form-select mod-pill-input" id="functionOk" data-mod-pill-select required>
                                     <option value="">—</option>
                                     <option value="true">{{ _('inventory.dguv_exam.pass') }}</option>
                                     <option value="false">{{ _('inventory.dguv_exam.fail') }}</option>
@@ -196,7 +196,7 @@
                         <div class="row g-2 mb-3">
                             <div class="col-md-4">
                                 <label class="form-label" for="overallResult">{{ _('inventory.dguv_exam.overall') }}</label>
-                                <select class="form-select mod-pill-select" id="overallResult" required>
+                                <select class="form-select mod-pill-input" id="overallResult" data-mod-pill-select required>
                                     <option value="">—</option>
                                     <option value="passed">{{ _('inventory.dguv_exam.result_passed') }}</option>
                                     <option value="deficient">{{ _('inventory.dguv_exam.result_deficient') }}</option>
@@ -209,16 +209,12 @@
                                        value="{{ default_interval or 12 }}" required>
                             </div>
                             <div class="col-md-4">
-                                <label class="form-label" for="examDateDisplay">{{ _('inventory.dguv_exam.exam_date') }}</label>
-                                <input type="text" class="form-control mod-pill-input" id="examDateDisplay" readonly>
-                                <input type="hidden" id="examDate">
-                            </div>
-                            <div class="col-md-6">
                                 <label class="form-label" for="nextExamDate">{{ _('inventory.dguv_exam.next_exam') }}</label>
                                 <input type="text" class="form-control mod-pill-input" id="nextExamDate" required
                                        data-mod-pill-datetime data-date-only="true"
                                        data-placeholder="{{ _('kanban.card.date_placeholder') }}"
                                        data-clear-label="{{ _('common.delete') }}">
+                                <input type="hidden" id="examDate">
                             </div>
                         </div>
 
@@ -306,5 +302,5 @@ window.INVENTORY_DGUV_EXAM = {
 };
 </script>
 <script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}"></script>
-<script src="{{ url_for('static', filename='js/inventory_dguv_exam.js') }}?v={{ config.ABOUT_BUILD_NUMBER }}-otp-skip"></script>
+<script src="{{ url_for('static', filename='js/inventory_dguv_exam.js') }}"></script>
 {% endblock %}

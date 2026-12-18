@@ -219,11 +219,8 @@ class DguvExamManager extends BorrowScannerManager {
         const now = new Date();
         const pad = (n) => String(n).padStart(2, '0');
         const todayIso = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
-        const todayDe = `${pad(now.getDate())}.${pad(now.getMonth() + 1)}.${now.getFullYear()}`;
         const examDate = document.getElementById('examDate');
-        const examDisplay = document.getElementById('examDateDisplay');
         if (examDate) examDate.value = todayIso;
-        if (examDisplay) examDisplay.value = todayDe;
     }
 
     diffMonths(fromIso, toIso) {
@@ -392,15 +389,7 @@ class DguvExamManager extends BorrowScannerManager {
 
         const interval = document.getElementById('intervalMonths');
         if (interval && product.dguv_interval_months) {
-            const opt = Array.from(interval.options).find((o) => o.value === String(product.dguv_interval_months));
-            if (opt) interval.value = opt.value;
-            else {
-                const custom = document.createElement('option');
-                custom.value = String(product.dguv_interval_months);
-                custom.textContent = String(product.dguv_interval_months);
-                custom.selected = true;
-                interval.appendChild(custom);
-            }
+            interval.value = String(product.dguv_interval_months);
         }
         this.recomputeNextExam();
         this.stopScanner();
