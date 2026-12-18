@@ -2222,7 +2222,8 @@
           "backup_help": "Descarga una copia de seguridad completa de todos los datos del portal antes de actualizar.",
           "backup_download_btn": "Descargar copia de seguridad",
           "backup_modal_title": "Se recomienda una copia de seguridad completa antes de actualizar",
-          "backup_size_label": "Tamaño estimado"
+          "backup_size_label": "Tamaño estimado",
+          "backup_skip_btn": "Omitir copia de seguridad"
         }
       },
       "legal": {

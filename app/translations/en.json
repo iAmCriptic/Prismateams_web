@@ -2234,7 +2234,8 @@
           "backup_help": "Downloads a complete backup of all portal data before updating.",
           "backup_download_btn": "Download backup",
           "backup_modal_title": "Complete backup recommended before updating",
-          "backup_size_label": "Estimated size"
+          "backup_size_label": "Estimated size",
+          "backup_skip_btn": "Skip backup"
         },
         "section_branding": "Branding",
         "section_timezone": "Timezone",

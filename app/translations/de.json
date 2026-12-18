@@ -1918,7 +1918,8 @@
           "backup_help": "Lädt vor dem Update eine vollständige Sicherung aller Portal-Daten herunter.",
           "backup_download_btn": "Backup herunterladen",
           "backup_modal_title": "Komplettes Backup vor dem Update empfohlen",
-          "backup_size_label": "Geschätzte Größe"
+          "backup_size_label": "Geschätzte Größe",
+          "backup_skip_btn": "Backup überspringen"
         },
         "section_branding": "Branding",
         "section_timezone": "Zeitzone",

@@ -1228,7 +1228,8 @@
           "backup_help": "Baixa um backup completo de todos os dados do portal antes de atualizar.",
           "backup_download_btn": "Baixar backup",
           "backup_modal_title": "Backup completo recomendado antes de atualizar",
-          "backup_size_label": "Tamanho estimado"
+          "backup_size_label": "Tamanho estimado",
+          "backup_skip_btn": "Pular backup"
         }
       },
       "backup": {

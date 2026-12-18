@@ -354,6 +354,7 @@ def test_updates_page_shows_repo_slug_and_backup_download(app, client, monkeypat
     assert 'acme/prismateams' in html
     assert '/settings/admin/updates/backup/download' in html
     assert 'id="updateConfirmAuthModal"' in html
+    assert 'id="updateAuthSkipBackupBtn"' in html
 
     dl_resp = client.get('/settings/admin/updates/backup/download')
     assert dl_resp.status_code == 200

@@ -69,9 +69,14 @@
           </div>
           <div class="sp-row-control">
             <span class="badge bg-secondary-subtle text-secondary-emphasis font-monospace pt-tabular-nums">~ {{ backup_total_formatted }}</span>
-            <a href="{{ url_for('settings.admin_updates_backup_download') }}" class="btn btn-outline-secondary btn-sm rounded-pill mod-pill-btn">
-              <i class="bi bi-download me-1" aria-hidden="true"></i>{{ _('settings.admin.system.updater.backup_download_btn') }}
-            </a>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              <a href="{{ url_for('settings.admin_updates_backup_download') }}" class="btn btn-outline-secondary btn-sm rounded-pill mod-pill-btn">
+                <i class="bi bi-download me-1" aria-hidden="true"></i>{{ _('settings.admin.system.updater.backup_download_btn') }}
+              </a>
+              <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill mod-pill-btn" id="updateAuthSkipBackupBtn">
+                <i class="bi bi-skip-forward me-1" aria-hidden="true"></i>{{ _('settings.admin.system.updater.backup_skip_btn') }}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -394,9 +399,14 @@
                 <span class="font-monospace pt-tabular-nums">~ {{ backup_total_formatted }}</span>
               </div>
             </div>
-            <a href="{{ url_for('settings.admin_updates_backup_download') }}" class="btn btn-outline-secondary btn-sm rounded-pill mod-pill-btn">
-              <i class="bi bi-download me-1" aria-hidden="true"></i>{{ _('settings.admin.system.updater.backup_download_btn') }}
-            </a>
+            <div class="d-flex flex-wrap align-items-center gap-2">
+              <a href="{{ url_for('settings.admin_updates_backup_download') }}" class="btn btn-outline-secondary btn-sm rounded-pill mod-pill-btn">
+                <i class="bi bi-download me-1" aria-hidden="true"></i>{{ _('settings.admin.system.updater.backup_download_btn') }}
+              </a>
+              <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill mod-pill-btn" id="updateAuthSkipBackupBtn">
+                <i class="bi bi-skip-forward me-1" aria-hidden="true"></i>{{ _('settings.admin.system.updater.backup_skip_btn') }}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -478,6 +488,7 @@ document.addEventListener('DOMContentLoaded', function () {
   var authModalTitleEl = document.getElementById('updateAuthModalTitleText');
   var authModalMsgEl = document.getElementById('updateAuthModalMessage');
   var authBackupBoxEl = document.getElementById('updateAuthBackupBox');
+  var authSkipBackupBtn = document.getElementById('updateAuthSkipBackupBtn');
   var authErrorEl = document.getElementById('updateAuthError');
   var authTotpInput = document.getElementById('updateAuthTotpInput');
   var authConfirmBtn = document.getElementById('updateAuthConfirmBtn');
@@ -506,6 +517,18 @@ document.addEventListener('DOMContentLoaded', function () {
     if (authConfirmBtn) authConfirmBtn.disabled = !!busy;
     if (authPasskeyBtn) authPasskeyBtn.disabled = !!busy;
     if (authTotpInput) authTotpInput.disabled = !!busy;
+    if (authSkipBackupBtn) authSkipBackupBtn.disabled = !!busy;
+  }
+
+  if (authSkipBackupBtn) {
+    authSkipBackupBtn.addEventListener('click', function () {
+      if (authBackupBoxEl) authBackupBoxEl.classList.add('d-none');
+      if (authTotpInput) {
+        authTotpInput.focus();
+      } else if (authPasskeyBtn) {
+        authPasskeyBtn.focus();
+      }
+    });
   }
 
   function openUpdateAuthModal(opts) {
