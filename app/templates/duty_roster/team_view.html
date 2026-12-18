@@ -10,6 +10,13 @@
 {% set heading = roster.display_title %}
 {% include 'duty_roster/_layout_start.html' %}
 
+        <div class="mod-back-row mb-2">
+            <a href="{{ url_for('duty_roster.team_index', team_id=roster.team_id) }}" class="mod-back-link">
+                <i class="bi bi-arrow-left" aria-hidden="true"></i>
+                <span>{{ _('layout.nav.back') }}</span>
+            </a>
+        </div>
+
         <div class="duty-plan-chrome">
             <div class="duty-toolbar">
                 <div class="duty-toolbar__title">
@@ -26,14 +33,11 @@
                     </div>
                 </div>
                 <div class="duty-toolbar__actions">
-                    <a href="{{ url_for('duty_roster.team_index', team_id=roster.team_id) }}" class="btn mod-pill-btn mod-pill-btn--ghost mod-pill-btn--icon" title="{{ _('layout.nav.back') }}">
-                        <i class="bi bi-arrow-left"></i>
-                    </a>
                     <a href="{{ url_for('duty_roster.team_pdf', roster_id=roster.id) }}" download="dienstplan_{{ roster.year }}-{{ '%02d'|format(roster.month) }}.pdf" class="btn mod-pill-btn" data-duty-pdf-link>
                         <i class="bi bi-filetype-pdf"></i> {{ _('duty_roster.nav.pdf') }}
                     </a>
                     {% if can_plan %}
-                    <a href="{{ url_for('duty_roster.team_settings', team_id=roster.team_id, year=roster.year, month=roster.month) }}" class="btn mod-pill-btn mod-pill-btn--icon" title="{{ _('duty_roster.nav.settings') }}">
+                    <a href="{{ url_for('duty_roster.team_settings', team_id=roster.team_id, year=roster.year, month=roster.month, roster_id=roster.id) }}" class="btn mod-pill-btn mod-pill-btn--icon" title="{{ _('duty_roster.nav.settings') }}">
                         <i class="bi bi-gear"></i>
                     </a>
                     <form method="post" action="{{ url_for('duty_roster.team_publish', roster_id=roster.id) }}" class="d-inline">

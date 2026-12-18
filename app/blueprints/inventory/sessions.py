@@ -454,7 +454,7 @@ def folders():
             return redirect(url_for('inventory.folders'))
         
         description = request.form.get('description', '').strip()
-        color = request.form.get('color', '').strip() or None
+        color = _normalize_folder_color(request.form.get('color'))
         
         existing = ProductFolder.query.filter_by(name=name).first()
         if existing:

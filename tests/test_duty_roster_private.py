@@ -1365,7 +1365,22 @@ def test_work_codes_soll_history_and_weekly_overtime(client, app):
         assert get_weekly_soll_for_date(team_id, admin_id, date(next_year, 1, 15)) == pytest.approx(32.0)
 
 
-def test_future_ua_deduction_holidays_sick_kpi_and_zeiterfassung_widget(client, app):
+def test_future_ua_deduction_holidays_sick_kpi_and_zeiterfassung_widget(client, app, monkeypatch):
+    fixed_today = date(2026, 6, 17)
+
+    class _FixedDate(date):
+        @classmethod
+        def today(cls):
+            return fixed_today
+
+    import app.blueprints.duty_roster as dr_bp
+    import app.models.duty_roster as dr_models
+    import app.utils.duty_roster as dr_utils
+
+    monkeypatch.setattr(dr_bp, 'date', _FixedDate)
+    monkeypatch.setattr(dr_utils, 'date', _FixedDate)
+    monkeypatch.setattr(dr_models, 'date', _FixedDate)
+
     with app.app_context():
         user = User(
             email='ua_holiday@example.com',
@@ -1393,7 +1408,7 @@ def test_future_ua_deduction_holidays_sick_kpi_and_zeiterfassung_widget(client, 
             overtime_adjustment=20.0,
         ))
 
-        today = date.today()
+        today = fixed_today
         next_week_d1 = today + timedelta(days=7)
         next_week_d2 = today + timedelta(days=14)
         past_mon = today - timedelta(days=today.weekday() + 7)
@@ -1846,6 +1861,239 @@ def test_overtime_resets_to_zero_on_year_change_and_optional_carryover(app, clie
         assert next_stats['overtime_carryover'] == pytest.approx(-3.5)
         assert next_stats['overtime_adjustment'] == pytest.approx(1.0)
         assert next_stats['overtime_ytd'] == pytest.approx(-2.5)
+
+
+def test_vacation_credited_back_on_cell_clear_replace_and_delete(app, client):
+    """Removing or replacing vacation in a cell, or deleting a column/roster, credits vacation days back."""
+    from app.models.duty_roster import DutyPersonVacationYear
+
+    today = date.today()
+    with app.app_context():
+        planner = User(
+            email='vac_credit@example.com',
+            first_name='Clara',
+            last_name='Urlaub',
+            is_admin=True,
+            has_full_access=True,
+            is_active=True,
+            is_email_confirmed=True,
+        )
+        planner.set_password('Secret123!@#')
+        db.session.add(planner)
+        db.session.flush()
+
+        team = Team(name='Urlaub Gutschrift', leader_id=planner.id)
+        db.session.add(team)
+        db.session.flush()
+        db.session.add(TeamMember(team_id=team.id, user_id=planner.id))
+        db.session.add(DutyPersonConfig(
+            team_id=team.id,
+            user_id=planner.id,
+            weekly_hours_soll=40.0,
+            vacation_days_total=30.0,
+            vacation_days_used=0.0,
+        ))
+
+        roster = DutyRoster(team_id=team.id, year=today.year, month=6, is_published=False)
+        db.session.add(roster)
+        db.session.flush()
+        d1 = DutyRosterDay(roster_id=roster.id, date=date(today.year, 6, 10))
+        d2 = DutyRosterDay(roster_id=roster.id, date=date(today.year, 6, 11))
+        d3 = DutyRosterDay(roster_id=roster.id, date=date(today.year, 6, 12))
+        col = DutyRosterColumn(roster_id=roster.id, user_id=planner.id, sort_order=0, show_in_plan=True)
+        db.session.add_all([d1, d2, d3, col])
+        db.session.commit()
+
+        team_id = team.id
+        user_id = planner.id
+        roster_id = roster.id
+        col_id = col.id
+        d1_id, d2_id, d3_id = d1.id, d2.id, d3.id
+
+    _login(client, 'vac_credit@example.com')
+
+    # Enter full and half vacation days -> 30 - 1.0 - 0.5 = 28.5
+    r1 = client.post(
+        f'/duty-roster/team/{roster_id}/cell',
+        data={'day_id': d1_id, 'column_id': col_id, 'value': 'URLAUB'},
+    )
+    assert r1.status_code == 200
+    assert r1.get_json()['vacation_remaining'] == pytest.approx(29.0)
+
+    r2 = client.post(
+        f'/duty-roster/team/{roster_id}/cell',
+        data={'day_id': d2_id, 'column_id': col_id, 'value': '0,5U'},
+    )
+    assert r2.status_code == 200
+    assert r2.get_json()['vacation_remaining'] == pytest.approx(28.5)
+
+    # Clear d1 -> 29.5 remaining; replace d2 with shift -> 30.0 remaining
+    r3 = client.post(
+        f'/duty-roster/team/{roster_id}/cell',
+        data={'day_id': d1_id, 'column_id': col_id, 'value': ''},
+    )
+    assert r3.status_code == 200
+    assert r3.get_json()['vacation_remaining'] == pytest.approx(29.5)
+
+    r4 = client.post(
+        f'/duty-roster/team/{roster_id}/cell',
+        data={'day_id': d2_id, 'column_id': col_id, 'value': '8-16'},
+    )
+    assert r4.status_code == 200
+    assert r4.get_json()['vacation_remaining'] == pytest.approx(30.0)
+
+    # Enter URLAUB on d3, then delete the column -> credited back to 30.0
+    r5 = client.post(
+        f'/duty-roster/team/{roster_id}/cell',
+        data={'day_id': d3_id, 'column_id': col_id, 'value': 'URLAUB'},
+    )
+    assert r5.status_code == 200
+    assert r5.get_json()['vacation_remaining'] == pytest.approx(29.0)
+
+    r_del_col = client.post(
+        f'/duty-roster/team/{roster_id}/columns/{col_id}/delete',
+        follow_redirects=False,
+    )
+    assert r_del_col.status_code == 302
+
+    with app.app_context():
+        vac_row = DutyPersonVacationYear.query.filter_by(
+            team_id=team_id, user_id=user_id, year=today.year
+        ).first()
+        assert vac_row.vacation_days_used == pytest.approx(0.0)
+
+        # Add column again and enter URLAUB, then delete the entire roster -> credited back to 0.0
+        col2 = DutyRosterColumn(roster_id=roster_id, user_id=user_id, sort_order=0, show_in_plan=True)
+        db.session.add(col2)
+        db.session.commit()
+        col2_id = col2.id
+
+    r6 = client.post(
+        f'/duty-roster/team/{roster_id}/cell',
+        data={'day_id': d3_id, 'column_id': col2_id, 'value': 'URLAUB'},
+    )
+    assert r6.status_code == 200
+    assert r6.get_json()['vacation_remaining'] == pytest.approx(29.0)
+
+    r_del_roster = client.post(
+        f'/duty-roster/team/{roster_id}/delete',
+        follow_redirects=False,
+    )
+    assert r_del_roster.status_code == 302
+
+    with app.app_context():
+        vac_row = DutyPersonVacationYear.query.filter_by(
+            team_id=team_id, user_id=user_id, year=today.year
+        ).first()
+        assert vac_row.vacation_days_used == pytest.approx(0.0)
+
+
+def test_team_settings_ajax_autosave_and_cleaned_layout(app, client):
+    """Settings page uses portal back-link, info tooltips, no duplicate overtime_adj, and JSON autosave."""
+    today = date.today()
+    with app.app_context():
+        planner = User(
+            email='settings_ui@example.com',
+            first_name='Sven',
+            last_name='Settings',
+            is_admin=True,
+            has_full_access=True,
+            is_active=True,
+            is_email_confirmed=True,
+        )
+        planner.set_password('Secret123!@#')
+        db.session.add(planner)
+        db.session.flush()
+
+        team = Team(name='Settings UI Team', leader_id=planner.id)
+        db.session.add(team)
+        db.session.flush()
+        db.session.add(TeamMember(team_id=team.id, user_id=planner.id))
+        db.session.commit()
+
+        team_id = team.id
+        user_id = planner.id
+
+    with app.app_context():
+        roster = DutyRoster(team_id=team_id, year=today.year, month=today.month, is_published=False)
+        db.session.add(roster)
+        db.session.commit()
+        roster_id = roster.id
+
+    _login(client, 'settings_ui@example.com')
+
+    # team_view shows portal back-link and links to team_settings with roster_id
+    r_view = client.get(f'/duty-roster/team/{roster_id}')
+    assert r_view.status_code == 200
+    view_html = r_view.get_data(as_text=True)
+    assert 'class="mod-back-link"' in view_html
+    assert f'roster_id={roster_id}' in view_html
+
+    # Without roster_id/next, settings back-link points to team dashboard
+    r_get = client.get(f'/duty-roster/team/{team_id}/settings?year={today.year}')
+    assert r_get.status_code == 200
+    html = r_get.get_data(as_text=True)
+    assert 'class="mod-back-link"' in html
+    assert f'href="/duty-roster/team?team_id={team_id}"' in html
+    assert 'class="sp-info"' in html
+    assert 'data-sp-autosave' in html
+    assert f'user_{user_id}_overtime_adj' not in html
+    assert f'user_{user_id}_ot_adj' in html
+
+    # With roster_id, settings back-link points back to that team roster view
+    r_from_roster = client.get(f'/duty-roster/team/{team_id}/settings?year={today.year}&roster_id={roster_id}')
+    assert r_from_roster.status_code == 200
+    assert f'href="/duty-roster/team/{roster_id}"' in r_from_roster.get_data(as_text=True)
+
+    # With internal next (e.g. dashboard), back-link points there; external next is ignored
+    r_from_dash = client.get(f'/duty-roster/team/{team_id}/settings?year={today.year}&next=/dashboard')
+    assert r_from_dash.status_code == 200
+    assert 'href="/dashboard"' in r_from_dash.get_data(as_text=True)
+
+    r_evil = client.get(f'/duty-roster/team/{team_id}/settings?year={today.year}&next=https://evil.example')
+    assert r_evil.status_code == 200
+    assert 'https://evil.example' not in r_evil.get_data(as_text=True)
+    assert f'href="/duty-roster/team?team_id={team_id}"' in r_evil.get_data(as_text=True)
+
+    headers = {'X-Requested-With': 'XMLHttpRequest'}
+    r_cfg = client.post(
+        f'/duty-roster/team/{team_id}/settings',
+        data={
+            'action': 'save_configs',
+            'year': str(today.year),
+            'month': str(today.month),
+            f'user_{user_id}_soll': '38.5',
+            f'user_{user_id}_available': 'on',
+        },
+        headers=headers,
+    )
+    assert r_cfg.status_code == 200
+    assert r_cfg.get_json() == {'ok': True, 'full_reload': False}
+
+    r_vac = client.post(
+        f'/duty-roster/team/{team_id}/settings',
+        data={
+            'action': 'save_vacation',
+            'year': str(today.year),
+            f'user_{user_id}_vac_total': '30',
+            f'user_{user_id}_vac_used': '2',
+        },
+        headers=headers,
+    )
+    assert r_vac.status_code == 200
+    assert r_vac.get_json() == {'ok': True}
+
+    r_ot = client.post(
+        f'/duty-roster/team/{team_id}/settings',
+        data={
+            'action': 'save_overtime',
+            'year': str(today.year),
+            f'user_{user_id}_ot_adj': '4.5',
+        },
+        headers=headers,
+    )
+    assert r_ot.status_code == 200
+    assert r_ot.get_json() == {'ok': True}
 
 
 

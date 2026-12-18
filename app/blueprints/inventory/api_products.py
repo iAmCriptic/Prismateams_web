@@ -765,7 +765,7 @@ def api_folders():
         data = request.get_json() or {}
         name = (data.get('name') or '').strip()
         description = (data.get('description') or '').strip() or None
-        color = (data.get('color') or '').strip() or None
+        color = _normalize_folder_color(data.get('color'))
         if not name:
             return jsonify({'error': translate('inventory.errors.folder_name_required')}), 400
         existing = ProductFolder.query.filter_by(name=name).first()

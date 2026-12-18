@@ -1,6 +1,6 @@
 from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, send_file, current_app, session, send_from_directory
 from flask_login import login_required, current_user
-from app import db
+from app import db, csrf
 from app.utils.i18n import _, translate
 from app.models.inventory import Product, Checkout, CheckoutItem, ProductFolder, ProductSet, ProductSetItem, ProductDocument, SavedFilter, ProductFavorite, Inventory, InventoryItem
 from app.models.api_token import ApiToken
@@ -58,6 +58,8 @@ def verify_api_token():
     user = api_token.user
     if not user or not has_module_access(user, 'module_inventory'):
         return None
+    if getattr(user, 'is_guest', False) and request.method not in ('GET', 'HEAD', 'OPTIONS'):
+        return None
 
     # Token als verwendet markieren
     api_token.mark_as_used()
@@ -70,8 +72,16 @@ def verify_api_token():
 def api_mobile_create_token():
     """API-Token für Mobile API erstellen."""
     data = request.get_json() or {}
-    name = data.get('name', 'Mobile App').strip()
-    expires_in_days = data.get('expires_in_days', type=int) or None
+    name = (data.get('name') or 'Mobile App').strip() or 'Mobile App'
+    raw_days = data.get('expires_in_days')
+    expires_in_days = None
+    if raw_days not in (None, ''):
+        try:
+            expires_in_days = int(raw_days)
+        except (TypeError, ValueError):
+            return jsonify({'error': translate('inventory.errors.invalid_request')}), 400
+        if expires_in_days < 1:
+            return jsonify({'error': translate('inventory.errors.invalid_request')}), 400
     
     token, raw_token = ApiToken.create_token(
         user_id=current_user.id,
@@ -173,6 +183,7 @@ def api_mobile_product_detail(product_id):
 
 
 @inventory_bp.route('/api/mobile/borrow', methods=['POST'])
+@csrf.exempt
 def api_mobile_borrow():
     """Mobile API: Checkout erstellen (Compat)."""
     from app.services.inventory.checkout_service import create_checkout
@@ -235,6 +246,7 @@ def api_mobile_borrow():
 
 
 @inventory_bp.route('/api/mobile/return', methods=['POST'])
+@csrf.exempt
 def api_mobile_return():
     """Mobile API: Rückgabe (Checkout Compat + Partial)."""
     from app.services.inventory.checkout_service import (
@@ -302,6 +314,7 @@ def api_mobile_return():
 
 
 @inventory_bp.route('/api/mobile/scan', methods=['POST'])
+@csrf.exempt
 def api_mobile_scan():
     """Mobile API: QR-Code-Scanning."""
     from app.services.inventory.checkout_service import find_checkout
@@ -427,7 +440,7 @@ def api_folder_update_delete(folder_id):
         data = request.get_json() or {}
         new_name = (data.get('name') or '').strip()
         description = (data.get('description') or '').strip() or None
-        color = (data.get('color') or '').strip() or None
+        color = _normalize_folder_color(data.get('color'))
         if not new_name:
             return jsonify({'error': translate('inventory.errors.folder_name_required')}), 400
         if new_name == RETIRED_FOLDER_NAME:

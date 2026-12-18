@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import hmac
 import json
 import logging
 import os
@@ -12,7 +13,7 @@ from typing import Any, Optional
 from flask import jsonify, render_template, request, send_file, session
 from flask_login import current_user, login_required
 
-from app import db
+from app import db, limiter
 from app.blueprints.inventory._bp import DEFAULT_DGUV_INTERVAL_MONTHS, inventory_bp
 from app.blueprints.inventory.helpers import (
     _create_product_document,
@@ -47,6 +48,7 @@ logger = logging.getLogger(__name__)
 
 SESSION_OTP_KEY = 'dguv_exam_otp'
 OTP_TTL_MINUTES = 10
+OTP_MAX_ATTEMPTS = 5
 OVERALL_RESULTS = frozenset({'passed', 'deficient', 'failed'})
 
 
@@ -355,6 +357,7 @@ def api_dguv_exam_product():
 @inventory_bp.route('/api/dguv-exam/prepare', methods=['POST'])
 @login_required
 @check_module_access('module_inventory')
+@limiter.limit("10 per minute")
 def api_dguv_exam_prepare():
     if not has_signing_certificate():
         return jsonify({'ok': False, 'error': translate('inventory.dguv_exam.errors.no_certificate')}), 400
@@ -396,6 +399,7 @@ def api_dguv_exam_prepare():
     session[SESSION_OTP_KEY] = {
         'code': code,
         'otp_required': True,
+        'attempts': 0,
         'expires': expires.isoformat(),
         'payload': session_payload,
         'payload_hash': hashlib.sha256(json.dumps(session_payload, sort_keys=True).encode()).hexdigest(),
@@ -423,6 +427,7 @@ def api_dguv_exam_prepare():
 @inventory_bp.route('/api/dguv-exam/complete', methods=['POST'])
 @login_required
 @check_module_access('module_inventory')
+@limiter.limit("10 per minute")
 def api_dguv_exam_complete():
     if not has_signing_certificate():
         return jsonify({'ok': False, 'error': translate('inventory.dguv_exam.errors.no_certificate')}), 400
@@ -445,7 +450,15 @@ def api_dguv_exam_complete():
     if otp_required:
         if not pending.get('code'):
             return jsonify({'ok': False, 'error': translate('inventory.dguv_exam.errors.otp_missing')}), 400
-        if otp != str(pending['code']):
+        if not hmac.compare_digest(otp, str(pending['code'])):
+            attempts = int(pending.get('attempts') or 0) + 1
+            if attempts >= OTP_MAX_ATTEMPTS:
+                session.pop(SESSION_OTP_KEY, None)
+                session.modified = True
+                return jsonify({'ok': False, 'error': translate('inventory.dguv_exam.errors.otp_expired')}), 429
+            pending['attempts'] = attempts
+            session[SESSION_OTP_KEY] = pending
+            session.modified = True
             return jsonify({'ok': False, 'error': translate('inventory.dguv_exam.errors.otp_invalid')}), 400
     elif not _otp_window_active(current_user):
         # Window expired between prepare and complete

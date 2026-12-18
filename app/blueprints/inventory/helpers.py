@@ -347,6 +347,14 @@ def allowed_document_file(filename):
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_DOCUMENT_EXTENSIONS
 
 
+def _normalize_folder_color(raw) -> str | None:
+    """Erlaubt nur gültige Hex-Farben (#RGB oder #RRGGBB), sonst None."""
+    val = (raw or '').strip() if isinstance(raw, str) else ''
+    if re.fullmatch(r'#[0-9a-fA-F]{6}|#[0-9a-fA-F]{3}', val):
+        return val.lower()
+    return None
+
+
 def _normalize_document_file_type(raw):
     value = (raw or 'other').strip().lower()
     return value if value in DOCUMENT_FILE_TYPES else 'other'

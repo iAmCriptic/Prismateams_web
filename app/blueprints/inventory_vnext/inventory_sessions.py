@@ -162,7 +162,7 @@ def inventory_items(inventory_id):
 def acquire_lock(inventory_id):
     data = request.get_json() or {}
     product_id = data.get("product_id")
-    ttl_seconds = int(data.get("ttl_seconds") or 90)
+    ttl_seconds = data.get("ttl_seconds")
     reason = (data.get("reason") or "").strip() or None
 
     if not product_id:
@@ -198,7 +198,7 @@ def acquire_lock(inventory_id):
 def refresh_lock(inventory_id):
     data = request.get_json() or {}
     product_id = data.get("product_id")
-    ttl_seconds = int(data.get("ttl_seconds") or 90)
+    ttl_seconds = data.get("ttl_seconds")
     if not product_id:
         return api_error("product_id_required", "product_id ist erforderlich.", 400)
 

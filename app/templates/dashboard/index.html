@@ -378,12 +378,40 @@ setInterval(updateClock, 1000);
     }
 })();
 
-function revealDashboardCredential(id, username) {
+function revealDashboardCredential(id, username, btn = null) {
     const usernameElement = document.getElementById(`dashboard-user-${id}`);
     const passwordElement = document.getElementById(`dashboard-pwd-${id}`);
+    const icon = btn ? btn.querySelector('i') : null;
+    if (passwordElement && passwordElement.dataset.revealed === '1') {
+        if (usernameElement) usernameElement.textContent = '••••••••';
+        passwordElement.textContent = '••••••••';
+        delete passwordElement.dataset.revealed;
+        if (icon) {
+            icon.classList.remove('bi-eye-slash');
+            icon.classList.add('bi-eye');
+        }
+        return;
+    }
     const revealLabel = DASHBOARD_I18N.widgets?.passwords?.labels?.password || 'Passwort';
     const userLabel = DASHBOARD_I18N.widgets?.passwords?.labels?.username || 'Benutzername';
     const errorMessage = DASHBOARD_I18N.widgets?.passwords?.error || 'Passwort konnte nicht geladen werden.';
+    const applyRevealed = (password) => {
+        dashboardCredentialCache[id] = { username, password };
+        if (usernameElement) usernameElement.textContent = `${userLabel}: ${username || '—'}`;
+        if (passwordElement) {
+            passwordElement.textContent = `${revealLabel}: ${password}`;
+            passwordElement.dataset.revealed = '1';
+        }
+        if (icon) {
+            icon.classList.remove('bi-eye');
+            icon.classList.add('bi-eye-slash');
+        }
+    };
+    const cachedPassword = dashboardCredentialCache[id]?.password;
+    if (cachedPassword !== undefined) {
+        applyRevealed(cachedPassword);
+        return;
+    }
     const tpl = (window.DASHBOARD_BOOT && window.DASHBOARD_BOOT.passwordViewUrlTemplate) || '/credentials/0/password';
     fetch(tpl.replace('/0', '/' + id))
         .then(response => {
@@ -391,9 +419,7 @@ function revealDashboardCredential(id, username) {
             return response.json();
         })
         .then(data => {
-            dashboardCredentialCache[id] = { username, password: data.password };
-            if (usernameElement) usernameElement.textContent = `${userLabel}: ${username || '—'}`;
-            if (passwordElement) passwordElement.textContent = `${revealLabel}: ${data.password}`;
+            applyRevealed(data.password);
         })
         .catch(() => {
             if (typeof window.ptAlert === 'function') window.ptAlert(errorMessage, 'danger');

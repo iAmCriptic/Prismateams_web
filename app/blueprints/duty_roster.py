@@ -83,6 +83,7 @@ from app.utils.duty_roster import (
     private_overview_summary,
     pull_boundary_days_from_owners,
     push_day_to_peer_rosters,
+    release_vacation_days_for_deleted_entries,
     record_weekly_soll_change,
     resolve_pager_target,
     shift_year_month,
@@ -602,6 +603,7 @@ def team_delete(roster_id):
     if not can_plan_team(current_user, roster.team_id):
         return _denied()
     team_id = roster.team_id
+    release_vacation_days_for_deleted_entries(roster)
     db.session.delete(roster)
     db.session.commit()
     flash(translate('duty_roster.flash.roster_deleted'), 'success')
@@ -848,6 +850,7 @@ def team_delete_column(roster_id, column_id):
     if not can_plan_team(current_user, roster.team_id):
         return _denied()
     col = DutyRosterColumn.query.filter_by(id=column_id, roster_id=roster.id).first_or_404()
+    release_vacation_days_for_deleted_entries(roster, column_id=col.id)
     db.session.delete(col)
     db.session.commit()
     flash(translate('duty_roster.flash.column_deleted'), 'success')
@@ -917,9 +920,37 @@ def team_settings(team_id):
     effective_month_date = date(selected_year, selected_month, 1)
     prev_year = selected_year - 1
 
+    raw_roster_id = request.form.get('roster_id') if request.method == 'POST' else request.args.get('roster_id')
+    back_roster_id = _parse_int(raw_roster_id)
+    if back_roster_id and not DutyRoster.query.filter_by(id=back_roster_id, team_id=team_id).first():
+        back_roster_id = None
+    raw_next = ((request.form.get('next') if request.method == 'POST' else request.args.get('next')) or '').strip()
+    parsed_next = urlsplit(raw_next) if raw_next else None
+    next_url = (
+        raw_next
+        if (
+            raw_next.startswith('/')
+            and not raw_next.startswith(('//', '/\\'))
+            and '\\' not in raw_next
+            and parsed_next is not None
+            and not parsed_next.scheme
+            and not parsed_next.netloc
+        )
+        else None
+    )
+    back_url = (
+        next_url
+        or (url_for('duty_roster.team_view', roster_id=back_roster_id) if back_roster_id else url_for('duty_roster.team_index', team_id=team_id))
+    )
+
     if request.method == 'POST':
         action = (request.form.get('action') or 'save_configs').strip()
+        is_ajax = (
+            request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+            or request.accept_mimetypes.best == 'application/json'
+        )
         redirect_hash = ''
+        any_ext_deleted = False
         if action == 'save_configs':
             for m in members:
                 cfg = ensure_person_config(team_id, m.user_id)
@@ -976,6 +1007,7 @@ def team_settings(team_id):
                 prefix = f'ext_{ext.id}_'
                 if request.form.get(prefix + 'delete') == 'on':
                     db.session.delete(ext)
+                    any_ext_deleted = True
                     continue
                 name = (request.form.get(prefix + 'name') or '').strip()[:120]
                 if name:
@@ -985,6 +1017,8 @@ def team_settings(team_id):
                 ext.valid_until = _parse_date_field(request.form.get(prefix + 'until'))
                 ext.is_active = request.form.get(prefix + 'active') == 'on'
             db.session.commit()
+            if is_ajax:
+                return jsonify({'ok': True, 'full_reload': any_ext_deleted})
             flash(translate('duty_roster.flash.settings_saved'), 'success')
         elif action == 'save_vacation':
             team_vac_year = ensure_team_vacation_year(team_id, selected_year)
@@ -1013,6 +1047,8 @@ def team_settings(team_id):
                     cfg.vacation_days_total = vac_total
                     cfg.vacation_days_used = vac_row.vacation_days_used
             db.session.commit()
+            if is_ajax:
+                return jsonify({'ok': True})
             flash(translate('duty_roster.flash.vacation_saved', year=selected_year), 'success')
             redirect_hash = '#dutyVacationPanel'
         elif action == 'carryover_from_prev_year':
@@ -1071,6 +1107,8 @@ def team_settings(team_id):
                     cfg = ensure_person_config(team_id, m.user_id)
                     cfg.overtime_adjustment = ot_row.overtime_adjustment
             db.session.commit()
+            if is_ajax:
+                return jsonify({'ok': True})
             flash(translate('duty_roster.flash.overtime_saved', year=selected_year), 'success')
             redirect_hash = '#dutyOvertimePanel'
         elif action == 'carryover_overtime_from_prev_year':
@@ -1160,7 +1198,17 @@ def team_settings(team_id):
                 db.session.delete(row)
                 db.session.commit()
                 flash(translate('duty_roster.flash.planner_removed'), 'info')
-        return redirect(url_for('duty_roster.team_settings', team_id=team_id, year=selected_year, month=selected_month) + redirect_hash)
+        return redirect(
+            url_for(
+                'duty_roster.team_settings',
+                team_id=team_id,
+                year=selected_year,
+                month=selected_month,
+                roster_id=back_roster_id,
+                next=next_url,
+            )
+            + redirect_hash
+        )
 
     configs = {
         c.user_id: c
@@ -1264,6 +1312,9 @@ def team_settings(team_id):
         selected_year=selected_year,
         selected_month=selected_month,
         prev_year=prev_year,
+        back_url=back_url,
+        back_roster_id=back_roster_id,
+        next_url=next_url,
         today_iso=today.isoformat(),
         current_month_label=f'{MONTH_NAMES_DE[selected_month - 1]} {selected_year}',
         vacation_years=vacation_years,

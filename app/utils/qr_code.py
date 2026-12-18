@@ -12,6 +12,8 @@ from urllib.parse import unquote
 def public_product_signature(product_id: int, length: int = 32) -> str:
     """HMAC-Signatur gegen Enumeration öffentlicher Produkt-URLs."""
     secret = current_app.secret_key
+    if not secret:
+        raise RuntimeError("SECRET_KEY required for public product signature")
     if isinstance(secret, str):
         secret = secret.encode("utf-8")
     digest = hmac.new(
@@ -24,16 +26,16 @@ def public_product_signature(product_id: int, length: int = 32) -> str:
 
 
 def verify_public_product_signature(product_id: int, signature: str | None) -> bool:
-    if not signature:
+    if not signature or not current_app.secret_key:
         return False
     provided = str(signature).strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{20}|[0-9a-f]{32}", provided):
+        return False
     expected = public_product_signature(product_id, 32).lower()
-    # Neue QR: 32 Hex; Legacy-QR: 20 Hex (Prefix)
-    if len(provided) >= 32:
-        return hmac.compare_digest(provided[:32], expected)
-    if len(provided) >= 20:
-        return hmac.compare_digest(provided[:20], expected[:20])
-    return False
+    # Neue QR: 32 Hex; Legacy-QR: exakt 20 Hex (Prefix)
+    if len(provided) == 32:
+        return hmac.compare_digest(provided, expected)
+    return hmac.compare_digest(provided, expected[:20])
 
 
 def generate_qr_code(data, box_size=10, border=4):

@@ -8,6 +8,16 @@ class InventoryLockService:
     """Soft-Lock-Logik für kollaborative Inventur."""
 
     DEFAULT_TTL_SECONDS = 90
+    MIN_TTL_SECONDS = 10
+    MAX_TTL_SECONDS = 600
+
+    @staticmethod
+    def _clamp_ttl(ttl_seconds) -> int:
+        try:
+            ttl = int(ttl_seconds or InventoryLockService.DEFAULT_TTL_SECONDS)
+        except (TypeError, ValueError):
+            ttl = InventoryLockService.DEFAULT_TTL_SECONDS
+        return max(InventoryLockService.MIN_TTL_SECONDS, min(ttl, InventoryLockService.MAX_TTL_SECONDS))
 
     @staticmethod
     def purge_expired():
@@ -36,7 +46,7 @@ class InventoryLockService:
 
     @staticmethod
     def acquire(inventory_id, product_id, user_id, ttl_seconds=None, reason=None):
-        ttl = int(ttl_seconds or InventoryLockService.DEFAULT_TTL_SECONDS)
+        ttl = InventoryLockService._clamp_ttl(ttl_seconds)
         now = datetime.utcnow()
         lock = InventoryLockService.get_active_lock(inventory_id, product_id, for_update=True)
 
@@ -62,7 +72,7 @@ class InventoryLockService:
 
     @staticmethod
     def refresh(inventory_id, product_id, user_id, ttl_seconds=None):
-        ttl = int(ttl_seconds or InventoryLockService.DEFAULT_TTL_SECONDS)
+        ttl = InventoryLockService._clamp_ttl(ttl_seconds)
         lock = InventoryLockService.get_active_lock(inventory_id, product_id, for_update=True)
         if not lock or lock.locked_by != user_id:
             return None
