@@ -4040,7 +4040,12 @@
       "file_type_not_supported": "File type not supported"
     },
     "trash_retention_banner": "Items in the trash are permanently deleted after {days} days.",
-    "trash_retention_disabled": "Automatic permanent deletion is not configured for the trash."
+    "trash_retention_disabled": "Automatic permanent deletion is not configured for the trash.",
+    "viewer": {
+      "download": "Download",
+      "pdf_loading": "Loading PDF…",
+      "pdf_error": "This browser could not embed the PDF. Please download it instead."
+    }
   },
   "excalidraw": {
     "index": {
@@ -4386,6 +4391,19 @@
         "category": "Category",
         "author": "Author",
         "updated": "Updated"
+      },
+      "filter": {
+        "button_title": "Filter & Sort",
+        "active": "Filter active",
+        "title": "Filter & Sort",
+        "reset": "Reset",
+        "sort_by": "Sort by",
+        "sort_updated_desc": "Recently updated (newest)",
+        "sort_updated_asc": "Recently updated (oldest)",
+        "sort_created_desc": "Newest first",
+        "sort_created_asc": "Oldest first",
+        "sort_title_asc": "Title (A–Z)",
+        "sort_title_desc": "Title (Z–A)"
       }
     },
     "create": {

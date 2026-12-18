@@ -134,6 +134,14 @@ def dashboard():
     )
 
 
+@inventory_bp.route('/dashboard')
+@login_required
+@check_module_access('module_inventory')
+def dashboard_redirect():
+    """Legacy-Alias für alte Benachrichtigungslinks auf /inventory/dashboard."""
+    return redirect(url_for('inventory.dashboard'))
+
+
 @inventory_bp.route('/stock')
 @inventory_bp.route('/stock/<int:folder_id>')
 @login_required

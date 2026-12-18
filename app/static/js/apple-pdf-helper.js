@@ -253,7 +253,9 @@
             'z-index: 2050',
             'display: flex',
             'flex-direction: column',
-            'background: var(--bs-body-bg)',
+            'background: rgba(10, 12, 16, 0.82)',
+            'backdrop-filter: blur(6px)',
+            '-webkit-backdrop-filter: blur(6px)',
             'color: var(--bs-body-color)',
             'padding-top: env(safe-area-inset-top, 0px)',
             'padding-bottom: env(safe-area-inset-bottom, 0px)'

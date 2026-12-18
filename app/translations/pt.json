@@ -932,7 +932,12 @@
       "search_empty": "Sem resultados nesta pasta."
     },
     "trash_retention_banner": "Itens no lixo são eliminados definitivamente após {days} dias.",
-    "trash_retention_disabled": "Não há eliminação automática definitiva configurada para o lixo."
+    "trash_retention_disabled": "Não há eliminação automática definitiva configurada para o lixo.",
+    "viewer": {
+      "download": "Descarregar",
+      "pdf_loading": "A carregar PDF…",
+      "pdf_error": "Este browser não conseguiu incorporar o PDF. Por favor, descarregue-o."
+    }
   },
   "settings": {
     "admin": {

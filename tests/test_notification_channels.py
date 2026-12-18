@@ -471,7 +471,7 @@ def test_inventory_dguv_due_notification_and_settings_save(app, client, notif_us
     ).first()
     assert log is not None
     assert '2' in log.body
-    assert log.url == '/inventory/dashboard'
+    assert log.url == '/inventory/'
 
     # Sub-Toggle aus -> keine Benachrichtigung
     settings.inventory_dguv_notifications = False
@@ -497,3 +497,8 @@ def test_inventory_dguv_due_notification_and_settings_save(app, client, notif_us
     db.session.refresh(settings)
     assert settings.inventory_notifications_enabled is False
     assert settings.inventory_dguv_notifications is True
+
+    # Legacy-Benachrichtigungslink /inventory/dashboard leitet auf /inventory/ weiter
+    legacy_resp = client.get('/inventory/dashboard', follow_redirects=False)
+    assert legacy_resp.status_code == 302
+    assert legacy_resp.headers['Location'].endswith('/inventory/')

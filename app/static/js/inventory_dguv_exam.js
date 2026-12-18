@@ -155,15 +155,25 @@ class DguvExamManager extends BorrowScannerManager {
             });
         }
 
-        const examDate = document.getElementById('examDate');
         const interval = document.getElementById('intervalMonths');
-        if (examDate && !examDate.value) {
-            examDate.value = new Date().toISOString().slice(0, 10);
+        const nextExam = document.getElementById('nextExamDate');
+        this.setTodayExamDate();
+        const recomputeFromInterval = () => {
+            if (this._syncingExamDates) return;
+            this.recomputeNextExam();
+        };
+        const recomputeFromNext = () => {
+            if (this._syncingExamDates) return;
+            this.recomputeIntervalFromNext();
+        };
+        if (interval) {
+            interval.addEventListener('input', recomputeFromInterval);
+            interval.addEventListener('change', recomputeFromInterval);
         }
-        const recompute = () => this.recomputeNextExam();
-        if (examDate) examDate.addEventListener('change', recompute);
-        if (interval) interval.addEventListener('change', recompute);
-        recompute();
+        if (nextExam) {
+            nextExam.addEventListener('change', recomputeFromNext);
+        }
+        this.recomputeNextExam();
 
         const rPe = document.getElementById('rPe');
         const rIso = document.getElementById('rIso');
@@ -181,9 +191,19 @@ class DguvExamManager extends BorrowScannerManager {
                 const calEl = document.getElementById('deviceCal');
                 if (nameEl) nameEl.value = opt.dataset.name || '';
                 if (serialEl) serialEl.value = opt.dataset.serial || '';
-                if (calEl) calEl.value = opt.dataset.cal || '';
+                this.setPillDateValue(calEl, opt.dataset.cal || '');
             });
         }
+        if (window.InventoryPillSelect) {
+            window.InventoryPillSelect.enhanceAll(document.getElementById('dguvExamForm') || document);
+        }
+    }
+
+    setPillDateValue(el, value) {
+        if (!el) return;
+        const api = el.closest('.mod-pill-datetime')?._pillDtApi;
+        if (api) api.setValue(value || '');
+        else el.value = value || '';
     }
 
     addMonths(isoDate, months) {
@@ -195,12 +215,60 @@ class DguvExamManager extends BorrowScannerManager {
         return d.toISOString().slice(0, 10);
     }
 
+    setTodayExamDate() {
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, '0');
+        const todayIso = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`;
+        const todayDe = `${pad(now.getDate())}.${pad(now.getMonth() + 1)}.${now.getFullYear()}`;
+        const examDate = document.getElementById('examDate');
+        const examDisplay = document.getElementById('examDateDisplay');
+        if (examDate) examDate.value = todayIso;
+        if (examDisplay) examDisplay.value = todayDe;
+    }
+
+    diffMonths(fromIso, toIso) {
+        const a = new Date(`${fromIso}T12:00:00`);
+        const b = new Date(`${toIso}T12:00:00`);
+        if (Number.isNaN(a.getTime()) || Number.isNaN(b.getTime())) return null;
+        let months = (b.getFullYear() - a.getFullYear()) * 12 + (b.getMonth() - a.getMonth());
+        if (b.getDate() - a.getDate() > 15) months += 1;
+        else if (a.getDate() - b.getDate() > 15) months -= 1;
+        return Math.max(1, Math.min(120, months));
+    }
+
     recomputeNextExam() {
         const examDate = document.getElementById('examDate');
         const interval = document.getElementById('intervalMonths');
         const next = document.getElementById('nextExamDate');
         if (!examDate || !interval || !next) return;
-        next.value = this.addMonths(examDate.value, interval.value) || '';
+        const months = parseInt(interval.value, 10);
+        if (!months || months < 1) return;
+        const iso = this.addMonths(examDate.value, months) || '';
+        this._syncingExamDates = true;
+        try {
+            this.setPillDateValue(next, iso);
+        } finally {
+            this._syncingExamDates = false;
+        }
+    }
+
+    recomputeIntervalFromNext() {
+        const examDate = document.getElementById('examDate');
+        const interval = document.getElementById('intervalMonths');
+        const next = document.getElementById('nextExamDate');
+        if (!examDate || !interval || !next) return;
+        if (!next.value) {
+            this.recomputeNextExam();
+            return;
+        }
+        const months = this.diffMonths(examDate.value, next.value);
+        if (!months) return;
+        this._syncingExamDates = true;
+        try {
+            interval.value = String(months);
+        } finally {
+            this._syncingExamDates = false;
+        }
     }
 
     updateLimitHints() {
@@ -274,9 +342,14 @@ class DguvExamManager extends BorrowScannerManager {
         if (wrap) wrap.classList.add('d-none');
         if (nextBtn) nextBtn.classList.add('d-none');
         const form = document.getElementById('dguvExamForm');
-        if (form) form.reset();
-        const examDate = document.getElementById('examDate');
-        if (examDate) examDate.value = new Date().toISOString().slice(0, 10);
+        if (form) {
+            form.reset();
+            if (window.InventoryPillSelect) {
+                form.querySelectorAll('select').forEach((sel) => window.InventoryPillSelect.sync(sel));
+            }
+        }
+        this.setPillDateValue(document.getElementById('deviceCal'), '');
+        this.setTodayExamDate();
         this.recomputeNextExam();
         this.clearFormAlert();
     }
@@ -352,6 +425,7 @@ class DguvExamManager extends BorrowScannerManager {
             overall_result: document.getElementById('overallResult')?.value,
             interval_months: document.getElementById('intervalMonths')?.value,
             exam_date: document.getElementById('examDate')?.value,
+            next_exam_date: document.getElementById('nextExamDate')?.value || null,
         };
     }
 

@@ -3851,7 +3851,12 @@
       "file_type_not_supported": "Tipo de archivo no compatible"
     },
     "trash_retention_banner": "Los elementos de la papelera se eliminan definitivamente tras {days} días.",
-    "trash_retention_disabled": "No hay eliminación automática definitiva configurada para la papelera."
+    "trash_retention_disabled": "No hay eliminación automática definitiva configurada para la papelera.",
+    "viewer": {
+      "download": "Descargar",
+      "pdf_loading": "Cargando PDF…",
+      "pdf_error": "Este navegador no pudo incrustar el PDF. Descárguelo en su lugar."
+    }
   },
   "excalidraw": {
     "index": {

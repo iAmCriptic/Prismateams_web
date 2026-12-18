@@ -103,6 +103,7 @@
 {% endblock %}
 
 {% block inventory_extra_js %}
+<script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}"></script>
 <script>
 function addProductRow() {
     const container = document.getElementById('productsContainer');
@@ -132,6 +133,9 @@ function addProductRow() {
     }
 
     container.appendChild(row);
+    if (window.InventoryPillSelect && selectEl) {
+        window.InventoryPillSelect.enhance(selectEl);
+    }
 }
 
 function removeProductRow(button) {
@@ -149,12 +153,18 @@ document.addEventListener('change', function(e) {
         document.querySelectorAll('.product-select').forEach(select => {
             if (select !== e.target && select.value === selectedValue && selectedValue !== '') {
                 select.value = '';
+                if (window.InventoryPillSelect) {
+                    window.InventoryPillSelect.sync(select);
+                }
             }
         });
     }
 });
 
 document.addEventListener('DOMContentLoaded', function() {
+    if (window.InventoryPillSelect) {
+        window.InventoryPillSelect.enhanceAll(document.getElementById('setForm') || document);
+    }
     document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(function(el) {
         if (typeof bootstrap !== 'undefined' && bootstrap.Tooltip) {
             new bootstrap.Tooltip(el);

@@ -4040,7 +4040,12 @@
       "mobile_banner": "Live-Bearbeitung am Document Server (gemeinsam). Editor läuft im Browser."
     },
     "trash_retention_banner": "Einträge im Papierkorb werden nach {days} Tagen automatisch endgültig gelöscht.",
-    "trash_retention_disabled": "Für den Papierkorb ist keine automatische Endlöschung konfiguriert."
+    "trash_retention_disabled": "Für den Papierkorb ist keine automatische Endlöschung konfiguriert.",
+    "viewer": {
+      "download": "Herunterladen",
+      "pdf_loading": "PDF wird geladen…",
+      "pdf_error": "PDF konnte in diesem Browser nicht eingebettet werden. Bitte herunterladen."
+    }
   },
   "email": {
     "flash": {
@@ -5037,6 +5042,19 @@
         "category": "Kategorie",
         "author": "Autor",
         "updated": "Aktualisiert"
+      },
+      "filter": {
+        "button_title": "Filtern & Sortieren",
+        "active": "Filter aktiv",
+        "title": "Filter & Sortierung",
+        "reset": "Zurücksetzen",
+        "sort_by": "Sortierung",
+        "sort_updated_desc": "Zuletzt aktualisiert (neueste)",
+        "sort_updated_asc": "Zuletzt aktualisiert (älteste)",
+        "sort_created_desc": "Neueste zuerst",
+        "sort_created_asc": "Älteste zuerst",
+        "sort_title_asc": "Titel (A–Z)",
+        "sort_title_desc": "Titel (Z–A)"
       }
     },
     "create": {

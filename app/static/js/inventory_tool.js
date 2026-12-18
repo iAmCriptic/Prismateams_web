@@ -683,7 +683,9 @@ class InventoryToolManager {
                     <div class="inventory-form-fields inventory-form-fields--3">
                         <div class="inventory-form-field">
                             <label for="editDguvLast" class="form-label">Letzte Prüfung</label>
-                            <input type="date" class="form-control" id="editDguvLast" value="${this.escapeHtml(dguvLast)}">
+                            <input type="text" class="form-control mod-pill-input" id="editDguvLast"
+                                   data-mod-pill-datetime data-date-only="true"
+                                   value="${this.escapeHtml(dguvLast)}">
                             <small class="text-muted">Nur dieses Datum angeben</small>
                         </div>
                         <div class="inventory-form-field">
@@ -705,6 +707,12 @@ class InventoryToolManager {
             </form>
         `;
 
+        if (typeof window.enhancePillDateTimeInputs === 'function') {
+            window.enhancePillDateTimeInputs(modalBody);
+        }
+        if (window.InventoryPillSelect) {
+            window.InventoryPillSelect.enhanceAll(modalBody);
+        }
         const lastEl = document.getElementById('editDguvLast');
         const intervalEl = document.getElementById('editDguvInterval');
         const nextDisplayEl = document.getElementById('editDguvNextDisplay');

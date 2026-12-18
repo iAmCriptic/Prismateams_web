@@ -249,7 +249,9 @@ class ProductScanManager extends BorrowScannerManager {
                         <div id="psDguvFields" class="inventory-form-fields inventory-form-fields--3 ${hasDguv ? '' : 'd-none'}">
                             <div class="inventory-form-field">
                                 <label class="form-label" for="psDguvLast">${this.t('dguv_last')}</label>
-                                <input type="date" class="form-control" id="psDguvLast" value="${this.escapeHtml(last)}">
+                                <input type="text" class="form-control mod-pill-input" id="psDguvLast"
+                                       data-mod-pill-datetime data-date-only="true"
+                                       value="${this.escapeHtml(last)}">
                             </div>
                             <div class="inventory-form-field">
                                 <label class="form-label" for="psDguvInterval">${this.t('dguv_interval')}</label>
@@ -321,6 +323,9 @@ class ProductScanManager extends BorrowScannerManager {
         this.loadDocuments(product.id);
         if (window.InventoryPillSelect) {
             window.InventoryPillSelect.enhanceAll(card);
+        }
+        if (typeof window.enhancePillDateTimeInputs === 'function') {
+            window.enhancePillDateTimeInputs(card);
         }
     }
 

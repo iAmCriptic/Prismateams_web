@@ -139,8 +139,9 @@ def _validate_exam_payload(data: dict) -> tuple[Optional[dict], Optional[str]]:
     if interval < 1 or interval > 120:
         return None, translate('inventory.dguv_exam.errors.interval_invalid')
 
-    exam_date = _parse_date(data.get('exam_date')) or portal_now_naive().date()
-    next_exam = compute_dguv_next(exam_date, interval)
+    exam_date = portal_now_naive().date()
+    parsed_next = _parse_date(data.get('next_exam_date'))
+    next_exam = parsed_next if (parsed_next and parsed_next > exam_date) else compute_dguv_next(exam_date, interval)
     if not next_exam:
         return None, translate('inventory.dguv_exam.errors.interval_invalid')
 

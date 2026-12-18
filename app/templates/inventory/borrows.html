@@ -42,13 +42,19 @@
             </div>
             <div>
                 <label for="filterDateFrom{{ id_suffix }}" class="form-label mb-1">Von</label>
-                <input type="date" class="form-control form-control-sm inventory-filter-control mod-pill-input"
-                       id="filterDateFrom{{ id_suffix }}" data-inv-filter="filterDateFrom">
+                <input type="text" class="form-control form-control-sm inventory-filter-control mod-pill-input"
+                       id="filterDateFrom{{ id_suffix }}" data-inv-filter="filterDateFrom"
+                       data-mod-pill-datetime data-date-only="true"
+                       data-placeholder="{{ _('kanban.card.date_placeholder') }}"
+                       data-clear-label="{{ _('common.delete') }}">
             </div>
             <div>
                 <label for="filterDateTo{{ id_suffix }}" class="form-label mb-1">Bis</label>
-                <input type="date" class="form-control form-control-sm inventory-filter-control mod-pill-input"
-                       id="filterDateTo{{ id_suffix }}" data-inv-filter="filterDateTo">
+                <input type="text" class="form-control form-control-sm inventory-filter-control mod-pill-input"
+                       id="filterDateTo{{ id_suffix }}" data-inv-filter="filterDateTo"
+                       data-mod-pill-datetime data-date-only="true"
+                       data-placeholder="{{ _('kanban.card.date_placeholder') }}"
+                       data-clear-label="{{ _('common.delete') }}">
             </div>
             <div class="form-check mt-1"{% if not current_user.is_admin and not current_user.is_super_admin %} hidden{% endif %}>
                 <input class="form-check-input" type="checkbox" id="filterMine{{ id_suffix }}"

@@ -411,7 +411,10 @@
                         <div class="inventory-form-fields inventory-form-fields--3">
                             <div class="inventory-form-field">
                                 <label for="bulkEditDguvLast" class="form-label">{{ _('inventory.stock.modals.bulk_edit.dguv_last') }}</label>
-                                <input type="date" class="form-control mod-pill-input" id="bulkEditDguvLast">
+                                <input type="text" class="form-control mod-pill-input" id="bulkEditDguvLast"
+                                       data-mod-pill-datetime data-date-only="true"
+                                       data-placeholder="{{ _('kanban.card.date_placeholder') }}"
+                                       data-clear-label="{{ _('common.delete') }}">
                             </div>
                             <div class="inventory-form-field">
                                 <label for="bulkEditDguvInterval" class="form-label">{{ _('inventory.stock.modals.bulk_edit.dguv_interval') }}</label>

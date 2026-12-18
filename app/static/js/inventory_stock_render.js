@@ -622,6 +622,9 @@ Object.assign(StockManager.prototype, {
             </div>
         `;
 
+        if (window.InventoryPillSelect) {
+            window.InventoryPillSelect.enhanceAll(content);
+        }
         modal.show();
         requestAnimationFrame(() => {
             modalElement.style.zIndex = '1055';

@@ -135,7 +135,10 @@
                             </div>
                             <div class="col-md-3">
                                 <label class="form-label" for="deviceCal">{{ _('inventory.dguv_exam.device_cal') }}</label>
-                                <input type="date" class="form-control mod-pill-input" id="deviceCal">
+                                <input type="text" class="form-control mod-pill-input" id="deviceCal"
+                                       data-mod-pill-datetime data-date-only="true"
+                                       data-placeholder="{{ _('kanban.card.date_placeholder') }}"
+                                       data-clear-label="{{ _('common.delete') }}">
                             </div>
                         </div>
 
@@ -202,20 +205,20 @@
                             </div>
                             <div class="col-md-4">
                                 <label class="form-label" for="intervalMonths">{{ _('inventory.dguv_exam.interval') }}</label>
-                                <select class="form-select mod-pill-select" id="intervalMonths" required>
-                                    <option value="6">6</option>
-                                    <option value="12" {% if default_interval == 12 %}selected{% endif %}>12</option>
-                                    <option value="24" {% if default_interval == 24 %}selected{% endif %}>24</option>
-                                    <option value="36">36</option>
-                                </select>
+                                <input type="number" min="1" max="120" class="form-control mod-pill-input" id="intervalMonths"
+                                       value="{{ default_interval or 12 }}" required>
                             </div>
                             <div class="col-md-4">
-                                <label class="form-label" for="examDate">{{ _('inventory.dguv_exam.exam_date') }}</label>
-                                <input type="date" class="form-control mod-pill-input" id="examDate" required>
+                                <label class="form-label" for="examDateDisplay">{{ _('inventory.dguv_exam.exam_date') }}</label>
+                                <input type="text" class="form-control mod-pill-input" id="examDateDisplay" readonly>
+                                <input type="hidden" id="examDate">
                             </div>
                             <div class="col-md-6">
                                 <label class="form-label" for="nextExamDate">{{ _('inventory.dguv_exam.next_exam') }}</label>
-                                <input type="date" class="form-control mod-pill-input" id="nextExamDate" readonly>
+                                <input type="text" class="form-control mod-pill-input" id="nextExamDate" required
+                                       data-mod-pill-datetime data-date-only="true"
+                                       data-placeholder="{{ _('kanban.card.date_placeholder') }}"
+                                       data-clear-label="{{ _('common.delete') }}">
                             </div>
                         </div>
 
@@ -302,5 +305,6 @@ window.INVENTORY_DGUV_EXAM = {
   }
 };
 </script>
+<script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}"></script>
 <script src="{{ url_for('static', filename='js/inventory_dguv_exam.js') }}?v={{ config.ABOUT_BUILD_NUMBER }}-otp-skip"></script>
 {% endblock %}
