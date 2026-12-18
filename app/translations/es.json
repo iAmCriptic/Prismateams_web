@@ -2215,7 +2215,15 @@
         "letterhead_mode_editor": "Editor DIN 5008",
         "letterhead_mode_image": "Imagen propia",
         "letterhead_not_configured_hint": "Membrete opcional para la 1.ª página de los PDF de módulos",
-        "letterhead_open_editor": "Abrir editor de membrete"
+        "letterhead_open_editor": "Abrir editor de membrete",
+        "updater": {
+          "repo_label": "Repositorio de GitHub",
+          "backup_label": "Copia de seguridad completa",
+          "backup_help": "Descarga una copia de seguridad completa de todos los datos del portal antes de actualizar.",
+          "backup_download_btn": "Descargar copia de seguridad",
+          "backup_modal_title": "Se recomienda una copia de seguridad completa antes de actualizar",
+          "backup_size_label": "Tamaño estimado"
+        }
       },
       "legal": {
         "page_title": "Avisos legales - Administración",
@@ -2869,6 +2877,22 @@
           "up_to_date_badge": "Actualizado",
           "update_available_badge": "Actualización disponible",
           "check_unknown_badge": "Estado desconocido"
+        },
+        "auth": {
+          "modal_title": "Confirmar actualización",
+          "not_configured": "Para proteger las actualizaciones, debes tener configurado al menos 2FA (app de autenticación) o una Passkey en tu cuenta.",
+          "go_to_security": "Ir a configuración de seguridad",
+          "totp_label": "Código 2FA (app de autenticación)",
+          "totp_placeholder": "Introduce el código de 6 dígitos",
+          "or_divider": "o",
+          "passkey_btn": "Verificar con Passkey e iniciar actualización",
+          "confirm_btn": "Confirmar y ejecutar",
+          "totp_required": "Por favor, introduce un código 2FA.",
+          "passkey_unsupported": "Las Passkeys no son compatibles en este navegador o contexto.",
+          "invalid_totp": "Código 2FA no válido.",
+          "totp_not_enabled": "2FA (TOTP) no está activado en tu cuenta.",
+          "no_passkey": "No hay ninguna Passkey registrada en tu cuenta.",
+          "required": "Por favor, confirma la actualización con un código 2FA o Passkey."
         }
       }
     },
@@ -7555,7 +7579,7 @@
       "attachment": "Adjunto",
       "download": "Descargar",
       "view": "Ver",
-      "comments": "Comentarios y actividad",
+      "comments": "Comentarios",
       "vote": "Votar",
       "archive": "Archivar",
       "add": "Añadir",

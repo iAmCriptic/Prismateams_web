@@ -90,6 +90,10 @@ def can_user_claim_resource(user, resource_type: str, obj: Any) -> bool:
     if sentinel_id is None or getattr(obj, spec.owner_field, None) != sentinel_id:
         return False
 
+    visibility = (getattr(obj, 'visibility', None) or getattr(obj, 'space', None) or '').lower()
+    if resource_type in ('credential', 'credential_folder') and visibility in ('', 'private'):
+        return False
+
     if getattr(user, 'is_admin', False):
         return True
 

@@ -1,6 +1,6 @@
 from flask import Blueprint, render_template, request, redirect, url_for, flash, send_from_directory, abort, current_app, send_file, g, after_this_request, jsonify
 from flask_login import login_required, current_user
-from app import db
+from app import db, limiter
 from app.models.user import User
 from app.models.email import EmailPermission
 from app.models.settings import SystemSettings
@@ -606,6 +606,71 @@ def admin_system():
                          timezone_choices=get_timezone_choices())
 
 
+def _format_backup_size(num_bytes: int) -> str:
+    size = float(max(0, int(num_bytes or 0)))
+    for unit in ('B', 'KB', 'MB', 'GB', 'TB'):
+        if size < 1024.0 or unit == 'TB':
+            return f'{int(size)} {unit}' if unit == 'B' else f'{size:.1f} {unit}'
+        size /= 1024.0
+    return f'{size:.1f} TB'
+
+
+def _get_admin_update_auth_capabilities(user) -> dict:
+    from app.models.passkey import UserPasskey
+    has_totp = bool(getattr(user, 'totp_enabled', False) and getattr(user, 'totp_secret', None))
+    try:
+        passkeys_count = UserPasskey.query.filter_by(user_id=user.id).count()
+    except Exception:
+        passkeys_count = 0
+    passkeys_supported = passkeys_supported_for_request()
+    return {
+        'has_totp': has_totp,
+        'has_passkeys': passkeys_count > 0,
+        'passkeys_supported': passkeys_supported,
+        'has_any': has_totp or passkeys_count > 0,
+    }
+
+
+def _verify_admin_update_auth(data: dict) -> tuple[bool, str | None, str | None, int]:
+    """Verifies TOTP 2FA code or Passkey assertion for critical update actions."""
+    from app.models.passkey import UserPasskey
+    from app.utils.webauthn_helper import WebAuthnError, apply_verification_result, verify_2fa
+
+    caps = _get_admin_update_auth_capabilities(current_user)
+    if not caps['has_any']:
+        return False, '2fa_not_configured', translate('settings.admin.updates.auth.not_configured'), 403
+
+    passkey_cred = data.get('passkey_credential')
+    if isinstance(passkey_cred, dict) and passkey_cred:
+        try:
+            passkeys = UserPasskey.query.filter_by(user_id=current_user.id).all()
+        except Exception:
+            passkeys = []
+        if not passkeys:
+            return False, 'no_passkey', translate('settings.admin.updates.auth.no_passkey'), 400
+        try:
+            passkey, verification = verify_2fa(passkeys, passkey_cred)
+            apply_verification_result(passkey, verification)
+            db.session.commit()
+            return True, None, None, 200
+        except WebAuthnError as exc:
+            return False, 'invalid_passkey', str(exc), exc.status_code
+        except Exception:
+            current_app.logger.exception('Passkey verification for update failed')
+            return False, 'invalid_passkey', translate('auth.passkey.verify_failed'), 401
+
+    totp_code = str(data.get('totp_code') or '').strip()
+    if totp_code:
+        if not caps['has_totp']:
+            return False, 'totp_not_enabled', translate('settings.admin.updates.auth.totp_not_enabled'), 400
+        if verify_totp(current_user.totp_secret, totp_code, user=current_user):
+            db.session.commit()
+            return True, None, None, 200
+        return False, 'invalid_totp', translate('settings.admin.updates.auth.invalid_totp'), 401
+
+    return False, 'auth_required', translate('settings.admin.updates.auth.required'), 401
+
+
 @settings_bp.route('/admin/updates')
 @login_required
 def admin_updates():
@@ -621,6 +686,9 @@ def admin_updates():
     docker_containers = []
     docker_error = None
     docker_job_status = None
+    backup_total_bytes = 0
+    backup_total_formatted = '0 B'
+    update_auth_caps = {'has_totp': False, 'has_passkeys': False, 'passkeys_supported': False, 'has_any': False}
 
     if is_full_admin:
         from app.utils.portal_updater import get_updater_environment, get_update_status
@@ -638,6 +706,12 @@ def admin_updates():
             if not ok_dc:
                 docker_containers = []
         docker_job_status = get_docker_job_status(current_app.instance_path)
+        try:
+            backup_total_bytes = sum(estimate_backup_sizes().values())
+        except Exception:
+            backup_total_bytes = 0
+        backup_total_formatted = _format_backup_size(backup_total_bytes)
+        update_auth_caps = _get_admin_update_auth_capabilities(current_user)
 
     return render_template(
         'settings/admin_updates.html',
@@ -648,9 +722,79 @@ def admin_updates():
         docker_containers=docker_containers,
         docker_error=docker_error,
         docker_job_status=docker_job_status,
+        backup_total_bytes=backup_total_bytes,
+        backup_total_formatted=backup_total_formatted,
+        update_auth_caps=update_auth_caps,
         release_version=current_app.config.get('ABOUT_RELEASE_VERSION', ''),
         build_number=current_app.config.get('ABOUT_BUILD_NUMBER', ''),
     )
+
+
+@settings_bp.route('/admin/updates/auth/passkey/options', methods=['POST'])
+@login_required
+@limiter.limit('30 per hour')
+def admin_updates_passkey_options():
+    """Erstellt WebAuthn-2FA-Optionen zur Update-Bestätigung (nur Voll-Admin)."""
+    if not getattr(current_user, 'is_admin', False):
+        return jsonify({'ok': False, 'error': 'forbidden'}), 403
+    from app.models.passkey import UserPasskey
+    from app.utils.webauthn_helper import WebAuthnError, build_2fa_options
+
+    passkeys = UserPasskey.query.filter_by(user_id=current_user.id).all()
+    if not passkeys:
+        return jsonify({'ok': False, 'error': translate('settings.admin.updates.auth.no_passkey')}), 400
+    try:
+        options = build_2fa_options(passkeys)
+        return jsonify({'ok': True, 'options': options})
+    except WebAuthnError as exc:
+        return jsonify({'ok': False, 'error': str(exc)}), exc.status_code
+    except Exception:
+        current_app.logger.exception('Passkey options for admin update failed')
+        return jsonify({'ok': False, 'error': translate('auth.passkey.verify_failed')}), 500
+
+
+@settings_bp.route('/admin/updates/backup/download', methods=['GET'])
+@login_required
+def admin_updates_backup_download():
+    """Lädt ein komplettes Backup aller Kategorien herunter (nur Voll-Admin)."""
+    if not getattr(current_user, 'is_admin', False):
+        abort(403)
+    temp_path = None
+    try:
+        timestamp = datetime.utcnow().strftime('%Y%m%d_%H%M%S')
+        temp_file = tempfile.NamedTemporaryFile(delete=False, suffix='.prismateams', mode='w', encoding='utf-8')
+        temp_path = temp_file.name
+        temp_file.close()
+
+        result = export_backup(list(SUPPORTED_CATEGORIES), temp_path)
+        if result.get('success'):
+            @after_this_request
+            def _cleanup_temp_file(response):
+                try:
+                    if temp_path and os.path.exists(temp_path):
+                        os.unlink(temp_path)
+                except OSError as cleanup_error:
+                    current_app.logger.warning(f'Temporäre Backup-Datei konnte nicht gelöscht werden: {cleanup_error}')
+                return response
+
+            return send_file(
+                temp_path,
+                as_attachment=True,
+                download_name=f'prismateams_full_backup_{timestamp}.prismateams',
+                mimetype='application/json',
+            )
+        if temp_path and os.path.exists(temp_path):
+            os.unlink(temp_path)
+        flash(translate('settings.admin.backup.flash_export_error'), 'danger')
+    except Exception as exc:
+        current_app.logger.error(f'Fehler beim Komplett-Backup vor Update: {exc}')
+        if temp_path and os.path.exists(temp_path):
+            try:
+                os.unlink(temp_path)
+            except OSError:
+                pass
+        flash(translate('settings.admin.backup.flash_export_error_detail', error=str(exc)), 'danger')
+    return redirect(url_for('settings.admin_updates'))
 
 
 @settings_bp.route('/admin/updates/portal/check', methods=['POST'])
@@ -674,6 +818,9 @@ def admin_system_update_start():
     if not getattr(current_user, 'is_admin', False):
         return jsonify({'ok': False, 'error': 'forbidden'}), 403
     data = request.get_json(silent=True) or {}
+    auth_ok, auth_code, auth_err, auth_status = _verify_admin_update_auth(data)
+    if not auth_ok:
+        return jsonify({'ok': False, 'error': auth_code, 'status': auth_err, 'message': auth_err}), auth_status
     force_replace = bool(data.get('force_replace')) or (request.form.get('force_replace') == '1')
     from app.utils.portal_updater import start_portal_update
     project_root = os.path.dirname(current_app.root_path)
@@ -753,6 +900,9 @@ def admin_updates_docker_update(container_id):
     if not getattr(current_user, 'is_admin', False):
         return jsonify({'ok': False, 'error': 'forbidden'}), 403
     data = request.get_json(silent=True) or {}
+    auth_ok, auth_code, auth_err, auth_status = _verify_admin_update_auth(data)
+    if not auth_ok:
+        return jsonify({'ok': False, 'error': auth_code, 'status': auth_err, 'message': auth_err}), auth_status
     force = bool(data.get('force'))
     if data.get('async', True):
         from app.utils.docker_manager import start_docker_batch_job
@@ -776,6 +926,10 @@ def admin_updates_docker_batch():
         return jsonify({'ok': False, 'error': 'forbidden'}), 403
     data = request.get_json(silent=True) or {}
     action = str(data.get('action') or '').strip()
+    if action in ('update_all', 'update_one'):
+        auth_ok, auth_code, auth_err, auth_status = _verify_admin_update_auth(data)
+        if not auth_ok:
+            return jsonify({'ok': False, 'error': auth_code, 'status': auth_err, 'message': auth_err}), auth_status
     force = bool(data.get('force'))
     container_id = str(data.get('container_id') or '').strip() or None
     from app.utils.docker_manager import start_docker_batch_job

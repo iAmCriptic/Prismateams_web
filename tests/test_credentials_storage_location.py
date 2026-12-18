@@ -440,3 +440,312 @@ def test_team_and_public_credentials_editable_by_other_users_with_access(app, cl
         updated_pub = db.session.get(Credential, public_cred_id)
         assert updated_pub.username == 'pub_new'
         assert updated_pub.get_password(key) == 'new-pub-pw'
+
+
+def test_credentials_rejects_unsafe_url_schemes_and_protects_template(app, client, cred_setup):
+    from app.blueprints.credentials import get_encryption_key
+
+    _login(client)
+    team_id = cred_setup['team_id']
+
+    # Create with javascript: URL must be rejected
+    resp = client.post(
+        '/credentials/create',
+        data={
+            'website_name': 'XSS Attempt',
+            'website_url': 'javascript:alert(1)',
+            'username': 'attacker',
+            'password': 'secret',
+            'storage_location': f'scope:team:{team_id}',
+        },
+        follow_redirects=False,
+    )
+    assert resp.status_code == 200
+    with app.app_context():
+        assert Credential.query.filter_by(website_name='XSS Attempt').first() is None
+
+    # Legacy DB row with javascript: URL must not be rendered as clickable href
+    with app.app_context():
+        key = get_encryption_key()
+        legacy = Credential(
+            website_name='Legacy Unsafe',
+            website_url='javascript:alert(document.cookie)',
+            username='user',
+            visibility='private',
+            created_by=cred_setup['user_id'],
+        )
+        legacy.set_password('pw123', key)
+        db.session.add(legacy)
+        db.session.commit()
+        legacy_id = legacy.id
+
+    index_resp = client.get('/credentials/')
+    assert index_resp.status_code == 200
+    html = index_resp.get_data(as_text=True)
+    assert 'href="javascript:' not in html
+
+    # Edit with data: URL must also be rejected
+    edit_resp = client.post(
+        f'/credentials/edit/{legacy_id}',
+        data={
+            'website_name': 'Legacy Unsafe',
+            'website_url': 'data:text/html,<script>alert(1)</script>',
+            'username': 'user',
+            'password': '',
+            'storage_location': 'scope:private',
+        },
+        follow_redirects=False,
+    )
+    assert edit_resp.status_code == 302
+    with app.app_context():
+        unchanged = db.session.get(Credential, legacy_id)
+        assert unchanged.website_url == 'javascript:alert(document.cookie)'
+
+
+def test_move_credential_blocks_unauthorized_folder_and_private_hijack(app, client, cred_setup):
+    from app.blueprints.credentials import get_encryption_key
+
+    team_id = cred_setup['team_id']
+    with app.app_context():
+        key = get_encryption_key()
+        member = User(
+            email='mover@example.com',
+            first_name='Team',
+            last_name='Mover',
+            is_admin=False,
+            is_active=True,
+            is_email_confirmed=True,
+            has_full_access=True,
+        )
+        member.set_password('TestPass123!')
+        db.session.add(member)
+        db.session.flush()
+        db.session.add(TeamMember(team_id=team_id, user_id=member.id))
+
+        member_private_folder = CredentialFolder(
+            name='Member Private',
+            visibility='private',
+            created_by=member.id,
+        )
+        admin_private_folder = CredentialFolder(
+            name='Admin Private',
+            visibility='private',
+            created_by=cred_setup['user_id'],
+        )
+        team_cred = Credential(
+            website_name='Shared Team App',
+            website_url='https://team.example.com',
+            username='teamuser',
+            visibility='team',
+            team_id=team_id,
+            created_by=cred_setup['user_id'],
+        )
+        team_cred.set_password('team-secret', key)
+        db.session.add_all([member_private_folder, admin_private_folder, team_cred])
+        db.session.commit()
+        member_priv_id = member_private_folder.id
+        admin_priv_id = admin_private_folder.id
+        team_cred_id = team_cred.id
+
+    _login(client, email='mover@example.com')
+
+    # Moving a team credential created by someone else into own private folder must be denied
+    resp = client.post(
+        f'/credentials/move/{team_cred_id}',
+        json={'folder_id': member_priv_id},
+    )
+    assert resp.status_code == 403
+
+    # Moving into an inaccessible folder must be denied (not silently moved to root)
+    resp = client.post(
+        f'/credentials/move/{team_cred_id}',
+        json={'folder_id': admin_priv_id},
+    )
+    assert resp.status_code == 403
+
+    with app.app_context():
+        cred = db.session.get(Credential, team_cred_id)
+        assert cred.visibility == 'team'
+        assert cred.team_id == team_id
+
+
+def test_edit_does_not_embed_plaintext_password_and_sets_no_store_headers(app, client, cred_setup):
+    from app.blueprints.credentials import get_encryption_key
+
+    with app.app_context():
+        key = get_encryption_key()
+        cred = Credential(
+            website_name='Secret Vault',
+            website_url='https://vault.example.com',
+            username='vault_admin',
+            visibility='private',
+            created_by=cred_setup['user_id'],
+        )
+        cred.set_password('UltraSecretValue987!', key)
+        db.session.add(cred)
+        db.session.commit()
+        cred_id = cred.id
+
+    _login(client)
+
+    edit_get = client.get(f'/credentials/edit/{cred_id}')
+    assert edit_get.status_code == 200
+    assert 'UltraSecretValue987!' not in edit_get.get_data(as_text=True)
+    assert 'no-store' in (edit_get.headers.get('Cache-Control') or '')
+    assert edit_get.headers.get('Pragma') == 'no-cache'
+
+    reveal_resp = client.get(f'/credentials/view-password/{cred_id}')
+    assert reveal_resp.status_code == 200
+    assert reveal_resp.get_json()['password'] == 'UltraSecretValue987!'
+    assert 'no-store' in (reveal_resp.headers.get('Cache-Control') or '')
+    assert reveal_resp.headers.get('Pragma') == 'no-cache'
+
+
+def test_admin_cannot_claim_deleted_users_private_credentials(app, cred_setup):
+    from app.blueprints.credentials import get_encryption_key
+    from app.utils.account_deletion import get_or_create_deleted_user
+    from app.utils.ownership_claim import can_user_claim_resource
+
+    with app.app_context():
+        key = get_encryption_key()
+        admin = db.session.get(User, cred_setup['user_id'])
+        sentinel = get_or_create_deleted_user()
+
+        priv_folder = CredentialFolder(
+            name='Deleted Private Folder',
+            visibility='private',
+            created_by=sentinel.id,
+        )
+        priv_cred = Credential(
+            website_name='Deleted Private Secret',
+            website_url='https://private.example.com',
+            username='leaver',
+            visibility='private',
+            created_by=sentinel.id,
+        )
+        priv_cred.set_password('leaver-secret', key)
+        team_cred = Credential(
+            website_name='Deleted Team Secret',
+            website_url='https://team.example.com',
+            username='team_leaver',
+            visibility='team',
+            team_id=cred_setup['team_id'],
+            created_by=sentinel.id,
+        )
+        team_cred.set_password('team-secret', key)
+        db.session.add_all([priv_folder, priv_cred, team_cred])
+        db.session.commit()
+
+        assert can_user_claim_resource(admin, 'credential_folder', priv_folder) is False
+        assert can_user_claim_resource(admin, 'credential', priv_cred) is False
+        assert can_user_claim_resource(admin, 'credential', team_cred) is True
+
+
+def test_backup_export_does_not_contain_plaintext_password_and_roundtrips(app, cred_setup):
+    from app.blueprints.credentials import get_encryption_key
+    from app.utils.backup.export import export_credentials
+    from app.utils.backup.import_comms import import_credentials
+
+    with app.app_context():
+        key = get_encryption_key()
+        admin = db.session.get(User, cred_setup['user_id'])
+        cred = Credential(
+            website_name='BackupVault',
+            website_url='https://backup.example.com',
+            username='bkp_user',
+            visibility='private',
+            created_by=admin.id,
+        )
+        cred.set_password('BackupPlaintextSecret!', key)
+        db.session.add(cred)
+        db.session.commit()
+
+        exported = export_credentials()
+        item = next(x for x in exported if x['website_name'] == 'BackupVault')
+        assert 'password' not in item
+        assert item['password_encrypted']
+        assert 'BackupPlaintextSecret!' not in item['password_encrypted']
+
+        db.session.delete(cred)
+        db.session.commit()
+
+        import_credentials(
+            [item],
+            user_map={admin.email: admin.id},
+            current_user_id=admin.id,
+        )
+        db.session.commit()
+
+        restored = Credential.query.filter_by(website_name='BackupVault').first()
+        assert restored is not None
+        assert restored.get_password(key) == 'BackupPlaintextSecret!'
+
+
+def test_favicon_url_blocks_internal_hostnames_and_ips():
+    from app.blueprints.credentials import get_favicon_url
+
+    assert get_favicon_url('https://192.168.1.10/login') is None
+    assert get_favicon_url('http://10.0.0.5:8080/') is None
+    assert get_favicon_url('http://[fd00::1]/admin') is None
+    assert get_favicon_url('https://intranet/portal') is None
+    assert get_favicon_url('https://gitlab.internal/users/sign_in') is None
+    assert get_favicon_url('https://router.lan/') is None
+    assert get_favicon_url('https://printer.local/') is None
+    assert get_favicon_url('https://github.com/login') == 'https://www.google.com/s2/favicons?domain=github.com&sz=32'
+
+
+def test_view_password_rate_limit(monkeypatch):
+    from config import TestingConfig
+    from app import create_app, limiter
+    from app.blueprints.credentials import get_encryption_key
+
+    monkeypatch.setenv('RATELIMIT_ENABLED', 'true')
+    monkeypatch.setenv('CREDENTIAL_ENCRYPTION_KEY', Fernet.generate_key().decode())
+    monkeypatch.setattr(TestingConfig, 'RATELIMIT_ENABLED', True)
+    rl_app = create_app('testing')
+    rl_app.config.update({
+        'TESTING': True,
+        'WTF_CSRF_ENABLED': False,
+        'SQLALCHEMY_DATABASE_URI': 'sqlite:///:memory:',
+        'RATELIMIT_ENABLED': True,
+    })
+
+    try:
+        with rl_app.app_context():
+            db.create_all()
+            key = get_encryption_key()
+            user = User(
+                email='rl_tester@example.com',
+                first_name='RL',
+                last_name='Tester',
+                is_admin=False,
+                is_active=True,
+                is_email_confirmed=True,
+                has_full_access=True,
+            )
+            user.set_password('TestPass123!')
+            db.session.add(user)
+            db.session.flush()
+
+            cred = Credential(
+                website_name='RateLimitTest',
+                website_url='https://example.com',
+                username='rl_user',
+                visibility='private',
+                created_by=user.id,
+            )
+            cred.set_password('rl-secret', key)
+            db.session.add(cred)
+            db.session.commit()
+            cred_id = cred.id
+
+        rl_client = rl_app.test_client()
+        _login(rl_client, email='rl_tester@example.com')
+        statuses = [rl_client.get(f'/credentials/view-password/{cred_id}').status_code for _ in range(32)]
+        assert statuses[:30] == [200] * 30
+        assert 429 in statuses[30:]
+    finally:
+        limiter.enabled = False
+        with rl_app.app_context():
+            db.session.remove()
+            db.drop_all()

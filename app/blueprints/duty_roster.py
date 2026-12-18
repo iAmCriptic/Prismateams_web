@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
+import math
+import re
+from urllib.parse import urlsplit
 
 from flask import (
     Blueprint,
@@ -202,9 +205,13 @@ def _parse_float(raw, default=None):
     if not raw:
         return default
     try:
-        return float(raw)
+        val = float(raw)
     except ValueError:
         return default
+    return val if math.isfinite(val) else default
+
+
+_HEX_COLOR_RE = re.compile(r'^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$')
 
 
 def _cell_diff_for_day(entry: DutyRosterEntry | None, ist_hours: float | None) -> dict | None:
@@ -257,6 +264,7 @@ def _table_context(
     focus: date | None = None,
     editable: bool = False,
     show_person_stats: bool = False,
+    show_time_diffs: bool = True,
 ):
     days = filter_days_by_view(list(roster.days), view, focus)
     cols = visible_columns(roster)
@@ -316,7 +324,7 @@ def _table_context(
     col_user_ids = [col.user_id for col in cols if col.user_id]
     ist_by_user_date: dict[tuple[int, date], float] = {}
     entries_by_user_date: dict[tuple[int, date], list[DutyTimeEntry]] = {}
-    if days and col_user_ids:
+    if show_time_diffs and days and col_user_ids:
         min_d = min(d.date for d in days)
         max_d = max(d.date for d in days)
         time_entries = (
@@ -342,7 +350,7 @@ def _table_context(
     for day in days:
         for col in cols:
             cell_active[(day.id, col.id)] = column_active_on(col, day.date, person_configs)
-            if not col.user_id:
+            if not show_time_diffs or not col.user_id:
                 continue
             entry = entries.get((day.id, col.id))
             ist_hours = ist_by_user_date.get((col.user_id, day.date))
@@ -619,7 +627,16 @@ def team_update_day(roster_id, day_id):
         day.whats_happening = (request.form.get('whats_happening') or '').strip()[:500] or None
     if 'row_color' in request.form:
         color = (request.form.get('row_color') or '').strip()
-        day.row_color = color[:20] if color else None
+        if color and not _HEX_COLOR_RE.match(color):
+            if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.accept_mimetypes.best == 'application/json':
+                return jsonify({
+                    'ok': False,
+                    'error': 'invalid_color',
+                    'message': translate('duty_roster.flash.access_denied'),
+                }), 400
+            flash(translate('duty_roster.flash.access_denied'), 'danger')
+            return redirect(url_for('duty_roster.team_view', roster_id=roster.id))
+        day.row_color = color or None
     roster.updated_at = datetime.utcnow()
     db.session.flush()
     push_day_to_peer_rosters(roster, day.date)
@@ -1292,6 +1309,8 @@ def public_index():
 @login_required
 @check_module_access(MODULE_KEY)
 def public_view(roster_id):
+    if not _module_on() or not is_global_public_enabled():
+        return _denied()
     roster = _get_roster_or_404(roster_id)
     if not can_view_published_roster(current_user, roster):
         return _denied('duty_roster.public_index')
@@ -1312,7 +1331,14 @@ def public_view(roster_id):
     if pull_boundary_days_from_owners(roster):
         db.session.commit()
 
-    ctx = _table_context(roster, view=view, focus=focus, editable=False)
+    ctx = _table_context(
+        roster,
+        view=view,
+        focus=focus,
+        editable=False,
+        show_person_stats=False,
+        show_time_diffs=False,
+    )
     ctx.update(_pager_urls(
         roster, view, focus,
         published_only=True,
@@ -1326,6 +1352,8 @@ def public_view(roster_id):
 @login_required
 @check_module_access(MODULE_KEY)
 def public_pdf(roster_id):
+    if not _module_on() or not is_global_public_enabled():
+        return _denied()
     roster = _get_roster_or_404(roster_id)
     if not can_view_published_roster(current_user, roster):
         return _denied('duty_roster.public_index')
@@ -1869,13 +1897,21 @@ def private_update_preferences():
 @login_required
 @check_module_access(MODULE_KEY)
 def private_add_entry():
-    if not user_may_access_private(current_user):
+    if not _module_on() or not is_global_private_enabled() or not user_may_access_private(current_user):
         return _denied()
 
     next_raw = (request.form.get('next') or '').strip()
+    parsed_next = urlsplit(next_raw) if next_raw else None
     redirect_target = (
         next_raw
-        if (next_raw.startswith('/') and not next_raw.startswith('//'))
+        if (
+            next_raw.startswith('/')
+            and not next_raw.startswith(('//', '/\\'))
+            and '\\' not in next_raw
+            and parsed_next is not None
+            and not parsed_next.scheme
+            and not parsed_next.netloc
+        )
         else url_for('duty_roster.private_index')
     )
 
@@ -1942,6 +1978,8 @@ def private_add_entry():
 @login_required
 @check_module_access(MODULE_KEY)
 def private_delete_entry(entry_id):
+    if not _module_on() or not is_global_private_enabled() or not user_may_access_private(current_user):
+        return _denied()
     entry = DutyTimeEntry.query.get_or_404(entry_id)
     if entry.user_id != current_user.id:
         return _denied('duty_roster.private_index')

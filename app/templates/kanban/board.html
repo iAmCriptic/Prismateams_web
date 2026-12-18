@@ -482,7 +482,7 @@
             {% endif %}
             <ul class="comments-list mt-2"></ul>
           </div>
-          <h6 class="mt-3">{{ _('kanban.card.activity') }}</h6>
+          <h6 class="kanban-activity-heading">{{ _('kanban.card.activity') }}</h6>
           <div id="kanbanCardActivity" class="kanban-activity-feed"></div>
         </aside>
       </div>
@@ -632,15 +632,15 @@
         <h5 class="modal-title"><i class="bi bi-share me-2"></i>{{ _('kanban.board.share') }}</h5>
         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
       </div>
-      <div class="modal-body">
-        <ul class="nav nav-pills kanban-share-nav mb-3 gap-2 border-bottom pb-2 kanban-border-themed" id="kanbanShareTabs" role="tablist">
+      <div class="modal-body kanban-share-modal__body">
+        <ul class="nav nav-pills kanban-share-nav mb-3" id="kanbanShareTabs" role="tablist">
           <li class="nav-item" role="presentation">
-            <button class="nav-link active mod-pill-btn" id="kanbanShareTabUsersBtn" data-bs-toggle="pill" data-bs-target="#kanbanSharePaneUsers" type="button" role="tab" aria-controls="kanbanSharePaneUsers" aria-selected="true">
+            <button class="nav-link active" id="kanbanShareTabUsersBtn" data-bs-toggle="pill" data-bs-target="#kanbanSharePaneUsers" type="button" role="tab" aria-controls="kanbanSharePaneUsers" aria-selected="true">
               <i class="bi bi-people me-1"></i>{{ _('kanban.share.tab_users') }}
             </button>
           </li>
           <li class="nav-item" role="presentation">
-            <button class="nav-link mod-pill-btn" id="kanbanShareTabLinksBtn" data-bs-toggle="pill" data-bs-target="#kanbanSharePaneLinks" type="button" role="tab" aria-controls="kanbanSharePaneLinks" aria-selected="false">
+            <button class="nav-link" id="kanbanShareTabLinksBtn" data-bs-toggle="pill" data-bs-target="#kanbanSharePaneLinks" type="button" role="tab" aria-controls="kanbanSharePaneLinks" aria-selected="false">
               <i class="bi bi-link-45deg me-1"></i>{{ _('kanban.share.tab_links') }}
             </button>
           </li>
@@ -649,22 +649,22 @@
         <div class="tab-content" id="kanbanShareTabContent">
           <div class="tab-pane fade show active" id="kanbanSharePaneUsers" role="tabpanel" aria-labelledby="kanbanShareTabUsersBtn">
             {% if can_manage %}
-            <form id="kanbanAddUserForm" class="kanban-share-create row g-2 align-items-end mb-3">
-              <div class="col-md-5">
-                <label class="form-label small mb-1" for="kanbanAddUserSelect">{{ _('kanban.share.user_label') }}</label>
+            <form id="kanbanAddUserForm" class="kanban-share-create mb-3">
+              <div class="kanban-share-create__field kanban-share-create__field--grow">
+                <label class="form-label" for="kanbanAddUserSelect">{{ _('kanban.share.user_label') }}</label>
                 <select class="form-select mod-pill-input" id="kanbanAddUserSelect" data-mod-pill-select required>
                   <option value="">{{ _('kanban.share.user_select_ph') }}</option>
                 </select>
               </div>
-              <div class="col-md-4">
-                <label class="form-label small mb-1" for="kanbanAddUserRole">{{ _('kanban.share.role_label') }}</label>
+              <div class="kanban-share-create__field kanban-share-create__field--md">
+                <label class="form-label" for="kanbanAddUserRole">{{ _('kanban.share.role_label') }}</label>
                 <select class="form-select mod-pill-input" id="kanbanAddUserRole" data-mod-pill-select>
                   <option value="member">{{ _('kanban.share.role_member_desc') }}</option>
                   <option value="admin">{{ _('kanban.share.role_admin_desc') }}</option>
                 </select>
               </div>
-              <div class="col-md-3">
-                <button type="submit" class="btn btn-accent mod-pill-btn w-100" id="kanbanAddUserSubmitBtn">
+              <div class="kanban-share-create__action">
+                <button type="submit" class="btn btn-accent mod-pill-btn" id="kanbanAddUserSubmitBtn">
                   <i class="bi bi-person-plus me-1"></i>{{ _('kanban.share.add_user_btn') }}
                 </button>
               </div>
@@ -688,9 +688,9 @@
           </div>
 
           <div class="tab-pane fade" id="kanbanSharePaneLinks" role="tabpanel" aria-labelledby="kanbanShareTabLinksBtn">
-            <form id="kanbanShareForm" class="kanban-share-create row g-2 align-items-end mb-3">
-              <div class="col-md-4">
-                <label class="form-label small mb-1" for="kanbanShareScopeSearch">{{ _('kanban.share.scope') }}</label>
+            <form id="kanbanShareForm" class="kanban-share-create mb-3">
+              <div class="kanban-share-create__field kanban-share-create__field--grow">
+                <label class="form-label" for="kanbanShareScopeSearch">{{ _('kanban.share.scope') }}</label>
                 <div class="dropdown kanban-share-scope-picker" id="kanbanShareScopePicker">
                   <input type="hidden" id="kanbanShareScope" name="scope" value="board">
                   <input type="text"
@@ -703,19 +703,19 @@
                   <div class="dropdown-menu mod-dropdown-menu w-100 kanban-share-scope-menu" id="kanbanShareScopeMenu"></div>
                 </div>
               </div>
-              <div class="col-md-3">
-                <label class="form-label small mb-1" for="kanbanShareMode">{{ _('kanban.share.mode') }}</label>
+              <div class="kanban-share-create__field kanban-share-create__field--sm">
+                <label class="form-label" for="kanbanShareMode">{{ _('kanban.share.mode') }}</label>
                 <select class="form-select mod-pill-input" id="kanbanShareMode" name="mode" data-mod-pill-select>
                   <option value="view">{{ _('kanban.share.mode_view') }}</option>
                   <option value="edit">{{ _('kanban.share.mode_edit') }}</option>
                 </select>
               </div>
-              <div class="col-md-3">
-                <label class="form-label small mb-1" for="kanbanSharePassword">{{ _('kanban.share.password') }}</label>
+              <div class="kanban-share-create__field kanban-share-create__field--sm">
+                <label class="form-label" for="kanbanSharePassword">{{ _('kanban.share.password') }}</label>
                 <input class="form-control mod-pill-input" id="kanbanSharePassword" name="password" type="text" placeholder="{{ _('kanban.share.password_optional') }}" autocomplete="new-password">
               </div>
-              <div class="col-md-2">
-                <button type="submit" class="btn btn-accent mod-pill-btn w-100">{{ _('kanban.share.create') }}</button>
+              <div class="kanban-share-create__action">
+                <button type="submit" class="btn btn-accent mod-pill-btn">{{ _('kanban.share.create') }}</button>
               </div>
             </form>
             <div class="table-responsive kanban-share-table-wrap">
@@ -1193,6 +1193,7 @@
          id="kanbanLightboxPdf"
          hidden
          role="document"
+         data-pdf-zoom-controls="false"
          data-loading="{{ _('files.view.pdf_loading') }}"
          data-error="{{ _('files.view.pdf_error') }}"
          data-download-label="{{ _('files.view.download') }}"></div>
@@ -1208,7 +1209,7 @@
       <a class="kanban-lightbox__action" id="kanbanLightboxOpenTab" href="#" target="_blank" rel="noopener">
         <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> {{ _('kanban.card.view') }}
       </a>
-      <a class="kanban-lightbox__action" id="kanbanLightboxDownload" href="#" target="_blank" rel="noopener" download>
+      <a class="kanban-lightbox__action" id="kanbanLightboxDownload" href="#" download>
         <i class="bi bi-download" aria-hidden="true"></i> {{ _('kanban.card.download') }}
       </a>
     </div>

@@ -42,6 +42,25 @@ def _sanitize_remote_url(url: str) -> str:
     return _GIT_CREDENTIAL_RE.sub(r'\1***@', (url or '').strip())
 
 
+def _extract_repo_slug(url: str) -> str:
+    """Extrahiert 'benutzername/reponame' aus einer Git-Remote-URL."""
+    raw = (url or '').strip().rstrip('/')
+    if not raw:
+        return ''
+    if raw.endswith('.git'):
+        raw = raw[:-4]
+    if '://' not in raw and ':' in raw:
+        raw = raw.split(':', 1)[1]
+    elif '://' in raw:
+        from urllib.parse import urlparse
+        parsed = urlparse(raw)
+        raw = parsed.path or ''
+    parts = [p for p in raw.strip('/').split('/') if p]
+    if len(parts) >= 2:
+        return f'{parts[-2]}/{parts[-1]}'
+    return ''
+
+
 def _is_gunicorn() -> bool:
     if os.environ.get('SERVER_SOFTWARE', '').lower().startswith('gunicorn'):
         return True
@@ -205,6 +224,7 @@ def get_updater_environment(project_root: str) -> dict:
         'commit_date': '',
         'dirty': False,
         'remote_url': '',
+        'repo_slug': '',
     }
 
     if git_bin and has_git_dir:
@@ -228,6 +248,7 @@ def get_updater_environment(project_root: str) -> dict:
             res_remote = _run_git(project_root, ['remote', 'get-url', 'origin'], timeout=10)
             if res_remote.returncode == 0:
                 info['remote_url'] = _sanitize_remote_url(res_remote.stdout)
+                info['repo_slug'] = _extract_repo_slug(info['remote_url'])
         except Exception as exc:
             logger.warning('Git-Status konnte nicht gelesen werden: %s', exc)
 
@@ -300,6 +321,7 @@ def check_for_updates(project_root: str) -> dict:
         'has_requirements': has_requirements,
         'dirty': env['dirty'],
         'branch': branch,
+        'repo_slug': env.get('repo_slug', ''),
         'current_commit': env['commit'],
         'remote_commit': remote_commit,
         'can_restart': env['can_restart'],

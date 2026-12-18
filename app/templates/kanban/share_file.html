@@ -15,11 +15,11 @@
       </div>
       <div class="d-flex align-items-center gap-2 flex-shrink-0">
         {% if is_image or is_pdf %}
-        <a class="btn btn-sm mod-pill-btn mod-pill-btn--outline-muted" href="{{ raw_url }}" target="_blank" rel="noopener">
+        <a class="btn btn-sm mod-pill-btn mod-pill-btn--outline-muted" href="{{ raw_url }}" target="_blank" rel="noopener"{% if is_pdf %} data-pdf-view="1"{% endif %}>
           <i class="bi bi-box-arrow-up-right me-1" aria-hidden="true"></i>{{ _('kanban.card.view') }}
         </a>
         {% endif %}
-        <a class="btn btn-sm btn-accent mod-pill-btn" href="{{ download_url }}" download>
+        <a class="btn btn-sm btn-accent mod-pill-btn" href="{{ download_url }}" download="{{ filename }}"{% if is_pdf %} data-pdf-download="1"{% endif %}>
           <i class="bi bi-download me-1" aria-hidden="true"></i>{{ _('kanban.card.download') }}
         </a>
       </div>

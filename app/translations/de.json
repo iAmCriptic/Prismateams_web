@@ -1912,7 +1912,13 @@
           "maintenance_heading": "Wartungsarbeiten",
           "maintenance_description": "Das Portal wird gerade aktualisiert und steht in wenigen Augenblicken wieder zur Verfügung.",
           "maintenance_auto_reload": "Diese Seite lädt automatisch neu, sobald das Update abgeschlossen ist.",
-          "maintenance_retry": "Jetzt erneut versuchen"
+          "maintenance_retry": "Jetzt erneut versuchen",
+          "repo_label": "GitHub-Repository",
+          "backup_label": "Komplettes Backup",
+          "backup_help": "Lädt vor dem Update eine vollständige Sicherung aller Portal-Daten herunter.",
+          "backup_download_btn": "Backup herunterladen",
+          "backup_modal_title": "Komplettes Backup vor dem Update empfohlen",
+          "backup_size_label": "Geschätzte Größe"
         },
         "section_branding": "Branding",
         "section_timezone": "Zeitzone",
@@ -3043,6 +3049,22 @@
           "up_to_date_badge": "Aktuell",
           "update_available_badge": "Update verfügbar",
           "check_unknown_badge": "Status unbekannt"
+        },
+        "auth": {
+          "modal_title": "Update bestätigen",
+          "not_configured": "Zur Absicherung von Updates muss in deinem Konto mindestens 2FA (Authenticator-App) oder ein Passkey eingerichtet sein.",
+          "go_to_security": "Zu den Sicherheitseinstellungen",
+          "totp_label": "2FA-Code (Authenticator-App)",
+          "totp_placeholder": "6-stelligen Code eingeben",
+          "or_divider": "oder",
+          "passkey_btn": "Mit Passkey bestätigen & Update starten",
+          "confirm_btn": "Wirklich durchführen",
+          "totp_required": "Bitte gib einen 2FA-Code ein.",
+          "passkey_unsupported": "Passkeys werden in diesem Browser oder Kontext nicht unterstützt.",
+          "invalid_totp": "Ungültiger 2FA-Code.",
+          "totp_not_enabled": "2FA (TOTP) ist für dein Konto nicht aktiviert.",
+          "no_passkey": "Kein Passkey für dein Konto registriert.",
+          "required": "Bitte bestätige das Update mit einem 2FA-Code oder Passkey."
         }
       }
     },
@@ -4283,6 +4305,7 @@
   "credentials": {
     "flash": {
       "fill_all_fields": "Bitte füllen Sie alle Pflichtfelder aus.",
+      "invalid_url": "Bitte geben Sie eine gültige URL mit http:// oder https:// ein.",
       "saved": "Zugangsdaten für \"{website_name}\" wurden gespeichert.",
       "updated": "Zugangsdaten für \"{website_name}\" wurden aktualisiert.",
       "deleted": "Zugangsdaten für \"{website_name}\" wurden gelöscht.",
@@ -7895,7 +7918,7 @@
       "attachment": "Anhang",
       "download": "Download",
       "view": "Ansehen",
-      "comments": "Kommentare und Aktivität",
+      "comments": "Kommentare",
       "vote": "Abstimmen",
       "archive": "Archivieren",
       "add": "Hinzufügen",

@@ -762,7 +762,9 @@ def import_credentials(credentials_data: List[Dict], user_map: Dict[str, int], c
                 existing.folder_id = resolved_folder_id
             if 'is_favorite' in c_data:
                 existing.is_favorite = bool(c_data.get('is_favorite', False))
-            if c_data.get('password'):
+            if c_data.get('password_encrypted'):
+                existing.password_encrypted = c_data['password_encrypted']
+            elif c_data.get('password'):
                 existing.set_password(c_data['password'], key)
         else:
             # Neues Credential
@@ -779,6 +781,8 @@ def import_credentials(credentials_data: List[Dict], user_map: Dict[str, int], c
                 folder_id=resolved_folder_id,
                 is_favorite=bool(c_data.get('is_favorite', False)),
             )
-            if c_data.get('password'):
+            if c_data.get('password_encrypted'):
+                credential.password_encrypted = c_data['password_encrypted']
+            elif c_data.get('password'):
                 credential.set_password(c_data['password'], key)
             db.session.add(credential)

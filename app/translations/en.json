@@ -2228,7 +2228,13 @@
           "maintenance_heading": "Maintenance in progress",
           "maintenance_description": "The portal is currently being updated and will be available again in a few moments.",
           "maintenance_auto_reload": "This page will reload automatically once the update is complete.",
-          "maintenance_retry": "Retry now"
+          "maintenance_retry": "Retry now",
+          "repo_label": "GitHub repository",
+          "backup_label": "Complete backup",
+          "backup_help": "Downloads a complete backup of all portal data before updating.",
+          "backup_download_btn": "Download backup",
+          "backup_modal_title": "Complete backup recommended before updating",
+          "backup_size_label": "Estimated size"
         },
         "section_branding": "Branding",
         "section_timezone": "Timezone",
@@ -3043,6 +3049,22 @@
           "up_to_date_badge": "Up to date",
           "update_available_badge": "Update available",
           "check_unknown_badge": "Status unknown"
+        },
+        "auth": {
+          "modal_title": "Confirm update",
+          "not_configured": "To protect updates, at least 2FA (Authenticator app) or a Passkey must be configured on your account.",
+          "go_to_security": "Go to security settings",
+          "totp_label": "2FA code (Authenticator app)",
+          "totp_placeholder": "Enter 6-digit code",
+          "or_divider": "or",
+          "passkey_btn": "Verify with Passkey & start update",
+          "confirm_btn": "Confirm & run update",
+          "totp_required": "Please enter a 2FA code.",
+          "passkey_unsupported": "Passkeys are not supported in this browser or context.",
+          "invalid_totp": "Invalid 2FA code.",
+          "totp_not_enabled": "2FA (TOTP) is not enabled for your account.",
+          "no_passkey": "No passkey registered for your account.",
+          "required": "Please confirm the update with a 2FA code or Passkey."
         }
       }
     },
@@ -5389,6 +5411,7 @@
     },
     "flash": {
       "fill_all_fields": "Please fill in all required fields.",
+      "invalid_url": "Please enter a valid URL starting with http:// or https://.",
       "saved": "Credentials for \"{website_name}\" have been saved.",
       "updated": "Credentials for \"{website_name}\" have been updated.",
       "deleted": "Credentials for \"{website_name}\" have been deleted.",
@@ -7895,7 +7918,7 @@
       "attachment": "Attachment",
       "download": "Download",
       "view": "View",
-      "comments": "Comments and activity",
+      "comments": "Comments",
       "vote": "Vote",
       "archive": "Archive",
       "add": "Add",

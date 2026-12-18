@@ -1216,7 +1216,15 @@
         "offline_mode_help": "Quando o modo offline está ativado, uma tela de manutenção é exibida em vez da tela de login normal. Administradores podem entrar via /recover e encerrar o bloqueio.",
         "offline_mode_label": "Ativar modo offline (Manutenção)",
         "offline_mode_hint": "Bloqueia o login regular e o acesso ao portal para todos os não administradores.",
-        "offline_mode_recover_hint": "Link de recuperação de administrador: {recover_url}"
+        "offline_mode_recover_hint": "Link de recuperação de administrador: {recover_url}",
+        "updater": {
+          "repo_label": "Repositório GitHub",
+          "backup_label": "Backup completo",
+          "backup_help": "Baixa um backup completo de todos os dados do portal antes de atualizar.",
+          "backup_download_btn": "Baixar backup",
+          "backup_modal_title": "Backup completo recomendado antes de atualizar",
+          "backup_size_label": "Tamanho estimado"
+        }
       },
       "backup": {
         "lead_short": "Exportar e importar backups do portal.",
@@ -1354,6 +1362,22 @@
           "up_to_date_badge": "Atualizado",
           "update_available_badge": "Atualização disponível",
           "check_unknown_badge": "Status desconhecido"
+        },
+        "auth": {
+          "modal_title": "Confirmar atualização",
+          "not_configured": "Para proteger as atualizações, pelo menos 2FA (app autenticador) ou uma Passkey deve estar configurada na sua conta.",
+          "go_to_security": "Ir para configurações de segurança",
+          "totp_label": "Código 2FA (app autenticador)",
+          "totp_placeholder": "Digite o código de 6 dígitos",
+          "or_divider": "ou",
+          "passkey_btn": "Verificar com Passkey e iniciar atualização",
+          "confirm_btn": "Confirmar e executar",
+          "totp_required": "Por favor, insira um código 2FA.",
+          "passkey_unsupported": "Passkeys não são suportadas neste navegador ou contexto.",
+          "invalid_totp": "Código 2FA inválido.",
+          "totp_not_enabled": "2FA (TOTP) não está ativado na sua conta.",
+          "no_passkey": "Nenhuma Passkey registrada na sua conta.",
+          "required": "Por favor, confirme a atualização com um código 2FA ou Passkey."
         }
       }
     },

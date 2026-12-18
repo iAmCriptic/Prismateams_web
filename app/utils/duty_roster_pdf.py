@@ -26,6 +26,13 @@ from app.utils.pdf_generator import (
 )
 
 
+def _safe_hex_color(value: str | None, fallback: str = '#ffffff'):
+    try:
+        return colors.HexColor(value or fallback)
+    except Exception:
+        return colors.HexColor(fallback)
+
+
 def _escape(text: str) -> str:
     return (
         (text or '')
@@ -200,7 +207,7 @@ def generate_duty_roster_pdf(roster, output=None):
                 h = hours_by_week.get(col.id, {}).get(week, 0.0)
                 cells.append(Paragraph(f'{h}h', cell_style))
             table_data.append(cells)
-            bg = colors.HexColor(row['color'])
+            bg = _safe_hex_color(row.get('color'))
             style_cmds.append(('SPAN', (0, row_idx), (2, row_idx)))
             style_cmds.append(('BACKGROUND', (0, row_idx), (-1, row_idx), bg))
             style_cmds.append(('ALIGN', (3, row_idx), (-1, row_idx), 'CENTER'))
@@ -208,7 +215,7 @@ def generate_duty_roster_pdf(roster, output=None):
             continue
 
         day = row['day']
-        bg = colors.HexColor(row['color'])
+        bg = _safe_hex_color(row.get('color'))
         cells = [
             Paragraph(_escape(day.weekday_label), cell_style),
             Paragraph(day.date.strftime('%d.%m.%Y'), cell_style),

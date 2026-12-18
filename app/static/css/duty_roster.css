@@ -422,7 +422,8 @@
     --duty-header-line: #000;
     width: max-content;
     min-width: 100%;
-    border-collapse: collapse;
+    border-collapse: separate;
+    border-spacing: 0;
     table-layout: fixed;
     font-size: 0.8125rem;
     color: var(--duty-text);
@@ -437,16 +438,20 @@
     text-align: center;
     vertical-align: middle;
     padding: 0.55rem 0.4rem;
-    border: 1px solid var(--duty-grid) !important;
+    border: none !important;
+    border-right: 1px solid var(--duty-grid) !important;
+    border-bottom: 1px solid var(--duty-grid) !important;
     position: sticky;
     top: 0;
     z-index: 3;
     white-space: nowrap;
-    box-shadow: inset 0 -2px 0 var(--duty-header-line);
+    box-shadow: 0 -2px 0 var(--duty-header-bg), inset 0 -2px 0 var(--duty-header-line);
 }
 
 .duty-roster-table tbody td {
-    border: 1px solid var(--duty-grid) !important;
+    border: none !important;
+    border-right: 1px solid var(--duty-grid) !important;
+    border-bottom: 1px solid var(--duty-grid) !important;
     color: var(--duty-text) !important;
     vertical-align: middle;
     padding: 0.2rem 0.35rem;
@@ -516,9 +521,20 @@
     font-weight: 700;
     font-size: 0.9rem;
     padding: 0.4rem 0.35rem !important;
-    border: 1px solid var(--duty-grid) !important;
+    border: none !important;
+    border-right: 1px solid var(--duty-grid) !important;
+    border-bottom: 1px solid var(--duty-grid) !important;
     color: #111 !important;
     vertical-align: middle;
+}
+
+.duty-roster-table thead th:last-child,
+.duty-roster-table tbody td:last-child {
+    border-right: 0 !important;
+}
+
+.duty-roster-table tbody tr:last-child td {
+    border-bottom: 0 !important;
 }
 
 .duty-kw-label-cell {

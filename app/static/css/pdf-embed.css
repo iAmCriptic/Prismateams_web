@@ -1,4 +1,4 @@
-/* Embedded PDF.js viewer — mobile only; desktop uses native iframe */
+/* Embedded PDF.js viewer — unified across desktop and mobile */
 
 .file-viewer-pdf-embed,
 .file-viewer-pdf-native,
@@ -7,7 +7,12 @@
     width: 100%;
     height: 100%;
     min-height: 0;
-    background: #525659;
+    background: var(--bs-tertiary-bg, #2b2f33);
+}
+
+.kanban-lightbox__pdf.file-viewer-pdf-embed,
+.kanban-lightbox__pdf[data-pdf-embed] {
+    background: transparent;
 }
 
 .file-viewer-pdf-native {
@@ -48,6 +53,17 @@
 .file-viewer-pdf-embed.pdf-embed--zoomed {
     overflow: hidden;
     touch-action: none;
+    cursor: grab;
+}
+
+.file-viewer-pdf-embed.pdf-embed--scrollable .pdf-embed-page,
+.file-viewer-pdf-embed.pdf-embed--zoomed .pdf-embed-page {
+    cursor: grab;
+}
+
+.file-viewer-pdf-embed.pdf-embed--grabbing,
+.file-viewer-pdf-embed.pdf-embed--grabbing .pdf-embed-page {
+    cursor: grabbing !important;
 }
 
 .pdf-embed-zoom {
@@ -81,17 +97,21 @@
 
 .pdf-embed-pages {
     width: 100%;
+    min-height: 100%;
     display: flex;
     flex-direction: column;
     align-items: center;
+    justify-content: safe center;
     gap: 0.75rem;
-    padding: 0.75rem 0.5rem 1.5rem;
+    padding: 0.75rem 1rem 1.5rem;
     box-sizing: border-box;
 }
 
 .pdf-embed-page {
     background: #fff;
-    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.42);
+    border-radius: 4px;
+    overflow: hidden;
     line-height: 0;
     max-width: 100%;
 }
@@ -110,4 +130,46 @@
 .file-viewer--pdf .file-viewer-header {
     touch-action: manipulation;
     flex-shrink: 0;
+}
+
+.pdf-embed-zoom-bar {
+    position: sticky;
+    bottom: 1rem;
+    z-index: 5;
+    margin: 0 1rem 0 auto;
+    width: fit-content;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.25rem;
+    border-radius: 999px;
+    background: var(--bs-body-bg);
+    color: var(--bs-body-color);
+    border: 1px solid var(--bs-border-color);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.24);
+}
+
+.pdf-embed-zoom-btn {
+    border: 0;
+    background: transparent;
+    color: var(--bs-body-color);
+    min-width: 2rem;
+    height: 2rem;
+    padding: 0 0.5rem;
+    border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.pdf-embed-zoom-btn:hover {
+    background: var(--bs-tertiary-bg);
+}
+
+.pdf-embed-zoom-btn--reset {
+    min-width: 3.1rem;
+    font-variant-numeric: tabular-nums;
 }

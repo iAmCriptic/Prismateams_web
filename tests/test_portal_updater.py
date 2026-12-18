@@ -310,3 +310,138 @@ def test_docker_manager_async_single_container_update_reports_steps(monkeypatch,
     assert status['step'] == 'done'
     assert status['progress'] == 100
     assert recorded_steps == [('abcdef1234567890', True)]
+
+
+def test_extract_repo_slug_formats():
+    from app.utils.portal_updater import _extract_repo_slug
+
+    assert _extract_repo_slug('https://github.com/octocat/Prismateams_web.git') == 'octocat/Prismateams_web'
+    assert _extract_repo_slug('https://user:token@github.com/octocat/Prismateams_web') == 'octocat/Prismateams_web'
+    assert _extract_repo_slug('git@github.com:octocat/Prismateams_web.git') == 'octocat/Prismateams_web'
+    assert _extract_repo_slug('ssh://git@github.com/octocat/Prismateams_web.git/') == 'octocat/Prismateams_web'
+    assert _extract_repo_slug('') == ''
+
+
+def test_updates_page_shows_repo_slug_and_backup_download(app, client, monkeypatch):
+    from app.utils import portal_updater
+
+    admin = _make_user('repo_admin@example.com', is_admin=True)
+    normal = _make_user('repo_user@example.com', is_admin=False)
+
+    monkeypatch.setattr(
+        portal_updater,
+        'get_updater_environment',
+        lambda _root: {
+            'available': True,
+            'reason': None,
+            'in_docker': False,
+            'has_git_dir': True,
+            'has_git_binary': True,
+            'can_restart': False,
+            'branch': 'main',
+            'commit': 'abc1234',
+            'commit_date': '2026-12-17',
+            'dirty': False,
+            'remote_url': 'https://github.com/acme/prismateams.git',
+            'repo_slug': 'acme/prismateams',
+        },
+    )
+
+    _login(client, admin)
+    resp = client.get('/settings/admin/updates')
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert 'acme/prismateams' in html
+    assert '/settings/admin/updates/backup/download' in html
+    assert 'id="updateConfirmAuthModal"' in html
+
+    dl_resp = client.get('/settings/admin/updates/backup/download')
+    assert dl_resp.status_code == 200
+    assert 'attachment' in (dl_resp.headers.get('Content-Disposition') or '').lower()
+    payload = json.loads(dl_resp.data.decode('utf-8'))
+    assert isinstance(payload, dict)
+
+    _login(client, normal)
+    assert client.get('/settings/admin/updates/backup/download').status_code == 403
+
+
+def test_update_endpoints_require_2fa_or_passkey(app, client, monkeypatch):
+    import pyotp
+    from app.utils import docker_manager, portal_updater
+    from app.utils.totp import encrypt_secret
+
+    admin = _make_user('sec_admin@example.com', is_admin=True)
+    _login(client, admin)
+
+    # Without TOTP or Passkey configured -> 403
+    r_no_sec = client.post('/settings/admin/updates/portal/start', json={})
+    assert r_no_sec.status_code == 403
+    assert r_no_sec.get_json()['error'] == '2fa_not_configured'
+
+    r_docker_no_sec = client.post('/settings/admin/updates/docker/container/abc123/update', json={})
+    assert r_docker_no_sec.status_code == 403
+    assert r_docker_no_sec.get_json()['error'] == '2fa_not_configured'
+
+    r_batch_no_sec = client.post('/settings/admin/updates/docker/batch', json={'action': 'update_all'})
+    assert r_batch_no_sec.status_code == 403
+    assert r_batch_no_sec.get_json()['error'] == '2fa_not_configured'
+
+    # Enable TOTP for admin
+    secret = pyotp.random_base32()
+    admin.totp_secret = encrypt_secret(secret)
+    admin.totp_enabled = True
+    db.session.commit()
+
+    # Missing code -> 401
+    r_missing = client.post('/settings/admin/updates/portal/start', json={})
+    assert r_missing.status_code == 401
+    assert r_missing.get_json()['error'] == 'auth_required'
+
+    # Wrong code -> 401
+    r_wrong = client.post('/settings/admin/updates/portal/start', json={'totp_code': '000000'})
+    assert r_wrong.status_code == 401
+    assert r_wrong.get_json()['error'] == 'invalid_totp'
+
+    # Valid code passes auth and triggers portal update
+    monkeypatch.setattr(portal_updater, 'start_portal_update', lambda *a, **kw: (True, 'started'))
+    valid_code = pyotp.TOTP(secret).now()
+    r_ok = client.post('/settings/admin/updates/portal/start', json={'totp_code': valid_code})
+    assert r_ok.status_code == 200
+    assert r_ok.get_json()['ok'] is True
+
+    # Docker update also accepts valid Passkey verification
+    from app.models.passkey import UserPasskey
+    from app.utils import webauthn_helper
+
+    db.create_all()
+    pk = UserPasskey(
+        user_id=admin.id,
+        credential_id='cred-1',
+        public_key='cHVibGlj',
+        sign_count=0,
+        device_label='Test Key',
+    )
+    db.session.add(pk)
+    db.session.commit()
+
+    class _FakeVerif:
+        new_sign_count = 1
+
+    monkeypatch.setattr(webauthn_helper, 'verify_2fa', lambda passkeys, cred: (passkeys[0], _FakeVerif()))
+    monkeypatch.setattr(docker_manager, 'start_docker_batch_job', lambda *a, **kw: (True, 'started'))
+
+    r_pk_opts = client.post('/settings/admin/updates/auth/passkey/options')
+    assert r_pk_opts.status_code == 200
+    assert r_pk_opts.get_json()['ok'] is True
+
+    r_docker_pk = client.post(
+        '/settings/admin/updates/docker/container/abc123/update',
+        json={'passkey_credential': {'id': 'cred-1'}},
+    )
+    assert r_docker_pk.status_code == 200
+    assert r_docker_pk.get_json()['ok'] is True
+
+    # Docker restart_all does not require 2FA
+    r_restart_all = client.post('/settings/admin/updates/docker/batch', json={'action': 'restart_all'})
+    assert r_restart_all.status_code == 200
+    assert r_restart_all.get_json()['ok'] is True
