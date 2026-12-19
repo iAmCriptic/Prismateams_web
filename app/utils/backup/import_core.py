@@ -140,7 +140,12 @@ from app.utils.backup.import_inventory import (
     import_saved_filters,
 )
 
-def import_backup(file_path: str, categories: List[str], current_user_id: Optional[int] = None) -> Dict:
+def import_backup(
+    file_path: str,
+    categories: List[str],
+    current_user_id: Optional[int] = None,
+    reset_2fa: bool = True,
+) -> Dict:
     """
     Importiert ein Backup der ausgewählten Kategorien.
     
@@ -202,7 +207,7 @@ def import_backup(file_path: str, categories: List[str], current_user_id: Option
         # Benutzer importieren (muss zuerst sein wegen Foreign Keys)
         if _category_selected(categories, 'users'):
             if 'users' in backup_data_dict:
-                user_map = import_users(backup_data['data']['users'])
+                user_map = import_users(backup_data['data']['users'], reset_2fa=reset_2fa)
                 results['imported'].append('users')
             else:
                 # Erstelle user_map aus bestehenden Benutzern in der DB

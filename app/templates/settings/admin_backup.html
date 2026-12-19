@@ -129,6 +129,18 @@
             </div>
           </div>
 
+          <div class="sp-row">
+            <div class="sp-row-label">
+              <label class="sp-row-label-text" for="importReset2fa">{{ _('settings.admin.backup.reset_2fa_label') }}</label>
+              {{ sp_info(_('settings.admin.backup.reset_2fa_help')) }}
+            </div>
+            <div class="sp-row-control">
+              <div class="form-check form-switch mb-0">
+                <input class="form-check-input" type="checkbox" role="switch" id="importReset2fa" name="reset_2fa" value="1" checked autocomplete="off">
+              </div>
+            </div>
+          </div>
+
           <p class="settings-admin-backup-warn mb-3">
             <i class="bi bi-exclamation-triangle" aria-hidden="true"></i>
             {{ _('settings.admin.backup.import_warn') }}

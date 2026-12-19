@@ -168,10 +168,20 @@ step_env() {
     set_env_var "UPLOAD_FOLDER" "uploads" .env
 
     if [ -n "${DOMAIN:-}" ]; then
-        if is_yes "${SETUP_SSL:-n}"; then
-            set_env_var "PUBLIC_BASE_URL" "https://${DOMAIN}" .env
-        else
-            set_env_var "PUBLIC_BASE_URL" "http://${DOMAIN}" .env
+        local _wa_scheme="http"
+        is_yes "${SETUP_SSL:-n}" && _wa_scheme="https"
+        local _wa_rp_id="${DOMAIN%%:*}"
+        _wa_rp_id="${_wa_rp_id,,}"
+        [ "$_wa_rp_id" = "127.0.0.1" ] && _wa_rp_id="localhost"
+        set_env_var "PUBLIC_BASE_URL" "${_wa_scheme}://${DOMAIN}" .env
+        set_env_var "WEBAUTHN_RP_ID" "${_wa_rp_id:-localhost}" .env
+        set_env_var "WEBAUTHN_ORIGIN" "${_wa_scheme}://${DOMAIN}" .env
+    else
+        if [ -z "$(get_env_val WEBAUTHN_RP_ID .env)" ]; then
+            set_env_var "WEBAUTHN_RP_ID" "localhost" .env
+        fi
+        if [ -z "$(get_env_val WEBAUTHN_ORIGIN .env)" ]; then
+            set_env_var "WEBAUTHN_ORIGIN" "http://localhost:${APP_HOST_PORT:-5000}" .env
         fi
     fi
 

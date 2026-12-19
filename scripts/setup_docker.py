@@ -149,11 +149,16 @@ def main():
     set_or_update_env_var(lines, "APP_HOST_BIND", "0.0.0.0" if not use_container_proxy else "127.0.0.1")
     set_or_update_env_var(lines, "APP_HOST_PORT", "5000")
 
-    # 4. URLs
+    # 4. URLs & WebAuthn
     scheme = "https" if args.ssl else "http"
     port_suffix = "" if portal_port in ("80", "443") else f":{portal_port}"
     base_url = f"{scheme}://{domain}{port_suffix}"
     set_or_update_env_var(lines, "PUBLIC_BASE_URL", base_url)
+    rp_id = domain.split(":")[0].strip().lower() or "localhost"
+    if rp_id == "127.0.0.1":
+        rp_id = "localhost"
+    set_or_update_env_var(lines, "WEBAUTHN_RP_ID", rp_id)
+    set_or_update_env_var(lines, "WEBAUTHN_ORIGIN", base_url)
 
     # 5. Secrets generieren
     print("\nGeneriere sichere Schlüssel und Passwörter...")

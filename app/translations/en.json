@@ -2746,7 +2746,9 @@
         "estimated_size_label": "Estimated backup size:",
         "estimated_size_none": "No categories selected",
         "importing_title": "Restoring backup…",
-        "importing_hint": "Please wait and do not close this window. Depending on the size, this may take a few moments."
+        "importing_hint": "Please wait and do not close this window. Depending on the size, this may take a few moments.",
+        "reset_2fa_label": "Reset 2FA (TOTP) on import (recommended for new server)",
+        "reset_2fa_help": "Passkeys are not included in backups and are bound to the old URL. When enabled, TOTP 2FA is also reset so users are not locked out by a different encryption key after moving servers and can set up 2FA/passkeys fresh."
       },
       "whitelist": {
         "page_title": "Whitelist - Administration",
@@ -3065,7 +3067,11 @@
           "invalid_totp": "Invalid 2FA code.",
           "totp_not_enabled": "2FA (TOTP) is not enabled for your account.",
           "no_passkey": "No passkey registered for your account.",
-          "required": "Please confirm the update with a 2FA code or Passkey."
+          "required": "Please confirm the update with a 2FA code or Passkey.",
+          "password_label": "Password for confirmation",
+          "password_placeholder": "Enter current password",
+          "password_required": "Please enter your password.",
+          "invalid_password": "The entered password is incorrect."
         }
       }
     },

@@ -310,7 +310,8 @@ def setup_import_backup():
                 if not import_categories:
                     import_categories = ['all']
 
-                result = import_backup(temp_path, import_categories, None)
+                reset_2fa = request.form.get('reset_2fa') == '1'
+                result = import_backup(temp_path, import_categories, None, reset_2fa=reset_2fa)
                 os.unlink(temp_path)
 
                 if result['success']:

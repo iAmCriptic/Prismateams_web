@@ -184,22 +184,38 @@ def import_whitelist(whitelist_data: List[Dict]):
             db.session.add(entry)
 
 
-def _apply_extended_user_fields(target: User, u_data: Dict) -> None:
+def _apply_extended_user_fields(target: User, u_data: Dict, reset_2fa: bool = True) -> None:
     """Apply access flags, 2FA, OAuth, and UI preferences from backup data."""
     for field, default in (
         ('can_access_public', True),
         ('can_access_team', True),
         ('can_access_private', True),
-        ('totp_enabled', False),
         ('show_update_notifications', True),
         ('disable_whats_new_screen', False),
         ('portal_onboarding_completed', False),
     ):
         if hasattr(target, field) and field in u_data:
             setattr(target, field, bool(u_data.get(field, default)))
-    for field in ('totp_secret', 'google_sub', 'google_email', 'dashboard_config', 'whats_new_seen_version'):
+    for field in ('google_sub', 'google_email', 'dashboard_config', 'whats_new_seen_version'):
         if hasattr(target, field) and u_data.get(field) is not None:
             setattr(target, field, u_data.get(field))
+
+    if reset_2fa:
+        # 2FA (TOTP) auf neuem Server zurücksetzen, damit ein anderer TOTP_ENCRYPTION_KEY
+        # keine kaputten Secrets hinterlässt und Nutzer 2FA/Passkeys sauber neu einrichten.
+        if hasattr(target, 'totp_enabled'):
+            target.totp_enabled = False
+        if hasattr(target, 'totp_secret'):
+            target.totp_secret = None
+        for extra_2fa_field in ('totp_recovery_code', 'totp_recovery_code_expires', 'totp_last_used_step'):
+            if hasattr(target, extra_2fa_field):
+                setattr(target, extra_2fa_field, None)
+    else:
+        if hasattr(target, 'totp_enabled') and 'totp_enabled' in u_data:
+            target.totp_enabled = bool(u_data.get('totp_enabled', False))
+        if hasattr(target, 'totp_secret') and u_data.get('totp_secret') is not None:
+            target.totp_secret = u_data.get('totp_secret')
+
     for dt_field in ('dguv_signature_confirmed_until', 'google_linked_at'):
         if hasattr(target, dt_field) and u_data.get(dt_field):
             try:
@@ -208,7 +224,7 @@ def _apply_extended_user_fields(target: User, u_data: Dict) -> None:
                 pass
 
 
-def import_users(users_data: List[Dict]) -> Dict[str, int]:
+def import_users(users_data: List[Dict], reset_2fa: bool = True) -> Dict[str, int]:
     """
     Importiert Benutzer und gibt ein Mapping von E-Mail zu neuer ID zurück.
     IDs werden neu generiert.
@@ -295,7 +311,7 @@ def import_users(users_data: List[Dict]) -> Dict[str, int]:
             # Passwort-Hash aktualisieren falls vorhanden
             if u_data.get('password_hash'):
                 existing.password_hash = u_data['password_hash']
-            _apply_extended_user_fields(existing, u_data)
+            _apply_extended_user_fields(existing, u_data, reset_2fa=reset_2fa)
             user_map[u_data['email']] = existing.id
         else:
             # Neuer Benutzer (mit Passwort-Hash aus Backup)
@@ -334,7 +350,7 @@ def import_users(users_data: List[Dict]) -> Dict[str, int]:
                 user.must_change_password = u_data.get('must_change_password', False)
             if u_data.get('guest_expires_at') and hasattr(user, 'guest_expires_at'):
                 user.guest_expires_at = datetime.fromisoformat(u_data['guest_expires_at'])
-            _apply_extended_user_fields(user, u_data)
+            _apply_extended_user_fields(user, u_data, reset_2fa=reset_2fa)
             # Falls kein Passwort-Hash vorhanden, temporäres Passwort setzen
             if not user.password_hash:
                 user.set_password('TEMPORARY_PASSWORD_RESET_REQUIRED')

@@ -413,15 +413,26 @@
         <div id="updateAuthError" class="alert alert-danger mb-0 py-2 small d-none" role="alert"></div>
 
         {% if not update_auth_caps or not update_auth_caps.has_any %}
-        <div class="alert alert-warning mb-0 small" role="alert">
-          <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
-          {{ _('settings.admin.updates.auth.not_configured') }}
-          <div class="mt-2">
-            <a href="{{ url_for('settings.security') }}" class="btn btn-sm btn-outline-secondary rounded-pill mod-pill-btn">
-              <i class="bi bi-shield-check me-1" aria-hidden="true"></i>{{ _('settings.admin.updates.auth.go_to_security') }}
-            </a>
+          {% if current_user.password_hash %}
+          <div>
+            <label for="updateAuthPasswordInput" class="form-label small fw-semibold mb-1">{{ _('settings.admin.updates.auth.password_label') }}</label>
+            <input type="password"
+                   class="form-control mod-pill-input"
+                   id="updateAuthPasswordInput"
+                   autocomplete="current-password"
+                   placeholder="{{ _('settings.admin.updates.auth.password_placeholder') }}">
           </div>
-        </div>
+          {% else %}
+          <div class="alert alert-warning mb-0 small" role="alert">
+            <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>
+            {{ _('settings.admin.updates.auth.not_configured') }}
+            <div class="mt-2">
+              <a href="{{ url_for('settings.security') }}" class="btn btn-sm btn-outline-secondary rounded-pill mod-pill-btn">
+                <i class="bi bi-shield-check me-1" aria-hidden="true"></i>{{ _('settings.admin.updates.auth.go_to_security') }}
+              </a>
+            </div>
+          </div>
+          {% endif %}
         {% else %}
           {% if update_auth_caps.has_totp %}
           <div>
@@ -450,7 +461,7 @@
       </div>
       <div class="modal-footer border-0 pt-0">
         <button type="button" class="btn btn-outline-secondary rounded-pill mod-pill-btn" data-bs-dismiss="modal">{{ _('common.cancel') }}</button>
-        {% if update_auth_caps and update_auth_caps.has_totp %}
+        {% if (update_auth_caps and update_auth_caps.has_totp) or ((not update_auth_caps or not update_auth_caps.has_any) and current_user.password_hash) %}
         <button type="button" class="btn btn-accent rounded-pill mod-pill-btn" id="updateAuthConfirmBtn">
           <i class="bi bi-check2 me-1" aria-hidden="true"></i>{{ _('settings.admin.updates.auth.confirm_btn') }}
         </button>
@@ -491,11 +502,13 @@ document.addEventListener('DOMContentLoaded', function () {
   var authSkipBackupBtn = document.getElementById('updateAuthSkipBackupBtn');
   var authErrorEl = document.getElementById('updateAuthError');
   var authTotpInput = document.getElementById('updateAuthTotpInput');
+  var authPasswordInput = document.getElementById('updateAuthPasswordInput');
   var authConfirmBtn = document.getElementById('updateAuthConfirmBtn');
   var authPasskeyBtn = document.getElementById('updateAuthPasskeyBtn');
   var authPasskeyOptionsUrl = {{ url_for('settings.admin_updates_passkey_options')|tojson }};
   var authI18n = {
     totpRequired: {{ _('settings.admin.updates.auth.totp_required')|tojson }},
+    passwordRequired: {{ _('settings.admin.updates.auth.password_required')|tojson }},
     passkeyUnsupported: {{ _('settings.admin.updates.auth.passkey_unsupported')|tojson }},
     passkeyFailed: {{ _('auth.passkey.verify_failed')|tojson }}
   };
@@ -517,6 +530,7 @@ document.addEventListener('DOMContentLoaded', function () {
     if (authConfirmBtn) authConfirmBtn.disabled = !!busy;
     if (authPasskeyBtn) authPasskeyBtn.disabled = !!busy;
     if (authTotpInput) authTotpInput.disabled = !!busy;
+    if (authPasswordInput) authPasswordInput.disabled = !!busy;
     if (authSkipBackupBtn) authSkipBackupBtn.disabled = !!busy;
   }
 
@@ -525,6 +539,8 @@ document.addEventListener('DOMContentLoaded', function () {
       if (authBackupBoxEl) authBackupBoxEl.classList.add('d-none');
       if (authTotpInput) {
         authTotpInput.focus();
+      } else if (authPasswordInput) {
+        authPasswordInput.focus();
       } else if (authPasskeyBtn) {
         authPasskeyBtn.focus();
       }
@@ -538,12 +554,15 @@ document.addEventListener('DOMContentLoaded', function () {
     if (authModalMsgEl) authModalMsgEl.textContent = (opts && opts.message) || '';
     if (authBackupBoxEl) authBackupBoxEl.classList.toggle('d-none', !(opts && opts.showBackup));
     if (authTotpInput) authTotpInput.value = '';
+    if (authPasswordInput) authPasswordInput.value = '';
     showAuthError('');
     setAuthBusy(false);
     authModalInstance = bootstrap.Modal.getOrCreateInstance(authModalEl);
     authModalInstance.show();
     if (authTotpInput) {
       setTimeout(function () { authTotpInput.focus(); }, 150);
+    } else if (authPasswordInput) {
+      setTimeout(function () { authPasswordInput.focus(); }, 150);
     }
   }
 
@@ -569,18 +588,39 @@ document.addEventListener('DOMContentLoaded', function () {
 
   if (authConfirmBtn) {
     authConfirmBtn.addEventListener('click', function () {
-      var code = authTotpInput ? authTotpInput.value.trim() : '';
-      if (!code) {
-        showAuthError(authI18n.totpRequired);
-        if (authTotpInput) authTotpInput.focus();
+      if (authTotpInput) {
+        var code = authTotpInput.value.trim();
+        if (!code) {
+          showAuthError(authI18n.totpRequired);
+          authTotpInput.focus();
+          return;
+        }
+        submitUpdateAuth({ totp_code: code });
         return;
       }
-      submitUpdateAuth({ totp_code: code });
+      if (authPasswordInput) {
+        var pwd = authPasswordInput.value;
+        if (!pwd) {
+          showAuthError(authI18n.passwordRequired);
+          authPasswordInput.focus();
+          return;
+        }
+        submitUpdateAuth({ password: pwd });
+      }
     });
   }
 
   if (authTotpInput) {
     authTotpInput.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (authConfirmBtn) authConfirmBtn.click();
+      }
+    });
+  }
+
+  if (authPasswordInput) {
+    authPasswordInput.addEventListener('keydown', function (e) {
       if (e.key === 'Enter') {
         e.preventDefault();
         if (authConfirmBtn) authConfirmBtn.click();

@@ -1383,7 +1383,11 @@
           "invalid_totp": "Código 2FA inválido.",
           "totp_not_enabled": "2FA (TOTP) não está ativado na sua conta.",
           "no_passkey": "Nenhuma Passkey registrada na sua conta.",
-          "required": "Por favor, confirme a atualização com um código 2FA ou Passkey."
+          "required": "Por favor, confirme a atualização com um código 2FA ou Passkey.",
+          "password_label": "Senha para confirmação",
+          "password_placeholder": "Digite sua senha atual",
+          "password_required": "Por favor, digite sua senha.",
+          "invalid_password": "A senha digitada está incorreta."
         }
       }
     },

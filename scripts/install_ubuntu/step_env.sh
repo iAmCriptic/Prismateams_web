@@ -134,6 +134,21 @@ step_env() {
     [ -n "${MUSIC_KEY:-}" ] && set_env_var "MUSIC_ENCRYPTION_KEY" "$MUSIC_KEY" .env
     [ -n "${TOTP_KEY:-}" ] && set_env_var "TOTP_ENCRYPTION_KEY" "$TOTP_KEY" .env
 
+    # WebAuthn / Passkeys (in Production Pflicht)
+    if [ -n "${DOMAIN:-}" ]; then
+        local _wa_scheme="http"
+        is_yes "${SETUP_SSL:-n}" && _wa_scheme="https"
+        local _wa_rp_id="${DOMAIN%%:*}"
+        _wa_rp_id="${_wa_rp_id,,}"
+        [ "$_wa_rp_id" = "127.0.0.1" ] && _wa_rp_id="localhost"
+        set_env_var "PUBLIC_BASE_URL" "${_wa_scheme}://${DOMAIN}" .env
+        set_env_var "WEBAUTHN_RP_ID" "${_wa_rp_id:-localhost}" .env
+        set_env_var "WEBAUTHN_ORIGIN" "${_wa_scheme}://${DOMAIN}" .env
+    else
+        set_env_var_if_absent "WEBAUTHN_RP_ID" "localhost" .env
+        set_env_var_if_absent "WEBAUTHN_ORIGIN" "http://localhost:5000" .env
+    fi
+
     # Document Server (Euro-Office Default; ENV-Keys historisch ONLYOFFICE_*)
     if is_yes "$INSTALL_ONLYOFFICE"; then
         set_env_var "ONLYOFFICE_ENABLED" "True" .env

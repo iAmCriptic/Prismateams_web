@@ -2574,7 +2574,9 @@
         "estimated_size_label": "Tamaño aproximado:",
         "estimated_size_none": "Ninguna categoría seleccionada",
         "importing_title": "Restaurando copia de seguridad…",
-        "importing_hint": "Espere y no cierre esta ventana. Según el tamaño, este proceso puede tardar unos momentos."
+        "importing_hint": "Espere y no cierre esta ventana. Según el tamaño, este proceso puede tardar unos momentos.",
+        "reset_2fa_label": "Restablecer 2FA (TOTP) al importar (recomendado para un servidor nuevo)",
+        "reset_2fa_help": "Las passkeys no se incluyen en la copia de seguridad y están vinculadas a la URL anterior. Si está activado, también se restablece 2FA (TOTP) para evitar bloqueos por otra clave de cifrado y permitir configurar 2FA/passkeys de nuevo."
       },
       "whitelist": {
         "page_title": "Lista blanca - Administración",
@@ -2893,7 +2895,11 @@
           "invalid_totp": "Código 2FA no válido.",
           "totp_not_enabled": "2FA (TOTP) no está activado en tu cuenta.",
           "no_passkey": "No hay ninguna Passkey registrada en tu cuenta.",
-          "required": "Por favor, confirma la actualización con un código 2FA o Passkey."
+          "required": "Por favor, confirma la actualización con un código 2FA o Passkey.",
+          "password_label": "Contraseña de confirmación",
+          "password_placeholder": "Introduce tu contraseña actual",
+          "password_required": "Por favor, introduce tu contraseña.",
+          "invalid_password": "La contraseña introducida es incorrecta."
         }
       }
     },

@@ -632,13 +632,21 @@ def _get_admin_update_auth_capabilities(user) -> dict:
 
 
 def _verify_admin_update_auth(data: dict) -> tuple[bool, str | None, str | None, int]:
-    """Verifies TOTP 2FA code or Passkey assertion for critical update actions."""
+    """Verifies TOTP 2FA code, Passkey assertion, or password fallback for critical update actions."""
     from app.models.passkey import UserPasskey
     from app.utils.webauthn_helper import WebAuthnError, apply_verification_result, verify_2fa
 
     caps = _get_admin_update_auth_capabilities(current_user)
     if not caps['has_any']:
-        return False, '2fa_not_configured', translate('settings.admin.updates.auth.not_configured'), 403
+        if not getattr(current_user, 'password_hash', None):
+            return False, 'password_not_configured', translate('settings.admin.updates.auth.not_configured'), 403
+        password = data.get('password')
+        if not isinstance(password, str) or not password:
+            return False, 'password_required', translate('settings.admin.updates.auth.password_required'), 401
+        if current_user.check_password(password):
+            db.session.commit()
+            return True, None, None, 200
+        return False, 'invalid_password', translate('settings.admin.updates.auth.invalid_password'), 401
 
     passkey_cred = data.get('passkey_credential')
     if isinstance(passkey_cred, dict) and passkey_cred:
@@ -2351,7 +2359,8 @@ def admin_backup():
                     os.unlink(temp_path)
                     return render_template('settings/admin_backup.html', **ctx)
 
-                result = import_backup(temp_path, import_categories, current_user.id)
+                reset_2fa = request.form.get('reset_2fa') == '1'
+                result = import_backup(temp_path, import_categories, current_user.id, reset_2fa=reset_2fa)
                 os.unlink(temp_path)
 
                 if result['success']:

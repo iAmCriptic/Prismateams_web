@@ -374,24 +374,43 @@ def test_update_endpoints_require_2fa_or_passkey(app, client, monkeypatch):
     admin = _make_user('sec_admin@example.com', is_admin=True)
     _login(client, admin)
 
-    # Without TOTP or Passkey configured -> 403
-    r_no_sec = client.post('/settings/admin/updates/portal/start', json={})
-    assert r_no_sec.status_code == 403
-    assert r_no_sec.get_json()['error'] == '2fa_not_configured'
+    # Without TOTP or Passkey configured -> password fallback is rendered and required
+    page_resp = client.get('/settings/admin/updates')
+    assert page_resp.status_code == 200
+    page_html = page_resp.get_data(as_text=True)
+    assert 'id="updateAuthPasswordInput"' in page_html
+    assert 'id="updateAuthConfirmBtn"' in page_html
+
+    r_no_pwd = client.post('/settings/admin/updates/portal/start', json={})
+    assert r_no_pwd.status_code == 401
+    assert r_no_pwd.get_json()['error'] == 'password_required'
+
+    r_wrong_pwd = client.post('/settings/admin/updates/portal/start', json={'password': 'wrong'})
+    assert r_wrong_pwd.status_code == 401
+    assert r_wrong_pwd.get_json()['error'] == 'invalid_password'
 
     r_docker_no_sec = client.post('/settings/admin/updates/docker/container/abc123/update', json={})
-    assert r_docker_no_sec.status_code == 403
-    assert r_docker_no_sec.get_json()['error'] == '2fa_not_configured'
+    assert r_docker_no_sec.status_code == 401
+    assert r_docker_no_sec.get_json()['error'] == 'password_required'
 
     r_batch_no_sec = client.post('/settings/admin/updates/docker/batch', json={'action': 'update_all'})
-    assert r_batch_no_sec.status_code == 403
-    assert r_batch_no_sec.get_json()['error'] == '2fa_not_configured'
+    assert r_batch_no_sec.status_code == 401
+    assert r_batch_no_sec.get_json()['error'] == 'password_required'
 
-    # Enable TOTP for admin
+    monkeypatch.setattr(portal_updater, 'start_portal_update', lambda *a, **kw: (True, 'started'))
+    r_pwd_ok = client.post('/settings/admin/updates/portal/start', json={'password': 'secret123'})
+    assert r_pwd_ok.status_code == 200
+    assert r_pwd_ok.get_json()['ok'] is True
+
+    # Enable TOTP for admin -> password alone is no longer accepted
     secret = pyotp.random_base32()
     admin.totp_secret = encrypt_secret(secret)
     admin.totp_enabled = True
     db.session.commit()
+
+    r_pwd_blocked = client.post('/settings/admin/updates/portal/start', json={'password': 'secret123'})
+    assert r_pwd_blocked.status_code == 401
+    assert r_pwd_blocked.get_json()['error'] == 'auth_required'
 
     # Missing code -> 401
     r_missing = client.post('/settings/admin/updates/portal/start', json={})
@@ -404,7 +423,6 @@ def test_update_endpoints_require_2fa_or_passkey(app, client, monkeypatch):
     assert r_wrong.get_json()['error'] == 'invalid_totp'
 
     # Valid code passes auth and triggers portal update
-    monkeypatch.setattr(portal_updater, 'start_portal_update', lambda *a, **kw: (True, 'started'))
     valid_code = pyotp.TOTP(secret).now()
     r_ok = client.post('/settings/admin/updates/portal/start', json={'totp_code': valid_code})
     assert r_ok.status_code == 200
