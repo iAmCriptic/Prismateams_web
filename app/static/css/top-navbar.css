@@ -270,6 +270,7 @@
 }
 
 .module-launcher-icon {
+    position: relative;
     width: 44px;
     height: 44px;
     border-radius: 50%;
@@ -712,4 +713,36 @@
 [data-bs-theme="dark"] .favorites-rail-item[data-label]:focus-visible::after {
     background: #e8eaed;
     color: #202124;
+}
+
+.nav-mention-dot {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--bs-danger);
+    border: 2px solid var(--bs-body-bg);
+    pointer-events: none;
+}
+
+.nav-mention-dot--rail {
+    top: 5px;
+    right: 5px;
+}
+
+.nav-mention-dot--mobile {
+    top: 3px;
+    right: 3px;
+}
+
+.nav-mention-dot--inline {
+    position: static;
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-left: auto;
+    border: 0;
+    flex-shrink: 0;
 }

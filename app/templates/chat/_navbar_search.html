@@ -1,0 +1,25 @@
+<div class="mod-search mod-search--icon chat-navbar-search-wrap"
+     role="search"
+     id="chatNavbarSearchWrap"
+     data-search-url="{{ url_for('chat.search_chats_api') }}"
+     data-i18n-chats="{{ _('chat.search.section_chats') }}"
+     data-i18n-messages="{{ _('chat.search.section_messages') }}"
+     data-i18n-empty="{{ _('chat.search.no_results') }}"
+     data-i18n-error="{{ _('chat.search.error') }}">
+    <i class="bi bi-search mod-search-icon" aria-hidden="true"></i>
+    <input type="search"
+           id="chatNavbarSearchInput"
+           class="form-control mod-search-input"
+           placeholder="{{ _('chat.search.placeholder') }}"
+           aria-label="{{ _('chat.search.aria') }}"
+           autocomplete="off"
+           spellcheck="false"
+           enterkeyhint="search">
+    <button type="button"
+            class="btn mod-search-clear d-none"
+            id="chatNavbarSearchClear"
+            aria-label="{{ _('common.cancel') }}">
+        <i class="bi bi-x-lg"></i>
+    </button>
+    <div class="chat-search-results d-none" id="chatNavbarSearchResults" role="region" aria-live="polite"></div>
+</div>

@@ -2054,6 +2054,8 @@
         "imprint_label": "Impressumstext",
         "imprint_help": "Wird unter /impressum öffentlich angezeigt. Ersetzen Sie die Platzhalter durch Ihre korrekten Angaben.",
         "preview": "Vorschau",
+        "load_template": "Vorlage laden",
+        "load_template_confirm": "Aktuellen Text durch die Standard-Vorlage ersetzen? Ungespeicherte eigene Änderungen gehen verloren.",
         "save": "Änderungen speichern",
         "flash_saved": "Rechtliche Hinweise wurden gespeichert.",
         "tabs_label": "Rechtstext auswählen",
@@ -3682,6 +3684,14 @@
         "placeholder": "Personen suchen...",
         "empty": "Keine Personen gefunden."
       }
+    },
+    "search": {
+      "placeholder": "Chats und Nachrichten suchen...",
+      "aria": "Chats und Nachrichten durchsuchen",
+      "section_chats": "Chats",
+      "section_messages": "Nachrichten",
+      "no_results": "Keine passenden Chats oder Nachrichten gefunden.",
+      "error": "Suche fehlgeschlagen."
     }
   },
   "files": {

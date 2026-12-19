@@ -144,7 +144,7 @@ def import_backup(
     file_path: str,
     categories: List[str],
     current_user_id: Optional[int] = None,
-    reset_2fa: bool = True,
+    reset_2fa: bool = False,
 ) -> Dict:
     """
     Importiert ein Backup der ausgewählten Kategorien.

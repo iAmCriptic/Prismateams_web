@@ -827,6 +827,14 @@
         "meeting_join": "Entrar",
         "meeting_start_error": "Não foi possível iniciar a reunião"
       }
+    },
+    "search": {
+      "placeholder": "Pesquisar chats e mensagens...",
+      "aria": "Pesquisar chats e mensagens",
+      "section_chats": "Chats",
+      "section_messages": "Mensagens",
+      "no_results": "Nenhum chat ou mensagem encontrado.",
+      "error": "Falha na pesquisa."
     }
   },
   "notifications": {

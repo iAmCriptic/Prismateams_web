@@ -61,10 +61,20 @@ def get_pending_notifications():
             is_read=False,
         ).count()
 
+        chat_mention_count = 0
+        try:
+            from app.utils.access_control import has_module_access
+            if has_module_access(current_user, "module_chat"):
+                from app.utils.chat_mentions import unread_mention_count_for_user
+                chat_mention_count = unread_mention_count_for_user(current_user.id)
+        except Exception:
+            chat_mention_count = 0
+
         return jsonify({
             "success": True,
             "count": len(items),
             "unread_count": unread_count,
+            "chat_mention_count": chat_mention_count,
             "items": items,
         }), 200
     except Exception as e:

@@ -1266,7 +1266,7 @@ def admin_duty_roster_work_codes():
 @login_required
 def admin_legal():
     """Datenschutz, Impressum & Nutzungsbedingungen bearbeiten (admin only)."""
-    from app.utils.legal_pages import get_legal_content, set_legal_content
+    from app.utils.legal_pages import get_default_legal_content, get_legal_content, set_legal_content
 
     if not has_admin_card_access(current_user, 'admin_legal'):
         flash(translate('settings.admin.flash_unauthorized'), 'danger')
@@ -1284,6 +1284,11 @@ def admin_legal():
         terms_text=get_legal_content('terms'),
         privacy_text=get_legal_content('privacy'),
         imprint_text=get_legal_content('imprint'),
+        default_templates={
+            'terms': get_default_legal_content('terms'),
+            'privacy': get_default_legal_content('privacy'),
+            'imprint': get_default_legal_content('imprint'),
+        },
     )
 
 

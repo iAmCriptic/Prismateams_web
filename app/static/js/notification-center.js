@@ -42,8 +42,25 @@ class NotificationCenter {
         this.bindEvents();
         this.bindVisibility();
         this.bindPageSseCoordinator();
+        this.bindChatMentionFanout();
         this.refreshBadge();
         this.connectSSE();
+    }
+
+    bindChatMentionFanout() {
+        window.addEventListener('pt:dashboard:chat_update', (e) => {
+            const detail = e.detail || {};
+            if (typeof detail.mention_count !== 'undefined') {
+                this.updateChatMentionDots(detail.mention_count);
+            }
+        });
+    }
+
+    updateChatMentionDots(count) {
+        const hasMention = (Number(count) || 0) > 0;
+        document.querySelectorAll('[data-chat-mention-dot]').forEach((dot) => {
+            dot.classList.toggle('d-none', !hasMention);
+        });
     }
 
     dashboardSseUrl() {
@@ -265,6 +282,9 @@ class NotificationCenter {
             const data = await res.json();
             if (data.success) {
                 this.updateBadge(data.unread_count || 0);
+                if (typeof data.chat_mention_count !== 'undefined') {
+                    this.updateChatMentionDots(data.chat_mention_count);
+                }
             }
         } catch (e) {
             console.warn('Benachrichtigungs-Badge konnte nicht geladen werden:', e);

@@ -72,9 +72,9 @@
                or (module_key == 'module_files' and guest_has_file_access)
                or (module_key not in ['module_chat', 'module_files'] and is_module_enabled(module_key)) %}
                 {% if is_sidebar %}
-                <a class="mod-nav-link" href="{{ link.url }}"><i class="bi {{ link.icon }}"></i><span>{% if link.label_key %}{{ _(link.label_key) }}{% else %}{{ link.fallback_label }}{% endif %}</span></a>
+                <a class="mod-nav-link" href="{{ link.url }}"><i class="bi {{ link.icon }}"></i><span>{% if link.label_key %}{{ _(link.label_key) }}{% else %}{{ link.fallback_label }}{% endif %}</span>{% if link_key == 'chat' %}<span class="nav-mention-dot nav-mention-dot--inline{% if not chat_mention_count %} d-none{% endif %}" data-chat-mention-dot aria-hidden="true"></span>{% endif %}</a>
                 {% else %}
-                <a class="dashboard-qa-tile" href="{{ link.url }}"><i class="bi {{ link.icon }}"></i><span>{% if link.label_key %}{{ _(link.label_key) }}{% else %}{{ link.fallback_label }}{% endif %}</span></a>
+                <a class="dashboard-qa-tile" href="{{ link.url }}"><i class="bi {{ link.icon }}"></i><span>{% if link.label_key %}{{ _(link.label_key) }}{% else %}{{ link.fallback_label }}{% endif %}</span>{% if link_key == 'chat' %}<span class="nav-mention-dot nav-mention-dot--inline{% if not chat_mention_count %} d-none{% endif %}" data-chat-mention-dot aria-hidden="true"></span>{% endif %}</a>
                 {% endif %}
             {% endif %}
         {% endif %}
@@ -93,9 +93,9 @@
             {% if link.get('is_logout') %}
             {{ qa_logout_control() }}
             {% elif is_sidebar %}
-            <a class="mod-nav-link" href="{{ link.url }}"><i class="bi {{ link.icon }}"></i><span>{% if link.label_key %}{{ _(link.label_key) }}{% else %}{{ link.fallback_label }}{% endif %}</span></a>
+            <a class="mod-nav-link" href="{{ link.url }}"><i class="bi {{ link.icon }}"></i><span>{% if link.label_key %}{{ _(link.label_key) }}{% else %}{{ link.fallback_label }}{% endif %}</span>{% if link_key == 'chat' %}<span class="nav-mention-dot nav-mention-dot--inline{% if not chat_mention_count %} d-none{% endif %}" data-chat-mention-dot aria-hidden="true"></span>{% endif %}</a>
             {% else %}
-            <a class="dashboard-qa-tile" href="{{ link.url }}"><i class="bi {{ link.icon }}"></i><span>{% if link.label_key %}{{ _(link.label_key) }}{% else %}{{ link.fallback_label }}{% endif %}</span></a>
+            <a class="dashboard-qa-tile" href="{{ link.url }}"><i class="bi {{ link.icon }}"></i><span>{% if link.label_key %}{{ _(link.label_key) }}{% else %}{{ link.fallback_label }}{% endif %}</span>{% if link_key == 'chat' %}<span class="nav-mention-dot nav-mention-dot--inline{% if not chat_mention_count %} d-none{% endif %}" data-chat-mention-dot aria-hidden="true"></span>{% endif %}</a>
             {% endif %}
         {% endif %}
     {% endfor %}

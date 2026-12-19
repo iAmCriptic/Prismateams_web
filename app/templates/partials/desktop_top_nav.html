@@ -6,7 +6,12 @@
    data-nav-url="{{ item.url }}"
    data-nav-icon="{{ item.icon }}"
    data-nav-label="{{ _(item.label_key) }}">
-    <span class="module-launcher-icon" aria-hidden="true"><i class="bi {{ item.icon }}"></i></span>
+    <span class="module-launcher-icon" aria-hidden="true">
+        <i class="bi {{ item.icon }}"></i>
+        {% if item.key == 'chat' %}
+        <span class="nav-mention-dot{% if not chat_mention_count %} d-none{% endif %}" data-chat-mention-dot aria-hidden="true"></span>
+        {% endif %}
+    </span>
     <span class="module-launcher-label">{{ _(item.label_key) }}</span>
 </a>
 {% endmacro %}
@@ -188,6 +193,9 @@
            data-label="{{ _(item.label_key) }}"
            aria-label="{{ _(item.label_key) }}">
             <i class="bi {{ item.icon }}" aria-hidden="true"></i>
+            {% if item.key == 'chat' %}
+            <span class="nav-mention-dot nav-mention-dot--rail{% if not chat_mention_count %} d-none{% endif %}" data-chat-mention-dot aria-hidden="true"></span>
+            {% endif %}
         </a>
         {% endfor %}
     </div>

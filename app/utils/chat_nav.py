@@ -268,6 +268,8 @@ def build_chat_nav_items(user):
 
     last_times = _last_message_times(chat_ids)
     unread_by_chat = unread_counts_by_chat_for_user(user.id, chat_ids)
+    from app.utils.chat_mentions import unread_mention_chat_ids_for_user
+    mention_chat_ids = unread_mention_chat_ids_for_user(user.id)
     epoch = datetime.min
 
     main = [c for c in chats if c.is_main_chat][:1]  # only one Haupt-Chat in the nav
@@ -301,6 +303,7 @@ def build_chat_nav_items(user):
             'nav_id': 1 if chat.is_main_chat else chat.id,
             'member_count': len(chat.members) if chat.members is not None else 0,
             'unread_count': unread_by_chat.get(chat.id, 0) if membership else 0,
+            'has_unread_mention': chat.id in mention_chat_ids,
             'is_pinned': chat.id in pinned_ids and not chat.is_main_chat and not is_team,
             'can_pin': not chat.is_main_chat and not is_team,
             'is_team_chat': is_team,

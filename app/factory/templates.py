@@ -123,6 +123,7 @@ def register_template_helpers(app):
         desktop_nav_favorites = []
         current_nav_module = None
         nav_storage_usage = None
+        chat_mention_count = 0
         # Assessment-Scope: keine Portal-Mobile-Nav (nur Modul-Sidebar inkl. Logout).
         if current_user.is_authenticated and session.get('user_scope') != 'assessment':
             from flask import request as _req
@@ -148,6 +149,12 @@ def register_template_helpers(app):
                         nav_storage_usage = None
             except Exception:
                 nav_storage_usage = None
+            try:
+                if has_module_access(current_user, 'module_chat'):
+                    from app.utils.chat_mentions import unread_mention_count_for_user
+                    chat_mention_count = unread_mention_count_for_user(current_user.id)
+            except Exception:
+                chat_mention_count = 0
 
         can_compose_email = False
         if current_user.is_authenticated:
@@ -197,6 +204,7 @@ def register_template_helpers(app):
             'desktop_nav_favorites': desktop_nav_favorites,
             'current_nav_module': current_nav_module,
             'nav_storage_usage': nav_storage_usage,
+            'chat_mention_count': chat_mention_count,
             'robots_meta': robots_meta,
             'passkeys_supported': passkeys_supported,
             'passkeys_localhost_url': passkeys_localhost_url,

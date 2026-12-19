@@ -111,3 +111,29 @@ class ChatPin(db.Model):
         return f'<ChatPin user={self.user_id} chat={self.chat_id}>'
 
 
+class ChatMessageMention(db.Model):
+    """Tracks explicit @mentions of users in chat messages for unread mention indicators."""
+    __tablename__ = 'chat_message_mentions'
+
+    id = db.Column(db.Integer, primary_key=True)
+    message_id = db.Column(db.Integer, db.ForeignKey('chat_messages.id', ondelete='CASCADE'), nullable=False, index=True)
+    chat_id = db.Column(db.Integer, db.ForeignKey('chats.id', ondelete='CASCADE'), nullable=False, index=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='CASCADE'), nullable=False, index=True)
+    is_read = db.Column(db.Boolean, default=False, nullable=False, index=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    read_at = db.Column(db.DateTime, nullable=True)
+
+    message = db.relationship('ChatMessage', backref=db.backref('mentions', cascade='all, delete-orphan'))
+    chat = db.relationship('Chat', backref=db.backref('mentions', cascade='all, delete-orphan'))
+    user = db.relationship('User', backref=db.backref('chat_mentions', cascade='all, delete-orphan'))
+
+    __table_args__ = (
+        db.UniqueConstraint('message_id', 'user_id', name='unique_chat_message_mention'),
+        db.Index('ix_chat_mention_user_unread', 'user_id', 'is_read'),
+    )
+
+    def __repr__(self):
+        return f'<ChatMessageMention msg={self.message_id} user={self.user_id} read={self.is_read}>'
+
+
+

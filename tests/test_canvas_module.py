@@ -310,3 +310,54 @@ def test_build_hycanvas_sso_jwt_includes_theme_and_language(app, canvas_user):
     assert claims['theme'] == 'dark'
     assert claims['locale'] == 'pt'
     assert claims['language'] == 'pt'
+
+
+def test_get_hycanvas_status_reads_healthz_and_openapi_version(app):
+    from unittest.mock import MagicMock
+    from app.utils.canvas import get_hycanvas_status
+
+    class _Resp:
+        def __init__(self, status_code, payload):
+            self.status_code = status_code
+            self.ok = 200 <= status_code < 400
+            self.content = b'{}'
+            self._payload = payload
+
+        def json(self):
+            return self._payload
+
+    with app.app_context():
+        app.config['HYCANVAS_ENABLED'] = True
+        app.config['HYCANVAS_API_URL'] = 'http://hycanvas.local:8005'
+
+        sess_healthz = MagicMock()
+        sess_healthz.get.return_value = _Resp(200, {'status': 'ok', 'version': '0.9.4'})
+        with patch('app.utils.canvas._get_shared_http_session', return_value=sess_healthz):
+            assert get_hycanvas_status() == (True, '0.9.4')
+
+        def _fake_get(url, timeout=1.0):
+            if url.endswith('/api/docs/openapi.json'):
+                return _Resp(200, {'openapi': '3.0.0', 'info': {'version': '1.4.2'}})
+            return _Resp(200, {'status': 'ok'})
+
+        sess_openapi = MagicMock()
+        sess_openapi.get.side_effect = _fake_get
+        with patch('app.utils.canvas._get_shared_http_session', return_value=sess_openapi):
+            assert get_hycanvas_status() == (True, '1.4.2')
+
+
+def test_settings_about_shows_hycanvas_version_and_hides_portal_name(client, canvas_user, app):
+    db.session.add(SystemSettings(key='portal_name', value='All Hub BETA'))
+    db.session.commit()
+
+    _login(client, canvas_user)
+    with patch('app.utils.canvas.get_hycanvas_status', return_value=(True, '2.1.0')):
+        resp = client.get('/settings/about')
+
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert '2.1.0' in html
+    about_system = html.split('id="about-system"', 1)[1].split('</section>', 1)[0]
+    assert 'All Hub BETA' not in about_system
+    assert 'Portalname' not in about_system
+    assert 'Portal name' not in about_system

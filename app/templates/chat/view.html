@@ -2,8 +2,13 @@
 
 {% block title %}{{ get_chat_display_name(chat) }} - {{ _('chat.view.page_title_suffix') }}{% endblock %}
 
+{% block navbar_search %}
+{% include 'chat/_navbar_search.html' %}
+{% endblock %}
+
 {% block content %}
 {% set chat_settings_url = url_for('chat.chat_settings', chat_id=chat.id) %}
+{% set can_manage_chat = (not current_user.is_guest) and (current_user.is_admin or chat.created_by == current_user.id) %}
 {% set nav_items = nav_items|default([]) %}
 {% set active_chat_id = active_chat_id|default(1 if chat.is_main_chat else chat.id) %}
 
@@ -126,13 +131,11 @@
                 </a></li>
                 <li><a class="dropdown-item" href="#" onclick="showChatInfoModal(); return false;"><i class="bi bi-info-circle me-2"></i>{{ _('chat.view.dropdown.info') }}</a></li>
                 <li><a class="dropdown-item" href="#" onclick="showAllMembersModal(); return false;"><i class="bi bi-people me-2"></i>{{ _('chat.view.mobile_members') }}</a></li>
-                {% if not chat.is_main_chat and not chat.is_direct_message and not chat.team_id %}
+                {% if can_manage_chat and not chat.is_main_chat and not chat.is_direct_message and not chat.team_id %}
                 <li><hr class="dropdown-divider"></li>
                 <li><a class="dropdown-item" href="{{ chat_settings_url }}#chat-name"><i class="bi bi-pencil me-2"></i>{{ _('chat.view.dropdown.rename') }}</a></li>
                 <li><a class="dropdown-item" href="{{ chat_settings_url }}#chat-avatar"><i class="bi bi-image me-2"></i>{{ _('chat.view.dropdown.avatar') }}</a></li>
                 <li><a class="dropdown-item" href="{{ chat_settings_url }}#chat-members"><i class="bi bi-person-gear me-2"></i>{{ _('chat.view.dropdown.manage_members') }}</a></li>
-                {% endif %}
-                {% if not chat.is_main_chat and not chat.team_id %}
                 <li><hr class="dropdown-divider"></li>
                 <li><a class="dropdown-item text-danger" href="#" onclick="deleteChat({{ chat.id }}); return false;"><i class="bi bi-trash me-2"></i>{{ _('chat.view.dropdown.delete') }}</a></li>
                 {% endif %}
@@ -219,7 +222,7 @@
                 <i class="bi bi-people me-2"></i>
                 <span>{{ _('chat.view.mobile_members') }}</span>
             </a></li>
-            {% if not chat.is_main_chat and not chat.is_direct_message and not chat.team_id %}
+            {% if can_manage_chat and not chat.is_main_chat and not chat.is_direct_message and not chat.team_id %}
             <li><hr class="dropdown-divider"></li>
             <li><a class="dropdown-item" href="{{ chat_settings_url }}#chat-name">
                 <i class="bi bi-pencil me-2"></i>
@@ -233,8 +236,6 @@
                 <i class="bi bi-person-gear me-2"></i>
                 <span>{{ _('chat.view.dropdown.manage_members') }}</span>
             </a></li>
-            {% endif %}
-            {% if not chat.is_main_chat and not chat.team_id %}
             <li><hr class="dropdown-divider"></li>
             <li><a class="dropdown-item text-danger" href="#" onclick="deleteChat({{ chat.id }}); return false;">
                 <i class="bi bi-trash me-2"></i>
@@ -610,6 +611,16 @@
         sseUrl: {{ (chat_sse_url|default(''))|tojson }},
         i18n: {{ chat_view_js|tojson }},
         profilePictureRoute: "{{ url_for('settings.profile_picture', filename='__FILENAME__') }}",
+        members: [
+            {% for member in members %}
+            {
+                id: {{ member.id }},
+                name: {{ member.full_name|tojson }},
+                email: {{ member.email|tojson }},
+                isSelf: {{ 'true' if member.id == current_user.id else 'false' }}
+            }{% if not loop.last %},{% endif %}
+            {% endfor %}
+        ],
         text: {
             you: "{{ _('chat.view.message.you') }}",
             unknownUser: "{{ _('chat.view.message.unknown_user') }}",

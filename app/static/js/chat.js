@@ -62,8 +62,10 @@
 
     function escapeHtml(value) {
         const div = document.createElement("div");
-        div.textContent = value || "";
-        return div.innerHTML;
+        div.textContent = value == null ? "" : String(value);
+        return div.innerHTML
+            .replace(/"/g, "&quot;")
+            .replace(/'/g, "&#39;");
     }
 
     function scrollToBottom() {
@@ -253,6 +255,209 @@
         `;
     }
 
+    function formatMessageText(text) {
+        const raw = String(text || "");
+        const members = Array.isArray(cfg.members) ? cfg.members.slice() : [];
+        if (!members.length || !raw.includes("@")) {
+            return escapeHtml(raw);
+        }
+        members.sort((a, b) => (b.name || "").length - (a.name || "").length);
+        const tokens = [];
+        let cursor = 0;
+        const lower = raw.toLowerCase();
+        while (cursor < raw.length) {
+            const atIdx = raw.indexOf("@", cursor);
+            if (atIdx === -1) {
+                tokens.push(escapeHtml(raw.slice(cursor)));
+                break;
+            }
+            const prevChar = atIdx > 0 ? raw[atIdx - 1] : " ";
+            if (atIdx > 0 && !/[\s(\[{'".,!?;:]/.test(prevChar)) {
+                tokens.push(escapeHtml(raw.slice(cursor, atIdx + 1)));
+                cursor = atIdx + 1;
+                continue;
+            }
+            let matchedMember = null;
+            for (const m of members) {
+                const name = (m.name || "").trim();
+                if (!name) continue;
+                const needle = name.toLowerCase();
+                if (lower.startsWith(needle, atIdx + 1)) {
+                    const nextPos = atIdx + 1 + needle.length;
+                    const nextChar = nextPos < raw.length ? raw[nextPos] : "";
+                    if (!nextChar || /[\s.,!?;:)\]}\'"/\\]/.test(nextChar)) {
+                        matchedMember = m;
+                        break;
+                    }
+                }
+            }
+            if (matchedMember) {
+                if (atIdx > cursor) {
+                    tokens.push(escapeHtml(raw.slice(cursor, atIdx)));
+                }
+                const mentionRaw = raw.slice(atIdx, atIdx + 1 + matchedMember.name.trim().length);
+                const cls = matchedMember.isSelf ? "chat-mention-tag chat-mention-tag--self" : "chat-mention-tag";
+                tokens.push(`<span class="${cls}">${escapeHtml(mentionRaw)}</span>`);
+                cursor = atIdx + 1 + matchedMember.name.trim().length;
+            } else {
+                tokens.push(escapeHtml(raw.slice(cursor, atIdx + 1)));
+                cursor = atIdx + 1;
+            }
+        }
+        return tokens.join("");
+    }
+
+    function highlightExistingMentions() {
+        const container = byId("messages-container");
+        if (!container) return;
+        container.querySelectorAll(".chat-message .message-content").forEach((el) => {
+            if (el.dataset.mentionsFormatted === "1") return;
+            const text = el.textContent || "";
+            if (text.includes("@")) {
+                el.innerHTML = formatMessageText(text);
+            }
+            el.dataset.mentionsFormatted = "1";
+        });
+    }
+
+    function bindMentionAutocomplete() {
+        const members = (Array.isArray(cfg.members) ? cfg.members : []).filter((m) => !m.isSelf && (m.name || "").trim());
+        if (!members.length) return;
+
+        const inputs = [byId("message-input"), byId("message-input-desktop")].filter(Boolean);
+        inputs.forEach((input) => {
+            const container = input.closest(".chat-input-container");
+            if (!container) return;
+
+            let dropdown = container.querySelector(".chat-mention-suggestions");
+            if (!dropdown) {
+                dropdown = document.createElement("div");
+                dropdown.className = "chat-mention-suggestions";
+                dropdown.setAttribute("role", "listbox");
+                dropdown.hidden = true;
+                container.appendChild(dropdown);
+            }
+
+            let activeMatches = [];
+            let selectedIndex = 0;
+            let currentAtPos = -1;
+
+            function closeDropdown() {
+                dropdown.hidden = true;
+                dropdown.innerHTML = "";
+                activeMatches = [];
+                selectedIndex = 0;
+                currentAtPos = -1;
+            }
+
+            function renderSelection() {
+                dropdown.querySelectorAll(".chat-mention-item").forEach((el, idx) => {
+                    el.classList.toggle("is-selected", idx === selectedIndex);
+                    el.setAttribute("aria-selected", idx === selectedIndex ? "true" : "false");
+                });
+            }
+
+            function insertMember(member) {
+                if (!member || currentAtPos < 0) return;
+                const val = input.value;
+                const cursor = input.selectionStart ?? val.length;
+                const before = val.slice(0, currentAtPos);
+                const after = val.slice(cursor);
+                const inserted = `@${member.name} `;
+                input.value = before + inserted + after;
+                const newPos = before.length + inserted.length;
+                input.focus();
+                if (typeof input.setSelectionRange === "function") {
+                    input.setSelectionRange(newPos, newPos);
+                }
+                closeDropdown();
+            }
+
+            function updateSuggestions() {
+                const cursor = input.selectionStart ?? input.value.length;
+                const beforeCursor = input.value.slice(0, cursor);
+                const atIdx = beforeCursor.lastIndexOf("@");
+                if (atIdx === -1) {
+                    closeDropdown();
+                    return;
+                }
+                const charBeforeAt = atIdx > 0 ? beforeCursor[atIdx - 1] : " ";
+                if (atIdx > 0 && !/[\s(\[{'".,!?;:]/.test(charBeforeAt)) {
+                    closeDropdown();
+                    return;
+                }
+                const query = beforeCursor.slice(atIdx + 1);
+                if (/[\r\n]/.test(query) || query.length > 40) {
+                    closeDropdown();
+                    return;
+                }
+                const qLower = query.trim().toLowerCase();
+                const matches = members.filter((m) => {
+                    if (!qLower) return true;
+                    return (m.name || "").toLowerCase().includes(qLower) || (m.email || "").toLowerCase().includes(qLower);
+                }).slice(0, 6);
+
+                if (!matches.length) {
+                    closeDropdown();
+                    return;
+                }
+
+                currentAtPos = atIdx;
+                activeMatches = matches;
+                selectedIndex = 0;
+                dropdown.innerHTML = matches.map((m, idx) => {
+                    const initial = escapeHtml((m.name || "?").trim().charAt(0).toUpperCase());
+                    return `
+                        <button type="button"
+                                class="chat-mention-item${idx === 0 ? " is-selected" : ""}"
+                                role="option"
+                                aria-selected="${idx === 0 ? "true" : "false"}"
+                                data-mention-idx="${idx}">
+                            <span class="chat-mention-avatar">${initial}</span>
+                            <span class="chat-mention-name">${escapeHtml(m.name)}</span>
+                        </button>
+                    `;
+                }).join("");
+                dropdown.hidden = false;
+
+                dropdown.querySelectorAll(".chat-mention-item").forEach((btn) => {
+                    btn.addEventListener("mousedown", function (ev) {
+                        ev.preventDefault();
+                        const idx = parseInt(btn.getAttribute("data-mention-idx"), 10);
+                        if (!Number.isNaN(idx) && activeMatches[idx]) {
+                            insertMember(activeMatches[idx]);
+                        }
+                    });
+                });
+            }
+
+            input.addEventListener("input", updateSuggestions);
+            input.addEventListener("click", updateSuggestions);
+            input.addEventListener("keydown", function (ev) {
+                if (dropdown.hidden || !activeMatches.length) return;
+                if (ev.key === "ArrowDown") {
+                    ev.preventDefault();
+                    selectedIndex = (selectedIndex + 1) % activeMatches.length;
+                    renderSelection();
+                } else if (ev.key === "ArrowUp") {
+                    ev.preventDefault();
+                    selectedIndex = (selectedIndex - 1 + activeMatches.length) % activeMatches.length;
+                    renderSelection();
+                } else if (ev.key === "Enter" || ev.key === "Tab") {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    insertMember(activeMatches[selectedIndex]);
+                } else if (ev.key === "Escape") {
+                    ev.preventDefault();
+                    closeDropdown();
+                }
+            });
+            input.addEventListener("blur", function () {
+                setTimeout(closeDropdown, 150);
+            });
+        });
+    }
+
     function messageContentHtml(message) {
         if (message.message_type === "image") {
             return `<img src="${getMediaUrl(message.media_url)}" class="img-fluid rounded" style="max-width:320px;" alt="Bild">`;
@@ -278,7 +483,7 @@
         if (message.message_type === "meeting") {
             return meetingCard(message);
         }
-        return `<div class="message-content">${escapeHtml(message.content || "")}</div>`;
+        return `<div class="message-content">${formatMessageText(message.content || "")}</div>`;
     }
 
     function renderMessage(message) {
@@ -298,7 +503,7 @@
         wrapper.innerHTML = `
             <div class="message-header"><strong>${sender}</strong></div>
             ${messageContentHtml(message)}
-            ${message.content && message.message_type !== "text" && message.message_type !== "folder_link" && message.message_type !== "calendar_event" && message.message_type !== "meeting" ? `<p class="mt-2 mb-0">${escapeHtml(message.content)}</p>` : ""}
+            ${message.content && message.message_type !== "text" && message.message_type !== "folder_link" && message.message_type !== "calendar_event" && message.message_type !== "meeting" ? `<p class="mt-2 mb-0">${formatMessageText(message.content)}</p>` : ""}
             <div class="message-time"><small class="text-muted">${formatTime(message.created_at)}</small></div>
         `;
         return wrapper;
@@ -1160,6 +1365,8 @@
 
     document.addEventListener("DOMContentLoaded", function () {
         bindComposer();
+        bindMentionAutocomplete();
+        highlightExistingMentions();
         bindAttachmentPopup();
         notificationsMuted = localStorage.getItem(`chat_${chatId}_notifications_muted`) === "true";
         if (notificationsMuted) window.toggleNotifications();
@@ -1191,7 +1398,20 @@
             }
             markRead();
         });
-        setTimeout(scrollToBottom, 120);
+        setTimeout(function () {
+            const params = new URLSearchParams(window.location.search);
+            const highlightId = params.get("highlight");
+            if (highlightId) {
+                const target = document.querySelector(`.chat-message[data-message-id="${highlightId}"]`);
+                if (target) {
+                    target.scrollIntoView({ behavior: "smooth", block: "center" });
+                    target.classList.add("chat-message--highlight");
+                    setTimeout(() => target.classList.remove("chat-message--highlight"), 3500);
+                    return;
+                }
+            }
+            scrollToBottom();
+        }, 120);
         connectChatSSE();
         markRead();
     });

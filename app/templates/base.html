@@ -313,6 +313,9 @@
                    aria-label="{{ _(item.label_key) }}"
                    title="{{ _(item.label_key) }}">
                     <i class="bi {{ item.icon }}" aria-hidden="true"></i>
+                    {% if item.key == 'chat' %}
+                    <span class="nav-mention-dot nav-mention-dot--mobile{% if not chat_mention_count %} d-none{% endif %}" data-chat-mention-dot aria-hidden="true"></span>
+                    {% endif %}
                 </a>
                 {% endfor %}
             </div>

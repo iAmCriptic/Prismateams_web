@@ -2,6 +2,10 @@
 
 {% block title %}{{ _('chat.settings.page_title', name=chat.name) }}{% endblock %}
 
+{% block navbar_search %}
+{% include 'chat/_navbar_search.html' %}
+{% endblock %}
+
 {% block content %}
 {% set nav_items = nav_items|default([]) %}
 {% set active_chat_id = active_chat_id|default(chat.id) %}

@@ -2370,6 +2370,8 @@
         "imprint_label": "Legal notice text",
         "imprint_help": "Shown publicly at /impressum. Replace the placeholders with your correct details.",
         "preview": "Preview",
+        "load_template": "Load template",
+        "load_template_confirm": "Replace the current text with the default template? Any custom changes will be overwritten.",
         "save": "Save changes",
         "flash_saved": "Legal settings have been saved.",
         "tabs_label": "Select legal text",
@@ -3682,6 +3684,14 @@
       "main_chat_cannot_delete": "The main chat cannot be deleted",
       "team_chat_cannot_delete": "The team chat cannot be deleted",
       "not_member": "You are not a member of this chat"
+    },
+    "search": {
+      "placeholder": "Search chats and messages...",
+      "aria": "Search chats and messages",
+      "section_chats": "Chats",
+      "section_messages": "Messages",
+      "no_results": "No matching chats or messages found.",
+      "error": "Search failed."
     }
   },
   "files": {

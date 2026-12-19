@@ -11,6 +11,10 @@ from app.utils.chat_service import (
     has_structured_message_content as _has_structured_message_content,
     persist_outgoing_message,
     resolve_message_type as _resolve_message_type,
+    safe_upload_filename as _safe_upload_filename,
+    sanitize_poll_metadata as _sanitize_poll_metadata,
+    user_can_manage_chat as _user_can_manage_chat,
+    user_can_view_calendar_event as _user_can_view_calendar_event,
 )
 from app.utils.dashboard_events import emit_dashboard_update_multiple
 from app.utils.i18n import translate
@@ -130,6 +134,103 @@ def index():
     )
 
 
+@chat_bp.route('/api/search', methods=['GET'])
+@login_required
+@check_module_access('module_chat')
+def search_chats_api():
+    """Search accessible chats and chat messages for the navbar search."""
+    q = (request.args.get('q') or '').strip()
+    if not q:
+        return jsonify({'success': True, 'query': '', 'chats': [], 'messages': []})
+
+    from app.utils import get_local_time
+    from app.utils.chat_nav import (
+        CHAT_MEMBERS_WITH_USER,
+        _visible_team_chat_ids,
+        display_name_for_chat,
+        other_user_for_chat,
+    )
+
+    memberships = (
+        ChatMember.query.options(CHAT_MEMBERS_WITH_USER)
+        .filter_by(user_id=current_user.id)
+        .all()
+    )
+    chats = [m.chat for m in memberships if m.chat is not None]
+    team_ids_present = {c.team_id for c in chats if c.team_id}
+    visible_teams = _visible_team_chat_ids(team_ids_present)
+    accessible_chats = [
+        c for c in chats
+        if c.is_main_chat or not c.team_id or c.team_id in visible_teams
+    ]
+
+    q_lower = q.lower()
+    chat_by_id = {}
+    matched_chats = []
+    for chat in accessible_chats:
+        chat_by_id[chat.id] = chat
+        display_name = display_name_for_chat(chat, current_user.id)
+        nav_id = 1 if chat.is_main_chat else chat.id
+        other = other_user_for_chat(chat, current_user.id) if chat.is_direct_message else None
+        name_hit = q_lower in (display_name or '').lower()
+        email_hit = bool(other and other.email and q_lower in other.email.lower())
+        if name_hit or email_hit:
+            matched_chats.append({
+                'id': chat.id,
+                'nav_id': nav_id,
+                'name': display_name,
+                'is_main_chat': bool(chat.is_main_chat),
+                'is_direct_message': bool(chat.is_direct_message),
+                'is_team_chat': bool(chat.team_id),
+                'member_count': len(chat.members) if chat.members is not None else 0,
+                'url': url_for('chat.view_chat', chat_id=nav_id),
+            })
+
+    matched_chats = matched_chats[:10]
+
+    matched_messages = []
+    accessible_ids = list(chat_by_id.keys())
+    if accessible_ids:
+        msg_rows = (
+            ChatMessage.query.options(MESSAGE_WITH_SENDER)
+            .filter(
+                ChatMessage.chat_id.in_(accessible_ids),
+                ChatMessage.is_deleted.is_(False),
+                ChatMessage.content.isnot(None),
+                ChatMessage.content.ilike(f'%{q}%'),
+            )
+            .order_by(ChatMessage.created_at.desc())
+            .limit(20)
+            .all()
+        )
+        for msg in msg_rows:
+            chat = chat_by_id.get(msg.chat_id)
+            if not chat:
+                continue
+            nav_id = 1 if chat.is_main_chat else chat.id
+            chat_name = display_name_for_chat(chat, current_user.id)
+            sender_name = msg.sender.full_name if msg.sender else translate('chat.view.message.unknown_user')
+            content_text = (msg.content or '').strip()
+            snippet = content_text[:120] + ('…' if len(content_text) > 120 else '')
+            matched_messages.append({
+                'id': msg.id,
+                'chat_id': msg.chat_id,
+                'nav_id': nav_id,
+                'chat_name': chat_name,
+                'sender_name': sender_name,
+                'content_snippet': snippet,
+                'created_at': get_local_time(msg.created_at).strftime('%d.%m.%Y %H:%M'),
+                'url': url_for('chat.view_chat', chat_id=nav_id, highlight=msg.id),
+            })
+
+    return jsonify({
+        'success': True,
+        'query': q,
+        'chats': matched_chats,
+        'messages': matched_messages,
+    })
+
+
 @chat_bp.route('/api/pin/<int:chat_id>', methods=['POST'])
 @login_required
 @check_module_access('module_chat')
@@ -197,6 +298,7 @@ def view_chat(chat_id):
         return redirect(url_for('chat.index', list=1))
     
     # Get newest messages only (older history via API cursor)
+    highlight_id = request.args.get('highlight', type=int)
     messages = (
         ChatMessage.query.options(MESSAGE_WITH_SENDER)
         .filter_by(
@@ -207,6 +309,26 @@ def view_chat(chat_id):
         .limit(CHAT_INITIAL_MESSAGE_LIMIT)
         .all()
     )
+    if highlight_id and not any(m.id == highlight_id for m in messages):
+        target_msg = ChatMessage.query.filter_by(
+            id=highlight_id,
+            chat_id=actual_chat_id,
+            is_deleted=False,
+        ).first()
+        if target_msg:
+            messages = (
+                ChatMessage.query.options(MESSAGE_WITH_SENDER)
+                .filter(
+                    ChatMessage.chat_id == actual_chat_id,
+                    ChatMessage.is_deleted.is_(False),
+                    ChatMessage.id >= target_msg.id,
+                )
+                .order_by(ChatMessage.created_at.desc())
+                .limit(200)
+                .all()
+            )
+            if not any(m.id == highlight_id for m in messages):
+                messages.append(target_msg)
     messages.reverse()
 
     has_older_messages = False
@@ -228,6 +350,12 @@ def view_chat(chat_id):
     membership.last_read_at = datetime.utcnow()
     # Update user's last_seen for online status
     current_user.last_seen = datetime.utcnow()
+    mentions_cleared = 0
+    try:
+        from app.utils.chat_mentions import mark_chat_mentions_read
+        mentions_cleared = mark_chat_mentions_read(current_user.id, actual_chat_id)
+    except Exception:
+        pass
     try:
         from app.utils.notifications import mark_in_app_notifications_read
         mark_in_app_notifications_read(
@@ -238,6 +366,21 @@ def view_chat(chat_id):
     except Exception:
         pass
     db.session.commit()
+    if mentions_cleared:
+        try:
+            from app.utils.chat_mentions import unread_mention_count_for_user
+            from app.utils.chat_unread import total_unread_count_for_user
+            from app.utils.dashboard_events import emit_dashboard_update
+            emit_dashboard_update(
+                current_user.id,
+                'chat_update',
+                {
+                    'count': total_unread_count_for_user(current_user.id),
+                    'mention_count': unread_mention_count_for_user(current_user.id),
+                },
+            )
+        except Exception:
+            pass
     
     # Get chat members - use ChatMember as base to ensure all members are included
     chat_memberships = ChatMember.query.filter_by(chat_id=actual_chat_id).all()
@@ -315,10 +458,8 @@ def send_message(chat_id):
     if file and file.filename:
         if not allowed_file(file.filename):
             return jsonify({'error': 'Dateityp nicht erlaubt'}), 400
-        original_filename = secure_filename(file.filename)
-        filename = secure_filename(file.filename)
         timestamp = datetime.utcnow().strftime('%Y%m%d_%H%M%S')
-        filename = f"{timestamp}_{filename}"
+        filename, original_filename = _safe_upload_filename(file.filename, timestamp)
         
         # Use absolute path with UPLOAD_FOLDER config
         project_root = os.path.dirname(current_app.root_path)
@@ -351,6 +492,9 @@ def send_message(chat_id):
         if not folder:
             return jsonify({'error': 'Ordner wurde nicht gefunden.'}), 404
 
+        if not can_view_folder(folder, current_user):
+            return jsonify({'error': 'Keine Berechtigung für diesen Ordner.'}), 403
+
         if current_user.is_guest:
             _, guest_folders = get_guest_accessible_items(current_user)
             accessible_folder_ids = {item.id for item in guest_folders}
@@ -374,14 +518,16 @@ def send_message(chat_id):
         event = CalendarEvent.query.get(event_id)
         if not event:
             return jsonify({'error': 'Termin wurde nicht gefunden.'}), 404
-        participation = EventParticipant.query.filter_by(event_id=event.id, user_id=current_user.id).first()
-        if participation and participation.status == 'removed':
-            return jsonify({'error': 'Sie wurden aus diesem Termin entfernt.'}), 403
+        allowed_event, participation, event_error = _user_can_view_calendar_event(current_user, event)
+        if not allowed_event:
+            return jsonify({'error': event_error or 'Keine Berechtigung für diesen Termin.'}), 403
 
         metadata = _build_calendar_message_metadata(
             event,
             participation.status if participation else 'pending',
         )
+    if message_type == 'poll':
+        metadata = _sanitize_poll_metadata(metadata)
 
     if not content and not media_url and not _has_structured_message_content(message_type, metadata):
         return jsonify({'error': translate('chat.errors.message_empty')}), 400
@@ -727,7 +873,7 @@ def update_chat(chat_id):
     if not membership:
         return jsonify({'error': translate('chat.errors.unauthorized')}), 403
     
-    # Only allow updating group chats (not main chat, not direct messages)
+    # Only allow updating group chats (not main chat, direct messages, or team chats)
     if chat.is_main_chat:
         if request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
             return jsonify({'error': translate('chat.errors.main_chat_cannot_edit')}), 400
@@ -738,8 +884,17 @@ def update_chat(chat_id):
             return jsonify({'error': translate('chat.errors.private_chat_cannot_edit')}), 400
         flash(translate('chat.flash.private_chat_cannot_edit'), 'danger')
         return redirect(url_for('chat.view_chat', chat_id=chat_id))
-    
-    # Alle Mitglieder können den Chat bearbeiten (Mitgliedschaft wurde bereits geprüft)
+    if chat.team_id:
+        if request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+            return jsonify({'error': 'Team-Chats können hier nicht bearbeitet werden.'}), 400
+        flash('Team-Chats können hier nicht bearbeitet werden.', 'danger')
+        return redirect(url_for('chat.view_chat', chat_id=chat_id))
+
+    if not _user_can_manage_chat(current_user, chat):
+        if request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+            return jsonify({'error': translate('chat.errors.unauthorized')}), 403
+        flash(translate('chat.errors.unauthorized'), 'danger')
+        return redirect(url_for('chat.view_chat', chat_id=chat_id))
     
     # Update name
     if 'name' in request.form:
@@ -871,7 +1026,7 @@ def delete_chat(chat_id):
     
     chat = Chat.query.get_or_404(actual_chat_id)
     
-    # Prevent deletion of main chat or bound team chat
+    # Prevent deletion of main chat, bound team chat, or direct messages
     if chat.is_main_chat:
         if request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
             return jsonify({'error': translate('chat.errors.main_chat_cannot_delete')}), 400
@@ -882,8 +1037,13 @@ def delete_chat(chat_id):
             return jsonify({'error': translate('chat.errors.team_chat_cannot_delete')}), 400
         flash(translate('chat.flash.team_chat_cannot_delete'), 'danger')
         return redirect(url_for('chat.view_chat', chat_id=chat_id))
+    if chat.is_direct_message:
+        if request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+            return jsonify({'error': translate('chat.errors.private_chat_cannot_edit')}), 400
+        flash(translate('chat.flash.private_chat_cannot_edit'), 'danger')
+        return redirect(url_for('chat.view_chat', chat_id=chat_id))
     
-    # Check if user is a member (Mitgliedschaft wurde bereits geprüft in view_chat, aber hier sicherstellen)
+    # Check if user is a member
     membership = ChatMember.query.filter_by(
         chat_id=actual_chat_id,
         user_id=current_user.id
@@ -894,8 +1054,12 @@ def delete_chat(chat_id):
             return jsonify({'error': translate('chat.errors.not_member')}), 403
         flash('Sie sind kein Mitglied dieses Chats', 'danger')
         return redirect(url_for('chat.index'))
-    
-    # Alle Mitglieder können den Chat löschen (Mitgliedschaft wurde bereits geprüft)
+
+    if not _user_can_manage_chat(current_user, chat):
+        if request.is_json or request.headers.get('X-Requested-With') == 'XMLHttpRequest':
+            return jsonify({'error': translate('chat.errors.unauthorized')}), 403
+        flash(translate('chat.errors.unauthorized'), 'danger')
+        return redirect(url_for('chat.view_chat', chat_id=chat_id))
     
     # Delete chat (cascade will handle messages and members)
     db.session.delete(chat)
@@ -936,15 +1100,20 @@ def chat_settings(chat_id):
         flash('Sie sind kein Mitglied dieses Chats.', 'danger')
         return redirect(url_for('chat.index'))
     
-    # Only allow editing group chats (not main chat, not direct messages)
+    # Only allow editing group chats (not main chat, direct messages, or team chats)
     if chat.is_main_chat:
         flash(translate('chat.flash.main_chat_cannot_edit'), 'danger')
         return redirect(url_for('chat.view_chat', chat_id=1))
     if chat.is_direct_message:
         flash(translate('chat.flash.private_chat_cannot_edit'), 'danger')
         return redirect(url_for('chat.view_chat', chat_id=chat_id))
-    
-    # Alle Mitglieder können die Chat-Einstellungen bearbeiten (Mitgliedschaft wurde bereits geprüft)
+    if chat.team_id:
+        flash('Team-Chats können hier nicht bearbeitet werden.', 'danger')
+        return redirect(url_for('chat.view_chat', chat_id=chat_id))
+
+    if not _user_can_manage_chat(current_user, chat):
+        flash(translate('chat.errors.unauthorized'), 'danger')
+        return redirect(url_for('chat.view_chat', chat_id=chat_id))
     
     if request.method == 'POST':
         return update_chat(chat_id)

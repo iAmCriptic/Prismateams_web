@@ -2240,6 +2240,8 @@
         "imprint_label": "Texto del aviso legal",
         "imprint_help": "Se muestra públicamente en /impressum. Sustituya los marcadores por sus datos correctos.",
         "preview": "Vista previa",
+        "load_template": "Cargar plantilla",
+        "load_template_confirm": "¿Reemplazar el texto actual con la plantilla predeterminada? Se sobrescribirán los cambios propios.",
         "save": "Guardar cambios",
         "flash_saved": "Los avisos legales se han guardado.",
         "tabs_label": "Seleccionar texto legal",
@@ -3496,6 +3498,14 @@
       "main_chat_cannot_delete": "El chat principal no se puede eliminar",
       "team_chat_cannot_delete": "El chat del equipo no se puede eliminar",
       "not_member": "No eres miembro de este chat"
+    },
+    "search": {
+      "placeholder": "Buscar chats y mensajes...",
+      "aria": "Buscar chats y mensajes",
+      "section_chats": "Chats",
+      "section_messages": "Mensajes",
+      "no_results": "No se encontraron chats ni mensajes.",
+      "error": "Error en la búsqueda."
     }
   },
   "files": {

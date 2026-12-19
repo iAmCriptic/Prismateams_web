@@ -1781,6 +1781,7 @@ body:has(#whatsNewModal.show) .modal-backdrop {
 }
 
 .dashboard-module-icon {
+    position: relative;
     width: 52px;
     height: 52px;
     flex-shrink: 0;

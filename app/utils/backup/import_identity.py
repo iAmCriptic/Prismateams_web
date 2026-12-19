@@ -184,7 +184,7 @@ def import_whitelist(whitelist_data: List[Dict]):
             db.session.add(entry)
 
 
-def _apply_extended_user_fields(target: User, u_data: Dict, reset_2fa: bool = True) -> None:
+def _apply_extended_user_fields(target: User, u_data: Dict, reset_2fa: bool = False) -> None:
     """Apply access flags, 2FA, OAuth, and UI preferences from backup data."""
     for field, default in (
         ('can_access_public', True),
@@ -224,7 +224,7 @@ def _apply_extended_user_fields(target: User, u_data: Dict, reset_2fa: bool = Tr
                 pass
 
 
-def import_users(users_data: List[Dict], reset_2fa: bool = True) -> Dict[str, int]:
+def import_users(users_data: List[Dict], reset_2fa: bool = False) -> Dict[str, int]:
     """
     Importiert Benutzer und gibt ein Mapping von E-Mail zu neuer ID zurück.
     IDs werden neu generiert.

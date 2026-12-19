@@ -139,6 +139,7 @@ body {
 }
 
 .mobile-nav-favorite-link {
+    position: relative;
     flex: 0 0 auto;
 }
 

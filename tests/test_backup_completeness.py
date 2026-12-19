@@ -1409,3 +1409,49 @@ def test_music_media_assessment_backup_roundtrip(app, tmp_path):
         assert r_crit is not None and r_crit.max_score == 15
         r_stand = AssessmentStand.query.filter_by(name='Robotik AG').first()
         assert r_stand is not None and r_stand.stand_type_id == r_st.id and r_stand.room is not None and r_stand.room.name == 'Raum 101'
+
+
+def test_backup_import_resets_2fa_by_default_and_allows_preserve(app, tmp_path):
+    with app.app_context():
+        u = User(
+            email='twofa@example.com',
+            first_name='Two',
+            last_name='Factor',
+            is_active=True,
+            is_email_confirmed=True,
+            totp_enabled=True,
+            totp_secret='encrypted-secret-value',
+            totp_recovery_code='hashed-recovery',
+            totp_last_used_step=12345,
+        )
+        u.set_password('SecretPass123!')
+        db.session.add(u)
+        db.session.commit()
+
+        backup_path = str(tmp_path / 'twofa_backup.json')
+        assert export_backup(['users'], backup_path)['success'] is True
+
+        # Explicit reset_2fa=True (UI default): 2FA fields are cleared on import
+        db.session.remove()
+        db.drop_all()
+        db.create_all()
+
+        assert import_backup(backup_path, ['users'], reset_2fa=True)['success'] is True
+        restored = User.query.filter_by(email='twofa@example.com').first()
+        assert restored is not None
+        assert restored.totp_enabled is False
+        assert restored.totp_secret is None
+        assert restored.totp_recovery_code is None
+        assert restored.totp_last_used_step is None
+
+        # Default (reset_2fa=False): TOTP state is preserved (e.g. same-server restore)
+        db.session.remove()
+        db.drop_all()
+        db.create_all()
+
+        assert import_backup(backup_path, ['users'])['success'] is True
+        preserved = User.query.filter_by(email='twofa@example.com').first()
+        assert preserved is not None
+        assert preserved.totp_enabled is True
+        assert preserved.totp_secret == 'encrypted-secret-value'
+
