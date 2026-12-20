@@ -37,7 +37,7 @@ frozenlist==1.8.0
 greenlet==3.5.6
 gunicorn==27.0.1
 h11==0.16.0
-http_ece==1.2.2
+http_ece==1.2.3
 icalendar==7.3.3
 idna==3.22
 IMAPClient==4.3.0
