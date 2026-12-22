@@ -2,7 +2,7 @@ from reportlab.lib.pagesizes import A4, A5, letter, landscape
 from reportlab.lib.units import cm, mm
 from reportlab.lib import colors
 from reportlab.platypus import (
-    SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer, Image, Flowable, KeepTogether,
+    SimpleDocTemplate, Table, TableStyle, Paragraph, Spacer, Image, Flowable, KeepTogether, PageBreak,
 )
 from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.enums import TA_CENTER, TA_LEFT, TA_RIGHT
@@ -1785,6 +1785,321 @@ def generate_booking_personal_pdf(event, fields, entries, output=None):
     return build_standard_pdf(
         story,
         pagesize=landscape(A4),
+        leftMargin=1.2 * cm,
+        rightMargin=1.2 * cm,
+        topMargin=1.2 * cm,
+        bottomMargin=1.5 * cm,
+        output=output,
+        module_key='module_booking_personal',
+    )
+
+
+_TIMETABLE_SLOT_TYPE_LABELS = {
+    'artist': 'Act / Künstler',
+    'changeover': 'Umbauzeit',
+    'soundcheck': 'Soundcheck',
+    'break': 'Pause',
+    'custom': 'Freifeld',
+}
+
+
+def generate_booking_timetable_pdf(
+    event,
+    stages,
+    days,
+    slots,
+    custom_fields=None,
+    mode='public',
+    selected_stage=None,
+    per_stage_pages=False,
+    output=None,
+):
+    """
+    Exportiert den Timetable eines Booking-Events (alle Stages oder einzelne Stage,
+    als öffentlicher oder interner Timetable mit Notizen) als DIN A4 PDF.
+    """
+    from xml.sax.saxutils import escape as _xml_escape
+    from app.models.booking_personal import minutes_to_hhmm
+
+    col_styles = getSampleStyleSheet()
+    day_title_style = ParagraphStyle(
+        'BpTtDayTitle',
+        parent=col_styles['Heading2'],
+        fontName='Helvetica-Bold',
+        fontSize=12,
+        leading=15,
+        textColor=PDF_COLORS['text'],
+        spaceBefore=8,
+        spaceAfter=4,
+    )
+    stage_title_style = ParagraphStyle(
+        'BpTtStageTitle',
+        parent=col_styles['Heading3'],
+        fontName='Helvetica-Bold',
+        fontSize=10,
+        leading=13,
+        textColor=get_pdf_accent_color(),
+        spaceBefore=6,
+        spaceAfter=3,
+    )
+    note_style = ParagraphStyle(
+        'BpTtNote',
+        parent=col_styles['Normal'],
+        fontName='Helvetica-Oblique',
+        fontSize=8,
+        leading=10,
+        textColor=PDF_COLORS['text_muted'],
+        spaceAfter=4,
+    )
+    th_style = ParagraphStyle(
+        'BpTtTh',
+        parent=col_styles['Normal'],
+        fontName='Helvetica-Bold',
+        fontSize=8,
+        leading=10,
+        textColor=PDF_COLORS['text'],
+    )
+    td_style = ParagraphStyle(
+        'BpTtTd',
+        parent=col_styles['Normal'],
+        fontName='Helvetica',
+        fontSize=8,
+        leading=10,
+        textColor=PDF_COLORS['text'],
+    )
+    td_bold_style = ParagraphStyle(
+        'BpTtTdBold',
+        parent=col_styles['Normal'],
+        fontName='Helvetica-Bold',
+        fontSize=8,
+        leading=10,
+        textColor=PDF_COLORS['text'],
+    )
+
+    is_internal = (mode == 'internal')
+    pagesize = landscape(A4) if is_internal else A4
+    content_width = 27.3 * cm if is_internal else 18.6 * cm
+    stand = datetime.now().strftime('%d.%m.%Y %H:%M')
+
+    title_str = f"Timetable: {_xml_escape(str(event.name or ''))}"
+    if selected_stage is not None:
+        title_str += f" – {_xml_escape(str(selected_stage.name or ''))}"
+    mode_label = "Interner Timetable (inkl. Umbauzeiten & Notizen)" if is_internal else "Öffentlicher Timetable"
+
+    story = [
+        build_standard_header(
+            title=title_str,
+            subtitle=f"{mode_label} · Stand: {stand}",
+            pagesize=pagesize,
+            content_width=content_width,
+            logo_size=1.6 * cm,
+            module_key='module_booking_personal',
+        ),
+        Spacer(1, 0.3 * cm),
+    ]
+
+    custom_fields = list(custom_fields or [])
+    visible_custom_fields = custom_fields if is_internal else [cf for cf in custom_fields if not cf.is_internal]
+
+    slot_index = {}
+    for sl in slots:
+        if not is_internal and (not sl.is_public or sl.slot_type in ('changeover', 'soundcheck')):
+            continue
+        slot_index.setdefault((sl.day_id, sl.stage_id), []).append(sl)
+
+    for key in slot_index:
+        slot_index[key].sort(key=lambda s: (s.start_minute, s.end_minute, s.id))
+
+    if not days or not stages:
+        story.append(Paragraph("Keine Timetable-Daten vorhanden.", td_style))
+    elif per_stage_pages:
+        # Jede Stage einzeln auf eigener Seite innerhalb eines PDFs
+        for s_idx, stage in enumerate(stages):
+            if s_idx > 0:
+                story.append(PageBreak())
+                story.append(build_standard_header(
+                    title=f"Timetable: {_xml_escape(str(event.name or ''))} – {_xml_escape(str(stage.name or ''))}",
+                    subtitle=f"{mode_label} · Stand: {stand}",
+                    pagesize=pagesize,
+                    content_width=content_width,
+                    logo_size=1.6 * cm,
+                    module_key='module_booking_personal',
+                ))
+                story.append(Spacer(1, 0.3 * cm))
+            story.append(Paragraph(_xml_escape(str(stage.name or 'Stage')), stage_title_style))
+            if is_internal and getattr(stage, 'notes', None):
+                story.append(Paragraph(f"Stage-Anweisungen / Notiz: {_xml_escape(str(stage.notes))}", note_style))
+
+            for day in days:
+                story.append(Paragraph(_xml_escape(str(day.label or 'Tag')), day_title_style))
+                stage_slots = slot_index.get((day.id, stage.id), [])
+                if not stage_slots:
+                    story.append(Paragraph("Keine Einträge für diesen Tag.", note_style))
+                    continue
+
+                if is_internal:
+                    header_row = [
+                        Paragraph("Zeit", th_style),
+                        Paragraph("Typ", th_style),
+                        Paragraph("Act / Titel", th_style),
+                        Paragraph("Öffentliche Info", th_style),
+                        Paragraph("Interne Bemerkungen", th_style),
+                    ]
+                else:
+                    header_row = [
+                        Paragraph("Zeit", th_style),
+                        Paragraph("Act / Programmpunkt", th_style),
+                        Paragraph("Info", th_style),
+                    ]
+                for cf in visible_custom_fields:
+                    header_row.append(Paragraph(_xml_escape(str(cf.label)), th_style))
+
+                table_data = [header_row]
+                for sl in stage_slots:
+                    time_str = f"{minutes_to_hhmm(sl.start_minute)} – {minutes_to_hhmm(sl.end_minute)}"
+                    sl_dict = sl.to_dict()
+                    display_title = sl_dict.get('entry_name') or sl.title or _TIMETABLE_SLOT_TYPE_LABELS.get(sl.slot_type, 'Slot')
+                    if sl_dict.get('entry_name') and sl.title:
+                        display_title = f"{sl_dict['entry_name']} ({sl.title})"
+                    if is_internal:
+                        type_label = _TIMETABLE_SLOT_TYPE_LABELS.get(sl.slot_type, sl.slot_type)
+                        row = [
+                            Paragraph(_xml_escape(time_str), td_bold_style),
+                            Paragraph(_xml_escape(type_label), td_style),
+                            Paragraph(_xml_escape(display_title), td_bold_style),
+                            Paragraph(_xml_escape(sl.public_notes or '—'), td_style),
+                            Paragraph(_xml_escape(sl.internal_notes or '—'), td_style),
+                        ]
+                    else:
+                        row = [
+                            Paragraph(_xml_escape(time_str), td_bold_style),
+                            Paragraph(_xml_escape(display_title), td_bold_style),
+                            Paragraph(_xml_escape(sl.public_notes or '—'), td_style),
+                        ]
+                    c_vals = sl.get_custom_values()
+                    for cf in visible_custom_fields:
+                        row.append(Paragraph(_xml_escape(str(c_vals.get(cf.field_key) or '—')), td_style))
+                    table_data.append(row)
+
+                base_widths = [2.6 * cm, 2.4 * cm, 5.5 * cm, 5.0 * cm, 6.0 * cm] if is_internal else [2.8 * cm, 7.5 * cm, 5.5 * cm]
+                extra_count = len(visible_custom_fields)
+                if extra_count > 0:
+                    used = sum(base_widths)
+                    rem = max(content_width - used, extra_count * 1.8 * cm)
+                    if rem < extra_count * 2.0 * cm:
+                        scale = (content_width - extra_count * 2.2 * cm) / used
+                        base_widths = [w * scale for w in base_widths]
+                        extra_w = 2.2 * cm
+                    else:
+                        extra_w = rem / extra_count
+                    col_widths = base_widths + [extra_w] * extra_count
+                else:
+                    scale = content_width / sum(base_widths)
+                    col_widths = [w * scale for w in base_widths]
+
+                tbl = Table(table_data, colWidths=col_widths, repeatRows=1)
+                tbl_style = standard_table_style(header=True)
+                tbl_style.add('TOPPADDING', (0, 0), (-1, -1), 4)
+                tbl_style.add('BOTTOMPADDING', (0, 0), (-1, -1), 4)
+                tbl_style.add('LEFTPADDING', (0, 0), (-1, -1), 4)
+                tbl_style.add('RIGHTPADDING', (0, 0), (-1, -1), 4)
+                tbl.setStyle(tbl_style)
+                story.append(tbl)
+                story.append(Spacer(1, 0.25 * cm))
+    else:
+        for day in days:
+            story.append(Paragraph(_xml_escape(str(day.label or 'Tag')), day_title_style))
+            for stage in stages:
+                stage_slots = slot_index.get((day.id, stage.id), [])
+                if selected_stage is None or len(stages) > 1:
+                    story.append(Paragraph(_xml_escape(str(stage.name or 'Stage')), stage_title_style))
+                if is_internal and getattr(stage, 'notes', None):
+                    story.append(Paragraph(f"Stage-Notiz: {_xml_escape(str(stage.notes))}", note_style))
+
+                if not stage_slots:
+                    story.append(Paragraph("Keine Einträge für diese Stage.", note_style))
+                    continue
+
+                if is_internal:
+                    header_row = [
+                        Paragraph("Zeit", th_style),
+                        Paragraph("Typ", th_style),
+                        Paragraph("Act / Titel", th_style),
+                        Paragraph("Öffentliche Info", th_style),
+                        Paragraph("Interne Notizen", th_style),
+                    ]
+                else:
+                    header_row = [
+                        Paragraph("Zeit", th_style),
+                        Paragraph("Act / Programmpunkt", th_style),
+                        Paragraph("Info", th_style),
+                    ]
+
+                for cf in visible_custom_fields:
+                    header_row.append(Paragraph(_xml_escape(str(cf.label)), th_style))
+
+                table_data = [header_row]
+                for sl in stage_slots:
+                    time_str = f"{minutes_to_hhmm(sl.start_minute)} – {minutes_to_hhmm(sl.end_minute)}"
+                    sl_dict = sl.to_dict()
+                    display_title = sl_dict.get('entry_name') or sl.title or _TIMETABLE_SLOT_TYPE_LABELS.get(sl.slot_type, 'Slot')
+                    if sl_dict.get('entry_name') and sl.title:
+                        display_title = f"{sl_dict['entry_name']} ({sl.title})"
+
+                    if is_internal:
+                        type_label = _TIMETABLE_SLOT_TYPE_LABELS.get(sl.slot_type, sl.slot_type)
+                        row = [
+                            Paragraph(_xml_escape(time_str), td_bold_style),
+                            Paragraph(_xml_escape(type_label), td_style),
+                            Paragraph(_xml_escape(display_title), td_bold_style),
+                            Paragraph(_xml_escape(sl.public_notes or '—'), td_style),
+                            Paragraph(_xml_escape(sl.internal_notes or '—'), td_style),
+                        ]
+                    else:
+                        row = [
+                            Paragraph(_xml_escape(time_str), td_bold_style),
+                            Paragraph(_xml_escape(display_title), td_bold_style),
+                            Paragraph(_xml_escape(sl.public_notes or '—'), td_style),
+                        ]
+
+                    c_vals = sl.get_custom_values()
+                    for cf in visible_custom_fields:
+                        row.append(Paragraph(_xml_escape(str(c_vals.get(cf.field_key) or '—')), td_style))
+                    table_data.append(row)
+
+                if is_internal:
+                    base_widths = [2.6 * cm, 2.4 * cm, 5.5 * cm, 5.0 * cm, 6.0 * cm]
+                else:
+                    base_widths = [2.8 * cm, 7.5 * cm, 5.5 * cm]
+
+                extra_count = len(visible_custom_fields)
+                if extra_count > 0:
+                    used = sum(base_widths)
+                    rem = max(content_width - used, extra_count * 1.8 * cm)
+                    if rem < extra_count * 2.0 * cm:
+                        scale = (content_width - extra_count * 2.2 * cm) / used
+                        base_widths = [w * scale for w in base_widths]
+                        extra_w = 2.2 * cm
+                    else:
+                        extra_w = rem / extra_count
+                    col_widths = base_widths + [extra_w] * extra_count
+                else:
+                    scale = content_width / sum(base_widths)
+                    col_widths = [w * scale for w in base_widths]
+
+                tbl = Table(table_data, colWidths=col_widths, repeatRows=1)
+                tbl_style = standard_table_style(header=True)
+                tbl_style.add('TOPPADDING', (0, 0), (-1, -1), 4)
+                tbl_style.add('BOTTOMPADDING', (0, 0), (-1, -1), 4)
+                tbl_style.add('LEFTPADDING', (0, 0), (-1, -1), 4)
+                tbl_style.add('RIGHTPADDING', (0, 0), (-1, -1), 4)
+                tbl.setStyle(tbl_style)
+                story.append(tbl)
+                story.append(Spacer(1, 0.25 * cm))
+
+    return build_standard_pdf(
+        story,
+        pagesize=pagesize,
         leftMargin=1.2 * cm,
         rightMargin=1.2 * cm,
         topMargin=1.2 * cm,

@@ -1,0 +1,482 @@
+{% extends "base.html" %}
+
+{% block title %}{{ _('booking_personal.nav_timetable') }} – {{ current_event.name }} - Booking{% endblock %}
+
+{% block navbar_search %}
+<div class="mod-search" role="search">
+    <label class="mod-search-field" for="bpTtNavSearchInput">
+        <i class="bi bi-search" aria-hidden="true"></i>
+        <input type="text"
+               id="bpTtNavSearchInput"
+               class="mod-search-input"
+               placeholder="{{ _('booking_personal.timetable_search_placeholder') }}"
+               autocomplete="off"
+               spellcheck="false"
+               enterkeyhint="search">
+    </label>
+    <button type="button" class="btn mod-search-clear d-none" id="bpTtNavSearchClear" aria-label="{{ _('booking_personal.search_clear') }}">
+        <i class="bi bi-x-lg"></i>
+    </button>
+</div>
+{% endblock %}
+
+{% block content %}
+{% from 'booking_personal/_sidebar.html' import booking_personal_sidebar, booking_personal_mobile_offcanvas %}
+<div class="mod-shell--nav booking-personal-shell">
+    {{ booking_personal_sidebar(events, current_event, "timetable", stages, selected_stage) }}
+
+    <main class="mod-main flex-grow-1 min-width-0 bp-tt-main"
+          id="bpTimetableApp"
+          data-event-id="{{ current_event.id }}"
+          data-active-day-id="{{ active_day.id if active_day else '' }}"
+          data-selected-stage-id="{{ selected_stage.id if selected_stage else '' }}"
+          data-mode="{{ initial_mode }}"
+          data-i18n-placeholder-label="{{ _('booking_personal.timetable_placeholder_slot') }}"
+          data-i18n-free-label="{{ _('booking_personal.timetable_free_slot') }}"
+          data-i18n-saved="{{ _('booking_personal.timetable_saved') }}"
+          data-i18n-error="{{ _('common.error') }}">
+
+        <!-- Mobile Topbar (< 992px) -->
+        <div class="mod-mobile-topbar d-lg-none mb-2">
+            <div class="d-flex justify-content-between align-items-center gap-2">
+                <div class="d-flex align-items-center min-width-0 gap-2">
+                    <button type="button" class="btn btn-outline-secondary mod-menu-btn" data-bs-toggle="offcanvas" data-bs-target="#bpMobileNav" aria-controls="bpMobileNav" aria-label="{{ _('common.menu') }}">
+                        <i class="bi bi-list"></i>
+                    </button>
+                    <a href="{{ url_for('booking_personal.index', event_id=current_event.id) }}" class="mod-back-link" title="{{ _('layout.nav.back') }}">
+                        <i class="bi bi-arrow-left" aria-hidden="true"></i>
+                    </a>
+                    <strong class="text-truncate">{{ _('booking_personal.nav_timetable') }}</strong>
+                </div>
+                <button type="button" class="btn mod-new-btn files-mobile-new-btn btn-sm flex-shrink-0" id="bpTtMobileAddSlotBtn">
+                    <i class="bi bi-plus-lg"></i> {{ _('booking_personal.timetable_add_slot') }}
+                </button>
+            </div>
+        </div>
+
+        <!-- Titelzeile bei ausgeblendeter Sidebar (über der Toolbar) -->
+        <div id="bpTtCollapsedEventTitle" class="d-none align-items-center gap-2 mb-2 py-1">
+            <i class="bi bi-person-badge text-primary fs-4" aria-hidden="true"></i>
+            <h4 class="fw-bold mb-0 lh-base text-body">Booking · {{ current_event.name }}</h4>
+        </div>
+
+        <!-- Top Toolbar (alles auf einer Zeile auf Desktop) -->
+        <div class="bp-tt-toolbar mod-toolbar align-items-center justify-content-between gap-2 mb-2 flex-wrap flex-lg-nowrap">
+            <div class="d-flex align-items-center gap-2 flex-wrap flex-lg-nowrap min-width-0">
+                <!-- Sidebar ausblenden / Vollbreite Toggle (Desktop) -->
+                <button type="button"
+                        class="btn mod-pill-btn mod-pill-btn--sm mod-pill-btn--outline d-none d-lg-inline-flex"
+                        id="bpTtSidebarToggleBtn"
+                        aria-pressed="false"
+                        title="Seitenleiste ausblenden / einblenden">
+                    <i class="bi bi-layout-sidebar-inset" aria-hidden="true"></i>
+                </button>
+
+                <!-- Raster / Liste Toggle (kanonisches .mod-view-toggle--labeled) -->
+                <div class="mod-view-toggle mod-view-toggle--labeled bp-tt-view-toggle" role="group" aria-label="{{ _('booking_personal.timetable_view_mode') }}">
+                    <button type="button" class="mod-view-toggle__btn active" data-tt-view="grid" id="bpTtViewGridBtn">
+                        <i class="bi bi-grid-3x3-gap" aria-hidden="true"></i>
+                        <span>{{ _('booking_personal.timetable_view_grid') }}</span>
+                    </button>
+                    <button type="button" class="mod-view-toggle__btn" data-tt-view="list" id="bpTtViewListBtn">
+                        <i class="bi bi-list-ul" aria-hidden="true"></i>
+                        <span>{{ _('booking_personal.timetable_view_list') }}</span>
+                    </button>
+                </div>
+
+                <!-- Pool Toggle -->
+                <button type="button" class="btn mod-pill-btn mod-pill-btn--sm mod-pill-btn--outline active" id="bpTtPoolToggleBtn" aria-pressed="true">
+                    <i class="bi bi-layout-sidebar me-1" aria-hidden="true"></i>{{ _('booking_personal.timetable_pool') }}
+                </button>
+
+                <!-- Öffentlich / Intern Umschalter -->
+                <div class="mod-view-toggle mod-view-toggle--labeled bp-tt-mode-switch" role="group" aria-label="{{ _('booking_personal.timetable_visibility_mode') }}">
+                    <button type="button" class="mod-view-toggle__btn {% if initial_mode == 'public' %}active{% endif %}" data-tt-mode="public" id="bpTtModePublicBtn">
+                        <i class="bi bi-globe2" aria-hidden="true"></i>
+                        <span>{{ _('booking_personal.timetable_mode_public') }}</span>
+                    </button>
+                    <button type="button" class="mod-view-toggle__btn {% if initial_mode == 'internal' %}active{% endif %}" data-tt-mode="internal" id="bpTtModeInternalBtn">
+                        <i class="bi bi-lock" aria-hidden="true"></i>
+                        <span>{{ _('booking_personal.timetable_mode_internal') }}</span>
+                    </button>
+                </div>
+
+                <!-- Zoom Controls -->
+                <div class="d-none d-xl-inline-flex align-items-center gap-1 bp-tt-zoom-wrap">
+                    <button type="button" class="btn mod-pill-btn mod-pill-btn--outline mod-pill-btn--icon btn-sm" id="bpTtZoomOutBtn" title="Zoom -">
+                        <i class="bi bi-dash"></i>
+                    </button>
+                    <span class="small fw-semibold px-1 text-muted" id="bpTtZoomLabel">100%</span>
+                    <button type="button" class="btn mod-pill-btn mod-pill-btn--outline mod-pill-btn--icon btn-sm" id="bpTtZoomInBtn" title="Zoom +">
+                        <i class="bi bi-plus"></i>
+                    </button>
+                </div>
+            </div>
+
+            <div class="d-flex align-items-center gap-2 flex-wrap flex-lg-nowrap ms-auto flex-shrink-0">
+                <!-- Stage Selector (Alle Stages vs Einzelne Stage) -->
+                <select id="bpTtStageFilter" class="form-select form-select-sm mod-pill-input rounded-pill px-3" style="width: auto; max-width: 11rem;" data-mod-pill-select>
+                    <option value="">{{ _('booking_personal.timetable_all_stages') }}</option>
+                    {% for st in stages %}
+                    <option value="{{ st.id }}" {% if selected_stage and selected_stage.id == st.id %}selected{% endif %}>
+                        {{ st.name }}
+                    </option>
+                    {% endfor %}
+                </select>
+
+                <!-- PDF Download Dropdown -->
+                <div class="dropdown">
+                    <button type="button" class="btn mod-pill-btn mod-pill-btn--sm mod-pill-btn--outline dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">
+                        <i class="bi bi-file-earmark-pdf text-danger me-1" aria-hidden="true"></i>PDF
+                    </button>
+                    <ul class="dropdown-menu dropdown-menu-end mod-dropdown-menu shadow-lg border p-1" style="min-width: 290px;">
+                        <li><h6 class="dropdown-header small text-uppercase text-muted py-1" style="font-size: 0.7rem;">Alle Stages zusammen</h6></li>
+                        <li>
+                            <a class="dropdown-item bp-tt-pdf-link" href="#" data-pdf-mode="public" data-pdf-scope="all" target="_blank">
+                                <i class="bi bi-globe2 text-primary me-2"></i>Alle Stages zusammen – Öffentlich (.pdf)
+                            </a>
+                        </li>
+                        <li>
+                            <a class="dropdown-item bp-tt-pdf-link" href="#" data-pdf-mode="internal" data-pdf-scope="all" target="_blank">
+                                <i class="bi bi-lock text-warning me-2"></i>Alle Stages zusammen – Intern (.pdf)
+                            </a>
+                        </li>
+                        <li><hr class="dropdown-divider"></li>
+                        <li><h6 class="dropdown-header small text-uppercase text-muted py-1" style="font-size: 0.7rem;">Jede Stage einzeln (1 PDF pro Paket)</h6></li>
+                        <li>
+                            <a class="dropdown-item bp-tt-pdf-link" href="#" data-pdf-mode="public" data-pdf-scope="per_stage" target="_blank">
+                                <i class="bi bi-files text-primary me-2"></i>Jede Stage einzeln – Öffentlich (.pdf)
+                            </a>
+                        </li>
+                        <li>
+                            <a class="dropdown-item bp-tt-pdf-link" href="#" data-pdf-mode="internal" data-pdf-scope="per_stage" target="_blank">
+                                <i class="bi bi-files text-warning me-2"></i>Jede Stage einzeln – Intern mit Bemerkungen (.pdf)
+                            </a>
+                        </li>
+                        <li class="bp-tt-pdf-current-group d-none"><hr class="dropdown-divider"></li>
+                        <li class="bp-tt-pdf-current-group d-none"><h6 class="dropdown-header small text-uppercase text-muted py-1" style="font-size: 0.7rem;">Aktuell gewählte Stage</h6></li>
+                        <li class="bp-tt-pdf-current-group d-none">
+                            <a class="dropdown-item bp-tt-pdf-link" href="#" data-pdf-mode="public" data-pdf-scope="current" target="_blank">
+                                <i class="bi bi-globe2 text-primary me-2"></i>Aktuelle Stage – Öffentlich (.pdf)
+                            </a>
+                        </li>
+                        <li class="bp-tt-pdf-current-group d-none">
+                            <a class="dropdown-item bp-tt-pdf-link" href="#" data-pdf-mode="internal" data-pdf-scope="current" target="_blank">
+                                <i class="bi bi-lock text-warning me-2"></i>Aktuelle Stage – Intern mit Bemerkungen (.pdf)
+                            </a>
+                        </li>
+                    </ul>
+                </div>
+
+                <!-- + Slot Button -->
+                <button type="button" class="btn mod-pill-btn mod-pill-btn--sm mod-pill-btn--accent px-3 d-none d-lg-inline-flex" id="bpTtAddSlotBtn">
+                    <i class="bi bi-plus-lg me-1"></i>{{ _('booking_personal.timetable_add_slot') }}
+                </button>
+            </div>
+        </div>
+
+        <!-- Day Tabs Bar -->
+        <div class="bp-tt-days-bar d-flex align-items-center gap-2 mb-2 flex-wrap">
+            <div class="d-flex align-items-center gap-1.5 flex-wrap" id="bpTtDaysTabs">
+                {% for d in days %}
+                <button type="button"
+                        class="btn mod-pill-btn mod-pill-btn--sm bp-tt-day-btn {% if active_day and active_day.id == d.id %}mod-pill-btn--accent active{% else %}mod-pill-btn--outline{% endif %}"
+                        data-day-id="{{ d.id }}"
+                        data-start-hour="{{ d.start_hour }}"
+                        data-end-hour="{{ d.end_hour }}">
+                    <span>{{ d.label }}</span>
+                </button>
+                {% endfor %}
+            </div>
+            <button type="button" class="btn btn-xs mod-pill-btn mod-pill-btn--outline-muted" data-bs-toggle="modal" data-bs-target="#bpTtDayModal" title="{{ _('booking_personal.timetable_add_day') }}">
+                <i class="bi bi-plus-lg me-1"></i>{{ _('booking_personal.timetable_add_day') }}
+            </button>
+            <span class="ms-auto small text-muted d-none d-md-inline" id="bpTtSaveStatus">
+                <i class="bi bi-check2-circle text-success me-1"></i>{{ _('booking_personal.timetable_ready') }}
+            </span>
+        </div>
+
+        <!-- Workspace: Pool Left + Timetable Canvas Right -->
+        <div class="bp-tt-workspace d-flex gap-3 flex-grow-1 min-height-0">
+            <!-- POOL PANEL -->
+            <aside class="bp-tt-pool card border rounded-4 d-flex flex-column flex-shrink-0" id="bpTtPoolPanel">
+                <div class="p-3 border-bottom">
+                    <div class="d-flex align-items-center justify-content-between mb-2">
+                        <h6 class="fw-bold text-uppercase mb-0 ls-1">{{ _('booking_personal.timetable_pool') }}</h6>
+                        <span class="small text-muted" id="bpTtPoolUnscheduledCount">0 {{ _('booking_personal.timetable_unscheduled') }}</span>
+                    </div>
+                    <div class="mod-search w-100 mb-2">
+                        <label class="mod-search-field w-100" for="bpTtPoolSearch">
+                            <i class="bi bi-search" aria-hidden="true"></i>
+                            <input type="text" id="bpTtPoolSearch" class="mod-search-input" placeholder="{{ _('booking_personal.search_placeholder') }}" autocomplete="off">
+                        </label>
+                    </div>
+                    <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--outline w-100" id="bpTtPoolNewPlaceholderBtn">
+                        <i class="bi bi-plus-lg me-1"></i>Freitext
+                    </button>
+                </div>
+                <div class="bp-tt-pool-list flex-grow-1 overflow-y-auto p-2" id="bpTtPoolList">
+                    <!-- Dynamically rendered by booking_personal_timetable.js -->
+                </div>
+            </aside>
+
+            <!-- TIMETABLE CANVAS -->
+            <section class="bp-tt-canvas-wrap card border rounded-4 flex-grow-1 min-width-0 d-flex flex-column overflow-hidden">
+                <!-- GRID VIEW -->
+                <div id="bpTtGridView" class="bp-tt-grid-scroll flex-grow-1 overflow-auto position-relative">
+                    <div id="bpTtGridInner" class="bp-tt-grid-inner d-flex">
+                        <!-- Rendered by booking_personal_timetable.js -->
+                    </div>
+                </div>
+
+                <!-- LIST VIEW -->
+                <div id="bpTtListView" class="d-none flex-grow-1 overflow-y-auto p-3">
+                    <div class="mod-list-table-wrap">
+                        <table class="table mod-list-table align-middle mb-0" id="bpTtListTable">
+                            <thead>
+                                <tr>
+                                    <th>{{ _('booking_personal.timetable_col_time') }}</th>
+                                    <th>{{ _('booking_personal.timetable_col_stage') }}</th>
+                                    <th>{{ _('booking_personal.timetable_col_type') }}</th>
+                                    <th>{{ _('booking_personal.timetable_col_act') }}</th>
+                                    <th>{{ _('booking_personal.timetable_col_notes') }}</th>
+                                    <th class="text-end">{{ _('common.actions') }}</th>
+                                </tr>
+                            </thead>
+                            <tbody id="bpTtListBody"></tbody>
+                        </table>
+                    </div>
+                </div>
+            </section>
+        </div>
+
+        <!-- Initial JSON Data for Timetable JS -->
+        <script id="bpTtBootstrapData" type="application/json">
+            {{ {
+                'eventId': current_event.id,
+                'stages': stages|map(attribute='id')|list,
+                'stageObjects': stages|map('to_dict')|list if false else [],
+                'days': days|map('to_dict')|list if false else [],
+                'slots': slots,
+                'pool': pool_entries,
+                'customFields': custom_fields|map('to_dict')|list if false else []
+            }|tojson }}
+        </script>
+        <script id="bpTtPayload" type="application/json">
+            {
+                "eventId": {{ current_event.id }},
+                "stages": [{% for s in stages %}{{ s.to_dict()|tojson }}{% if not loop.last %},{% endif %}{% endfor %}],
+                "days": [{% for d in days %}{{ d.to_dict()|tojson }}{% if not loop.last %},{% endif %}{% endfor %}],
+                "slots": {{ slots|tojson }},
+                "pool": {{ pool_entries|tojson }},
+                "customFields": [{% for cf in custom_fields %}{{ cf.to_dict()|tojson }}{% if not loop.last %},{% endif %}{% endfor %}]
+            }
+        </script>
+    </main>
+</div>
+
+{{ booking_personal_mobile_offcanvas(events, current_event, "timetable", stages, selected_stage) }}
+
+<!-- =========================================================================
+     MODALS (Immer außerhalb von .mod-shell--nav!)
+     ========================================================================= -->
+
+<!-- Modal: Act-Übersicht beim Öffnen im Timetable -->
+<div class="modal fade" id="bpTtActOverviewModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content rounded-4 border-0 shadow">
+            <div class="modal-header border-bottom border-light-subtle pb-3">
+                <div class="min-width-0">
+                    <h5 class="modal-title fw-bold text-truncate" id="bpTtActOverviewTitle">Act-Übersicht</h5>
+                    <div class="small text-muted" id="bpTtActOverviewSubtitle"></div>
+                </div>
+                <div class="d-flex align-items-center gap-2 ms-auto flex-shrink-0">
+                    <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--accent px-3" id="bpTtOverviewEditBtn">
+                        <i class="bi bi-pencil me-1" aria-hidden="true"></i>{{ _('common.edit') if _('common.edit') != 'common.edit' else 'Bearbeiten' }}
+                    </button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('common.close') }}"></button>
+                </div>
+            </div>
+            <div class="modal-body p-4" id="bpTtActOverviewBody">
+                <div class="text-center py-4"><span class="spinner-border text-primary"></span></div>
+            </div>
+            <div class="modal-footer border-top border-light-subtle pt-3 justify-content-between">
+                <a href="#" class="btn mod-pill-btn mod-pill-btn--outline px-3 text-decoration-none" id="bpTtOverviewFullProfileLink">
+                    <i class="bi bi-person-badge me-1" aria-hidden="true"></i>Act-Profil öffnen
+                </a>
+                <button type="button" class="btn mod-pill-btn mod-pill-btn--outline-muted px-4" data-bs-dismiss="modal">{{ _('common.close') }}</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: Timetable Slot erstellen / bearbeiten -->
+<div class="modal fade" id="bpTtSlotModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+        <div class="modal-content rounded-4 border-0 shadow">
+            <div class="modal-header border-bottom border-light-subtle pb-3">
+                <h5 class="modal-title fw-bold" id="bpTtSlotModalTitle">{{ _('booking_personal.timetable_slot_modal_title') }}</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('common.close') }}"></button>
+            </div>
+            <div class="modal-body p-4">
+                <input type="hidden" id="bpTtSlotId" value="">
+                <div class="row g-3">
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">{{ _('booking_personal.timetable_col_stage') }}</label>
+                        <select id="bpTtSlotStage" class="form-select mod-pill-input rounded-pill px-3 py-2" data-mod-pill-select>
+                            {% for st in stages %}
+                            <option value="{{ st.id }}">{{ st.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">{{ _('booking_personal.timetable_day') }}</label>
+                        <select id="bpTtSlotDay" class="form-select mod-pill-input rounded-pill px-3 py-2" data-mod-pill-select>
+                            {% for d in days %}
+                            <option value="{{ d.id }}">{{ d.label }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">{{ _('booking_personal.timetable_start_time') }}</label>
+                        <input type="time" id="bpTtSlotStart" class="form-control mod-pill-input rounded-pill px-3 py-2" value="14:00" data-mod-pill-datetime data-time-only="1" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">{{ _('booking_personal.timetable_end_time') }}</label>
+                        <input type="time" id="bpTtSlotEnd" class="form-control mod-pill-input rounded-pill px-3 py-2" value="15:00" data-mod-pill-datetime data-time-only="1" required>
+                    </div>
+                    <div class="col-md-4">
+                        <label class="form-label small fw-semibold">{{ _('booking_personal.timetable_col_type') }}</label>
+                        <select id="bpTtSlotType" class="form-select mod-pill-input rounded-pill px-3 py-2" data-mod-pill-select>
+                            <option value="artist">{{ _('booking_personal.timetable_type_artist') }}</option>
+                            <option value="changeover">{{ _('booking_personal.timetable_type_changeover') }}</option>
+                            <option value="soundcheck">{{ _('booking_personal.timetable_type_soundcheck') }}</option>
+                            <option value="break">{{ _('booking_personal.timetable_type_break') }}</option>
+                            <option value="custom">Freitext</option>
+                        </select>
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">{{ _('booking_personal.timetable_assign_act') }}</label>
+                        <select id="bpTtSlotEntry" class="form-select mod-pill-input rounded-pill px-3 py-2" data-mod-pill-select>
+                            <option value="">— Freitext —</option>
+                            {% for pe in pool_entries %}
+                            <option value="{{ pe.id }}">{{ pe.name }} ({{ pe.status }})</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">{{ _('booking_personal.timetable_slot_title') }}</label>
+                        <input type="text" id="bpTtSlotTitle" class="form-control mod-pill-input rounded-pill px-3 py-2" placeholder="{{ _('booking_personal.timetable_slot_title_placeholder') }}">
+                    </div>
+
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">{{ _('booking_personal.timetable_public_notes') }}</label>
+                        <textarea id="bpTtSlotPublicNotes" class="form-control rounded-4 p-2.5" rows="3" placeholder="{{ _('booking_personal.timetable_public_notes_placeholder') }}"></textarea>
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label small fw-semibold">
+                            <i class="bi bi-lock me-1 text-warning" aria-hidden="true"></i>{{ _('booking_personal.timetable_internal_notes') }}
+                        </label>
+                        <textarea id="bpTtSlotInternalNotes" class="form-control rounded-4 p-2.5" rows="3" placeholder="{{ _('booking_personal.timetable_internal_notes_placeholder') }}"></textarea>
+                    </div>
+
+                    <!-- Dynamische Freifelder -->
+                    <div class="col-12" id="bpTtSlotCustomFieldsWrap"></div>
+
+                    <div class="col-12">
+                        <div class="form-check form-switch p-3 rounded-4 border bg-body-tertiary ps-5">
+                            <input class="form-check-input" type="checkbox" id="bpTtSlotIsPublic" checked>
+                            <label class="form-check-label fw-semibold small" for="bpTtSlotIsPublic">
+                                {{ _('booking_personal.timetable_slot_is_public') }}
+                            </label>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer border-top border-light-subtle pt-3 justify-content-between">
+                <button type="button" class="btn mod-pill-btn mod-pill-btn--outline-danger px-3 d-none" id="bpTtSlotDeleteBtn">
+                    <i class="bi bi-trash me-1"></i>{{ _('common.delete') }}
+                </button>
+                <div class="d-flex gap-2 ms-auto">
+                    <button type="button" class="btn mod-pill-btn mod-pill-btn--outline-muted px-4" data-bs-dismiss="modal">{{ _('common.cancel') }}</button>
+                    <button type="button" class="btn mod-pill-btn mod-pill-btn--accent px-4" id="bpTtSlotSaveBtn">{{ _('common.save') }}</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: Neuen Tag hinzufügen -->
+<div class="modal fade" id="bpTtDayModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content rounded-4 border-0 shadow">
+            <div class="modal-header border-bottom border-light-subtle pb-3">
+                <h5 class="modal-title fw-bold">{{ _('booking_personal.timetable_add_day') }}</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('common.close') }}"></button>
+            </div>
+            <div class="modal-body p-4">
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">{{ _('booking_personal.timetable_day_label') }}</label>
+                    <input type="text" id="bpTtDayLabelInput" class="form-control mod-pill-input rounded-pill px-3 py-2" placeholder="z. B. Fr 23.07.">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">{{ _('booking_personal.timetable_day_date') }}</label>
+                    <input type="date" id="bpTtDayDateInput" class="form-control mod-pill-input rounded-pill px-3 py-2" data-mod-pill-datetime data-date-only="1">
+                </div>
+                <div class="row g-2">
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">{{ _('booking_personal.timetable_start_hour') }}</label>
+                        <input type="number" id="bpTtDayStartHour" class="form-control mod-pill-input rounded-pill px-3 py-2" value="0" min="0" max="23">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label small fw-semibold">{{ _('booking_personal.timetable_end_hour') }}</label>
+                        <input type="number" id="bpTtDayEndHour" class="form-control mod-pill-input rounded-pill px-3 py-2" value="24" min="1" max="24">
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer border-top border-light-subtle pt-3 gap-2">
+                <button type="button" class="btn mod-pill-btn mod-pill-btn--outline-muted px-4" data-bs-dismiss="modal">{{ _('common.cancel') }}</button>
+                <button type="button" class="btn mod-pill-btn mod-pill-btn--accent px-4" id="bpTtDaySaveBtn">{{ _('common.add') }}</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Modal: Timetable Freifelder verwalten -->
+<div class="modal fade" id="bpTtCustomFieldsModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content rounded-4 border-0 shadow">
+            <div class="modal-header border-bottom border-light-subtle pb-3">
+                <h5 class="modal-title fw-bold">
+                    <i class="bi bi-input-cursor-text me-2 text-primary" aria-hidden="true"></i>{{ _('booking_personal.timetable_custom_fields') }}
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('common.close') }}"></button>
+            </div>
+            <div class="modal-body p-4">
+                <p class="text-muted small mb-3">{{ _('booking_personal.timetable_custom_fields_desc') }}</p>
+                <div id="bpTtCustomFieldsList" class="d-flex flex-column gap-2 mb-3"></div>
+                <div class="border-top pt-3">
+                    <div class="d-flex gap-2 align-items-center mb-2">
+                        <input type="text" id="bpTtNewCfLabel" class="form-control form-control-sm mod-pill-input rounded-pill flex-grow-1" placeholder="{{ _('booking_personal.timetable_cf_placeholder') }}">
+                        <button type="button" id="bpTtAddCfBtn" class="btn btn-sm mod-pill-btn mod-pill-btn--accent px-3">
+                            <i class="bi bi-plus-lg"></i>
+                        </button>
+                    </div>
+                    <div class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" id="bpTtNewCfInternal" checked>
+                        <label class="form-check-label small" for="bpTtNewCfInternal">{{ _('booking_personal.timetable_cf_internal_only') }}</label>
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer border-top border-light-subtle pt-3">
+                <button type="button" class="btn mod-pill-btn mod-pill-btn--outline-muted px-4" data-bs-dismiss="modal">{{ _('common.close') }}</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}"></script>
+<script src="{{ url_for('static', filename='js/booking_personal_timetable.js') }}"></script>
+{% endblock %}

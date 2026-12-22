@@ -682,11 +682,16 @@
             if (!name) return;
 
             const eventId = addActBtn.dataset.eventId;
+            const stageId = addActBtn.dataset.stageId || '';
+            const stageName = addActBtn.dataset.stageName || '';
             try {
+                const payload = { name: name };
+                if (stageId) payload.stage_id = stageId;
+                if (stageName) payload.stage_name = stageName;
                 const resp = await fetch(`/booking-personal/api/event/${eventId}/entry`, {
                     method: 'POST',
                     headers: getHeaders(),
-                    body: JSON.stringify({ name: name })
+                    body: JSON.stringify(payload)
                 });
                 const data = await resp.json();
                 if (data.success) {
@@ -1915,28 +1920,36 @@
     async function saveEventBudget() {
         if (!financeFooterEl || !budgetInput) return;
         const eventId = financeFooterEl.dataset.eventId;
+        const stageId = financeFooterEl.dataset.stageId || '';
         const val = budgetInput.value.trim();
+        const endpoint = stageId
+            ? `/booking-personal/api/event/${eventId}/stage/${stageId}/budget`
+            : `/booking-personal/api/event/${eventId}/budget`;
+        const payload = stageId
+            ? { budget: val === '' ? null : val }
+            : { total_budget: val === '' ? null : val };
         try {
-            const resp = await fetch(`/booking-personal/api/event/${eventId}/budget`, {
+            const resp = await fetch(endpoint, {
                 method: 'POST',
                 headers: getHeaders(),
-                body: JSON.stringify({ total_budget: val === '' ? null : val })
+                body: JSON.stringify(payload)
             });
             const data = await resp.json();
             if (data.success) {
-                const hasBudget = data.total_budget !== null && data.total_budget !== undefined;
-                financeFooterEl.dataset.totalBudget = hasBudget ? String(data.total_budget) : '';
+                const savedVal = stageId ? data.budget : data.total_budget;
+                const hasBudget = savedVal !== null && savedVal !== undefined;
+                financeFooterEl.dataset.totalBudget = hasBudget ? String(savedVal) : '';
                 if (hasBudget) {
-                    const formatted = Number(data.total_budget).toFixed(2);
+                    const formatted = Number(savedVal).toFixed(2);
                     budgetInput.value = formatted;
                     if (budgetDisplayText) budgetDisplayText.textContent = `€${formatted}`;
                 } else {
                     budgetInput.value = '';
-                    if (budgetDisplayText) budgetDisplayText.textContent = 'Budget festlegen';
+                    if (budgetDisplayText) budgetDisplayText.textContent = stageId ? 'Stage-Budget festlegen' : 'Budget festlegen';
                 }
                 closeBudgetEditMode();
                 updateFinanceFooter();
-                showToast('Gesamtbudget gespeichert.', 'success');
+                showToast(stageId ? 'Stage-Budget gespeichert.' : 'Gesamtbudget gespeichert.', 'success');
             } else {
                 showToast(data.error || 'Fehler beim Speichern des Budgets.', 'error');
             }
@@ -1974,6 +1987,118 @@
     }
 
     updateFinanceFooter();
+
+    // Stages & Budgets Inline-Tabelle CRUD (stages.html)
+    const stagesPageEl = document.getElementById('bpStagesPage');
+    if (stagesPageEl) {
+        const stagesEventId = stagesPageEl.dataset.eventId;
+        const stagesList = document.getElementById('bpStagesList');
+        const addStageBtn = document.getElementById('bpAddStageBtn');
+        const stagesSumDisplay = document.getElementById('bpStagesSumDisplay');
+
+        function updateSumDisplay(summary) {
+            if (stagesSumDisplay && summary) {
+                const sumVal = summary.stage_budget_sum;
+                stagesSumDisplay.textContent = sumVal !== null && sumVal !== undefined
+                    ? `€${Number(sumVal).toFixed(2)}`
+                    : '€0.00';
+            }
+        }
+
+        async function saveStageRow(row) {
+            if (!row) return;
+            const stageId = row.dataset.stageId;
+            const name = row.querySelector('.bp-stage-name-input')?.value.trim();
+            const color = row.querySelector('.bp-stage-color-input')?.value || '#3b82f6';
+            const budgetRaw = row.querySelector('.bp-stage-budget-input')?.value.trim();
+            const notes = row.querySelector('.bp-stage-notes-input')?.value.trim() || '';
+            if (!name) return;
+            try {
+                const resp = await fetch(`/booking-personal/api/event/${stagesEventId}/stage/${stageId}/update`, {
+                    method: 'POST',
+                    headers: getHeaders(),
+                    body: JSON.stringify({ name, color, notes, budget: budgetRaw === '' ? null : budgetRaw }),
+                });
+                const data = await resp.json();
+                if (data.success) {
+                    updateSumDisplay(data.budget_summary);
+                    showToast('Gespeichert.', 'success');
+                } else {
+                    showToast(data.error || 'Fehler beim Speichern.', 'error');
+                }
+            } catch (err) {
+                console.error(err);
+                showToast('Netzwerkfehler.', 'error');
+            }
+        }
+
+        if (stagesList) {
+            stagesList.addEventListener('change', (e) => {
+                const row = e.target.closest('.bp-stage-manage-row');
+                if (row) saveStageRow(row);
+            });
+
+            stagesList.addEventListener('click', async (e) => {
+                const row = e.target.closest('.bp-stage-manage-row');
+                if (!row) return;
+                const stageId = row.dataset.stageId;
+
+                if (e.target.closest('.bp-stage-save-btn')) {
+                    await saveStageRow(row);
+                } else if (e.target.closest('.bp-stage-delete-btn')) {
+                    try {
+                        const resp = await fetch(`/booking-personal/api/event/${stagesEventId}/stage/${stageId}/delete`, {
+                            method: 'POST',
+                            headers: getHeaders(),
+                        });
+                        const data = await resp.json();
+                        if (data.success) {
+                            row.remove();
+                            updateSumDisplay(data.budget_summary);
+                            showToast('Stage gelöscht.', 'success');
+                        } else {
+                            showToast(data.error || 'Fehler beim Löschen.', 'error');
+                        }
+                    } catch (err) {
+                        console.error(err);
+                        showToast('Netzwerkfehler.', 'error');
+                    }
+                }
+            });
+        }
+
+        if (addStageBtn) {
+            addStageBtn.addEventListener('click', async () => {
+                const nameEl = document.getElementById('bpNewStageName');
+                const colorEl = document.getElementById('bpNewStageColor');
+                const budgetEl = document.getElementById('bpNewStageBudget');
+                const notesEl = document.getElementById('bpNewStageNotes');
+                const name = (nameEl?.value || '').trim();
+                if (!name) return;
+                try {
+                    const resp = await fetch(`/booking-personal/api/event/${stagesEventId}/stages`, {
+                        method: 'POST',
+                        headers: getHeaders(),
+                        body: JSON.stringify({
+                            name,
+                            color: colorEl?.value || 'primary',
+                            budget: budgetEl?.value.trim() === '' ? null : budgetEl?.value.trim(),
+                            notes: (notesEl?.value || '').trim(),
+                        }),
+                    });
+                    const data = await resp.json();
+                    if (data.success) {
+                        window.location.reload();
+                    } else {
+                        showToast(data.error || 'Fehler beim Anlegen.', 'error');
+                    }
+                } catch (err) {
+                    console.error(err);
+                    showToast('Netzwerkfehler.', 'error');
+                }
+            });
+        }
+    }
 
     // Global Pill-Select Enhancer fuer alle Selects im Modul
     function initPillSelects(root) {

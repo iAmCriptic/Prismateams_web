@@ -3,7 +3,7 @@ import csv
 import os
 import re
 import secrets
-from datetime import datetime
+from datetime import datetime, timedelta
 from flask import (
     render_template, request, jsonify, flash, redirect, url_for,
     current_app, abort, send_file, Response
@@ -18,7 +18,12 @@ from app.models.booking_personal import (
     BookingPersonalEntry,
     BookingPersonalFile,
     BookingPersonalTemplate,
+    BookingPersonalStage,
+    BookingPersonalTimetableDay,
+    BookingPersonalTimetableCustomField,
+    BookingPersonalTimetableSlot,
     is_booking_formula_field,
+    minutes_to_hhmm,
 )
 from app.utils.access_control import has_module_access
 from app.utils.common import is_module_enabled
@@ -128,15 +133,11 @@ def _normalize_area_values(raw_val, area_field=None):
     return [s]
 
 
-def _build_index_filter_metadata(fields, entries):
-    """Bereitet Status-/Bereichs-Optionen und normalisierte Zeilen-Metadaten für Filter & Sortierung auf."""
-    status_field = next(
-        (f for f in fields if f.field_key in ('status_booking', 'status')),
-        None
-    )
-    area_field = next(
+def _find_area_field(fields):
+    """Findet das Bereichs-/Stage-Feld eines Events."""
+    return next(
         (
-            f for f in fields
+            f for f in (fields or [])
             if f.field_key in ('bereich', 'stage', 'area', 'buehne')
             or 'bereich' in (f.label or '').lower()
             or 'stage' in (f.label or '').lower()
@@ -144,6 +145,95 @@ def _build_index_filter_metadata(fields, entries):
         ),
         None
     )
+
+
+def _ensure_stages_for_event(event):
+    """Stellt sicher, dass Stages für ein Event existieren (aus Bereichs-Feld vorbelegt)."""
+    if not event:
+        return []
+    if event.stages:
+        return list(event.stages)
+
+    area_field = _find_area_field(event.fields)
+    seeded = []
+    seen_lower = set()
+    if area_field:
+        for idx, opt in enumerate(area_field.get_options()):
+            val = (opt.get('value') if isinstance(opt, dict) else opt) or ''
+            name = str(val).strip()
+            if not name or name == '-' or name.lower() in seen_lower:
+                continue
+            color = (opt.get('color') if isinstance(opt, dict) else None) or 'primary'
+            seen_lower.add(name.lower())
+            seeded.append(BookingPersonalStage(
+                event_id=event.id,
+                name=name,
+                color=str(color).strip() or 'primary',
+                order_index=idx,
+            ))
+
+    if area_field:
+        for entry in event.entries:
+            raw_area = entry.get_custom_data().get(area_field.field_key)
+            for area_val in _normalize_area_values(raw_area, area_field):
+                if area_val != '-' and area_val.lower() not in seen_lower:
+                    seen_lower.add(area_val.lower())
+                    seeded.append(BookingPersonalStage(
+                        event_id=event.id,
+                        name=area_val,
+                        color='primary',
+                        order_index=len(seeded),
+                    ))
+
+    if seeded:
+        for st in seeded:
+            db.session.add(st)
+        db.session.commit()
+    return list(event.stages)
+
+
+def _sync_stages_to_area_field(event):
+    """Synchronisiert die Stage-Liste zurück in das Bereichs-/Stage-Feld des Events."""
+    area_field = _find_area_field(event.fields)
+    if not area_field:
+        return
+    options = [{'value': s.name, 'color': s.color or 'primary'} for s in event.stages]
+    area_field.set_options(options)
+
+
+def _compute_budget_summary(event):
+    """Berechnet Stage-Budget-Summe und effektives Gesamtbudget eines Events."""
+    stages = list(event.stages) if event else []
+    stage_budgets = [float(s.budget) for s in stages if s.budget is not None]
+    has_stage_budgets = len(stage_budgets) > 0
+    stage_budget_sum = round(sum(stage_budgets), 2) if has_stage_budgets else None
+
+    if event and event.total_budget is not None:
+        effective = round(float(event.total_budget), 2)
+        source = 'event'
+    elif has_stage_budgets:
+        effective = stage_budget_sum
+        source = 'stages_sum'
+    else:
+        effective = None
+        source = 'none'
+
+    return {
+        'event_total_budget': event.total_budget if event else None,
+        'stage_budget_sum': stage_budget_sum,
+        'has_stage_budgets': has_stage_budgets,
+        'effective_total_budget': effective,
+        'budget_source': source,
+    }
+
+
+def _build_index_filter_metadata(fields, entries):
+    """Bereitet Status-/Bereichs-Optionen und normalisierte Zeilen-Metadaten für Filter & Sortierung auf."""
+    status_field = next(
+        (f for f in fields if f.field_key in ('status_booking', 'status')),
+        None
+    )
+    area_field = _find_area_field(fields)
 
     status_field_key = status_field.field_key if status_field else 'status_booking'
     area_field_key = area_field.field_key if area_field else 'bereich'
@@ -220,8 +310,9 @@ def _build_dynamic_filters_and_sorts(fields, entries):
 
 @booking_personal_bp.route('/')
 @booking_personal_bp.route('/event/<int:event_id>')
-def index(event_id=None):
-    """Hauptansicht mit Event-Reitern und interaktiver Datentabelle."""
+@booking_personal_bp.route('/event/<int:event_id>/stage/<int:stage_id>')
+def index(event_id=None, stage_id=None):
+    """Hauptansicht mit Event-Reitern, optionaler Stage-Ansicht und interaktiver Datentabelle."""
     ensure_default_template(db.session, current_user.id)
 
     events = BookingPersonalEvent.query.filter_by(is_active=True).order_by(
@@ -241,26 +332,50 @@ def index(event_id=None):
 
     mailboxes = Mailbox.query.filter_by(is_active=True).order_by(Mailbox.name.asc()).all()
 
-    # Felder und Einträge des aktuellen Events
+    # Felder, Stages und Einträge des aktuellen Events
     fields = []
     entries = []
+    stages = []
+    current_stage = None
     if current_event:
         _cleanup_legacy_netto_field(current_event)
         fields = current_event.fields
-        entries = current_event.entries
-        # Stelle sicher, dass Formelwerte aktuell berechnet sind
-        for entry in entries:
+        all_entries = current_event.entries
+        for entry in all_entries:
             entry.compute_formula_values(fields)
+        stages = _ensure_stages_for_event(current_event)
+
+        req_stage_id = stage_id or request.args.get('stage', type=int)
+        if req_stage_id:
+            current_stage = next((s for s in stages if s.id == req_stage_id), None)
+            if current_stage is None:
+                abort(404)
+    else:
+        all_entries = []
 
     status_field_key, area_field_key, status_options, area_options, entry_filter_meta = (
-        _build_index_filter_metadata(fields, entries)
+        _build_index_filter_metadata(fields, all_entries)
     )
+
+    if current_stage:
+        target_name = current_stage.name.strip().lower()
+        entries = [
+            e for e in all_entries
+            if any(a.strip().lower() == target_name for a in entry_filter_meta.get(e.id, {}).get('areas', []))
+        ]
+    else:
+        entries = all_entries
+
+    budget_summary = _compute_budget_summary(current_event)
     dynamic_filters, dynamic_sorts = _build_dynamic_filters_and_sorts(fields, entries)
 
     return render_template(
         'booking_personal/index.html',
         events=events,
         current_event=current_event,
+        stages=stages,
+        current_stage=current_stage,
+        budget_summary=budget_summary,
         fields=fields,
         entries=entries,
         templates=templates,
@@ -562,6 +677,23 @@ def api_create_entry(event_id):
     if data.get('steuersatz'):
         entry.set_value('steuersatz', str(data.get('steuersatz')).strip())
 
+    # Optional: Stage/Bereich direkt vorbelegen (z. B. beim Anlegen aus einer Stage-Ansicht)
+    req_stage_id = data.get('stage_id')
+    req_stage_name = (data.get('stage_name') or '').strip()
+    if req_stage_id or req_stage_name:
+        area_field = _find_area_field(event.fields)
+        if area_field:
+            target_stage_name = req_stage_name
+            if req_stage_id and not target_stage_name:
+                st = BookingPersonalStage.query.filter_by(id=int(req_stage_id), event_id=event.id).first()
+                if st:
+                    target_stage_name = st.name
+            if target_stage_name:
+                if area_field.field_type == 'multi_select':
+                    entry.set_value(area_field.field_key, [target_stage_name])
+                else:
+                    entry.set_value(area_field.field_key, target_stage_name)
+
     entry.compute_formula_values(event.fields)
 
     db.session.add(entry)
@@ -704,10 +836,16 @@ def api_get_entry(entry_id):
     """Liefert die kompletten Details eines Eintrags für das Detail-Modal."""
     entry = BookingPersonalEntry.query.get_or_404(entry_id)
     entry.compute_formula_values(entry.event.fields)
+    file_names = {
+        bf.file_path: bf.file_name
+        for bf in BookingPersonalFile.query.filter_by(entry_id=entry.id).all()
+        if bf.file_path and bf.file_name
+    }
     return jsonify({
         'success': True,
         'entry': entry.to_dict(),
-        'fields': [f.to_dict() for f in entry.event.fields]
+        'fields': [f.to_dict() for f in entry.event.fields],
+        'file_names': file_names,
     })
 
 
@@ -1452,6 +1590,602 @@ def export_pdf(event_id):
 
     pdf_buffer = generate_booking_personal_pdf(event, event.fields, event.entries)
     filename = f"{secure_filename(event.name)}_booking_export.pdf"
+    return Response(
+        pdf_buffer.getvalue(),
+        mimetype="application/pdf",
+        headers={"Content-Disposition": f"attachment;filename={filename}"}
+    )
+
+
+# =========================================================================
+# STAGES / BÜHNEN & EINZELBUDGETS
+# =========================================================================
+
+def _parse_budget_value(raw_val):
+    """Parst einen optionalen Budget-Wert (None bei leerem String)."""
+    if raw_val in (None, ''):
+        return None
+    cleaned = str(raw_val).replace('€', '').replace(' ', '').replace(',', '.').strip()
+    if not cleaned:
+        return None
+    val = float(cleaned)
+    if val < 0:
+        raise ValueError('Das Budget darf nicht negativ sein.')
+    return round(val, 2)
+
+
+@booking_personal_bp.route('/event/<int:event_id>/stages')
+def stages_view(event_id):
+    """Dedizierte Inline-Tabellenansicht zum Verwalten von Stages/Bühnen und Einzelbudgets."""
+    events = BookingPersonalEvent.query.filter_by(is_active=True).order_by(
+        BookingPersonalEvent.created_at.desc()
+    ).all()
+    current_event = BookingPersonalEvent.query.get_or_404(event_id)
+    stages = _ensure_stages_for_event(current_event)
+    budget_summary = _compute_budget_summary(current_event)
+
+    area_field = _find_area_field(current_event.fields)
+    stage_entry_counts = {s.id: 0 for s in stages}
+    if area_field:
+        stage_name_map = {s.name.strip().lower(): s.id for s in stages}
+        for entry in current_event.entries:
+            raw_area = entry.get_custom_data().get(area_field.field_key)
+            for a in _normalize_area_values(raw_area, area_field):
+                sid = stage_name_map.get(a.strip().lower())
+                if sid is not None:
+                    stage_entry_counts[sid] += 1
+
+    return render_template(
+        'booking_personal/stages.html',
+        events=events,
+        current_event=current_event,
+        stages=stages,
+        budget_summary=budget_summary,
+        stage_entry_counts=stage_entry_counts,
+    )
+
+
+@booking_personal_bp.route('/api/event/<int:event_id>/stages', methods=['GET'])
+def api_get_stages(event_id):
+    """Liefert alle Stages inkl. Budget-Zusammenfassung eines Events."""
+    event = BookingPersonalEvent.query.get_or_404(event_id)
+    stages = _ensure_stages_for_event(event)
+    return jsonify({
+        'success': True,
+        'stages': [s.to_dict() for s in stages],
+        'budget_summary': _compute_budget_summary(event),
+    })
+
+
+@booking_personal_bp.route('/api/event/<int:event_id>/stages', methods=['POST'])
+def api_create_stage(event_id):
+    """Legt eine neue Stage/Bühne für ein Event an."""
+    event = BookingPersonalEvent.query.get_or_404(event_id)
+    _ensure_stages_for_event(event)
+    data = request.get_json() or {}
+
+    name = (data.get('name') or '').strip()
+    if not name:
+        return jsonify({'success': False, 'error': 'Bitte einen Stage-Namen angeben.'}), 400
+
+    if any(s.name.strip().lower() == name.lower() for s in event.stages):
+        return jsonify({'success': False, 'error': 'Eine Stage mit diesem Namen existiert bereits.'}), 400
+
+    try:
+        budget = _parse_budget_value(data.get('budget'))
+    except (ValueError, TypeError) as exc:
+        return jsonify({'success': False, 'error': str(exc) or 'Ungültiger Budget-Betrag.'}), 400
+
+    max_order = db.session.query(db.func.max(BookingPersonalStage.order_index)).filter_by(event_id=event.id).scalar()
+    stage = BookingPersonalStage(
+        event_id=event.id,
+        name=name,
+        color=(data.get('color') or 'primary').strip() or 'primary',
+        budget=budget,
+        notes=(data.get('notes') or '').strip() or None,
+        order_index=(max_order + 1) if max_order is not None else 0,
+    )
+    db.session.add(stage)
+    db.session.flush()
+    _sync_stages_to_area_field(event)
+    db.session.commit()
+
+    return jsonify({
+        'success': True,
+        'stage': stage.to_dict(),
+        'budget_summary': _compute_budget_summary(event),
+    })
+
+
+@booking_personal_bp.route('/api/event/<int:event_id>/stage/<int:stage_id>/update', methods=['POST'])
+def api_update_stage(event_id, stage_id):
+    """Aktualisiert Name, Farbe, Budget oder Notizen einer Stage."""
+    event = BookingPersonalEvent.query.get_or_404(event_id)
+    stage = BookingPersonalStage.query.filter_by(id=stage_id, event_id=event.id).first_or_404()
+    data = request.get_json() or {}
+
+    old_name = stage.name
+    if 'name' in data:
+        new_name = (data.get('name') or '').strip()
+        if not new_name:
+            return jsonify({'success': False, 'error': 'Stage-Name darf nicht leer sein.'}), 400
+        if any(s.id != stage.id and s.name.strip().lower() == new_name.lower() for s in event.stages):
+            return jsonify({'success': False, 'error': 'Eine andere Stage trägt bereits diesen Namen.'}), 400
+        stage.name = new_name
+
+    if 'color' in data:
+        stage.color = (data.get('color') or 'primary').strip() or 'primary'
+
+    if 'budget' in data:
+        try:
+            stage.budget = _parse_budget_value(data.get('budget'))
+        except (ValueError, TypeError) as exc:
+            return jsonify({'success': False, 'error': str(exc) or 'Ungültiger Budget-Betrag.'}), 400
+
+    if 'notes' in data:
+        stage.notes = (data.get('notes') or '').strip() or None
+
+    if 'order_index' in data and data.get('order_index') is not None:
+        try:
+            stage.order_index = int(data.get('order_index'))
+        except (ValueError, TypeError):
+            pass
+
+    # Bei Umbenennung auch vorhandene Einträge im Bereichs-Feld mitziehen
+    if stage.name != old_name:
+        area_field = _find_area_field(event.fields)
+        if area_field:
+            for entry in event.entries:
+                custom = entry.get_custom_data()
+                raw_val = custom.get(area_field.field_key)
+                if not raw_val:
+                    continue
+                if isinstance(raw_val, list):
+                    updated = [stage.name if str(v).strip() == old_name else v for v in raw_val]
+                    if updated != raw_val:
+                        entry.set_value(area_field.field_key, updated)
+                elif str(raw_val).strip() == old_name:
+                    entry.set_value(area_field.field_key, stage.name)
+
+    _sync_stages_to_area_field(event)
+    db.session.commit()
+
+    return jsonify({
+        'success': True,
+        'stage': stage.to_dict(),
+        'budget_summary': _compute_budget_summary(event),
+    })
+
+
+@booking_personal_bp.route('/api/event/<int:event_id>/stage/<int:stage_id>/budget', methods=['POST'])
+def api_update_stage_budget(event_id, stage_id):
+    """Aktualisiert gezielt das Einzelbudget einer Stage."""
+    event = BookingPersonalEvent.query.get_or_404(event_id)
+    stage = BookingPersonalStage.query.filter_by(id=stage_id, event_id=event.id).first_or_404()
+    data = request.get_json() or {}
+
+    try:
+        stage.budget = _parse_budget_value(data.get('budget'))
+    except (ValueError, TypeError) as exc:
+        return jsonify({'success': False, 'error': str(exc) or 'Ungültiger Budget-Betrag.'}), 400
+
+    db.session.commit()
+    return jsonify({
+        'success': True,
+        'stage_id': stage.id,
+        'budget': stage.budget,
+        'budget_summary': _compute_budget_summary(event),
+    })
+
+
+@booking_personal_bp.route('/api/event/<int:event_id>/stage/<int:stage_id>/delete', methods=['POST'])
+def api_delete_stage(event_id, stage_id):
+    """Löscht eine Stage aus dem Event."""
+    event = BookingPersonalEvent.query.get_or_404(event_id)
+    stage = BookingPersonalStage.query.filter_by(id=stage_id, event_id=event.id).first_or_404()
+    db.session.delete(stage)
+    db.session.flush()
+    _sync_stages_to_area_field(event)
+    db.session.commit()
+    return jsonify({
+        'success': True,
+        'budget_summary': _compute_budget_summary(event),
+    })
+
+
+# =========================================================================
+# TIMETABLE (ÖFFENTLICH & INTERN + DRAG & DROP + FREIFELDER + PDF)
+# =========================================================================
+
+_WEEKDAY_SHORT_DE = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So']
+
+
+def _ensure_timetable_days_for_event(event):
+    """Erstellt bei Bedarf Standard-Tage für das Event (aus start_date/end_date oder Tag 1)."""
+    if not event:
+        return []
+    if event.timetable_days:
+        return list(event.timetable_days)
+
+    days = []
+    if event.start_date and event.end_date and event.end_date >= event.start_date:
+        delta_days = min((event.end_date - event.start_date).days + 1, 14)
+        for i in range(delta_days):
+            d = event.start_date + timedelta(days=i)
+            wd = _WEEKDAY_SHORT_DE[d.weekday()]
+            days.append(BookingPersonalTimetableDay(
+                event_id=event.id,
+                label=f"{wd} {d.strftime('%d.%m.')}",
+                day_date=d,
+                start_hour=0,
+                end_hour=24,
+                order_index=i,
+            ))
+    elif event.start_date:
+        d = event.start_date
+        wd = _WEEKDAY_SHORT_DE[d.weekday()]
+        days.append(BookingPersonalTimetableDay(
+            event_id=event.id,
+            label=f"{wd} {d.strftime('%d.%m.')}",
+            day_date=d,
+            start_hour=0,
+            end_hour=24,
+            order_index=0,
+        ))
+    else:
+        days.append(BookingPersonalTimetableDay(
+            event_id=event.id,
+            label='Tag 1',
+            day_date=None,
+            start_hour=0,
+            end_hour=24,
+            order_index=0,
+        ))
+
+    for d_obj in days:
+        db.session.add(d_obj)
+    db.session.commit()
+    return list(event.timetable_days)
+
+
+def _parse_hhmm_to_minutes(val, base_start_hour=0):
+    """Parst 'HH:MM' oder Ganzzahl-Minuten in Minuten ab 00:00."""
+    if isinstance(val, (int, float)):
+        return int(val)
+    s = str(val or '').strip()
+    if ':' in s:
+        parts = s.split(':', 1)
+        hh = int(parts[0])
+        mm = int(parts[1])
+        total = hh * 60 + mm
+        if hh < base_start_hour and base_start_hour >= 6:
+            total += 24 * 60
+        return total
+    return int(s)
+
+
+@booking_personal_bp.route('/event/<int:event_id>/timetable')
+def timetable_view(event_id):
+    """Interaktiver Timetable für alle Stages oder einzelne Stage (Öffentlich & Intern)."""
+    events = BookingPersonalEvent.query.filter_by(is_active=True).order_by(
+        BookingPersonalEvent.created_at.desc()
+    ).all()
+    current_event = BookingPersonalEvent.query.get_or_404(event_id)
+    stages = _ensure_stages_for_event(current_event)
+    days = _ensure_timetable_days_for_event(current_event)
+    custom_fields = list(current_event.timetable_custom_fields)
+    slots = list(current_event.timetable_slots)
+
+    req_stage_id = request.args.get('stage_id', type=int) or request.args.get('stage', type=int)
+    selected_stage = next((s for s in stages if s.id == req_stage_id), None) if req_stage_id else None
+    mode = request.args.get('mode', 'internal')
+    if mode not in ('public', 'internal'):
+        mode = 'internal'
+
+    req_day_id = request.args.get('day_id', type=int)
+    active_day = next((d for d in days if d.id == req_day_id), None) if req_day_id else (days[0] if days else None)
+
+    area_field = _find_area_field(current_event.fields)
+    scheduled_entry_ids = {sl.entry_id for sl in slots if sl.entry_id is not None}
+
+    pool_entries = []
+    for entry in current_event.entries:
+        custom = entry.get_custom_data()
+        status = str(custom.get('status_booking') or entry.status or 'Angefragt').strip()
+        if status.lower() == 'absage':
+            continue
+        name = str(
+            custom.get('project_name')
+            or custom.get('auftrittsname_projektname')
+            or custom.get('artist_name')
+            or entry.name
+            or ''
+        ).strip()
+        areas = _normalize_area_values(custom.get(area_field.field_key), area_field) if area_field else []
+        pool_entries.append({
+            'id': entry.id,
+            'name': name,
+            'status': status,
+            'areas': areas,
+            'is_scheduled': entry.id in scheduled_entry_ids,
+        })
+
+    return render_template(
+        'booking_personal/timetable.html',
+        events=events,
+        current_event=current_event,
+        stages=stages,
+        selected_stage=selected_stage,
+        days=days,
+        active_day=active_day,
+        custom_fields=custom_fields,
+        slots=[s.to_dict() for s in slots],
+        pool_entries=pool_entries,
+        initial_mode=mode,
+    )
+
+
+@booking_personal_bp.route('/api/event/<int:event_id>/timetable/days', methods=['POST'])
+def api_create_timetable_day(event_id):
+    """Fügt einen neuen Timetable-Tag hinzu."""
+    event = BookingPersonalEvent.query.get_or_404(event_id)
+    data = request.get_json() or {}
+    label = (data.get('label') or '').strip()
+    if not label:
+        return jsonify({'success': False, 'error': 'Bitte eine Tagesbezeichnung eingeben.'}), 400
+
+    day_date = None
+    if data.get('day_date'):
+        try:
+            day_date = datetime.strptime(str(data.get('day_date')).strip(), '%Y-%m-%d').date()
+        except ValueError:
+            return jsonify({'success': False, 'error': 'Ungültiges Datum (YYYY-MM-DD).'}), 400
+
+    start_hour = max(0, min(23, int(data.get('start_hour') if data.get('start_hour') is not None else 0)))
+    end_hour = max(start_hour + 1, min(24, int(data.get('end_hour') if data.get('end_hour') is not None else 24)))
+    max_order = db.session.query(db.func.max(BookingPersonalTimetableDay.order_index)).filter_by(event_id=event.id).scalar()
+
+    day = BookingPersonalTimetableDay(
+        event_id=event.id,
+        label=label,
+        day_date=day_date,
+        start_hour=start_hour,
+        end_hour=end_hour,
+        order_index=(max_order + 1) if max_order is not None else 0,
+    )
+    db.session.add(day)
+    db.session.commit()
+    return jsonify({'success': True, 'day': day.to_dict()})
+
+
+@booking_personal_bp.route('/api/event/<int:event_id>/timetable/day/<int:day_id>/delete', methods=['POST'])
+def api_delete_timetable_day(event_id, day_id):
+    """Löscht einen Timetable-Tag."""
+    event = BookingPersonalEvent.query.get_or_404(event_id)
+    day = BookingPersonalTimetableDay.query.filter_by(id=day_id, event_id=event.id).first_or_404()
+    if len(event.timetable_days) <= 1:
+        return jsonify({'success': False, 'error': 'Mindestens ein Tag muss bestehen bleiben.'}), 400
+    db.session.delete(day)
+    db.session.commit()
+    return jsonify({'success': True})
+
+
+@booking_personal_bp.route('/api/event/<int:event_id>/timetable/custom-fields', methods=['POST'])
+def api_create_timetable_custom_field(event_id):
+    """Erstellt ein benutzerdefiniertes Freifeld für Timetable-Slots."""
+    event = BookingPersonalEvent.query.get_or_404(event_id)
+    data = request.get_json() or {}
+    label = (data.get('label') or '').strip()
+    if not label:
+        return jsonify({'success': False, 'error': 'Bitte einen Feldnamen eingeben.'}), 400
+
+    base_key = re.sub(r'[^a-z0-9]+', '_', label.lower()).strip('_') or 'freifeld'
+    existing_keys = {cf.field_key for cf in event.timetable_custom_fields}
+    field_key = base_key
+    counter = 2
+    while field_key in existing_keys:
+        field_key = f'{base_key}_{counter}'
+        counter += 1
+
+    max_order = db.session.query(db.func.max(BookingPersonalTimetableCustomField.order_index)).filter_by(event_id=event.id).scalar()
+    cf = BookingPersonalTimetableCustomField(
+        event_id=event.id,
+        field_key=field_key,
+        label=label,
+        field_type=(data.get('field_type') or 'text').strip() or 'text',
+        is_internal=bool(data.get('is_internal', True)),
+        order_index=(max_order + 1) if max_order is not None else 0,
+    )
+    db.session.add(cf)
+    db.session.commit()
+    return jsonify({'success': True, 'custom_field': cf.to_dict()})
+
+
+@booking_personal_bp.route('/api/event/<int:event_id>/timetable/custom-field/<int:cf_id>/delete', methods=['POST'])
+def api_delete_timetable_custom_field(event_id, cf_id):
+    """Löscht ein Timetable-Freifeld."""
+    event = BookingPersonalEvent.query.get_or_404(event_id)
+    cf = BookingPersonalTimetableCustomField.query.filter_by(id=cf_id, event_id=event.id).first_or_404()
+    db.session.delete(cf)
+    db.session.commit()
+    return jsonify({'success': True})
+
+
+@booking_personal_bp.route('/api/event/<int:event_id>/timetable/slots', methods=['POST'])
+def api_create_timetable_slot(event_id):
+    """Erstellt einen neuen Timetable-Slot (Künstler, Platzhalter, Umbauzeit oder Freifeld)."""
+    event = BookingPersonalEvent.query.get_or_404(event_id)
+    data = request.get_json() or {}
+
+    day = BookingPersonalTimetableDay.query.filter_by(id=data.get('day_id'), event_id=event.id).first()
+    stage = BookingPersonalStage.query.filter_by(id=data.get('stage_id'), event_id=event.id).first()
+    if not day or not stage:
+        return jsonify({'success': False, 'error': 'Ungültiger Tag oder Stage.'}), 400
+
+    try:
+        start_min = _parse_hhmm_to_minutes(data.get('start_minute') if data.get('start_minute') is not None else data.get('start_time'), day.start_hour)
+        end_min = _parse_hhmm_to_minutes(data.get('end_minute') if data.get('end_minute') is not None else data.get('end_time'), day.start_hour)
+    except (ValueError, TypeError):
+        return jsonify({'success': False, 'error': 'Ungültige Start- oder Endzeit.'}), 400
+
+    if end_min <= start_min:
+        return jsonify({'success': False, 'error': 'Die Endzeit muss nach der Startzeit liegen.'}), 400
+
+    entry_id = data.get('entry_id')
+    if entry_id:
+        entry = BookingPersonalEntry.query.filter_by(id=int(entry_id), event_id=event.id).first()
+        if not entry:
+            return jsonify({'success': False, 'error': 'Act nicht gefunden.'}), 404
+        entry_id = entry.id
+    else:
+        entry_id = None
+
+    slot_type = (data.get('slot_type') or 'artist').strip()
+    if slot_type not in ('artist', 'changeover', 'soundcheck', 'break', 'custom'):
+        slot_type = 'artist'
+
+    default_public = slot_type in ('artist', 'custom')
+    is_public = bool(data.get('is_public')) if 'is_public' in data else default_public
+
+    slot = BookingPersonalTimetableSlot(
+        event_id=event.id,
+        day_id=day.id,
+        stage_id=stage.id,
+        entry_id=entry_id,
+        slot_type=slot_type,
+        title=(data.get('title') or '').strip() or None,
+        start_minute=start_min,
+        end_minute=end_min,
+        is_public=is_public,
+        public_notes=(data.get('public_notes') or '').strip() or None,
+        internal_notes=(data.get('internal_notes') or '').strip() or None,
+        color=(data.get('color') or '').strip() or None,
+    )
+    if isinstance(data.get('custom_values'), dict):
+        slot.set_custom_values(data['custom_values'])
+
+    db.session.add(slot)
+    db.session.commit()
+    return jsonify({'success': True, 'slot': slot.to_dict()})
+
+
+@booking_personal_bp.route('/api/event/<int:event_id>/timetable/slot/<int:slot_id>/update', methods=['POST'])
+def api_update_timetable_slot(event_id, slot_id):
+    """Aktualisiert einen Timetable-Slot (inkl. Drag-and-Drop-Verschiebung oder Künstler-Zuordnung)."""
+    event = BookingPersonalEvent.query.get_or_404(event_id)
+    slot = BookingPersonalTimetableSlot.query.filter_by(id=slot_id, event_id=event.id).first_or_404()
+    data = request.get_json() or {}
+
+    if 'day_id' in data and data.get('day_id'):
+        day = BookingPersonalTimetableDay.query.filter_by(id=int(data['day_id']), event_id=event.id).first()
+        if not day:
+            return jsonify({'success': False, 'error': 'Tag nicht gefunden.'}), 404
+        slot.day_id = day.id
+    else:
+        day = slot.day
+
+    if 'stage_id' in data and data.get('stage_id'):
+        stage = BookingPersonalStage.query.filter_by(id=int(data['stage_id']), event_id=event.id).first()
+        if not stage:
+            return jsonify({'success': False, 'error': 'Stage nicht gefunden.'}), 404
+        slot.stage_id = stage.id
+
+    if 'entry_id' in data:
+        raw_entry = data.get('entry_id')
+        if raw_entry in (None, '', 0):
+            slot.entry_id = None
+        else:
+            entry = BookingPersonalEntry.query.filter_by(id=int(raw_entry), event_id=event.id).first()
+            if not entry:
+                return jsonify({'success': False, 'error': 'Act nicht gefunden.'}), 404
+            slot.entry_id = entry.id
+
+    if 'slot_type' in data and data.get('slot_type') in ('artist', 'changeover', 'soundcheck', 'break', 'custom'):
+        slot.slot_type = data['slot_type']
+    if 'title' in data:
+        slot.title = (data.get('title') or '').strip() or None
+    if 'is_public' in data:
+        slot.is_public = bool(data.get('is_public'))
+    if 'public_notes' in data:
+        slot.public_notes = (data.get('public_notes') or '').strip() or None
+    if 'internal_notes' in data:
+        slot.internal_notes = (data.get('internal_notes') or '').strip() or None
+    if 'color' in data:
+        slot.color = (data.get('color') or '').strip() or None
+    if isinstance(data.get('custom_values'), dict):
+        slot.set_custom_values(data['custom_values'])
+
+    new_start = slot.start_minute
+    new_end = slot.end_minute
+    if 'start_minute' in data or 'start_time' in data:
+        new_start = _parse_hhmm_to_minutes(data.get('start_minute') if data.get('start_minute') is not None else data.get('start_time'), day.start_hour)
+    if 'end_minute' in data or 'end_time' in data:
+        new_end = _parse_hhmm_to_minutes(data.get('end_minute') if data.get('end_minute') is not None else data.get('end_time'), day.start_hour)
+
+    if new_end <= new_start:
+        return jsonify({'success': False, 'error': 'Die Endzeit muss nach der Startzeit liegen.'}), 400
+    slot.start_minute = new_start
+    slot.end_minute = new_end
+
+    db.session.commit()
+    return jsonify({'success': True, 'slot': slot.to_dict()})
+
+
+@booking_personal_bp.route('/api/event/<int:event_id>/timetable/slot/<int:slot_id>/delete', methods=['POST'])
+def api_delete_timetable_slot(event_id, slot_id):
+    """Löscht einen Timetable-Slot."""
+    event = BookingPersonalEvent.query.get_or_404(event_id)
+    slot = BookingPersonalTimetableSlot.query.filter_by(id=slot_id, event_id=event.id).first_or_404()
+    db.session.delete(slot)
+    db.session.commit()
+    return jsonify({'success': True})
+
+
+@booking_personal_bp.route('/event/<int:event_id>/timetable/export/pdf')
+def export_timetable_pdf(event_id):
+    """Exportiert den Timetable (alle Stages zusammen, jede Stage einzeln in 1 PDF, oder einzelne Stage; öffentlich oder intern)."""
+    event = BookingPersonalEvent.query.get_or_404(event_id)
+    stages = _ensure_stages_for_event(event)
+    days = _ensure_timetable_days_for_event(event)
+
+    mode = request.args.get('mode', 'public')
+    if mode not in ('public', 'internal'):
+        mode = 'public'
+
+    scope = request.args.get('scope', '')
+    stage_id = request.args.get('stage_id', type=int)
+    selected_stage = next((s for s in stages if s.id == stage_id), None) if stage_id else None
+    if stage_id and not selected_stage:
+        abort(404)
+
+    day_id = request.args.get('day_id', type=int)
+    selected_days = [d for d in days if d.id == day_id] if day_id else days
+    if day_id and not selected_days:
+        abort(404)
+
+    target_stages = [selected_stage] if selected_stage else stages
+    per_stage_pages = (scope == 'per_stage' and selected_stage is None)
+    slots = list(event.timetable_slots)
+    custom_fields = list(event.timetable_custom_fields)
+
+    from app.utils.pdf_generator import generate_booking_timetable_pdf
+    pdf_buffer = generate_booking_timetable_pdf(
+        event=event,
+        stages=target_stages,
+        days=selected_days,
+        slots=slots,
+        custom_fields=custom_fields,
+        mode=mode,
+        selected_stage=selected_stage,
+        per_stage_pages=per_stage_pages,
+    )
+    if selected_stage:
+        stage_slug = f"_{secure_filename(selected_stage.name)}"
+    elif per_stage_pages:
+        stage_slug = "_jede_stage_einzeln"
+    else:
+        stage_slug = "_alle_stages"
+    filename = f"{secure_filename(event.name)}_timetable{stage_slug}_{mode}.pdf"
     return Response(
         pdf_buffer.getvalue(),
         mimetype="application/pdf",
