@@ -148,8 +148,11 @@
         return candidate;
     }
 
-    function triggerBlobAnchorDownload(blob, filename) {
-        var blobUrl = URL.createObjectURL(blob);
+    function triggerBlobAnchorDownload(blob, filename, forceOctetStream) {
+        var downloadBlob = (forceOctetStream && blob && blob.type !== 'application/octet-stream')
+            ? new Blob([blob], { type: 'application/octet-stream' })
+            : blob;
+        var blobUrl = URL.createObjectURL(downloadBlob);
         var a = document.createElement('a');
         a.href = blobUrl;
         a.download = filename;
@@ -301,10 +304,10 @@
                 if (isIosOrIpadOs() && canSharePdfFile(pdfBlob, filename)) {
                     sharePdfFile(pdfBlob, filename).catch(function (err) {
                         if (err && err.name === 'AbortError') return;
-                        triggerBlobAnchorDownload(pdfBlob, filename);
+                        triggerBlobAnchorDownload(pdfBlob, filename, true);
                     });
                 } else {
-                    triggerBlobAnchorDownload(pdfBlob, filename);
+                    triggerBlobAnchorDownload(pdfBlob, filename, isIosOrIpadOs());
                 }
             });
         }
@@ -337,7 +340,7 @@
             return Promise.resolve();
         }
 
-        triggerBlobAnchorDownload(pdfBlob, filename);
+        triggerBlobAnchorDownload(pdfBlob, filename, mode !== 'view' && isIosOrIpadOs());
         return Promise.resolve();
     }
 
@@ -428,6 +431,13 @@
                 || isDownloadPath(href)
             );
             var mode = hasDownloadIntent ? 'download' : 'view';
+            // In normal browsers (including iPadOS/iOS/macOS Safari, non-PWA),
+            // let same-origin HTTP(S) download links use the native browser
+            // download flow so Content-Disposition: attachment triggers Safari's
+            // native Download prompt instead of opening a blob: PDF inline.
+            if (mode === 'download' && !(isIosOrIpadOs() && isStandalonePwa()) && href.indexOf('blob:') !== 0) {
+                return;
+            }
             e.preventDefault();
             handlePdfUrl(href, dlAttr, function () {
                 win.location.assign(href);
@@ -446,6 +456,7 @@
 
             var action = form.getAttribute('action') || win.location.href;
             if (!isPdfUrl(action, null)) return;
+            if (!(isIosOrIpadOs() && isStandalonePwa())) return;
 
             e.preventDefault();
             var urlObj = new URL(action, win.location.href);
@@ -466,6 +477,10 @@
                     var href = this.href;
                     var dlAttr = this.getAttribute('download');
                     if (href && isSameOriginUrl(href) && (isPdfUrl(href, dlAttr) || (href.indexOf('blob:') === 0 && /\.pdf$/i.test(dlAttr || '')))) {
+                        var isBlobHref = href.indexOf('blob:') === 0;
+                        if (!isBlobHref && !(isIosOrIpadOs() && isStandalonePwa())) {
+                            return origAnchorClick.apply(this, arguments);
+                        }
                         var self = this;
                         handlePdfUrl(href, dlAttr, function () {
                             origAnchorClick.call(self);
@@ -484,6 +499,9 @@
                 if (url && typeof url === 'string' && isSameOriginUrl(url)) {
                     if (isPdfUrl(url, null)) {
                         var openMode = isDownloadPath(url) ? 'download' : 'view';
+                        if (openMode === 'download' && !(isIosOrIpadOs() && isStandalonePwa())) {
+                            return origOpen.apply(this, arguments);
+                        }
                         handlePdfUrl(url, null, function () {
                             origOpen.call(win, url, target, features);
                         }, openMode);

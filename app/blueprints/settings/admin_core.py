@@ -1990,6 +1990,14 @@ def admin_modules():
             raise
         from app.utils.system_settings_cache import invalidate_system_settings_cache
         invalidate_system_settings_cache()
+        if modules.get('module_email'):
+            try:
+                from flask import current_app
+                from app.blueprints.email.scheduler import start_email_sync, wake_email_sync_scheduler
+                start_email_sync(current_app._get_current_object())
+                wake_email_sync_scheduler()
+            except Exception:
+                pass
         return _settings_save_response(
             True,
             translate('settings.autosave.saved'),

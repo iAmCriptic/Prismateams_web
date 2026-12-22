@@ -51,32 +51,40 @@ def _start_background_jobs(app):
     ).start()
     _log_startup("[OK] Background-Jobs-Leader übernommen (dieser Worker)")
 
+    with app.app_context():
+        email_enabled = is_module_enabled('module_email')
+        calendar_enabled = is_module_enabled('module_calendar')
+        media_dl_enabled = is_module_enabled('module_media_downloader')
+        file_conv_enabled = is_module_enabled('module_file_converter')
+        files_enabled = is_module_enabled('module_files')
+        booking_enabled = is_module_enabled('module_booking')
+
     # PERF-01: E-Mail-Sync nur wenn Modul adminseitig aktiv
-    if is_module_enabled('module_email'):
+    if email_enabled:
         start_email_sync(app)
 
     from app.tasks.notification_scheduler import start_notification_scheduler
     start_notification_scheduler(app)
 
     # PERF-02: Kalender-Sync nur wenn Modul adminseitig aktiv
-    if is_module_enabled('module_calendar'):
+    if calendar_enabled:
         from app.tasks.calendar_sync_scheduler import start_calendar_sync_scheduler
         start_calendar_sync_scheduler(app)
 
     # PERF-03: Modulgebundene Cleanups nur bei aktivem Modul
-    if is_module_enabled('module_media_downloader'):
+    if media_dl_enabled:
         from app.tasks.media_downloader_cleanup import start_media_downloader_cleanup
         start_media_downloader_cleanup(app)
 
-    if is_module_enabled('module_file_converter'):
+    if file_conv_enabled:
         from app.tasks.file_converter_cleanup import start_file_converter_cleanup
         start_file_converter_cleanup(app)
 
-    if is_module_enabled('module_files'):
+    if files_enabled:
         from app.tasks.files_trash_cleanup import start_files_trash_cleanup
         start_files_trash_cleanup(app)
 
-    if is_module_enabled('module_booking'):
+    if booking_enabled:
         from app.tasks.booking_archiver import start_booking_archiver
         start_booking_archiver(app)
 

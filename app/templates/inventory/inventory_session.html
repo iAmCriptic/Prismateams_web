@@ -251,6 +251,7 @@
 {% block inventory_extra_js %}
 <script src="{{ url_for('static', filename='vendor/jsqr/jsQR.min.js') }}"></script>
 <script src="{{ url_for('static', filename='vendor/zxing/index.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/inventory_barcode_decoder.js') }}"></script>
 <script src="{{ url_for('static', filename='js/inventory_tool.js') }}"></script>
 <script>
 document.addEventListener('DOMContentLoaded', function() {

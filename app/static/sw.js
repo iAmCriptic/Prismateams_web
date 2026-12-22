@@ -296,14 +296,18 @@ self.addEventListener('fetch', function(event) {
     return;
   }
 
-  // API-, Streaming- (SSE/Socket.IO) und Proxy-Pfade: IMMER direkt zum Netzwerk (nie im SW abfangen/cachen)
+  // API-, Streaming- (SSE/Socket.IO), Range- und Proxy-Pfade: IMMER direkt zum Netzwerk (nie im SW abfangen/cachen)
   const acceptHeader = (event.request.headers.get('Accept') || '').toLowerCase();
   if (
+    event.request.headers.has('range') ||
     acceptHeader.includes('text/event-stream') ||
+    acceptHeader.includes('application/pdf') ||
     requestUrl.pathname.startsWith('/api/') ||
     requestUrl.pathname.startsWith('/sse/') ||
     requestUrl.pathname.startsWith('/socket.io/') ||
     requestUrl.pathname.startsWith('/webdav') ||
+    requestUrl.pathname.startsWith('/kanban/attachments/') ||
+    (requestUrl.pathname.startsWith('/kanban/share/') && requestUrl.pathname.includes('/attachments/')) ||
     requestUrl.pathname === '/onlyoffice' ||
     requestUrl.pathname.startsWith('/onlyoffice/') ||
     requestUrl.pathname === '/eurooffice' ||

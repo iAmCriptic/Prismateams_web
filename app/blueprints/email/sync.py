@@ -482,8 +482,13 @@ def sync_emails_from_server(mailbox=None, priority_folder=None):
 def sync_all_configured_mailboxes():
     """Sync Hauptpostfach + alle aktiven Multi-Postfächer (wenn Multi aktiv)."""
     results = []
-    ok_main, msg_main = sync_emails_from_server(mailbox=None)
-    results.append(('main', ok_main, msg_main))
+    try:
+        ok_main, msg_main = sync_emails_from_server(mailbox=None)
+        results.append(('main', ok_main, msg_main))
+    except Exception as exc:
+        db.session.rollback()
+        logging.error(f"Hauptpostfach-Sync fehlgeschlagen: {exc}")
+        results.append(('main', False, str(exc)))
 
     try:
         from app.utils.multi_mailboxes import get_active_sync_mailboxes, is_email_multi_enabled
@@ -493,9 +498,11 @@ def sync_all_configured_mailboxes():
                     ok, msg = sync_emails_from_server(mailbox=mb)
                     results.append((f'mailbox#{mb.id}', ok, msg))
                 except Exception as exc:
+                    db.session.rollback()
                     logging.error(f"Multi-Postfach-Sync fehlgeschlagen ({mb.id}): {exc}")
                     results.append((f'mailbox#{mb.id}', False, str(exc)))
     except Exception as exc:
+        db.session.rollback()
         logging.error(f"Multi-Postfach-Sync Setup-Fehler: {exc}")
 
     any_ok = any(r[1] for r in results)

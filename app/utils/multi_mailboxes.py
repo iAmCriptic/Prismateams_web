@@ -563,7 +563,13 @@ def get_active_sync_mailboxes() -> list:
     result = []
     for mb in Mailbox.query.filter_by(is_active=True).all():
         cfg = get_mailbox_imap_config(mb)
-        if cfg.get('server') and cfg.get('user') and cfg.get('password'):
+        if not (cfg.get('server') and cfg.get('user')):
+            continue
+        auth_type = cfg.get('auth_type') or 'password'
+        if auth_type == 'oauth':
+            if mb.oauth_refresh_token_enc or mb.oauth_access_token_enc:
+                result.append(mb)
+        elif cfg.get('password'):
             result.append(mb)
     return result
 

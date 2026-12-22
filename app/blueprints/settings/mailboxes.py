@@ -350,6 +350,11 @@ def admin_email_settings():
             _upsert_comp_setting('company_mail_smtp_tls', 'True' if request.form.get('company_mail_smtp_tls') == 'on' else 'False', 'SMTP TLS für Mitarbeiterpostfächer')
         
         db.session.commit()
+        try:
+            from app.blueprints.email.scheduler import wake_email_sync_scheduler
+            wake_email_sync_scheduler()
+        except Exception:
+            pass
         redirect_ep = 'settings.admin_email_module' if request.form.get('return_to') == 'module' else 'settings.admin_email_settings'
         return _settings_save_response(True, translate('settings.admin.email_settings.flash_saved'), redirect_ep)
     

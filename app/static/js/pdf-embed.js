@@ -37,6 +37,7 @@
             script.async = true;
             script.onload = function () {
                 if (!global.pdfjsLib) {
+                    loadPromise = null;
                     reject(new Error('pdfjsLib missing after load'));
                     return;
                 }
@@ -51,6 +52,55 @@
             document.head.appendChild(script);
         });
         return loadPromise;
+    }
+
+    function openPdfWithWorkerFallback(pdfjsLib, source) {
+        if (source && source.data) {
+            var buf = source.data;
+            return pdfjsLib.getDocument({ data: new Uint8Array(buf.slice(0)) }).promise.catch(function () {
+                return pdfjsLib.getDocument({ data: new Uint8Array(buf), disableWorker: true }).promise;
+            });
+        }
+        return pdfjsLib.getDocument(source).promise.catch(function () {
+            var fallbackSource = Object.assign({}, source, { disableWorker: true });
+            return pdfjsLib.getDocument(fallbackSource).promise;
+        });
+    }
+
+    function loadPdfDocument(pdfjsLib, url) {
+        if (typeof global.fetch !== 'function') {
+            return openPdfWithWorkerFallback(pdfjsLib, {
+                url: url,
+                withCredentials: true
+            });
+        }
+        return global.fetch(url, { credentials: 'same-origin' })
+            .then(function (resp) {
+                if (!resp.ok) {
+                    var httpErr = new Error('HTTP ' + resp.status);
+                    httpErr.isHttpOrFormatError = true;
+                    throw httpErr;
+                }
+                var ct = (resp.headers.get('Content-Type') || '').toLowerCase();
+                if (ct.indexOf('text/html') !== -1) {
+                    var htmlErr = new Error('Unexpected HTML response for PDF');
+                    htmlErr.isHttpOrFormatError = true;
+                    throw htmlErr;
+                }
+                return resp.arrayBuffer();
+            })
+            .then(function (buf) {
+                return openPdfWithWorkerFallback(pdfjsLib, { data: buf });
+            })
+            .catch(function (err) {
+                if (err && err.isHttpOrFormatError) {
+                    throw err;
+                }
+                return openPdfWithWorkerFallback(pdfjsLib, {
+                    url: url,
+                    withCredentials: true
+                });
+            });
     }
 
     function escapeHtml(value) {
@@ -540,6 +590,12 @@
                 var pageScale = computePageScale(page);
                 var outputScale = Math.min(Math.max(window.devicePixelRatio || 1, 2), 3);
                 var viewport = page.getViewport({ scale: pageScale });
+                var MAX_CANVAS_PIXELS = 16777216; // Safari iOS/iPadOS canvas area limit
+                var pxW = Math.floor(viewport.width * outputScale);
+                var pxH = Math.floor(viewport.height * outputScale);
+                if (pxW * pxH > MAX_CANVAS_PIXELS) {
+                    outputScale = Math.max(1, outputScale * Math.sqrt(MAX_CANVAS_PIXELS / (pxW * pxH)));
+                }
 
                 canvas.width = Math.floor(viewport.width * outputScale);
                 canvas.height = Math.floor(viewport.height * outputScale);
@@ -639,10 +695,7 @@
         loadPdfJs()
             .then(function (pdfjsLib) {
                 if (root._pdfEmbedMountToken !== mountToken) return null;
-                return pdfjsLib.getDocument({
-                    url: url,
-                    withCredentials: true
-                }).promise;
+                return loadPdfDocument(pdfjsLib, url);
             })
             .then(function (pdf) {
                 if (!pdf || root._pdfEmbedMountToken !== mountToken) {
@@ -686,8 +739,11 @@
                 window.addEventListener('resize', onResize, { passive: true });
                 window.addEventListener('orientationchange', onResize, { passive: true });
             })
-            .catch(function () {
+            .catch(function (err) {
                 if (root._pdfEmbedMountToken !== mountToken) return;
+                if (global.console && typeof global.console.error === 'function') {
+                    global.console.error('[PortalPdfEmbed] Failed to render PDF:', err);
+                }
                 setStatus(
                     root,
                     '<p class="mb-3">' + escapeHtml(errorText) + '</p>' +
@@ -761,10 +817,7 @@
         var pdfDoc = null;
         loadPdfJs()
             .then(function (pdfjsLib) {
-                return pdfjsLib.getDocument({
-                    url: url,
-                    withCredentials: true
-                }).promise;
+                return loadPdfDocument(pdfjsLib, url);
             })
             .then(function (pdf) {
                 pdfDoc = pdf;

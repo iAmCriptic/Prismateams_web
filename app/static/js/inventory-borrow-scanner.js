@@ -7,117 +7,9 @@ class BorrowScannerManager {
         this.scanning = false;
         this.lastAction = null;
         this.lastRetryCallback = null;
-        this._zxingReader = null;
-        this._zxingFrameSkip = 0;
-    }
-
-    _ensureZxingReader() {
-        if (this._zxingReader) return this._zxingReader;
-        const ZX = window.ZXing;
-        if (!ZX || !ZX.BrowserMultiFormatReader) return null;
-        try {
-            const hints = new Map();
-            if (ZX.DecodeHintType && ZX.BarcodeFormat) {
-                hints.set(ZX.DecodeHintType.POSSIBLE_FORMATS, [
-                    ZX.BarcodeFormat.QR_CODE,
-                    ZX.BarcodeFormat.CODE_128,
-                    ZX.BarcodeFormat.CODE_39,
-                    ZX.BarcodeFormat.EAN_13,
-                    ZX.BarcodeFormat.EAN_8,
-                    ZX.BarcodeFormat.ITF,
-                    ZX.BarcodeFormat.CODABAR,
-                ]);
-                hints.set(ZX.DecodeHintType.TRY_HARDER, true);
-            }
-            this._zxingReader = new ZX.BrowserMultiFormatReader(hints);
-            return this._zxingReader;
-        } catch (err) {
-            console.warn('ZXing Init fehlgeschlagen:', err);
-            return null;
-        }
-    }
-
-    _decodeZxingSingleCanvas(canvas) {
-        const reader = this._ensureZxingReader();
-        if (!reader || !canvas) return null;
-        try {
-            // decodeFromCanvas ist sync in @zxing/browser UMD
-            if (typeof reader.decodeFromCanvas === 'function') {
-                const result = reader.decodeFromCanvas(canvas);
-                return result && result.getText ? result.getText() : (result && result.text) || null;
-            }
-        } catch (_notFound) {
-            // Kein Code in diesem Frame
-        }
-        // Fallback: MultiFormatReader + LuminanceSource
-        const ZX = window.ZXing;
-        if (!ZX || !ZX.HTMLCanvasElementLuminanceSource || !ZX.BinaryBitmap) return null;
-        try {
-            if (!this._zxingMultiReader) {
-                this._zxingMultiReader = new ZX.MultiFormatReader();
-                const hints = new Map();
-                if (ZX.DecodeHintType && ZX.BarcodeFormat) {
-                    hints.set(ZX.DecodeHintType.POSSIBLE_FORMATS, [
-                        ZX.BarcodeFormat.CODE_128,
-                        ZX.BarcodeFormat.CODE_39,
-                        ZX.BarcodeFormat.EAN_13,
-                        ZX.BarcodeFormat.EAN_8,
-                        ZX.BarcodeFormat.ITF,
-                        ZX.BarcodeFormat.CODABAR,
-                    ]);
-                    hints.set(ZX.DecodeHintType.TRY_HARDER, true);
-                }
-                this._zxingMultiReader.setHints(hints);
-            }
-            const luminance = new ZX.HTMLCanvasElementLuminanceSource(canvas);
-            // @zxing/library HTMLCanvasElementLuminanceSource.rotateCounterClockwise() mutates buffer without updating width/height;
-            // _decodeWithZxing already handles 90-degree rotation via _zxingRotCanvas.
-            luminance.isRotateSupported = () => false;
-            const binary = new ZX.BinaryBitmap(new ZX.HybridBinarizer(luminance));
-            try {
-                const result = this._zxingMultiReader.decodeWithState(binary);
-                if (result && result.getText) return result.getText();
-            } catch (_normalErr) {
-                if (typeof luminance.invert === 'function') {
-                    const invBinary = new ZX.BinaryBitmap(new ZX.HybridBinarizer(luminance.invert()));
-                    const invResult = this._zxingMultiReader.decodeWithState(invBinary);
-                    return invResult && invResult.getText ? invResult.getText() : null;
-                }
-            } finally {
-                if (typeof this._zxingMultiReader.reset === 'function') {
-                    this._zxingMultiReader.reset();
-                }
-            }
-            return null;
-        } catch (_err) {
-            return null;
-        }
-    }
-
-    _decodeWithZxing(canvas) {
-        const direct = this._decodeZxingSingleCanvas(canvas);
-        if (direct) return direct;
-
-        // 90°-Drehung als Fallback für vertikal/quer gehaltene Kabel-Barcodes
-        if (!canvas || !canvas.width || !canvas.height) return null;
-        try {
-            if (!this._zxingRotCanvas) {
-                this._zxingRotCanvas = document.createElement('canvas');
-            }
-            const rot = this._zxingRotCanvas;
-            rot.width = canvas.height;
-            rot.height = canvas.width;
-            const ctx = rot.getContext('2d');
-            if (!ctx) return null;
-            ctx.save();
-            ctx.translate(rot.width / 2, rot.height / 2);
-            ctx.rotate(Math.PI / 2);
-            ctx.drawImage(canvas, -canvas.width / 2, -canvas.height / 2);
-            ctx.restore();
-            return this._decodeZxingSingleCanvas(rot);
-        } catch (_err) {
-            return null;
-        }
+        this._barcodeDecoder = typeof window.InventoryBarcodeDecoder === 'function'
+            ? new window.InventoryBarcodeDecoder()
+            : null;
     }
     
     init() {
@@ -403,128 +295,67 @@ class BorrowScannerManager {
         this.scanning = false;
     }
     
-    scanForQR() {
+    async scanForQR() {
         if (!this.scanning) return;
-        
+
         const video = document.getElementById('scannerVideo');
         const canvas = document.getElementById('scannerCanvas');
-        
+
         if (!video || !canvas) {
             setTimeout(() => this.scanForQR(), 500);
             return;
         }
-        
-        // Prüfe ob jsQR geladen ist
-        if (typeof jsQR === 'undefined' && typeof window.jsQR === 'undefined') {
-            console.error('jsQR ist nicht geladen!');
+
+        if (!this._barcodeDecoder && typeof window.InventoryBarcodeDecoder === 'function') {
+            this._barcodeDecoder = new window.InventoryBarcodeDecoder();
+        }
+        if (!this._barcodeDecoder) {
+            console.error('InventoryBarcodeDecoder ist nicht geladen!');
             setTimeout(() => this.scanForQR(), 500);
             return;
         }
-        
-        const jsQRFunction = window.jsQR || jsQR;
-        
+
         // Prüfe Video-Status
         if (video.readyState < 2) {
             setTimeout(() => this.scanForQR(), 200);
             return;
         }
-        
+
         const videoWidth = video.videoWidth;
         const videoHeight = video.videoHeight;
-        
+
         if (videoWidth === 0 || videoHeight === 0) {
             setTimeout(() => this.scanForQR(), 200);
             return;
         }
-        
+
         // Canvas-Größe setzen (nur wenn sich geändert hat)
         if (canvas.width !== videoWidth || canvas.height !== videoHeight) {
             canvas.width = videoWidth;
             canvas.height = videoHeight;
         }
-        
+
         // Aktuelles Frame auf Canvas zeichnen
-        const context = canvas.getContext('2d');
+        const context = canvas.getContext('2d', { willReadFrequently: true });
         context.drawImage(video, 0, 0, videoWidth, videoHeight);
-        
-        // Bilddaten für QR-Code-Erkennung extrahieren
+
         try {
-            const imageData = context.getImageData(0, 0, videoWidth, videoHeight);
-            
-            // Verbesserte QR-Code-Erkennung mit mehreren Versuchen und Optionen
-            let code = null;
-            
-            // Versuch 1: Standard mit Inversion
-            code = jsQRFunction(imageData.data, imageData.width, imageData.height, {
-                inversionAttempts: 'attemptBoth',
-            });
-            
-            // Versuch 2: Falls nicht gefunden, mit Graustufen-Optimierung
-            if (!code) {
-                // Graustufen-Bild erstellen für bessere Erkennung
-                const grayscaleData = new Uint8ClampedArray(imageData.data.length);
-                for (let i = 0; i < imageData.data.length; i += 4) {
-                    const gray = Math.round(
-                        0.299 * imageData.data[i] +
-                        0.587 * imageData.data[i + 1] +
-                        0.114 * imageData.data[i + 2]
-                    );
-                    grayscaleData[i] = gray;
-                    grayscaleData[i + 1] = gray;
-                    grayscaleData[i + 2] = gray;
-                    grayscaleData[i + 3] = imageData.data[i + 3];
-                }
-                
-                code = jsQRFunction(grayscaleData, imageData.width, imageData.height, {
-                    inversionAttempts: 'attemptBoth',
-                });
-            }
-            
-            // Versuch 3: Mit reduzierter Auflösung bei großen Bildern
-            if (!code && (videoWidth > 1280 || videoHeight > 720)) {
-                const scaleFactor = Math.min(1280 / videoWidth, 720 / videoHeight);
-                const scaledWidth = Math.floor(videoWidth * scaleFactor);
-                const scaledHeight = Math.floor(videoHeight * scaleFactor);
-                
-                // Canvas für Skalierung erstellen
-                const tempCanvas = document.createElement('canvas');
-                tempCanvas.width = scaledWidth;
-                tempCanvas.height = scaledHeight;
-                const tempContext = tempCanvas.getContext('2d');
-                tempContext.drawImage(video, 0, 0, scaledWidth, scaledHeight);
-                const scaledImageData = tempContext.getImageData(0, 0, scaledWidth, scaledHeight);
-                
-                code = jsQRFunction(scaledImageData.data, scaledImageData.width, scaledImageData.height, {
-                    inversionAttempts: 'attemptBoth',
-                });
-            }
-            
-            if (code) {
-                // QR-Code gefunden!
-                // Kamera NICHT stoppen - für mehrere Scans offen lassen
-                // Pausiere kurz das Scannen, um doppelte Scans zu vermeiden
+            const scannedText = await this._barcodeDecoder.decodeFrame(canvas);
+            if (!this.scanning) return;
+
+            if (scannedText) {
                 this.scanning = false;
-                
-                // Speichere QR-Code für später
-                const qrCodeData = code.data;
-                
-                // Friere Video kurz ein und zeige Scan-Animation
                 this.freezeAndAnimate().then(() => {
-                    // Zeige visuelles Feedback
                     this.showScanSuccess();
-                    
-                    // Direktes Hinzufügen zum Warenkorb
-                    this.addToCart(qrCodeData).then(() => {
-                        // Nach erfolgreichem Hinzufügen, Scannen nach kurzer Pause fortsetzen
+                    this.addToCart(scannedText).then(() => {
                         setTimeout(() => {
                             if (this.stream && !this.scanning) {
                                 this.scanning = true;
                                 this.scanForQR();
                             }
-                        }, 2500); // Warte bis Animation fertig ist
+                        }, 2500);
                     }).catch((error) => {
                         console.error('addToCart Fehler:', error);
-                        // Bei Fehler auch Scannen fortsetzen
                         setTimeout(() => {
                             if (this.stream && !this.scanning) {
                                 this.scanning = true;
@@ -534,41 +365,7 @@ class BorrowScannerManager {
                     });
                 }).catch((error) => {
                     console.error('freezeAndAnimate Fehler:', error);
-                    // Auch bei Fehler versuchen hinzuzufügen
-                    this.addToCart(qrCodeData);
-                });
-                return; // Verhindere weiteres Scannen bis addToCart fertig ist
-            }
-
-            // 1D-Barcodes (Esto Inventar-Etiketten): ZXing alle paar Frames
-            this._zxingFrameSkip = (this._zxingFrameSkip + 1) % 3;
-            let barcodeText = null;
-            if (this._zxingFrameSkip === 0) {
-                barcodeText = this._decodeWithZxing(canvas);
-            }
-            if (barcodeText) {
-                this.scanning = false;
-                const qrCodeData = barcodeText;
-                this.freezeAndAnimate().then(() => {
-                    this.showScanSuccess();
-                    this.addToCart(qrCodeData).then(() => {
-                        setTimeout(() => {
-                            if (this.stream && !this.scanning) {
-                                this.scanning = true;
-                                this.scanForQR();
-                            }
-                        }, 2500);
-                    }).catch((error) => {
-                        console.error('addToCart Fehler:', error);
-                        setTimeout(() => {
-                            if (this.stream && !this.scanning) {
-                                this.scanning = true;
-                                this.scanForQR();
-                            }
-                        }, 2500);
-                    });
-                }).catch(() => {
-                    this.addToCart(qrCodeData);
+                    this.addToCart(scannedText);
                 });
                 return;
             }
