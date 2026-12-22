@@ -26,6 +26,181 @@
     position: relative;
 }
 
+.chat-mention-suggestions {
+    position: absolute;
+    left: 0.75rem;
+    right: 0.75rem;
+    bottom: calc(100% + 0.45rem);
+    max-width: 24rem;
+    max-height: 15rem;
+    overflow-y: auto;
+    background: var(--bs-body-bg);
+    color: var(--bs-body-color);
+    border: 1px solid var(--bs-border-color);
+    border-radius: var(--mod-radius-card, 0.75rem);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+    padding: 0.35rem;
+    z-index: 1050;
+}
+
+.chat-mention-item {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    padding: 0.45rem 0.65rem;
+    border: 0;
+    border-radius: 0.5rem;
+    background: transparent;
+    color: var(--bs-body-color);
+    text-align: left;
+    font-size: 0.9rem;
+    cursor: pointer;
+}
+
+.chat-mention-item:hover,
+.chat-mention-item.is-selected {
+    background: color-mix(in srgb, var(--accent-color, var(--bs-primary)) 14%, transparent);
+}
+
+.chat-mention-avatar {
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.78rem;
+    font-weight: 600;
+    flex-shrink: 0;
+    background: color-mix(in srgb, var(--accent-color, var(--bs-primary)) 18%, transparent);
+    color: var(--accent-color, var(--bs-primary));
+}
+
+.chat-mention-name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.chat-mention-tag {
+    display: inline-block;
+    padding: 0 0.32rem;
+    border-radius: 0.35rem;
+    font-weight: 600;
+    background: color-mix(in srgb, var(--accent-color, var(--bs-primary)) 15%, transparent);
+    color: var(--accent-color, var(--bs-primary));
+}
+
+.chat-mention-tag--self {
+    background: color-mix(in srgb, var(--bs-danger) 18%, transparent);
+    color: var(--bs-danger);
+}
+
+.chat-message--highlight .message-content {
+    outline: 2px solid var(--accent-color, var(--bs-primary));
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent-color, var(--bs-primary)) 20%, transparent);
+    transition: box-shadow 0.3s ease, outline 0.3s ease;
+}
+
+.chat-nav-mention-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--bs-danger);
+    flex-shrink: 0;
+    margin-right: 0.25rem;
+}
+
+.chat-navbar-search-wrap {
+    position: relative;
+}
+
+.chat-search-results {
+    position: absolute;
+    top: calc(100% + 0.45rem);
+    left: 0;
+    right: 0;
+    max-height: 26rem;
+    overflow-y: auto;
+    background: var(--bs-body-bg);
+    color: var(--bs-body-color);
+    border: 1px solid var(--bs-border-color);
+    border-radius: var(--mod-radius-card, 0.75rem);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.18);
+    padding: 0.45rem;
+    z-index: 1090;
+}
+
+.chat-search-section-label {
+    font-size: 0.72rem;
+    font-weight: 650;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--bs-secondary-color, #6c757d);
+    padding: 0.35rem 0.6rem 0.2rem;
+}
+
+.chat-search-result-item {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.6rem;
+    padding: 0.5rem 0.65rem;
+    border-radius: 0.5rem;
+    color: var(--bs-body-color);
+    text-decoration: none;
+    transition: background 0.15s ease;
+}
+
+.chat-search-result-item:hover,
+.chat-search-result-item:focus-visible {
+    background: color-mix(in srgb, var(--accent-color, var(--bs-primary)) 12%, transparent);
+    color: var(--bs-body-color);
+    text-decoration: none;
+}
+
+.chat-search-result-icon {
+    width: 1.75rem;
+    height: 1.75rem;
+    border-radius: 50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    background: color-mix(in srgb, var(--accent-color, var(--bs-primary)) 14%, transparent);
+    color: var(--accent-color, var(--bs-primary));
+    font-size: 0.85rem;
+    margin-top: 0.1rem;
+}
+
+.chat-search-result-body {
+    min-width: 0;
+    flex: 1 1 auto;
+}
+
+.chat-search-result-title {
+    font-size: 0.88rem;
+    font-weight: 600;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.chat-search-result-sub {
+    font-size: 0.78rem;
+    color: var(--bs-secondary-color, #6c757d);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.chat-search-empty {
+    padding: 0.75rem;
+    text-align: center;
+    font-size: 0.85rem;
+    color: var(--bs-secondary-color, #6c757d);
+}
+
 .chat-message.own {
     margin-left: auto;
     align-items: flex-end;

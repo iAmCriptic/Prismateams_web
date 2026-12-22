@@ -134,6 +134,14 @@ def dashboard():
     )
 
 
+@inventory_bp.route('/dashboard')
+@login_required
+@check_module_access('module_inventory')
+def dashboard_redirect():
+    """Legacy-Alias für alte Benachrichtigungslinks auf /inventory/dashboard."""
+    return redirect(url_for('inventory.dashboard'))
+
+
 @inventory_bp.route('/stock')
 @inventory_bp.route('/stock/<int:folder_id>')
 @login_required
@@ -820,8 +828,14 @@ def serve_public_product_image(filename):
         project_root = os.path.dirname(current_app.root_path)
         directory = os.path.join(project_root, current_app.config['UPLOAD_FOLDER'], 'inventory', 'product_images')
         full_path = os.path.join(directory, filename)
+        abs_dir = os.path.abspath(directory)
+        abs_file = os.path.abspath(full_path)
+        if os.path.commonpath([abs_dir, abs_file]) != abs_dir:
+            abort(403)
 
-        if not os.path.abspath(full_path).startswith(os.path.abspath(directory)):
+        abs_dir = os.path.abspath(directory)
+        abs_file = os.path.abspath(full_path)
+        if os.path.commonpath([abs_dir, abs_file]) != abs_dir:
             abort(403)
 
         if os.path.isfile(full_path):
@@ -851,6 +865,10 @@ def serve_product_image(filename):
         project_root = os.path.dirname(current_app.root_path)
         directory = os.path.join(project_root, current_app.config['UPLOAD_FOLDER'], 'inventory', 'product_images')
         full_path = os.path.join(directory, filename)
+        abs_dir = os.path.abspath(directory)
+        abs_file = os.path.abspath(full_path)
+        if os.path.commonpath([abs_dir, abs_file]) != abs_dir:
+            abort(403)
         
         if current_app.debug:
             current_app.logger.debug(f"[PRODUCT IMAGE] Requested filename: {filename}")

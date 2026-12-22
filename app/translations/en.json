@@ -2228,7 +2228,14 @@
           "maintenance_heading": "Maintenance in progress",
           "maintenance_description": "The portal is currently being updated and will be available again in a few moments.",
           "maintenance_auto_reload": "This page will reload automatically once the update is complete.",
-          "maintenance_retry": "Retry now"
+          "maintenance_retry": "Retry now",
+          "repo_label": "GitHub repository",
+          "backup_label": "Complete backup",
+          "backup_help": "Downloads a complete backup of all portal data before updating.",
+          "backup_download_btn": "Download backup",
+          "backup_modal_title": "Complete backup recommended before updating",
+          "backup_size_label": "Estimated size",
+          "backup_skip_btn": "Skip backup"
         },
         "section_branding": "Branding",
         "section_timezone": "Timezone",
@@ -2363,6 +2370,8 @@
         "imprint_label": "Legal notice text",
         "imprint_help": "Shown publicly at /impressum. Replace the placeholders with your correct details.",
         "preview": "Preview",
+        "load_template": "Load template",
+        "load_template_confirm": "Replace the current text with the default template? Any custom changes will be overwritten.",
         "save": "Save changes",
         "flash_saved": "Legal settings have been saved.",
         "tabs_label": "Select legal text",
@@ -2739,7 +2748,9 @@
         "estimated_size_label": "Estimated backup size:",
         "estimated_size_none": "No categories selected",
         "importing_title": "Restoring backup…",
-        "importing_hint": "Please wait and do not close this window. Depending on the size, this may take a few moments."
+        "importing_hint": "Please wait and do not close this window. Depending on the size, this may take a few moments.",
+        "reset_2fa_label": "Reset 2FA (TOTP) on import (recommended for new server)",
+        "reset_2fa_help": "Passkeys are not included in backups and are bound to the old URL. When enabled, TOTP 2FA is also reset so users are not locked out by a different encryption key after moving servers and can set up 2FA/passkeys fresh."
       },
       "whitelist": {
         "page_title": "Whitelist - Administration",
@@ -3043,6 +3054,26 @@
           "up_to_date_badge": "Up to date",
           "update_available_badge": "Update available",
           "check_unknown_badge": "Status unknown"
+        },
+        "auth": {
+          "modal_title": "Confirm update",
+          "not_configured": "To protect updates, at least 2FA (Authenticator app) or a Passkey must be configured on your account.",
+          "go_to_security": "Go to security settings",
+          "totp_label": "2FA code (Authenticator app)",
+          "totp_placeholder": "Enter 6-digit code",
+          "or_divider": "or",
+          "passkey_btn": "Verify with Passkey & start update",
+          "confirm_btn": "Confirm & run update",
+          "totp_required": "Please enter a 2FA code.",
+          "passkey_unsupported": "Passkeys are not supported in this browser or context.",
+          "invalid_totp": "Invalid 2FA code.",
+          "totp_not_enabled": "2FA (TOTP) is not enabled for your account.",
+          "no_passkey": "No passkey registered for your account.",
+          "required": "Please confirm the update with a 2FA code or Passkey.",
+          "password_label": "Password for confirmation",
+          "password_placeholder": "Enter current password",
+          "password_required": "Please enter your password.",
+          "invalid_password": "The entered password is incorrect."
         }
       }
     },
@@ -3653,6 +3684,14 @@
       "main_chat_cannot_delete": "The main chat cannot be deleted",
       "team_chat_cannot_delete": "The team chat cannot be deleted",
       "not_member": "You are not a member of this chat"
+    },
+    "search": {
+      "placeholder": "Search chats and messages...",
+      "aria": "Search chats and messages",
+      "section_chats": "Chats",
+      "section_messages": "Messages",
+      "no_results": "No matching chats or messages found.",
+      "error": "Search failed."
     }
   },
   "files": {
@@ -4018,7 +4057,12 @@
       "file_type_not_supported": "File type not supported"
     },
     "trash_retention_banner": "Items in the trash are permanently deleted after {days} days.",
-    "trash_retention_disabled": "Automatic permanent deletion is not configured for the trash."
+    "trash_retention_disabled": "Automatic permanent deletion is not configured for the trash.",
+    "viewer": {
+      "download": "Download",
+      "pdf_loading": "Loading PDF…",
+      "pdf_error": "This browser could not embed the PDF. Please download it instead."
+    }
   },
   "excalidraw": {
     "index": {
@@ -4364,6 +4408,19 @@
         "category": "Category",
         "author": "Author",
         "updated": "Updated"
+      },
+      "filter": {
+        "button_title": "Filter & Sort",
+        "active": "Filter active",
+        "title": "Filter & Sort",
+        "reset": "Reset",
+        "sort_by": "Sort by",
+        "sort_updated_desc": "Recently updated (newest)",
+        "sort_updated_asc": "Recently updated (oldest)",
+        "sort_created_desc": "Newest first",
+        "sort_created_asc": "Oldest first",
+        "sort_title_asc": "Title (A–Z)",
+        "sort_title_desc": "Title (Z–A)"
       }
     },
     "create": {
@@ -5389,6 +5446,7 @@
     },
     "flash": {
       "fill_all_fields": "Please fill in all required fields.",
+      "invalid_url": "Please enter a valid URL starting with http:// or https://.",
       "saved": "Credentials for \"{website_name}\" have been saved.",
       "updated": "Credentials for \"{website_name}\" have been updated.",
       "deleted": "Credentials for \"{website_name}\" have been deleted.",
@@ -7895,7 +7953,7 @@
       "attachment": "Attachment",
       "download": "Download",
       "view": "View",
-      "comments": "Comments and activity",
+      "comments": "Comments",
       "vote": "Vote",
       "archive": "Archive",
       "add": "Add",

@@ -1,7 +1,7 @@
 from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, current_app
 from flask_login import login_required, current_user
 from sqlalchemy import or_
-from app import db
+from app import db, limiter
 from app.models.credential import Credential, CredentialFolder, CredentialFavorite
 from app.utils.access_control import check_module_access
 from app.utils.i18n import translate
@@ -21,11 +21,29 @@ from app.utils.module_visibility import (
     visibility_nav_context,
 )
 from urllib.parse import urlparse
+import ipaddress
 import logging
 
 logger = logging.getLogger(__name__)
 
 credentials_bp = Blueprint('credentials', __name__)
+
+
+@credentials_bp.after_request
+def _set_credentials_no_store(response):
+    """Prevent browser and proxy caching of credential views and revealed secrets."""
+    response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
+    response.headers['Pragma'] = 'no-cache'
+    return response
+
+
+def _is_safe_http_url(url: str) -> bool:
+    """Return True only for http:// or https:// URLs with a valid host."""
+    try:
+        parsed = urlparse((url or '').strip())
+    except ValueError:
+        return False
+    return parsed.scheme.lower() in {'http', 'https'} and bool(parsed.netloc)
 
 
 class CredentialEncryptionError(RuntimeError):
@@ -63,7 +81,8 @@ def get_favicon_url(website_url):
     """
     Favicon-URL nur über öffentliches CDN aus dem Domain-Label.
 
-    Kein Server-seitiger Fetch gegen User-URLs (SSRF-/Intranet-Probe).
+    Kein Server-seitiger Fetch gegen User-URLs (SSRF-/Intranet-Probe) und
+    keine Weitergabe interner/privater Hostnamen oder IPs an externe CDNs.
     """
     try:
         parsed = urlparse((website_url or '').strip())
@@ -73,10 +92,32 @@ def get_favicon_url(website_url):
             netloc = (parsed.netloc or '').strip().lower()
             if '@' in netloc:
                 netloc = netloc.rsplit('@', 1)[-1]
-            host = netloc.split(':', 1)[0].rstrip('.')
-        if not host or host in {'localhost', '127.0.0.1', '::1'} or host.endswith('.local'):
+            host = netloc.split(':', 1)[0].strip('[]').rstrip('.')
+        if not host:
             return None
-        # Nur Label an CDN — keine Requests vom Server
+
+        # Keine IP-Adressen (weder privat noch öffentlich) an Google Favicon-CDN senden
+        try:
+            ipaddress.ip_address(host.strip('[]'))
+            return None
+        except ValueError:
+            pass
+
+        # Keine Single-Label-Hosts (z. B. "localhost", "intranet") oder interne TLDs
+        internal_suffixes = (
+            '.local',
+            '.internal',
+            '.lan',
+            '.home',
+            '.corp',
+            '.intranet',
+            '.localdomain',
+            '.arpa',
+        )
+        if '.' not in host or host == 'localhost' or host.endswith(internal_suffixes):
+            return None
+
+        # Nur öffentlicher Domain-Name an CDN — keine Requests vom Server
         return f'https://www.google.com/s2/favicons?domain={host}&sz=32'
     except Exception:
         return None
@@ -359,6 +400,22 @@ def _credentials_form_kwargs(item=None, folder_id=None):
         ctx['selected_storage_location'] = f'folder:{active_folder_id}'
     else:
         ctx['selected_storage_location'] = f"scope:{ctx['selected_visibility']}"
+
+    if item is not None:
+        nav_vis, nav_team_id = item.visibility, item.team_id
+    else:
+        nav_vis, nav_team_id = pre_section, pre_team_id
+    if nav_vis == VISIBILITY_TEAM and nav_team_id:
+        active_nav = f'team-{nav_team_id}'
+    elif nav_vis in (VISIBILITY_PRIVATE, VISIBILITY_PUBLIC):
+        active_nav = nav_vis
+    else:
+        active_nav = 'all'
+
+    ctx['folders_by_scope'] = _group_folders_by_scope(all_folders)
+    ctx['show_favorites_nav'] = CredentialFavorite.query.filter_by(user_id=current_user.id).first() is not None
+    ctx['active_folder_id'] = active_folder_id
+    ctx['active_nav'] = active_nav
     return ctx
 
 
@@ -525,6 +582,9 @@ def create():
             if not all([website_url, website_name, username, password]):
                 flash(translate('credentials.flash.fill_all_fields'), 'danger')
                 return _render_create_form(folder_id=folder_id, is_favorite=is_favorite, entry_type=entry_type)
+            if not _is_safe_http_url(website_url):
+                flash(translate('credentials.flash.invalid_url'), 'danger')
+                return _render_create_form(folder_id=folder_id, is_favorite=is_favorite, entry_type=entry_type)
             favicon_url = get_favicon_url(website_url)
 
         # Create credential
@@ -602,6 +662,9 @@ def edit(credential_id):
             if not all([website_url, website_name, username]):
                 flash(translate('credentials.flash.fill_all_fields'), 'danger')
                 return redirect(url_for('credentials.edit', credential_id=credential.id))
+            if not _is_safe_http_url(website_url):
+                flash(translate('credentials.flash.invalid_url'), 'danger')
+                return redirect(url_for('credentials.edit', credential_id=credential.id))
             credential.entry_type = 'website'
             credential.website_url = website_url
             credential.website_name = website_name
@@ -634,16 +697,6 @@ def edit(credential_id):
             )
         return redirect(url_for('credentials.index', **redirect_kwargs))
     
-    # Decrypt password for display
-    decrypted_password = credential.get_password(key)
-    logger.info(
-        'credential_password_reveal user_id=%s credential_id=%s owner_id=%s visibility=%s via=edit ip=%s',
-        getattr(current_user, 'id', None),
-        credential.id,
-        getattr(credential, 'created_by', None),
-        getattr(credential, 'visibility', None),
-        request.headers.get('X-Forwarded-For', request.remote_addr),
-    )
     is_favorite = CredentialFavorite.query.filter_by(
         user_id=current_user.id,
         credential_id=credential.id
@@ -652,7 +705,6 @@ def edit(credential_id):
     return render_template(
         'credentials/edit.html',
         credential=credential,
-        password=decrypted_password,
         is_favorite=is_favorite,
         entry_type=_normalize_entry_type(credential.entry_type),
         **_credentials_form_kwargs(credential),
@@ -682,6 +734,7 @@ def delete(credential_id):
 @credentials_bp.route('/view-password/<int:credential_id>')
 @login_required
 @check_module_access('module_credentials')
+@limiter.limit('30 per minute')
 def view_password(credential_id):
     """View decrypted password (AJAX endpoint)."""
     credential = Credential.query.get_or_404(credential_id)
@@ -700,7 +753,7 @@ def view_password(credential_id):
             credential.id,
             getattr(credential, 'created_by', None),
             getattr(credential, 'visibility', None),
-            request.headers.get('X-Forwarded-For', request.remote_addr),
+            request.remote_addr,
         )
         return jsonify({'password': password})
     except Exception as e:
@@ -850,12 +903,24 @@ def move_credential(credential_id):
     if not can_edit_item(current_user, credential, 'credentials'):
         return jsonify({'success': False, 'error': translate('visibility.flash.access_denied')}), 403
     data = request.get_json(silent=True) or {}
-    folder_id = parse_folder_id(data.get('folder_id'))
-    credential.folder_id = folder_id
-    if folder_id:
-        folder = CredentialFolder.query.get(folder_id)
-        if folder:
-            credential.visibility, credential.team_id = _folder_scope(folder)
+    raw_folder_id = data.get('folder_id')
+    if raw_folder_id in (None, '', 'null'):
+        credential.folder_id = None
+        db.session.commit()
+        return jsonify({'success': True})
+
+    folder_id = parse_folder_id(raw_folder_id)
+    folder = CredentialFolder.query.get(folder_id) if folder_id else None
+    if not folder or not can_edit_item(current_user, folder, 'credentials'):
+        return jsonify({'success': False, 'error': translate('visibility.flash.access_denied')}), 403
+
+    target_vis, target_team_id = _folder_scope(folder)
+    if target_vis == VISIBILITY_PRIVATE and credential.created_by != current_user.id:
+        return jsonify({'success': False, 'error': translate('visibility.flash.access_denied')}), 403
+
+    credential.folder_id = folder.id
+    credential.visibility = target_vis
+    credential.team_id = target_team_id
     db.session.commit()
     return jsonify({'success': True})
 

@@ -249,7 +249,9 @@ class ProductScanManager extends BorrowScannerManager {
                         <div id="psDguvFields" class="inventory-form-fields inventory-form-fields--3 ${hasDguv ? '' : 'd-none'}">
                             <div class="inventory-form-field">
                                 <label class="form-label" for="psDguvLast">${this.t('dguv_last')}</label>
-                                <input type="date" class="form-control" id="psDguvLast" value="${this.escapeHtml(last)}">
+                                <input type="text" class="form-control mod-pill-input" id="psDguvLast"
+                                       data-mod-pill-datetime data-date-only="true"
+                                       value="${this.escapeHtml(last)}">
                             </div>
                             <div class="inventory-form-field">
                                 <label class="form-label" for="psDguvInterval">${this.t('dguv_interval')}</label>
@@ -321,6 +323,9 @@ class ProductScanManager extends BorrowScannerManager {
         this.loadDocuments(product.id);
         if (window.InventoryPillSelect) {
             window.InventoryPillSelect.enhanceAll(card);
+        }
+        if (typeof window.enhancePillDateTimeInputs === 'function') {
+            window.enhancePillDateTimeInputs(card);
         }
     }
 
@@ -429,8 +434,13 @@ class ProductScanManager extends BorrowScannerManager {
             listEl.innerHTML = `<ul class="list-unstyled mb-0">${recent.map((doc) => {
                 const name = this.escapeHtml(doc.display_name || doc.file_name || doc.manual_title || 'Dokument');
                 const href = doc.download_url || doc.manual_view_url || `/inventory/products/${productId}/documents`;
+                const isPdf = Boolean(doc.download_url) && (
+                    /\.pdf$/i.test(doc.file_name || '') ||
+                    /\.pdf$/i.test(doc.display_name || '') ||
+                    doc.file_type === 'dguv'
+                );
                 return `<li class="d-flex justify-content-between gap-2 py-1 border-bottom border-secondary-subtle">
-                    <a href="${this.escapeHtml(href)}" class="text-decoration-none text-truncate" target="_blank" rel="noopener">
+                    <a href="${this.escapeHtml(href)}" class="text-decoration-none text-truncate" target="_blank" rel="noopener"${isPdf ? ' data-pdf-view' : ''}>
                         <i class="bi bi-file-earmark me-1"></i>${name}
                     </a>
                     <span class="text-muted">${this.escapeHtml(doc.file_type || '')}</span>

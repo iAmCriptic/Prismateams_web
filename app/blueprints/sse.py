@@ -354,6 +354,10 @@ def emit_inventory_update(inventory_id, event_type, data=None):
 def chat_events(chat_id):
     """SSE-Endpoint für Chat-Live-Updates (Nachrichten, Polls, RSVP)."""
     from app.models.chat import Chat, ChatMember
+    from app.utils.access_control import has_module_access
+
+    if not has_module_access(current_user, 'module_chat'):
+        return jsonify({'error': 'Forbidden'}), 403
 
     Chat.query.get_or_404(chat_id)
     membership = ChatMember.query.filter_by(

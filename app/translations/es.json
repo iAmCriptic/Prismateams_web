@@ -2215,7 +2215,16 @@
         "letterhead_mode_editor": "Editor DIN 5008",
         "letterhead_mode_image": "Imagen propia",
         "letterhead_not_configured_hint": "Membrete opcional para la 1.ª página de los PDF de módulos",
-        "letterhead_open_editor": "Abrir editor de membrete"
+        "letterhead_open_editor": "Abrir editor de membrete",
+        "updater": {
+          "repo_label": "Repositorio de GitHub",
+          "backup_label": "Copia de seguridad completa",
+          "backup_help": "Descarga una copia de seguridad completa de todos los datos del portal antes de actualizar.",
+          "backup_download_btn": "Descargar copia de seguridad",
+          "backup_modal_title": "Se recomienda una copia de seguridad completa antes de actualizar",
+          "backup_size_label": "Tamaño estimado",
+          "backup_skip_btn": "Omitir copia de seguridad"
+        }
       },
       "legal": {
         "page_title": "Avisos legales - Administración",
@@ -2231,6 +2240,8 @@
         "imprint_label": "Texto del aviso legal",
         "imprint_help": "Se muestra públicamente en /impressum. Sustituya los marcadores por sus datos correctos.",
         "preview": "Vista previa",
+        "load_template": "Cargar plantilla",
+        "load_template_confirm": "¿Reemplazar el texto actual con la plantilla predeterminada? Se sobrescribirán los cambios propios.",
         "save": "Guardar cambios",
         "flash_saved": "Los avisos legales se han guardado.",
         "tabs_label": "Seleccionar texto legal",
@@ -2565,7 +2576,9 @@
         "estimated_size_label": "Tamaño aproximado:",
         "estimated_size_none": "Ninguna categoría seleccionada",
         "importing_title": "Restaurando copia de seguridad…",
-        "importing_hint": "Espere y no cierre esta ventana. Según el tamaño, este proceso puede tardar unos momentos."
+        "importing_hint": "Espere y no cierre esta ventana. Según el tamaño, este proceso puede tardar unos momentos.",
+        "reset_2fa_label": "Restablecer 2FA (TOTP) al importar (recomendado para un servidor nuevo)",
+        "reset_2fa_help": "Las passkeys no se incluyen en la copia de seguridad y están vinculadas a la URL anterior. Si está activado, también se restablece 2FA (TOTP) para evitar bloqueos por otra clave de cifrado y permitir configurar 2FA/passkeys de nuevo."
       },
       "whitelist": {
         "page_title": "Lista blanca - Administración",
@@ -2869,6 +2882,26 @@
           "up_to_date_badge": "Actualizado",
           "update_available_badge": "Actualización disponible",
           "check_unknown_badge": "Estado desconocido"
+        },
+        "auth": {
+          "modal_title": "Confirmar actualización",
+          "not_configured": "Para proteger las actualizaciones, debes tener configurado al menos 2FA (app de autenticación) o una Passkey en tu cuenta.",
+          "go_to_security": "Ir a configuración de seguridad",
+          "totp_label": "Código 2FA (app de autenticación)",
+          "totp_placeholder": "Introduce el código de 6 dígitos",
+          "or_divider": "o",
+          "passkey_btn": "Verificar con Passkey e iniciar actualización",
+          "confirm_btn": "Confirmar y ejecutar",
+          "totp_required": "Por favor, introduce un código 2FA.",
+          "passkey_unsupported": "Las Passkeys no son compatibles en este navegador o contexto.",
+          "invalid_totp": "Código 2FA no válido.",
+          "totp_not_enabled": "2FA (TOTP) no está activado en tu cuenta.",
+          "no_passkey": "No hay ninguna Passkey registrada en tu cuenta.",
+          "required": "Por favor, confirma la actualización con un código 2FA o Passkey.",
+          "password_label": "Contraseña de confirmación",
+          "password_placeholder": "Introduce tu contraseña actual",
+          "password_required": "Por favor, introduce tu contraseña.",
+          "invalid_password": "La contraseña introducida es incorrecta."
         }
       }
     },
@@ -3465,6 +3498,14 @@
       "main_chat_cannot_delete": "El chat principal no se puede eliminar",
       "team_chat_cannot_delete": "El chat del equipo no se puede eliminar",
       "not_member": "No eres miembro de este chat"
+    },
+    "search": {
+      "placeholder": "Buscar chats y mensajes...",
+      "aria": "Buscar chats y mensajes",
+      "section_chats": "Chats",
+      "section_messages": "Mensajes",
+      "no_results": "No se encontraron chats ni mensajes.",
+      "error": "Error en la búsqueda."
     }
   },
   "files": {
@@ -3827,7 +3868,12 @@
       "file_type_not_supported": "Tipo de archivo no compatible"
     },
     "trash_retention_banner": "Los elementos de la papelera se eliminan definitivamente tras {days} días.",
-    "trash_retention_disabled": "No hay eliminación automática definitiva configurada para la papelera."
+    "trash_retention_disabled": "No hay eliminación automática definitiva configurada para la papelera.",
+    "viewer": {
+      "download": "Descargar",
+      "pdf_loading": "Cargando PDF…",
+      "pdf_error": "Este navegador no pudo incrustar el PDF. Descárguelo en su lugar."
+    }
   },
   "excalidraw": {
     "index": {
@@ -7555,7 +7601,7 @@
       "attachment": "Adjunto",
       "download": "Descargar",
       "view": "Ver",
-      "comments": "Comentarios y actividad",
+      "comments": "Comentarios",
       "vote": "Votar",
       "archive": "Archivar",
       "add": "Añadir",

@@ -369,8 +369,153 @@
         }, 0);
     }, true);
 
+    function initNavbarSearch() {
+        const wrap = document.getElementById('chatNavbarSearchWrap');
+        const input = document.getElementById('chatNavbarSearchInput');
+        const clearBtn = document.getElementById('chatNavbarSearchClear');
+        const resultsEl = document.getElementById('chatNavbarSearchResults');
+        if (!wrap || !input || !resultsEl) return;
+
+        const searchUrl = wrap.getAttribute('data-search-url') || '/chat/api/search';
+        const labelChats = wrap.getAttribute('data-i18n-chats') || 'Chats';
+        const labelMessages = wrap.getAttribute('data-i18n-messages') || 'Messages';
+        const labelEmpty = wrap.getAttribute('data-i18n-empty') || 'No results';
+        const labelError = wrap.getAttribute('data-i18n-error') || 'Search failed';
+
+        let timer = null;
+        let activeController = null;
+
+        function escapeHtml(str) {
+            const div = document.createElement('div');
+            div.textContent = str == null ? '' : String(str);
+            return div.innerHTML;
+        }
+
+        function hideResults() {
+            resultsEl.classList.add('d-none');
+            resultsEl.innerHTML = '';
+        }
+
+        function syncClearButton() {
+            if (!clearBtn) return;
+            clearBtn.classList.toggle('d-none', !input.value.trim());
+        }
+
+        function renderResults(data) {
+            const chats = Array.isArray(data.chats) ? data.chats : [];
+            const messages = Array.isArray(data.messages) ? data.messages : [];
+            if (!chats.length && !messages.length) {
+                resultsEl.innerHTML = '<div class="chat-search-empty">' + escapeHtml(labelEmpty) + '</div>';
+                resultsEl.classList.remove('d-none');
+                return;
+            }
+            const parts = [];
+            if (chats.length) {
+                parts.push('<div class="chat-search-section-label">' + escapeHtml(labelChats) + '</div>');
+                chats.forEach(function (c) {
+                    const icon = c.is_direct_message ? 'bi-person' : (c.is_main_chat ? 'bi-chat-dots-fill' : 'bi-people');
+                    parts.push(
+                        '<a class="chat-search-result-item" href="' + escapeHtml(c.url) + '">' +
+                            '<span class="chat-search-result-icon"><i class="bi ' + icon + '" aria-hidden="true"></i></span>' +
+                            '<span class="chat-search-result-body">' +
+                                '<span class="chat-search-result-title d-block">' + escapeHtml(c.name) + '</span>' +
+                            '</span>' +
+                        '</a>'
+                    );
+                });
+            }
+            if (messages.length) {
+                parts.push('<div class="chat-search-section-label">' + escapeHtml(labelMessages) + '</div>');
+                messages.forEach(function (m) {
+                    const meta = [m.chat_name, m.sender_name, m.created_at].filter(Boolean).join(' · ');
+                    parts.push(
+                        '<a class="chat-search-result-item" href="' + escapeHtml(m.url) + '">' +
+                            '<span class="chat-search-result-icon"><i class="bi bi-chat-left-text" aria-hidden="true"></i></span>' +
+                            '<span class="chat-search-result-body">' +
+                                '<span class="chat-search-result-title d-block">' + escapeHtml(m.content_snippet) + '</span>' +
+                                '<span class="chat-search-result-sub d-block">' + escapeHtml(meta) + '</span>' +
+                            '</span>' +
+                        '</a>'
+                    );
+                });
+            }
+            resultsEl.innerHTML = parts.join('');
+            resultsEl.classList.remove('d-none');
+        }
+
+        async function runSearch(query) {
+            if (activeController) {
+                try { activeController.abort(); } catch (_) { /* ignore */ }
+            }
+            activeController = typeof AbortController !== 'undefined' ? new AbortController() : null;
+            try {
+                const res = await fetch(searchUrl + '?q=' + encodeURIComponent(query), {
+                    headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                    credentials: 'same-origin',
+                    signal: activeController ? activeController.signal : undefined,
+                });
+                const data = await res.json().catch(function () { return {}; });
+                if (!res.ok || !data.success) {
+                    resultsEl.innerHTML = '<div class="chat-search-empty">' + escapeHtml(labelError) + '</div>';
+                    resultsEl.classList.remove('d-none');
+                    return;
+                }
+                renderResults(data);
+            } catch (err) {
+                if (err && err.name === 'AbortError') return;
+                resultsEl.innerHTML = '<div class="chat-search-empty">' + escapeHtml(labelError) + '</div>';
+                resultsEl.classList.remove('d-none');
+            }
+        }
+
+        input.addEventListener('input', function () {
+            syncClearButton();
+            const q = input.value.trim();
+            if (timer) clearTimeout(timer);
+            if (!q) {
+                hideResults();
+                return;
+            }
+            timer = setTimeout(function () {
+                runSearch(q);
+            }, 220);
+        });
+
+        input.addEventListener('focus', function () {
+            const q = input.value.trim();
+            if (q && resultsEl.innerHTML.trim()) {
+                resultsEl.classList.remove('d-none');
+            }
+        });
+
+        input.addEventListener('keydown', function (ev) {
+            if (ev.key === 'Escape') {
+                hideResults();
+                input.blur();
+            }
+        });
+
+        if (clearBtn) {
+            clearBtn.addEventListener('click', function () {
+                input.value = '';
+                syncClearButton();
+                hideResults();
+                input.focus();
+            });
+        }
+
+        document.addEventListener('click', function (ev) {
+            if (!wrap.contains(ev.target)) {
+                hideResults();
+            }
+        });
+
+        syncClearButton();
+    }
+
     document.addEventListener('click', onMenuClick);
     bindLongPress();
     syncMuteLabels();
     handlePendingAction();
+    initNavbarSearch();
 })();

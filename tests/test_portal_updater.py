@@ -310,3 +310,200 @@ def test_docker_manager_async_single_container_update_reports_steps(monkeypatch,
     assert status['step'] == 'done'
     assert status['progress'] == 100
     assert recorded_steps == [('abcdef1234567890', True)]
+
+
+def test_extract_repo_slug_formats():
+    from app.utils.portal_updater import _extract_repo_slug
+
+    assert _extract_repo_slug('https://github.com/octocat/Prismateams_web.git') == 'octocat/Prismateams_web'
+    assert _extract_repo_slug('https://user:token@github.com/octocat/Prismateams_web') == 'octocat/Prismateams_web'
+    assert _extract_repo_slug('git@github.com:octocat/Prismateams_web.git') == 'octocat/Prismateams_web'
+    assert _extract_repo_slug('ssh://git@github.com/octocat/Prismateams_web.git/') == 'octocat/Prismateams_web'
+    assert _extract_repo_slug('') == ''
+
+
+def test_updates_page_shows_repo_slug_and_backup_download(app, client, monkeypatch):
+    from app.utils import portal_updater
+
+    admin = _make_user('repo_admin@example.com', is_admin=True)
+    normal = _make_user('repo_user@example.com', is_admin=False)
+
+    monkeypatch.setattr(
+        portal_updater,
+        'get_updater_environment',
+        lambda _root: {
+            'available': True,
+            'reason': None,
+            'in_docker': False,
+            'has_git_dir': True,
+            'has_git_binary': True,
+            'can_restart': False,
+            'branch': 'main',
+            'commit': 'abc1234',
+            'commit_date': '2026-12-17',
+            'dirty': False,
+            'remote_url': 'https://github.com/acme/prismateams.git',
+            'repo_slug': 'acme/prismateams',
+        },
+    )
+
+    _login(client, admin)
+    resp = client.get('/settings/admin/updates')
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert 'acme/prismateams' in html
+    assert '/settings/admin/updates/backup/download' in html
+    assert 'id="updateConfirmAuthModal"' in html
+    assert 'id="updateAuthSkipBackupBtn"' in html
+
+    dl_resp = client.get('/settings/admin/updates/backup/download')
+    assert dl_resp.status_code == 200
+    assert 'attachment' in (dl_resp.headers.get('Content-Disposition') or '').lower()
+    payload = json.loads(dl_resp.data.decode('utf-8'))
+    assert isinstance(payload, dict)
+
+    _login(client, normal)
+    assert client.get('/settings/admin/updates/backup/download').status_code == 403
+
+
+def test_update_endpoints_require_2fa_or_passkey(app, client, monkeypatch):
+    import pyotp
+    from app.utils import docker_manager, portal_updater
+    from app.utils.totp import encrypt_secret
+
+    admin = _make_user('sec_admin@example.com', is_admin=True)
+    _login(client, admin)
+
+    # Without TOTP or Passkey configured -> password fallback is rendered and required
+    page_resp = client.get('/settings/admin/updates')
+    assert page_resp.status_code == 200
+    page_html = page_resp.get_data(as_text=True)
+    assert 'id="updateAuthPasswordInput"' in page_html
+    assert 'id="updateAuthConfirmBtn"' in page_html
+
+    r_no_pwd = client.post('/settings/admin/updates/portal/start', json={})
+    assert r_no_pwd.status_code == 401
+    assert r_no_pwd.get_json()['error'] == 'password_required'
+
+    r_wrong_pwd = client.post('/settings/admin/updates/portal/start', json={'password': 'wrong'})
+    assert r_wrong_pwd.status_code == 401
+    assert r_wrong_pwd.get_json()['error'] == 'invalid_password'
+
+    r_docker_no_sec = client.post('/settings/admin/updates/docker/container/abc123/update', json={})
+    assert r_docker_no_sec.status_code == 401
+    assert r_docker_no_sec.get_json()['error'] == 'password_required'
+
+    r_batch_no_sec = client.post('/settings/admin/updates/docker/batch', json={'action': 'update_all'})
+    assert r_batch_no_sec.status_code == 401
+    assert r_batch_no_sec.get_json()['error'] == 'password_required'
+
+    monkeypatch.setattr(portal_updater, 'start_portal_update', lambda *a, **kw: (True, 'started'))
+    r_pwd_ok = client.post('/settings/admin/updates/portal/start', json={'password': 'secret123'})
+    assert r_pwd_ok.status_code == 200
+    assert r_pwd_ok.get_json()['ok'] is True
+
+    # Enable TOTP for admin -> password alone is no longer accepted
+    secret = pyotp.random_base32()
+    admin.totp_secret = encrypt_secret(secret)
+    admin.totp_enabled = True
+    db.session.commit()
+
+    r_pwd_blocked = client.post('/settings/admin/updates/portal/start', json={'password': 'secret123'})
+    assert r_pwd_blocked.status_code == 401
+    assert r_pwd_blocked.get_json()['error'] == 'auth_required'
+
+    # Missing code -> 401
+    r_missing = client.post('/settings/admin/updates/portal/start', json={})
+    assert r_missing.status_code == 401
+    assert r_missing.get_json()['error'] == 'auth_required'
+
+    # Wrong code -> 401
+    r_wrong = client.post('/settings/admin/updates/portal/start', json={'totp_code': '000000'})
+    assert r_wrong.status_code == 401
+    assert r_wrong.get_json()['error'] == 'invalid_totp'
+
+    # Valid code passes auth and triggers portal update
+    valid_code = pyotp.TOTP(secret).now()
+    r_ok = client.post('/settings/admin/updates/portal/start', json={'totp_code': valid_code})
+    assert r_ok.status_code == 200
+    assert r_ok.get_json()['ok'] is True
+
+    # Docker update also accepts valid Passkey verification
+    from app.models.passkey import UserPasskey
+    from app.utils import webauthn_helper
+
+    db.create_all()
+    pk = UserPasskey(
+        user_id=admin.id,
+        credential_id='cred-1',
+        public_key='cHVibGlj',
+        sign_count=0,
+        device_label='Test Key',
+    )
+    db.session.add(pk)
+    db.session.commit()
+
+    class _FakeVerif:
+        new_sign_count = 1
+
+    monkeypatch.setattr(webauthn_helper, 'verify_2fa', lambda passkeys, cred: (passkeys[0], _FakeVerif()))
+    monkeypatch.setattr(docker_manager, 'start_docker_batch_job', lambda *a, **kw: (True, 'started'))
+
+    r_pk_opts = client.post('/settings/admin/updates/auth/passkey/options')
+    assert r_pk_opts.status_code == 200
+    assert r_pk_opts.get_json()['ok'] is True
+
+    r_docker_pk = client.post(
+        '/settings/admin/updates/docker/container/abc123/update',
+        json={'passkey_credential': {'id': 'cred-1'}},
+    )
+    assert r_docker_pk.status_code == 200
+    assert r_docker_pk.get_json()['ok'] is True
+
+    # Docker restart_all does not require 2FA
+    r_restart_all = client.post('/settings/admin/updates/docker/batch', json={'action': 'restart_all'})
+    assert r_restart_all.status_code == 200
+    assert r_restart_all.get_json()['ok'] is True
+
+
+def test_cleanup_pip_leftovers_removes_tilde_entries(tmp_path):
+    from app.utils.portal_updater import _cleanup_pip_leftovers
+
+    venv_dir = tmp_path / 'venv'
+    py_bin = venv_dir / 'bin' / 'python3'
+    py_bin.parent.mkdir(parents=True)
+    py_bin.write_text('', encoding='utf-8')
+
+    sp = venv_dir / 'lib' / 'python3.12' / 'site-packages'
+    sp.mkdir(parents=True)
+    (sp / '~ngineio').mkdir()
+    (sp / '~ngineio' / 'stale.py').write_text('x = 1', encoding='utf-8')
+    (sp / '~g8000-1.31.2.dist-info').mkdir()
+    (sp / '~leftover_file').write_text('tmp', encoding='utf-8')
+    (sp / 'flask').mkdir()
+    (sp / 'flask' / '__init__.py').write_text('', encoding='utf-8')
+
+    removed = _cleanup_pip_leftovers(str(py_bin))
+    assert removed == 3
+    assert not (sp / '~ngineio').exists()
+    assert not (sp / '~g8000-1.31.2.dist-info').exists()
+    assert not (sp / '~leftover_file').exists()
+    assert (sp / 'flask' / '__init__.py').exists()
+
+
+def test_summarize_pip_error_prioritizes_error_lines_and_bounds_length():
+    from app.utils.portal_updater import _summarize_pip_error
+
+    warnings = '\n'.join(
+        f'WARNING: Ignoring incompletely removed distribution ~pkg{i} (/venv/site-packages)'
+        for i in range(50)
+    )
+    stderr = f'{warnings}\nERROR: Could not find a version that satisfies the requirement foo==9.9.9'
+    summary = _summarize_pip_error(stderr, '')
+    assert 'WARNING:' not in summary
+    assert 'ERROR: Could not find a version that satisfies the requirement foo==9.9.9' in summary
+
+    long_err = 'ERROR: ' + ('x' * 1500)
+    bounded = _summarize_pip_error(long_err, '', max_len=200)
+    assert len(bounded) <= 200
+    assert bounded.startswith('…')

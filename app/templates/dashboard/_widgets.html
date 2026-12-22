@@ -328,11 +328,11 @@ data-col-span="{{ col_span }}"
             <div class="dash-widget-row-top">
                 <p class="dash-widget-row-title">{{ credential.website_name }}</p>
                 {{ vis_badge(credential.visibility) }}
-                <button type="button" class="mod-pill-btn mod-pill-btn--outline mod-pill-btn--icon" onclick="revealDashboardCredential({{ credential.id }}, {{ credential.username|tojson }})" title="{{ _('dashboard.widgets.passwords.reveal') }}">
-                    <i class="bi bi-eye"></i>
+                <button type="button" class="mod-pill-btn mod-pill-btn--outline mod-pill-btn--icon" data-credential-id="{{ credential.id }}" data-credential-username="{{ credential.username or '' }}" onclick="revealDashboardCredential(Number(this.dataset.credentialId), this.dataset.credentialUsername, this)" title="{{ _('dashboard.widgets.passwords.reveal') }}" aria-label="{{ _('dashboard.widgets.passwords.reveal') }}">
+                    <i class="bi bi-eye" aria-hidden="true"></i>
                 </button>
             </div>
-            <button type="button" class="btn btn-link p-0 text-muted text-start text-decoration-none d-block small" id="dashboard-user-{{ credential.id }}" onclick='copyDashboardCredentialField({{ credential.id }}, "username", {{ credential.username|tojson }})' title="{{ _('dashboard.widgets.passwords.copy_username') }}">••••••••</button>
+            <button type="button" class="btn btn-link p-0 text-muted text-start text-decoration-none d-block small" id="dashboard-user-{{ credential.id }}" data-credential-id="{{ credential.id }}" data-credential-username="{{ credential.username or '' }}" onclick="copyDashboardCredentialField(Number(this.dataset.credentialId), 'username', this.dataset.credentialUsername)" title="{{ _('dashboard.widgets.passwords.copy_username') }}">••••••••</button>
             <button type="button" class="btn btn-link p-0 text-muted text-start text-decoration-none d-block small" id="dashboard-pwd-{{ credential.id }}" onclick="copyDashboardCredentialField({{ credential.id }}, 'password')" title="{{ _('dashboard.widgets.passwords.copy_password') }}">••••••••</button>
         </div>
         {% endfor %}

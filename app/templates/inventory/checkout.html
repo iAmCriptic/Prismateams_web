@@ -51,11 +51,17 @@
             </div>
             <div class="col-md-3">
                 <label for="start_date" class="form-label">Von</label>
-                <input type="datetime-local" class="form-control mod-pill-input" id="start_date" name="start_date" form="checkoutForm">
+                <input type="text" class="form-control mod-pill-input" id="start_date" name="start_date" form="checkoutForm"
+                       data-mod-pill-datetime
+                       data-placeholder="{{ _('kanban.card.date_placeholder') }}"
+                       data-clear-label="{{ _('common.delete') }}">
             </div>
             <div class="col-md-3">
                 <label for="end_date" class="form-label">Bis <span class="text-danger">*</span></label>
-                <input type="datetime-local" class="form-control mod-pill-input" id="end_date" name="end_date" form="checkoutForm" required>
+                <input type="text" class="form-control mod-pill-input" id="end_date" name="end_date" form="checkoutForm" required
+                       data-mod-pill-datetime
+                       data-placeholder="{{ _('kanban.card.date_placeholder') }}"
+                       data-clear-label="{{ _('common.delete') }}">
             </div>
         </div>
         <input type="hidden" id="event_id" name="event_id" form="checkoutForm" value="{{ preset_event_id or '' }}">
@@ -156,6 +162,7 @@
 {% block inventory_extra_js %}
 <script src="{{ url_for('static', filename='vendor/jsqr/jsQR.min.js') }}"></script>
 <script src="{{ url_for('static', filename='vendor/zxing/index.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/inventory_barcode_decoder.js') }}"></script>
 <script src="{{ url_for('static', filename='js/inventory.js') }}"></script>
 <script src="{{ url_for('static', filename='js/inventory_scan_lookup.js') }}"></script>
 <script src="{{ url_for('static', filename='js/inventory-borrow-scanner.js') }}"></script>
@@ -266,8 +273,18 @@ document.addEventListener('DOMContentLoaded', function() {
         const now = new Date();
         const pad = (n) => String(n).padStart(2, '0');
         const toLocal = (d) => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-        if (startInput && !startInput.value) startInput.value = toLocal(now);
-        if (endInput && !endInput.value) endInput.value = toLocal(new Date(now.getTime() + 24*60*60*1000));
+        if (startInput && !startInput.value) {
+            const v = toLocal(now);
+            const api = startInput.closest('.mod-pill-datetime')?._pillDtApi;
+            if (api) api.setValue(v);
+            else startInput.value = v;
+        }
+        if (endInput && !endInput.value) {
+            const v = toLocal(new Date(now.getTime() + 24*60*60*1000));
+            const api = endInput.closest('.mod-pill-datetime')?._pillDtApi;
+            if (api) api.setValue(v);
+            else endInput.value = v;
+        }
     }
 
     if (typeof BorrowScannerManager !== 'undefined') {

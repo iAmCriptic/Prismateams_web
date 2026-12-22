@@ -533,7 +533,15 @@ Object.assign(StockManager.prototype, {
                 ).join('') : '');
         }
 
+        if (window.InventoryPillSelect) {
+            ['bulkEditCondition', 'bulkEditStatus', 'bulkEditCategory', 'bulkEditFolder'].forEach((id) => {
+                const sel = document.getElementById(id);
+                if (sel) window.InventoryPillSelect.sync(sel);
+            });
+        }
         const lastEl = document.getElementById('bulkEditDguvLast');
+        const lastApi = lastEl?.closest('.mod-pill-datetime')?._pillDtApi;
+        if (lastApi) lastApi.setValue('');
         const intervalEl = document.getElementById('bulkEditDguvInterval');
         const nextEl = document.getElementById('bulkEditDguvNextDisplay');
         const refreshDguv = () => {

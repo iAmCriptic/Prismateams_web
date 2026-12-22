@@ -829,6 +829,57 @@ def adjust_vacation_days_for_entry_change(
     return get_person_vacation_summary(team_id, user_id, target_year, as_of=as_of)['remaining']
 
 
+def release_vacation_days_for_deleted_entries(
+    roster: DutyRoster,
+    *,
+    column_id: int | None = None,
+) -> None:
+    """Schreibt Urlaubstage gut, wenn ein Plan oder eine Spalte gelöscht wird."""
+    q = (
+        db.session.query(DutyRosterEntry, DutyRosterDay, DutyRosterColumn)
+        .join(DutyRosterDay, DutyRosterEntry.day_id == DutyRosterDay.id)
+        .join(DutyRosterColumn, DutyRosterEntry.column_id == DutyRosterColumn.id)
+        .filter(
+            DutyRosterDay.roster_id == roster.id,
+            DutyRosterColumn.user_id.isnot(None),
+            DutyRosterEntry.entry_type == ENTRY_TYPE_VACATION,
+        )
+    )
+    if column_id is not None:
+        q = q.filter(DutyRosterColumn.id == column_id)
+
+    today = date.today()
+    for entry, day, col in q.all():
+        vac_days = entry.vacation_days_value()
+        if vac_days <= 0.0:
+            continue
+        still_in_peer = (
+            db.session.query(DutyRosterEntry.id)
+            .join(DutyRosterDay, DutyRosterEntry.day_id == DutyRosterDay.id)
+            .join(DutyRoster, DutyRosterDay.roster_id == DutyRoster.id)
+            .join(DutyRosterColumn, DutyRosterEntry.column_id == DutyRosterColumn.id)
+            .filter(
+                DutyRoster.team_id == roster.team_id,
+                DutyRoster.id != roster.id,
+                DutyRosterColumn.user_id == col.user_id,
+                DutyRosterDay.date == day.date,
+                DutyRosterEntry.entry_type == ENTRY_TYPE_VACATION,
+            )
+            .first()
+            is not None
+        )
+        if still_in_peer:
+            continue
+        adjust_vacation_days_for_entry_change(
+            roster.team_id,
+            col.user_id,
+            old_days=vac_days,
+            new_days=0.0,
+            year=day.date.year,
+            as_of=today,
+        )
+
+
 def get_or_create_person_configs(team_id: int) -> list[DutyPersonConfig]:
     members = TeamMember.query.filter_by(team_id=team_id).all()
     configs = []

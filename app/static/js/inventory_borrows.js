@@ -83,7 +83,10 @@ class BorrowsManager {
             this.getFilterEls(key).forEach((el) => {
                 el.addEventListener('input', () => {
                     this.getFilterEls(key).forEach((other) => {
-                        if (other !== el) other.value = el.value;
+                        if (other === el || other.value === el.value) return;
+                        const api = other.closest('.mod-pill-datetime')?._pillDtApi;
+                        if (api) api.setValue(el.value);
+                        else other.value = el.value;
                     });
                     this.applyFilters();
                 });

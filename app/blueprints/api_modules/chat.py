@@ -21,6 +21,10 @@ from app.utils.chat_service import (
     has_structured_message_content as _has_structured_message_content,
     persist_outgoing_message,
     resolve_message_type as _resolve_message_type,
+    safe_upload_filename as _safe_upload_filename,
+    sanitize_poll_metadata as _sanitize_poll_metadata,
+    user_can_manage_chat as _user_can_manage_chat,
+    user_can_view_calendar_event as _user_can_view_calendar_event,
 )
 from app.utils.chat_visibility import visible_chat_user_filters
 from app.utils.chat_nav import CHAT_MEMBERS_WITH_USER, CHAT_PINS_MAX, MESSAGE_WITH_SENDER, other_user_for_chat, toggle_chat_pin
@@ -238,6 +242,8 @@ def pin_chat(chat_id):
     access_error = _chat_access_required()
     if access_error:
         return access_error
+    if getattr(current_user, "is_guest", False):
+        return jsonify({"success": False, "error": "Keine Berechtigung."}), 403
 
     actual_chat_id = _normalize_chat_id(chat_id)
     if not actual_chat_id:
@@ -340,10 +346,8 @@ def send_message(chat_id):
     if file_obj and file_obj.filename:
         if not _allowed_media(file_obj.filename):
             return jsonify({"success": False, "error": "Dateityp nicht erlaubt"}), 400
-        original_filename = secure_filename(file_obj.filename)
-        filename = secure_filename(file_obj.filename)
         timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
-        filename = f"{timestamp}_{filename}"
+        filename, original_filename = _safe_upload_filename(file_obj.filename, timestamp)
 
         project_root = os.path.dirname(current_app.root_path)
         upload_dir = os.path.join(project_root, current_app.config["UPLOAD_FOLDER"], "chat")
@@ -402,14 +406,16 @@ def send_message(chat_id):
         if not event:
             return jsonify({"success": False, "error": "Termin wurde nicht gefunden."}), 404
 
-        participation = EventParticipant.query.filter_by(event_id=event.id, user_id=current_user.id).first()
-        if participation and participation.status == "removed":
-            return jsonify({"success": False, "error": "Sie wurden aus diesem Termin entfernt."}), 403
+        allowed_event, participation, event_error = _user_can_view_calendar_event(current_user, event)
+        if not allowed_event:
+            return jsonify({"success": False, "error": event_error or "Keine Berechtigung für diesen Termin."}), 403
 
         metadata = _build_calendar_message_metadata(
             event,
             participation.status if participation else "pending",
         )
+    if message_type == "poll":
+        metadata = _sanitize_poll_metadata(metadata)
 
     if not content and not media_url and not _has_structured_message_content(message_type, metadata):
         return jsonify({"success": False, "error": translate("chat.errors.message_empty")}), 400
@@ -457,9 +463,9 @@ def respond_to_calendar_event(chat_id, message_id):
     if not event:
         return jsonify({"success": False, "error": "Termin wurde nicht gefunden"}), 404
 
-    participation = EventParticipant.query.filter_by(event_id=event.id, user_id=current_user.id).first()
-    if participation and participation.status == "removed":
-        return jsonify({"success": False, "error": "Sie wurden aus diesem Termin entfernt."}), 403
+    allowed_event, participation, event_error = _user_can_view_calendar_event(current_user, event)
+    if not allowed_event:
+        return jsonify({"success": False, "error": event_error or "Keine Berechtigung für diesen Termin."}), 403
 
     if not participation:
         participation = EventParticipant(
@@ -679,6 +685,10 @@ def update_chat(chat_id):
         return jsonify({"success": False, "error": translate("chat.errors.main_chat_cannot_edit")}), 400
     if chat.is_direct_message:
         return jsonify({"success": False, "error": translate("chat.errors.private_chat_cannot_edit")}), 400
+    if chat.team_id:
+        return jsonify({"success": False, "error": "Team-Chats können hier nicht bearbeitet werden."}), 400
+    if not _user_can_manage_chat(current_user, chat):
+        return jsonify({"success": False, "error": translate("api.errors.unauthorized")}), 403
 
     if request.files:
         name = (request.form.get("name") or "").strip()
@@ -746,6 +756,10 @@ def delete_chat(chat_id):
         return jsonify({"success": False, "error": translate("chat.errors.main_chat_cannot_delete")}), 400
     if chat.team_id:
         return jsonify({"success": False, "error": translate("chat.errors.team_chat_cannot_delete")}), 400
+    if chat.is_direct_message:
+        return jsonify({"success": False, "error": translate("chat.errors.private_chat_cannot_edit")}), 400
+    if not _user_can_manage_chat(current_user, chat):
+        return jsonify({"success": False, "error": translate("api.errors.unauthorized")}), 403
 
     db.session.delete(chat)
     db.session.commit()
@@ -765,6 +779,12 @@ def mark_chat_read(chat_id):
 
     membership.last_read_at = datetime.utcnow()
     current_user.last_seen = datetime.utcnow()
+    mentions_cleared = 0
+    try:
+        from app.utils.chat_mentions import mark_chat_mentions_read
+        mentions_cleared = mark_chat_mentions_read(current_user.id, actual_chat_id)
+    except Exception:
+        pass
     try:
         from app.utils.notifications import mark_in_app_notifications_read
         mark_in_app_notifications_read(
@@ -775,6 +795,21 @@ def mark_chat_read(chat_id):
     except Exception:
         pass
     db.session.commit()
+    if mentions_cleared:
+        try:
+            from app.utils.chat_mentions import unread_mention_count_for_user
+            from app.utils.chat_unread import total_unread_count_for_user
+            from app.utils.dashboard_events import emit_dashboard_update
+            emit_dashboard_update(
+                current_user.id,
+                "chat_update",
+                {
+                    "count": total_unread_count_for_user(current_user.id),
+                    "mention_count": unread_mention_count_for_user(current_user.id),
+                },
+            )
+        except Exception:
+            pass
     return jsonify({"success": True}), 200
 
 def get_unread_chat_count():
@@ -782,9 +817,13 @@ def get_unread_chat_count():
     if access_error:
         return access_error
     try:
+        from app.utils.chat_mentions import unread_mention_count_for_user
         from app.utils.chat_unread import total_unread_count_for_user
 
-        return jsonify({"count": total_unread_count_for_user(current_user.id)})
+        return jsonify({
+            "count": total_unread_count_for_user(current_user.id),
+            "mention_count": unread_mention_count_for_user(current_user.id),
+        })
     except Exception as e:
         return jsonify({"error": str(e)}), 500
 

@@ -29,10 +29,16 @@
       <section class="sp-group legal-editor-panel{% if page_id != 'terms' %} d-none{% endif %}" data-legal-panel="{{ page_id }}" aria-labelledby="legal-{{ page_id }}-title">
         <div class="sp-group-head">
           <h2 id="legal-{{ page_id }}-title" class="sp-group-title"><i class="bi bi-markdown" aria-hidden="true"></i>{{ heading }}</h2>
-          <a href="{{ url_for(preview_route) }}" class="btn btn-sm btn-outline-secondary rounded-pill mod-pill-btn" target="_blank" rel="noopener">
-            <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>
-            {{ _('settings.admin.legal.preview') }}
-          </a>
+          <div class="d-flex align-items-center gap-2 flex-wrap">
+            <button type="button" class="btn btn-sm btn-outline-secondary rounded-pill mod-pill-btn" data-legal-load-template="{{ page_id }}" data-target="{{ field_name }}">
+              <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
+              {{ _('settings.admin.legal.load_template') }}
+            </button>
+            <a href="{{ url_for(preview_route) }}" class="btn btn-sm btn-outline-secondary rounded-pill mod-pill-btn" target="_blank" rel="noopener">
+              <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>
+              {{ _('settings.admin.legal.preview') }}
+            </a>
+          </div>
         </div>
         <div class="sp-group-body">
           <div class="sp-row sp-row--stack">
@@ -70,10 +76,17 @@
 {% endblock %}
 
 {% block extra_js %}
+<script type="application/json" id="legalDefaultTemplates">{{ default_templates | tojson }}</script>
 <script>
 document.addEventListener('DOMContentLoaded', function () {
   var panels = document.querySelectorAll('[data-legal-panel]');
   var tabs = document.querySelectorAll('#legalTabBar [data-legal-tab]');
+  var templatesEl = document.getElementById('legalDefaultTemplates');
+  var defaultTemplates = {};
+  if (templatesEl) {
+    try { defaultTemplates = JSON.parse(templatesEl.textContent || '{}'); } catch (e) {}
+  }
+  var loadConfirmMsg = {{ _('settings.admin.legal.load_template_confirm') | tojson }};
 
   function showPanel(id) {
     panels.forEach(function (panel) {
@@ -113,6 +126,21 @@ document.addEventListener('DOMContentLoaded', function () {
       else if (action === 'italic') wrapSelection(textarea, '*', '*');
       else if (action === 'link') wrapSelection(textarea, '[', '](https://)');
       else if (action === 'list') wrapSelection(textarea, '- ', '');
+    });
+  });
+
+  document.querySelectorAll('[data-legal-load-template]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      var pageId = btn.getAttribute('data-legal-load-template');
+      var textarea = document.getElementById(btn.getAttribute('data-target'));
+      var tpl = defaultTemplates[pageId];
+      if (!textarea || typeof tpl !== 'string' || !tpl) return;
+      if (textarea.value.trim() && textarea.value.trim() !== tpl.trim()) {
+        if (!window.confirm(loadConfirmMsg)) return;
+      }
+      textarea.value = tpl;
+      textarea.focus();
+      textarea.dispatchEvent(new Event('input', { bubbles: true }));
     });
   });
 });

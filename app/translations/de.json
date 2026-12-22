@@ -1912,7 +1912,14 @@
           "maintenance_heading": "Wartungsarbeiten",
           "maintenance_description": "Das Portal wird gerade aktualisiert und steht in wenigen Augenblicken wieder zur Verfügung.",
           "maintenance_auto_reload": "Diese Seite lädt automatisch neu, sobald das Update abgeschlossen ist.",
-          "maintenance_retry": "Jetzt erneut versuchen"
+          "maintenance_retry": "Jetzt erneut versuchen",
+          "repo_label": "GitHub-Repository",
+          "backup_label": "Komplettes Backup",
+          "backup_help": "Lädt vor dem Update eine vollständige Sicherung aller Portal-Daten herunter.",
+          "backup_download_btn": "Backup herunterladen",
+          "backup_modal_title": "Komplettes Backup vor dem Update empfohlen",
+          "backup_size_label": "Geschätzte Größe",
+          "backup_skip_btn": "Backup überspringen"
         },
         "section_branding": "Branding",
         "section_timezone": "Zeitzone",
@@ -2047,6 +2054,8 @@
         "imprint_label": "Impressumstext",
         "imprint_help": "Wird unter /impressum öffentlich angezeigt. Ersetzen Sie die Platzhalter durch Ihre korrekten Angaben.",
         "preview": "Vorschau",
+        "load_template": "Vorlage laden",
+        "load_template_confirm": "Aktuellen Text durch die Standard-Vorlage ersetzen? Ungespeicherte eigene Änderungen gehen verloren.",
         "save": "Änderungen speichern",
         "flash_saved": "Rechtliche Hinweise wurden gespeichert.",
         "tabs_label": "Rechtstext auswählen",
@@ -2318,7 +2327,9 @@
         "estimated_size_label": "Ungefähre Backup-Größe:",
         "estimated_size_none": "Keine Kategorien ausgewählt",
         "importing_title": "Backup wird eingespielt…",
-        "importing_hint": "Bitte warten und dieses Fenster nicht schließen. Je nach Größe kann der Vorgang einige Augenblicke dauern."
+        "importing_hint": "Bitte warten und dieses Fenster nicht schließen. Je nach Größe kann der Vorgang einige Augenblicke dauern.",
+        "reset_2fa_label": "2FA (TOTP) beim Import zurücksetzen (empfohlen bei neuem Server)",
+        "reset_2fa_help": "Passkeys sind im Backup nicht enthalten und an die alte URL gebunden. Wenn aktiv, wird auch TOTP-2FA zurückgesetzt, damit Nutzer sich nach einem Serverwechsel nicht durch einen anderen Encryption-Key aussperren und 2FA/Passkeys sauber neu einrichten können."
       },
       "whitelist": {
         "page_title": "Whitelist - Administration",
@@ -3043,6 +3054,26 @@
           "up_to_date_badge": "Aktuell",
           "update_available_badge": "Update verfügbar",
           "check_unknown_badge": "Status unbekannt"
+        },
+        "auth": {
+          "modal_title": "Update bestätigen",
+          "not_configured": "Zur Absicherung von Updates muss in deinem Konto mindestens 2FA (Authenticator-App) oder ein Passkey eingerichtet sein.",
+          "go_to_security": "Zu den Sicherheitseinstellungen",
+          "totp_label": "2FA-Code (Authenticator-App)",
+          "totp_placeholder": "6-stelligen Code eingeben",
+          "or_divider": "oder",
+          "passkey_btn": "Mit Passkey bestätigen & Update starten",
+          "confirm_btn": "Wirklich durchführen",
+          "totp_required": "Bitte gib einen 2FA-Code ein.",
+          "passkey_unsupported": "Passkeys werden in diesem Browser oder Kontext nicht unterstützt.",
+          "invalid_totp": "Ungültiger 2FA-Code.",
+          "totp_not_enabled": "2FA (TOTP) ist für dein Konto nicht aktiviert.",
+          "no_passkey": "Kein Passkey für dein Konto registriert.",
+          "required": "Bitte bestätige das Update mit einem 2FA-Code oder Passkey.",
+          "password_label": "Passwort zur Bestätigung",
+          "password_placeholder": "Aktuelles Passwort eingeben",
+          "password_required": "Bitte gib dein Passwort ein.",
+          "invalid_password": "Das eingegebene Passwort ist falsch."
         }
       }
     },
@@ -3653,6 +3684,14 @@
         "placeholder": "Personen suchen...",
         "empty": "Keine Personen gefunden."
       }
+    },
+    "search": {
+      "placeholder": "Chats und Nachrichten suchen...",
+      "aria": "Chats und Nachrichten durchsuchen",
+      "section_chats": "Chats",
+      "section_messages": "Nachrichten",
+      "no_results": "Keine passenden Chats oder Nachrichten gefunden.",
+      "error": "Suche fehlgeschlagen."
     }
   },
   "files": {
@@ -4018,7 +4057,12 @@
       "mobile_banner": "Live-Bearbeitung am Document Server (gemeinsam). Editor läuft im Browser."
     },
     "trash_retention_banner": "Einträge im Papierkorb werden nach {days} Tagen automatisch endgültig gelöscht.",
-    "trash_retention_disabled": "Für den Papierkorb ist keine automatische Endlöschung konfiguriert."
+    "trash_retention_disabled": "Für den Papierkorb ist keine automatische Endlöschung konfiguriert.",
+    "viewer": {
+      "download": "Herunterladen",
+      "pdf_loading": "PDF wird geladen…",
+      "pdf_error": "PDF konnte in diesem Browser nicht eingebettet werden. Bitte herunterladen."
+    }
   },
   "email": {
     "flash": {
@@ -4283,6 +4327,7 @@
   "credentials": {
     "flash": {
       "fill_all_fields": "Bitte füllen Sie alle Pflichtfelder aus.",
+      "invalid_url": "Bitte geben Sie eine gültige URL mit http:// oder https:// ein.",
       "saved": "Zugangsdaten für \"{website_name}\" wurden gespeichert.",
       "updated": "Zugangsdaten für \"{website_name}\" wurden aktualisiert.",
       "deleted": "Zugangsdaten für \"{website_name}\" wurden gelöscht.",
@@ -5014,6 +5059,19 @@
         "category": "Kategorie",
         "author": "Autor",
         "updated": "Aktualisiert"
+      },
+      "filter": {
+        "button_title": "Filtern & Sortieren",
+        "active": "Filter aktiv",
+        "title": "Filter & Sortierung",
+        "reset": "Zurücksetzen",
+        "sort_by": "Sortierung",
+        "sort_updated_desc": "Zuletzt aktualisiert (neueste)",
+        "sort_updated_asc": "Zuletzt aktualisiert (älteste)",
+        "sort_created_desc": "Neueste zuerst",
+        "sort_created_asc": "Älteste zuerst",
+        "sort_title_asc": "Titel (A–Z)",
+        "sort_title_desc": "Titel (Z–A)"
       }
     },
     "create": {
@@ -7895,7 +7953,7 @@
       "attachment": "Anhang",
       "download": "Download",
       "view": "Ansehen",
-      "comments": "Kommentare und Aktivität",
+      "comments": "Kommentare",
       "vote": "Abstimmen",
       "archive": "Archivieren",
       "add": "Hinzufügen",

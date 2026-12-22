@@ -213,6 +213,11 @@ def main():
         scheme = "https" if args.ssl else "http"
         base_url = f"{scheme}://{domain}"
         set_or_update_env_var(lines, "PUBLIC_BASE_URL", base_url)
+        rp_id = domain.split(":")[0].strip().lower() or "localhost"
+        if rp_id == "127.0.0.1":
+            rp_id = "localhost"
+        set_or_update_env_var(lines, "WEBAUTHN_RP_ID", rp_id)
+        set_or_update_env_var(lines, "WEBAUTHN_ORIGIN", base_url)
         set_or_update_env_var(lines, "ONLYOFFICE_PUBLIC_URL", base_url)
         meet_url = f"{scheme}://meet.{domain}"
         set_or_update_env_var(lines, "MIROTALK_URL", meet_url)

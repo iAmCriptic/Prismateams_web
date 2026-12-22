@@ -30,5 +30,7 @@ def require_inventory_module_access():
     if not current_user.is_authenticated:
         return jsonify({"error": "Unauthorized"}), 401
     if has_module_access(current_user, "module_inventory"):
+        if getattr(current_user, "is_guest", False) and request.method not in ("GET", "HEAD", "OPTIONS"):
+            return deny_inventory_module_access()
         return None
     return deny_inventory_module_access()

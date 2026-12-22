@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from "partials/mod_filter_menu.html" import mod_filter_menu %}
 
 {% block title %}{{ _('wiki.index.page_title') }}{% endblock %}
 
@@ -44,6 +45,17 @@
 {% set active_nav = active_nav|default('all') %}
 {% set filter_team_id = filter_team_id|default(none) %}
 {% set space_view = active_nav in ['private', 'public'] or (active_nav and active_nav.startswith('team-')) %}
+{% if active_favorites %}
+{% set view_param = 'favorites' %}
+{% elif active_nav in ['private', 'public'] %}
+{% set view_param = active_nav %}
+{% elif space_view %}
+{% set view_param = 'team' %}
+{% else %}
+{% set view_param = '' %}
+{% endif %}
+{% set sort_value = sort_value|default(sort_by ~ '_' ~ sort_dir) %}
+{% set has_active_filter = has_active_filter|default(selected_category or selected_tag or sort_value != 'updated_desc') %}
 {% if space_view and filter_team_id %}
 {% set create_url = url_for('wiki.create', view='team', team_id=filter_team_id) %}
 {% elif space_view %}
@@ -73,6 +85,67 @@
         <i class="bi bi-grid-3x3-gap"></i>
     </button>
 </div>
+{% endmacro %}
+
+{% macro wiki_filter_dropdown(suffix='') %}
+{% set reset_url = url_for('wiki.index', view=view_param or none, team_id=filter_team_id if view_param == 'team' else none, q=search_query or none) %}
+{% set wiki_filter_fields = [
+    {
+        'id': 'wikiFilterCategory' ~ suffix,
+        'name': 'category',
+        'label': _('wiki.index.filters.category'),
+        'icon': 'bi-folder2',
+        'attrs': 'onchange="this.form.submit()"',
+        'options': [{'value': '', 'label': _('wiki.index.search.category_all'), 'selected': not selected_category}]
+    },
+    {
+        'id': 'wikiFilterTag' ~ suffix,
+        'name': 'tag',
+        'label': _('wiki.index.filters.tag'),
+        'icon': 'bi-tag',
+        'attrs': 'onchange="this.form.submit()"',
+        'options': [{'value': '', 'label': _('wiki.index.search.tag_all'), 'selected': not selected_tag}]
+    }
+] %}
+{% for category in categories %}
+{% set _unused = wiki_filter_fields[0]['options'].append({'value': category.id, 'label': category.name, 'selected': selected_category == category.id}) %}
+{% endfor %}
+{% for tag in tags %}
+{% set _unused = wiki_filter_fields[1]['options'].append({'value': tag.id, 'label': tag.name, 'selected': selected_tag == tag.id}) %}
+{% endfor %}
+{% set wiki_sort_field = {
+    'id': 'wikiSortSelect' ~ suffix,
+    'name': 'sort',
+    'label': _('wiki.index.filter.sort_by'),
+    'attrs': 'onchange="this.form.submit()"',
+    'options': [
+        {'value': 'updated_desc', 'label': _('wiki.index.filter.sort_updated_desc'), 'selected': sort_value == 'updated_desc'},
+        {'value': 'updated_asc', 'label': _('wiki.index.filter.sort_updated_asc'), 'selected': sort_value == 'updated_asc'},
+        {'value': 'created_desc', 'label': _('wiki.index.filter.sort_created_desc'), 'selected': sort_value == 'created_desc'},
+        {'value': 'created_asc', 'label': _('wiki.index.filter.sort_created_asc'), 'selected': sort_value == 'created_asc'},
+        {'value': 'title_asc', 'label': _('wiki.index.filter.sort_title_asc'), 'selected': sort_value == 'title_asc'},
+        {'value': 'title_desc', 'label': _('wiki.index.filter.sort_title_desc'), 'selected': sort_value == 'title_desc'}
+    ]
+} %}
+{{ mod_filter_menu(
+    button_id='wikiFilterDropdownBtn' ~ suffix,
+    title=_('wiki.index.filter.title'),
+    button_title=_('wiki.index.filter.button_title'),
+    active_label=_('wiki.index.filter.active'),
+    reset_label=_('wiki.index.filter.reset'),
+    is_active=has_active_filter,
+    reset_url=reset_url,
+    form_action=url_for('wiki.index'),
+    form_method='GET',
+    form_class='wiki-filter-form',
+    hidden_fields=[
+        ('view', view_param),
+        ('team_id', filter_team_id if view_param == 'team' else none),
+        ('q', search_query)
+    ],
+    fields=wiki_filter_fields,
+    sort_field=wiki_sort_field
+) }}
 {% endmacro %}
 
 {% macro wiki_search_form(id_suffix='') %}
@@ -318,8 +391,9 @@
             <div class="wiki-mobile-search min-width-0 flex-grow-1">
                 {{ wiki_search_form('Mobile') }}
             </div>
-            <div class="wiki-mobile-view-toggle flex-shrink-0">
+            <div class="wiki-mobile-view-toggle flex-shrink-0 d-flex align-items-center gap-2">
                 {{ wiki_view_toggle('Mobile') }}
+                {{ wiki_filter_dropdown('Mobile') }}
             </div>
         </div>
     </div>
@@ -331,6 +405,7 @@
         <div class="col-auto">
             <div class="d-flex flex-wrap justify-content-lg-end align-items-center gap-2 w-100">
                 {{ wiki_view_toggle('') }}
+                {{ wiki_filter_dropdown('') }}
             </div>
         </div>
     </div>

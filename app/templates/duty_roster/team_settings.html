@@ -14,34 +14,40 @@
     {%- endif -%}
 {%- endmacro %}
 
+{% macro sp_info(text) -%}
+<button type="button" class="sp-info" data-bs-toggle="tooltip" data-bs-placement="top" title="{{ text }}" aria-label="{{ text }}">
+    <i class="bi bi-info-circle" aria-hidden="true"></i>
+</button>
+{%- endmacro %}
+
 {% block content %}
 {% set heading = _('duty_roster.nav.settings') %}
 {% set heading_icon = 'bi-gear' %}
 {% include 'duty_roster/_layout_start.html' %}
 
+        <div class="mod-back-row mb-2">
+            <a href="{{ back_url }}" class="mod-back-link">
+                <i class="bi bi-arrow-left" aria-hidden="true"></i>
+                <span>{{ _('layout.nav.back') }}</span>
+            </a>
+        </div>
+
         <div class="duty-toolbar">
             <div class="duty-toolbar__title">
                 <h1>{{ _('duty_roster.settings.heading') }} – {{ team.name }}</h1>
-            </div>
-            <div class="duty-toolbar__actions">
-                <a href="{{ url_for('duty_roster.team_index', team_id=team.id) }}" class="btn mod-pill-btn mod-pill-btn--outline-muted">
-                    <i class="bi bi-arrow-left" aria-hidden="true"></i>
-                    <span>{{ _('layout.nav.back') }}</span>
-                </a>
             </div>
         </div>
 
         {# ——— Personen (Team + Extern mit Zeitraum) ——— #}
         <div class="duty-panel mb-4">
-            <h2>{{ _('duty_roster.settings.people') }}</h2>
-            <p class="small text-muted mb-3">
-                {{ _('duty_roster.settings.people_help') }}
-                <span class="d-block mt-1">
-                    <i class="bi bi-info-circle me-1" aria-hidden="true"></i>{{ _('duty_roster.settings.soll_effective_hint', month=current_month_label) }}
-                </span>
-            </p>
+            <h2 class="d-flex align-items-center gap-2 mb-3">
+                <span>{{ _('duty_roster.settings.people') }}</span>
+                {{ sp_info(_('duty_roster.settings.people_help') ~ ' ' ~ _('duty_roster.settings.soll_effective_hint', month=current_month_label)) }}
+            </h2>
 
-            <form method="post" id="dutyPeopleForm">
+            <form method="post" id="dutyPeopleForm"
+                  data-sp-autosave
+                  data-sp-save-url="{{ url_for('duty_roster.team_settings', team_id=team.id) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="save_configs">
                 <input type="hidden" name="year" value="{{ selected_year }}">
@@ -56,7 +62,6 @@
                                 <th>{{ _('duty_roster.settings.valid_from') }}</th>
                                 <th>{{ _('duty_roster.settings.valid_until') }}</th>
                                 <th>{{ _('duty_roster.table.overtime') }}</th>
-                                <th>{{ _('duty_roster.settings.overtime_adjustment') }}</th>
                                 <th>{{ _('duty_roster.settings.available') }}</th>
                                 <th></th>
                             </tr>
@@ -98,14 +103,6 @@
                                 <td class="{% if st.overtime_ytd is not none and st.overtime_ytd < 0 %}text-danger{% elif st.overtime_ytd is not none and st.overtime_ytd > 0 %}text-success{% endif %}">
                                     {% if st.overtime_ytd is not none %}{{ '%+.1f'|format(st.overtime_ytd) }}h{% else %}—{% endif %}
                                 </td>
-                                <td>
-                                    {% set ot_sum = overtime_summaries.get(m.user_id, {}) %}
-                                    <input type="number" step="0.25" class="form-control form-control-sm duty-pill-input"
-                                           name="user_{{ m.user_id }}_overtime_adj"
-                                           value="{{ ot_sum.adjustment if ot_sum and ot_sum.adjustment else '' }}"
-                                           placeholder="0"
-                                           title="{{ _('duty_roster.settings.overtime_adjustment_help') }}">
-                                </td>
                                 <td class="text-center">
                                     <input type="checkbox" class="form-check-input" name="user_{{ m.user_id }}_available"
                                            {% if not cfg or cfg.available_for_roster %}checked{% endif %}>
@@ -143,7 +140,6 @@
                                            value="{{ ext.valid_until.isoformat() if ext.valid_until else '' }}">
                                 </td>
                                 <td class="text-muted small">—</td>
-                                <td class="text-muted small">—</td>
                                 <td class="text-center">
                                     <input type="checkbox" class="form-check-input" name="ext_{{ ext.id }}_active"
                                            {% if ext.is_active %}checked{% endif %}>
@@ -159,7 +155,6 @@
                         </tbody>
                     </table>
                 </div>
-                <button type="submit" class="btn mod-pill-btn mod-pill-btn--accent">{{ _('duty_roster.settings.save') }}</button>
             </form>
 
             <hr class="my-3">
@@ -168,6 +163,8 @@
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="add_external">
                 <input type="hidden" name="year" value="{{ selected_year }}">
+                {% if back_roster_id %}<input type="hidden" name="roster_id" value="{{ back_roster_id }}">{% endif %}
+                {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
                 <div class="col-md-3">
                     <label class="form-label small mb-0">{{ _('duty_roster.table.external_name') }}</label>
                     <input type="text" name="external_name" class="form-control form-control-sm duty-pill-input" maxlength="120" required placeholder="…">
@@ -202,16 +199,14 @@
         <div class="duty-panel mb-4" id="dutyVacationPanel">
             <div class="duty-vacation-head">
                 <div>
-                    <h2 class="mb-1">
-                        <i class="bi bi-sun me-1 duty-vacation-head__icon" aria-hidden="true"></i>
-                        {{ _('duty_roster.settings.vacation_heading') }}
+                    <h2 class="d-flex align-items-center gap-2 mb-0">
+                        <i class="bi bi-sun duty-vacation-head__icon" aria-hidden="true"></i>
+                        <span>{{ _('duty_roster.settings.vacation_heading') }}</span>
+                        {{ sp_info(_('duty_roster.settings.vacation_help', year=selected_year, prev_year=prev_year)) }}
                     </h2>
-                    <p class="small text-muted mb-0">
-                        {{ _('duty_roster.settings.vacation_help', year=selected_year, prev_year=prev_year) }}
-                    </p>
                 </div>
                 <div class="duty-year-switcher" role="group" aria-label="{{ _('duty_roster.settings.vacation_year') }}">
-                    <a href="{{ url_for('duty_roster.team_settings', team_id=team.id, year=selected_year - 1) }}#dutyVacationPanel"
+                    <a href="{{ url_for('duty_roster.team_settings', team_id=team.id, year=selected_year - 1, month=selected_month, roster_id=back_roster_id, next=next_url) }}#dutyVacationPanel"
                        class="btn mod-pill-btn mod-pill-btn--outline mod-pill-btn--icon"
                        aria-label="{{ _('duty_roster.settings.vacation_prev_year') }}"
                        title="{{ selected_year - 1 }}">
@@ -221,12 +216,12 @@
                     <select id="dutyVacationYearSelect"
                             class="form-select form-select-sm mod-pill-input duty-year-switcher__select"
                             data-mod-pill-select
-                            data-settings-url="{{ url_for('duty_roster.team_settings', team_id=team.id) }}">
+                            data-settings-url="{{ url_for('duty_roster.team_settings', team_id=team.id, month=selected_month, roster_id=back_roster_id, next=next_url) }}">
                         {% for y in vacation_years %}
                         <option value="{{ y }}" {% if y == selected_year %}selected{% endif %}>{{ y }}</option>
                         {% endfor %}
                     </select>
-                    <a href="{{ url_for('duty_roster.team_settings', team_id=team.id, year=selected_year + 1) }}#dutyVacationPanel"
+                    <a href="{{ url_for('duty_roster.team_settings', team_id=team.id, year=selected_year + 1, month=selected_month, roster_id=back_roster_id, next=next_url) }}#dutyVacationPanel"
                        class="btn mod-pill-btn mod-pill-btn--outline mod-pill-btn--icon"
                        aria-label="{{ _('duty_roster.settings.vacation_next_year') }}"
                        title="{{ selected_year + 1 }}">
@@ -236,6 +231,8 @@
             </div>
 
             <form method="post" id="dutyVacationForm"
+                  data-sp-autosave
+                  data-sp-save-url="{{ url_for('duty_roster.team_settings', team_id=team.id) }}"
                   data-today="{{ today_iso }}"
                   data-i18n-expired="{{ _('duty_roster.settings.vac_carryover_expired_short', days='{days}') }}"
                   data-i18n-deadline-default="{{ _('duty_roster.settings.vac_deadline_default_hint', date='{date}') }}"
@@ -246,8 +243,9 @@
 
                 <div class="duty-vacation-deadline-bar mb-3">
                     <div class="duty-vacation-deadline-bar__field">
-                        <label for="dutyCarryoverDeadline" class="form-label small fw-semibold mb-1">
-                            {{ _('duty_roster.settings.vac_carryover_deadline', prev_year=prev_year) }}
+                        <label for="dutyCarryoverDeadline" class="form-label small fw-semibold mb-1 d-inline-flex align-items-center gap-1">
+                            <span>{{ _('duty_roster.settings.vac_carryover_deadline', prev_year=prev_year) }}</span>
+                            {{ sp_info(_('duty_roster.settings.vac_carryover_deadline_help')) }}
                         </label>
                         <input type="text"
                                id="dutyCarryoverDeadline"
@@ -258,9 +256,6 @@
                                data-clear-label="{{ _('common.delete') }}"
                                value="{{ team_carryover_deadline.isoformat() if team_carryover_deadline else '' }}">
                     </div>
-                    <p class="small text-muted mb-0 duty-vacation-deadline-bar__help">
-                        {{ _('duty_roster.settings.vac_carryover_deadline_help') }}
-                    </p>
                 </div>
 
                 <div class="table-responsive mb-3">
@@ -354,17 +349,14 @@
                         </tbody>
                     </table>
                 </div>
+                {% if has_prev_year_carryover_data %}
                 <div class="d-flex flex-wrap align-items-center gap-2">
-                    <button type="submit" class="btn mod-pill-btn mod-pill-btn--accent">
-                        {{ _('duty_roster.settings.save') }}
-                    </button>
-                    {% if has_prev_year_carryover_data %}
                     <button type="submit" form="dutyCarryoverForm" class="btn mod-pill-btn mod-pill-btn--outline">
                         <i class="bi bi-arrow-return-right" aria-hidden="true"></i>
                         <span>{{ _('duty_roster.settings.vac_carryover_apply', prev_year=prev_year) }}</span>
                     </button>
-                    {% endif %}
                 </div>
+                {% endif %}
             </form>
 
             {% if has_prev_year_carryover_data %}
@@ -372,6 +364,9 @@
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="carryover_from_prev_year">
                 <input type="hidden" name="year" value="{{ selected_year }}">
+                <input type="hidden" name="month" value="{{ selected_month }}">
+                {% if back_roster_id %}<input type="hidden" name="roster_id" value="{{ back_roster_id }}">{% endif %}
+                {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
             </form>
             {% endif %}
         </div>
@@ -380,16 +375,14 @@
         <div class="duty-panel mb-4" id="dutyOvertimePanel">
             <div class="duty-vacation-head">
                 <div>
-                    <h2 class="mb-1">
-                        <i class="bi bi-clock-history me-1 duty-vacation-head__icon" aria-hidden="true"></i>
-                        {{ _('duty_roster.settings.overtime_heading') }}
+                    <h2 class="d-flex align-items-center gap-2 mb-0">
+                        <i class="bi bi-clock-history duty-vacation-head__icon" aria-hidden="true"></i>
+                        <span>{{ _('duty_roster.settings.overtime_heading') }}</span>
+                        {{ sp_info(_('duty_roster.settings.overtime_help', year=selected_year, prev_year=prev_year)) }}
                     </h2>
-                    <p class="small text-muted mb-0">
-                        {{ _('duty_roster.settings.overtime_help', year=selected_year, prev_year=prev_year) }}
-                    </p>
                 </div>
                 <div class="duty-year-switcher" role="group" aria-label="{{ _('duty_roster.settings.vacation_year') }}">
-                    <a href="{{ url_for('duty_roster.team_settings', team_id=team.id, year=selected_year - 1) }}#dutyOvertimePanel"
+                    <a href="{{ url_for('duty_roster.team_settings', team_id=team.id, year=selected_year - 1, month=selected_month, roster_id=back_roster_id, next=next_url) }}#dutyOvertimePanel"
                        class="btn mod-pill-btn mod-pill-btn--outline mod-pill-btn--icon"
                        aria-label="{{ _('duty_roster.settings.vacation_prev_year') }}"
                        title="{{ selected_year - 1 }}">
@@ -399,12 +392,12 @@
                     <select id="dutyOvertimeYearSelect"
                             class="form-select form-select-sm mod-pill-input duty-year-switcher__select"
                             data-mod-pill-select
-                            data-settings-url="{{ url_for('duty_roster.team_settings', team_id=team.id) }}">
+                            data-settings-url="{{ url_for('duty_roster.team_settings', team_id=team.id, month=selected_month, roster_id=back_roster_id, next=next_url) }}">
                         {% for y in vacation_years %}
                         <option value="{{ y }}" {% if y == selected_year %}selected{% endif %}>{{ y }}</option>
                         {% endfor %}
                     </select>
-                    <a href="{{ url_for('duty_roster.team_settings', team_id=team.id, year=selected_year + 1) }}#dutyOvertimePanel"
+                    <a href="{{ url_for('duty_roster.team_settings', team_id=team.id, year=selected_year + 1, month=selected_month, roster_id=back_roster_id, next=next_url) }}#dutyOvertimePanel"
                        class="btn mod-pill-btn mod-pill-btn--outline mod-pill-btn--icon"
                        aria-label="{{ _('duty_roster.settings.vacation_next_year') }}"
                        title="{{ selected_year + 1 }}">
@@ -413,7 +406,9 @@
                 </div>
             </div>
 
-            <form method="post" id="dutyOvertimeForm">
+            <form method="post" id="dutyOvertimeForm"
+                  data-sp-autosave
+                  data-sp-save-url="{{ url_for('duty_roster.team_settings', team_id=team.id) }}">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="save_overtime">
                 <input type="hidden" name="year" value="{{ selected_year }}">
@@ -477,10 +472,8 @@
                     </table>
                 </div>
 
+                {% if has_prev_year_overtime_data or has_overtime_carryover %}
                 <div class="d-flex flex-wrap align-items-center gap-2">
-                    <button type="submit" class="btn mod-pill-btn mod-pill-btn--accent">
-                        {{ _('duty_roster.settings.save') }}
-                    </button>
                     {% if has_prev_year_overtime_data %}
                     <button type="submit" form="dutyOvertimeCarryoverForm" class="btn mod-pill-btn mod-pill-btn--outline">
                         <i class="bi bi-arrow-return-right" aria-hidden="true"></i>
@@ -494,6 +487,7 @@
                     </button>
                     {% endif %}
                 </div>
+                {% endif %}
             </form>
 
             {% if has_prev_year_overtime_data %}
@@ -501,6 +495,9 @@
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="carryover_overtime_from_prev_year">
                 <input type="hidden" name="year" value="{{ selected_year }}">
+                <input type="hidden" name="month" value="{{ selected_month }}">
+                {% if back_roster_id %}<input type="hidden" name="roster_id" value="{{ back_roster_id }}">{% endif %}
+                {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
             </form>
             {% endif %}
             {% if has_overtime_carryover %}
@@ -508,13 +505,18 @@
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="reset_overtime_carryover">
                 <input type="hidden" name="year" value="{{ selected_year }}">
+                <input type="hidden" name="month" value="{{ selected_month }}">
+                {% if back_roster_id %}<input type="hidden" name="roster_id" value="{{ back_roster_id }}">{% endif %}
+                {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
             </form>
             {% endif %}
         </div>
 
         <div class="duty-panel">
-            <h2>{{ _('duty_roster.settings.planners') }}</h2>
-            <p class="small text-muted">{{ _('duty_roster.settings.planners_help') }}</p>
+            <h2 class="d-flex align-items-center gap-2 mb-3">
+                <span>{{ _('duty_roster.settings.planners') }}</span>
+                {{ sp_info(_('duty_roster.settings.planners_help')) }}
+            </h2>
             <ul class="list-unstyled">
                 {% for p in planners %}
                 <li class="d-flex align-items-center gap-2 mb-2">
@@ -523,6 +525,9 @@
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="action" value="remove_planner">
                         <input type="hidden" name="year" value="{{ selected_year }}">
+                        <input type="hidden" name="month" value="{{ selected_month }}">
+                        {% if back_roster_id %}<input type="hidden" name="roster_id" value="{{ back_roster_id }}">{% endif %}
+                        {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
                         <input type="hidden" name="planner_user_id" value="{{ p.user_id }}">
                         <button type="submit" class="btn mod-pill-btn mod-pill-btn--ghost btn-sm text-danger">{{ _('duty_roster.settings.remove') }}</button>
                     </form>
@@ -535,6 +540,9 @@
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <input type="hidden" name="action" value="add_planner">
                 <input type="hidden" name="year" value="{{ selected_year }}">
+                <input type="hidden" name="month" value="{{ selected_month }}">
+                {% if back_roster_id %}<input type="hidden" name="roster_id" value="{{ back_roster_id }}">{% endif %}
+                {% if next_url %}<input type="hidden" name="next" value="{{ next_url }}">{% endif %}
                 <div class="col-md-6">
                     <select name="planner_user_id" class="form-select form-select-sm duty-pill-input" data-mod-pill-select>
                         <option value="">—</option>
@@ -557,15 +565,29 @@
 
 {% block extra_js %}
 <script>
+window.SETTINGS_UI_I18N = {
+    saving: {{ _('settings.autosave.saving')|tojson }},
+    saved: {{ _('settings.autosave.saved')|tojson }},
+    error: {{ _('settings.autosave.error')|tojson }},
+    close: {{ _('common.close')|tojson }}
+};
+</script>
+<script src="{{ url_for('static', filename='js/settings-ui.js', v='20261129_2336') }}"></script>
+<script>
 (function () {
     'use strict';
+    function settingsYearUrl(baseUrl, yearVal, hash) {
+        var sep = baseUrl.indexOf('?') !== -1 ? '&' : '?';
+        return baseUrl + sep + 'year=' + encodeURIComponent(yearVal) + hash;
+    }
+
     var yearSelect = document.getElementById('dutyVacationYearSelect');
     if (yearSelect) {
         yearSelect.addEventListener('change', function () {
             var baseUrl = yearSelect.getAttribute('data-settings-url') || '';
-            var yearVal = encodeURIComponent(yearSelect.value || '');
+            var yearVal = yearSelect.value || '';
             if (baseUrl && yearVal) {
-                window.location.href = baseUrl + '?year=' + yearVal + '#dutyVacationPanel';
+                window.location.href = settingsYearUrl(baseUrl, yearVal, '#dutyVacationPanel');
             }
         });
     }
@@ -678,9 +700,9 @@
     if (otYearSelect) {
         otYearSelect.addEventListener('change', function () {
             var baseUrl = otYearSelect.getAttribute('data-settings-url') || '';
-            var yearVal = encodeURIComponent(otYearSelect.value || '');
+            var yearVal = otYearSelect.value || '';
             if (baseUrl && yearVal) {
-                window.location.href = baseUrl + '?year=' + yearVal + '#dutyOvertimePanel';
+                window.location.href = settingsYearUrl(baseUrl, yearVal, '#dutyOvertimePanel');
             }
         });
     }

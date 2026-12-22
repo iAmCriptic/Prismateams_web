@@ -325,7 +325,7 @@ class CableLabelFlowable(Flowable):
 class CableWrapLabelFlowable(Flowable):
     """
     Kabel-Wickeletikett (kompakt, invertiert, 2 Stück nebeneinander):
-    [FARBKÄSTCHEN][Länge & Kopftext & ID + weißer Code-128 Barcode auf Schwarz][FARBKÄSTCHEN]
+    [FARBKÄSTCHEN][Länge & Kopftext & ID + weißer Code-128 Barcode auf Schwarz]
     """
     def __init__(self, product, barcode_value, stripe_colors, label_width, label_height, header_text=''):
         Flowable.__init__(self)
@@ -346,24 +346,23 @@ class CableWrapLabelFlowable(Flowable):
         n_boxes = len(self.color_list)
         outer_pad = 0.08 * cm
         box_gap = 0.06 * cm
-        box_w = 0.48 * cm if n_boxes == 1 else 0.34 * cm
+        box_w = 0.65 * cm if n_boxes == 1 else 0.46 * cm
         sw = outer_pad * 2 + n_boxes * box_w + max(0, n_boxes - 1) * box_gap
 
         # Schwarzer Hintergrund (invertiert)
         c.setFillColor(colors.black)
         c.rect(0, 0, lw, lh, fill=1, stroke=0)
 
-        # Linke & rechte Farbkästchen
+        # Farbkästchen nur auf der linken Seite
         box_area_w = sw - 2 * outer_pad
         box_y = 0.12 * cm
         box_h = lh - 2 * box_y
         _draw_color_boxes_band(c, outer_pad, box_y, box_area_w, box_h, self.color_list, box_gap=box_gap)
-        _draw_color_boxes_band(c, lw - sw + outer_pad, box_y, box_area_w, box_h, self.color_list, box_gap=box_gap)
 
         # Beschriftung oben in einer Zeile: Länge | mittiger Text | Produkt-ID / Inventar-Nr.
         pad_x = 0.15 * cm
         inner_left = sw + pad_x
-        inner_right = lw - sw - pad_x
+        inner_right = lw - 0.18 * cm
         inner_w = inner_right - inner_left
         text_y = lh - 0.50 * cm
 
@@ -385,7 +384,7 @@ class CableWrapLabelFlowable(Flowable):
             right_w = c.stringWidth(display_id, 'Helvetica-Bold', 8)
         else:
             c.setFont('Helvetica-Bold', 8.5)
-            c.drawCentredString(lw / 2, text_y, display_id)
+            c.drawCentredString(inner_left + inner_w / 2, text_y, display_id)
 
         if self.header_text:
             header_size = 7.5 if len(self.header_text) <= 14 else 6.5

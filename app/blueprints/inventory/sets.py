@@ -54,6 +54,9 @@ def sets():
 @login_required
 def set_new():
     """Neues Produktset erstellen."""
+    if getattr(current_user, 'is_guest', False):
+        flash(translate('inventory.flash.guests_cannot_create'), 'danger')
+        return redirect(url_for('inventory.sets'))
     if request.method == 'POST':
         name = request.form.get('name', '').strip()
         description = request.form.get('description', '').strip() or None
@@ -85,7 +88,7 @@ def set_new():
         for i, product_id in enumerate(product_ids):
             try:
                 product_id_int = int(product_id)
-                quantity = int(quantities[i]) if i < len(quantities) and quantities[i] else 1
+                quantity = max(1, int(quantities[i])) if i < len(quantities) and quantities[i] else 1
                 
                 product = Product.query.get(product_id_int)
                 if not product:
@@ -144,7 +147,13 @@ def set_qr_code(set_id):
 @login_required
 def set_edit(set_id):
     """Produktset bearbeiten."""
+    if getattr(current_user, 'is_guest', False):
+        flash(translate('inventory.flash.guests_cannot_edit'), 'danger')
+        return redirect(url_for('inventory.sets'))
     product_set = ProductSet.query.get_or_404(set_id)
+    if not current_user.is_admin and product_set.created_by != current_user.id:
+        flash(translate('inventory.errors.no_permission'), 'danger')
+        return redirect(url_for('inventory.sets'))
     
     if request.method == 'POST':
         name = request.form.get('name', '').strip()
@@ -169,7 +178,7 @@ def set_edit(set_id):
         for i, product_id in enumerate(product_ids):
             try:
                 product_id_int = int(product_id)
-                quantity = int(quantities[i]) if i < len(quantities) and quantities[i] else 1
+                quantity = max(1, int(quantities[i])) if i < len(quantities) and quantities[i] else 1
                 
                 product = Product.query.get(product_id_int)
                 if not product:

@@ -420,7 +420,7 @@
                 <button type="button" class="btn btn-outline-secondary file-viewer-close-btn mod-pill-btn" onclick="closeViewer()" title="{{ _('files.view.close') }}">
                     <i class="bi bi-arrow-left"></i><span class="btn-label ms-1">{{ _('files.view.close') }}</span>
                 </button>
-                <a href="{{ download_url }}" class="btn btn-outline-primary mod-pill-btn" title="{{ _('files.view.download') }}">
+                <a href="{{ download_url }}" class="btn btn-outline-primary mod-pill-btn" title="{{ _('files.view.download') }}" download="{{ file.name }}" data-pdf-download="1">
                     <i class="bi bi-download"></i><span class="btn-label ms-1">{{ _('files.view.download') }}</span>
                 </a>
             </div>
@@ -439,7 +439,7 @@
                 </small>
             </div>
             <div class="file-viewer-actions">
-                <a href="{{ download_url }}" class="btn btn-outline-primary mod-pill-btn" title="{{ _('files.view.download') }}">
+                <a href="{{ download_url }}" class="btn btn-outline-primary mod-pill-btn" title="{{ _('files.view.download') }}" download="{{ file.name }}" data-pdf-download="1">
                     <i class="bi bi-download"></i><span class="btn-label ms-1">{{ _('files.view.download') }}</span>
                 </a>
                 <button type="button" class="btn btn-outline-secondary file-viewer-close-btn mod-pill-btn" onclick="closeViewer()" title="{{ _('files.view.close') }}">

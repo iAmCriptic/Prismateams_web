@@ -267,9 +267,9 @@
     function enhanceAll(root) {
         const scope = root || document;
         scope.querySelectorAll('select.form-select, select[data-mod-pill-select]').forEach((select) => {
-            if (select.closest('.mod-pill-select')) {
-                const wrap = select.closest('.mod-pill-select');
-                if (wrap && wrap._invSelect) syncTrigger(wrap);
+            const wrap = select.closest('[data-inv-pill-select="1"]');
+            if (wrap) {
+                if (wrap._invSelect) syncTrigger(wrap);
                 return;
             }
             enhanceSelect(select);
@@ -279,9 +279,9 @@
     function enhanceMarked(root) {
         const scope = root || document;
         scope.querySelectorAll('select[data-mod-pill-select]').forEach((select) => {
-            if (select.closest('.mod-pill-select')) {
-                const wrap = select.closest('.mod-pill-select');
-                if (wrap && wrap._invSelect) syncTrigger(wrap);
+            const wrap = select.closest('[data-inv-pill-select="1"]');
+            if (wrap) {
+                if (wrap._invSelect) syncTrigger(wrap);
                 return;
             }
             enhanceSelect(select);

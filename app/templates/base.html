@@ -313,6 +313,9 @@
                    aria-label="{{ _(item.label_key) }}"
                    title="{{ _(item.label_key) }}">
                     <i class="bi {{ item.icon }}" aria-hidden="true"></i>
+                    {% if item.key == 'chat' %}
+                    <span class="nav-mention-dot nav-mention-dot--mobile{% if not chat_mention_count %} d-none{% endif %}" data-chat-mention-dot aria-hidden="true"></span>
+                    {% endif %}
                 </a>
                 {% endfor %}
             </div>
@@ -451,7 +454,7 @@
     </script>
     <script src="{{ url_for('static', filename='js/csrf.js') }}"></script>
     <script src="{{ url_for('static', filename='js/app.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/apple-pdf-helper.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/apple-pdf-helper.js') }}?v=20261222"></script>
     <script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}"></script>
     <script src="{{ url_for('static', filename='js/mod-wheel-picker.js') }}?v=20261130-leftalign"></script>
     {% if current_user.is_authenticated and session.get('user_scope') != 'assessment' %}

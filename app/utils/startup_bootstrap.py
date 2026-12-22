@@ -254,7 +254,7 @@ def run_startup_database(app, *, run_schema_init, run_startup_migrations):
                             log_startup("[INFO] Ergänze credential_folders.visibility ...")
                             with db.engine.begin() as connection:
                                 connection.execute(text(
-                                    "ALTER TABLE credential_folders ADD COLUMN visibility VARCHAR(20) NOT NULL DEFAULT 'public'"
+                                    "ALTER TABLE credential_folders ADD COLUMN visibility VARCHAR(20) NOT NULL DEFAULT 'private'"
                                 ))
                             log_startup("[OK] credential_folders.visibility hinzugefügt")
                         if 'team_id' not in folder_columns:

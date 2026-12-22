@@ -74,6 +74,9 @@ def require_inventory_module_access():
     if not has_module_access(current_user, 'module_inventory'):
         return deny_inventory_module_access()
 
+    if getattr(current_user, 'is_guest', False) and request.method not in ('GET', 'HEAD', 'OPTIONS'):
+        return deny_inventory_module_access()
+
     from app.utils.inventory_features import feature_enabled_for_endpoint
     if not feature_enabled_for_endpoint(endpoint):
         from app.utils.i18n import translate

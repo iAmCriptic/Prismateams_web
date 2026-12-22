@@ -119,6 +119,9 @@
             <div class="chat-nav-meta">{{ _('chat.index.member_count').format(count=item.member_count) }}</div>
         </div>
 
+        {% if item.has_unread_mention %}
+        <span class="chat-nav-mention-dot" data-chat-item-mention-dot="{{ chat.id }}" aria-hidden="true"></span>
+        {% endif %}
         {% if item.unread_count and item.unread_count > 0 %}
         <span class="chat-nav-unread" aria-label="{{ _('chat.index.unread_count').format(count=item.unread_count) }}">
             {% if item.unread_count > 99 %}99+{% else %}{{ item.unread_count }}{% endif %}

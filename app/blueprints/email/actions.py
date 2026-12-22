@@ -264,7 +264,7 @@ def delete_email(email_id):
 
     imap_warning = None
     if email.imap_uid:
-        success, message = delete_email_from_imap(email.imap_uid, email.folder)
+        success, message = delete_email_from_imap(email.imap_uid, email.folder, mailbox=email.mailbox)
         if not success:
             imap_warning = message
 
@@ -332,7 +332,7 @@ def move_email(email_id):
             return jsonify({'success': True, 'message': 'Bereits in Zielordner', 'folder': new_folder, 'email_id': email.id})
         return redirect(url_for('email.folder_view', folder_name=new_folder))
 
-    target_folder_obj = EmailFolder.query.filter_by(name=new_folder).first()
+    target_folder_obj = _find_email_folder(new_folder, email.mailbox_id)
     if not target_folder_obj:
         if _wants_json_response():
             return jsonify({'success': False, 'error': f"Zielordner '{new_folder}' nicht gefunden"}), 404
@@ -341,7 +341,7 @@ def move_email(email_id):
 
     imap_warning = None
     if email.imap_uid:
-        imap_result = imap_move_message(email.imap_uid, email.folder, new_folder)
+        imap_result = imap_move_message(email.imap_uid, email.folder, new_folder, mailbox=email.mailbox)
         if not imap_result.get('success'):
             imap_warning = imap_result.get('message')
             if _wants_json_response():
@@ -402,7 +402,7 @@ def set_email_read_state(email_id):
     seen = state == 'read'
     imap_warning = None
     if email.imap_uid:
-        imap_result = imap_mark_seen(email.imap_uid, email.folder, seen=seen)
+        imap_result = imap_mark_seen(email.imap_uid, email.folder, seen=seen, mailbox=email.mailbox)
         if not imap_result.get('success'):
             imap_warning = imap_result.get('message')
 
@@ -455,12 +455,16 @@ def set_email_color_dot(email_id):
     keyword_supported = None
     if email.imap_uid:
         if previous_keyword and previous_keyword != new_keyword:
-            remove_result = imap_set_keyword(email.imap_uid, email.folder, previous_keyword, enabled=False)
+            remove_result = imap_set_keyword(
+                email.imap_uid, email.folder, previous_keyword, enabled=False, mailbox=email.mailbox
+            )
             imap_status = remove_result.get('imap_status')
             imap_message = remove_result.get('message')
             keyword_supported = remove_result.get('keyword_supported', keyword_supported)
         if new_keyword:
-            add_result = imap_set_keyword(email.imap_uid, email.folder, new_keyword, enabled=True)
+            add_result = imap_set_keyword(
+                email.imap_uid, email.folder, new_keyword, enabled=True, mailbox=email.mailbox
+            )
             imap_status = add_result.get('imap_status')
             imap_message = add_result.get('message')
             keyword_supported = add_result.get('keyword_supported', keyword_supported)
@@ -489,6 +493,17 @@ def create_folder():
         return jsonify({'success': False, 'error': translate('email.errors.unauthorized')}), 403
 
     payload = request.get_json(silent=True) or {}
+    raw_mb = (
+        payload.get('mailbox_id')
+        or payload.get('mailbox')
+        or request.args.get('mailbox')
+        or request.form.get('mailbox_id')
+        or request.form.get('mailbox')
+    )
+    active_mailbox, mailbox_id = _resolve_request_mailbox('read')
+    if active_mailbox is None and str(raw_mb or '').strip().lower() not in ('', 'main', '0', 'none'):
+        return jsonify({'success': False, 'error': translate('email.errors.unauthorized')}), 403
+
     name = (payload.get('name') or request.form.get('name') or '').strip()
     parent = (payload.get('parent') or request.form.get('parent') or '').strip()
     separator = (payload.get('separator') or request.form.get('separator') or '/').strip() or '/'
@@ -501,7 +516,7 @@ def create_folder():
         return jsonify({'success': False, 'error': 'Ungültige Zeichen im Ordnernamen'}), 400
 
     if parent:
-        parent_obj = EmailFolder.query.filter_by(name=parent).first()
+        parent_obj = _find_email_folder(parent, mailbox_id)
         if not parent_obj:
             return jsonify({'success': False, 'error': f"Übergeordneter Ordner '{parent}' nicht gefunden"}), 404
         separator = parent_obj.separator or separator
@@ -509,11 +524,11 @@ def create_folder():
     else:
         full_path = name
 
-    existing = EmailFolder.query.filter_by(name=full_path).first()
+    existing = _find_email_folder(full_path, mailbox_id)
     if existing:
         return jsonify({'success': False, 'error': f"Ordner '{full_path}' existiert bereits"}), 409
 
-    result = imap_create_folder(full_path)
+    result = imap_create_folder(full_path, mailbox=active_mailbox)
     if not result.get('success'):
         return jsonify({
             'success': False,
@@ -529,6 +544,7 @@ def create_folder():
         is_system=False,
         parent_folder=parent or None,
         separator=separator,
+        mailbox_id=mailbox_id,
         created_at=now,
         last_synced=now,
     )
@@ -558,6 +574,17 @@ def delete_folder():
         return jsonify({'success': False, 'error': translate('email.errors.unauthorized')}), 403
 
     payload = request.get_json(silent=True) or {}
+    raw_mb = (
+        payload.get('mailbox_id')
+        or payload.get('mailbox')
+        or request.args.get('mailbox')
+        or request.form.get('mailbox_id')
+        or request.form.get('mailbox')
+    )
+    active_mailbox, mailbox_id = _resolve_request_mailbox('read')
+    if active_mailbox is None and str(raw_mb or '').strip().lower() not in ('', 'main', '0', 'none'):
+        return jsonify({'success': False, 'error': translate('email.errors.unauthorized')}), 403
+
     folder_name = (
         payload.get('name')
         or request.values.get('name')
@@ -567,7 +594,7 @@ def delete_folder():
     if not folder_name:
         return jsonify({'success': False, 'error': 'Ordnername fehlt'}), 400
 
-    folder_obj = EmailFolder.query.filter_by(name=folder_name).first()
+    folder_obj = _find_email_folder(folder_name, mailbox_id)
     if not folder_obj:
         return jsonify({'success': False, 'error': f"Ordner '{folder_name}' nicht gefunden"}), 404
     if folder_obj.is_system or folder_obj.folder_type == 'standard':
@@ -575,8 +602,14 @@ def delete_folder():
 
     force = bool(request.args.get('force') or payload.get('force'))
 
-    contained_children = EmailFolder.query.filter_by(parent_folder=folder_name).count()
-    contained_emails = EmailMessage.query.filter_by(folder=folder_name).count()
+    from app.blueprints.email.mailbox import _folder_mailbox_filter, _message_mailbox_filter
+
+    contained_children = EmailFolder.query.filter_by(parent_folder=folder_name).filter(
+        _folder_mailbox_filter(mailbox_id)
+    ).count()
+    contained_emails = EmailMessage.query.filter_by(folder=folder_name).filter(
+        _message_mailbox_filter(mailbox_id)
+    ).count()
     if (contained_children or contained_emails) and not force:
         return jsonify({
             'success': False,
@@ -586,7 +619,7 @@ def delete_folder():
             'children_count': contained_children,
         }), 409
 
-    result = imap_delete_folder(folder_name)
+    result = imap_delete_folder(folder_name, mailbox=active_mailbox)
     if not result.get('success'):
         return jsonify({
             'success': False,
@@ -596,9 +629,13 @@ def delete_folder():
 
     # Remove child folders and emails bound to this folder locally
     if contained_children:
-        EmailFolder.query.filter_by(parent_folder=folder_name).delete(synchronize_session=False)
+        EmailFolder.query.filter_by(parent_folder=folder_name).filter(
+            _folder_mailbox_filter(mailbox_id)
+        ).delete(synchronize_session=False)
     if contained_emails:
-        EmailMessage.query.filter_by(folder=folder_name).delete(synchronize_session=False)
+        EmailMessage.query.filter_by(folder=folder_name).filter(
+            _message_mailbox_filter(mailbox_id)
+        ).delete(synchronize_session=False)
     db.session.delete(folder_obj)
     db.session.commit()
 

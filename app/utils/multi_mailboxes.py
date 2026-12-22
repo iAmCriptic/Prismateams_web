@@ -219,13 +219,22 @@ def _derived_mailbox_key() -> Optional[bytes]:
     return base64.urlsafe_b64encode(digest)
 
 
-def _encryption_key_candidates() -> list:
+def _allow_secret_key_fallback() -> bool:
+    """SECRET_KEY-Ableitung nur in Dev/Test — nie in Production/Staging."""
+    from flask import has_app_context
+    if has_app_context() and (current_app.config.get('TESTING') or current_app.debug):
+        return True
+    env = (os.environ.get('FLASK_ENV') or 'development').strip().lower()
+    return env not in ('production', 'staging')
+
+
+def _encryption_key_candidates(*, for_encrypt: bool = False) -> list:
     """
     Fernet-Keys für Postfach-Passwörter.
 
-    Primär: MAILBOX_ENCRYPTION_KEY (Env/Config), analog Credentials.
-    Legacy: SystemSettings email_enc_key, dann Ableitung aus SECRET_KEY.
-    Kein Schreiben neuer Keys in die DB.
+    Primär: MAILBOX_ENCRYPTION_KEY (Env/Config), analog Credentials/TOTP.
+    Production/Staging: fail-closed beim Verschlüsseln ohne MAILBOX_ENCRYPTION_KEY.
+    Legacy/Dev: SystemSettings email_enc_key, dann Ableitung aus SECRET_KEY.
     """
     from app.utils.encryption import read_encryption_key
 
@@ -240,6 +249,12 @@ def _encryption_key_candidates() -> list:
 
     _add(_valid_fernet_key(read_encryption_key('MAILBOX_ENCRYPTION_KEY')))
 
+    if for_encrypt and not keys and not _allow_secret_key_fallback():
+        raise RuntimeError(
+            'MAILBOX_ENCRYPTION_KEY ist in Production/Staging erforderlich '
+            '(erzeugen mit: python scripts/generate_encryption_keys.py).'
+        )
+
     legacy = _legacy_db_mailbox_key()
     if legacy:
         if not keys:
@@ -250,14 +265,15 @@ def _encryption_key_candidates() -> list:
             )
         _add(legacy)
 
-    derived = _derived_mailbox_key()
-    if derived:
-        if not keys:
-            current_app.logger.warning(
-                'Mailbox-Verschlüsselung leitet den Key aus SECRET_KEY ab — '
-                'setzen Sie MAILBOX_ENCRYPTION_KEY (python scripts/generate_encryption_keys.py).'
-            )
-        _add(derived)
+    if _allow_secret_key_fallback() or not for_encrypt:
+        derived = _derived_mailbox_key()
+        if derived:
+            if not keys:
+                current_app.logger.warning(
+                    'Mailbox-Verschlüsselung leitet den Key aus SECRET_KEY ab — '
+                    'setzen Sie MAILBOX_ENCRYPTION_KEY (python scripts/generate_encryption_keys.py).'
+                )
+            _add(derived)
 
     if not keys:
         raise RuntimeError(
@@ -268,7 +284,7 @@ def _encryption_key_candidates() -> list:
 
 def _encryption_key() -> bytes:
     """Primärer Key zum Verschlüsseln neuer Passwörter."""
-    return _encryption_key_candidates()[0]
+    return _encryption_key_candidates(for_encrypt=True)[0]
 
 
 def encrypt_password(plain: str) -> Optional[str]:
@@ -547,7 +563,13 @@ def get_active_sync_mailboxes() -> list:
     result = []
     for mb in Mailbox.query.filter_by(is_active=True).all():
         cfg = get_mailbox_imap_config(mb)
-        if cfg.get('server') and cfg.get('user') and cfg.get('password'):
+        if not (cfg.get('server') and cfg.get('user')):
+            continue
+        auth_type = cfg.get('auth_type') or 'password'
+        if auth_type == 'oauth':
+            if mb.oauth_refresh_token_enc or mb.oauth_access_token_enc:
+                result.append(mb)
+        elif cfg.get('password'):
             result.append(mb)
     return result
 

@@ -134,7 +134,7 @@ def get_hycanvas_status() -> tuple[bool, str | None]:
 
     sess = _get_shared_http_session()
     reachable = False
-    for path in ('/api/v1/health', '/health', '/api/v1/version', '/'):
+    for path in ('/healthz', '/api/v1/health', '/health', '/api/v1/version', '/api/docs/openapi.json', '/'):
         if path == '/' and reachable:
             break
         try:
@@ -148,7 +148,12 @@ def get_hycanvas_status() -> tuple[bool, str | None]:
                     data = None
                 if isinstance(data, dict):
                     nested = data.get('data') if isinstance(data.get('data'), dict) else {}
-                    ver = data.get('version') or nested.get('version')
+                    info = data.get('info') if isinstance(data.get('info'), dict) else {}
+                    ver = (
+                        data.get('version')
+                        or nested.get('version')
+                        or info.get('version')
+                    )
                     if ver:
                         return True, str(ver).strip()
         except requests.RequestException:

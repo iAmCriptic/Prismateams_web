@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
+import math
+import re
+from urllib.parse import urlsplit
 
 from flask import (
     Blueprint,
@@ -80,6 +83,7 @@ from app.utils.duty_roster import (
     private_overview_summary,
     pull_boundary_days_from_owners,
     push_day_to_peer_rosters,
+    release_vacation_days_for_deleted_entries,
     record_weekly_soll_change,
     resolve_pager_target,
     shift_year_month,
@@ -202,9 +206,13 @@ def _parse_float(raw, default=None):
     if not raw:
         return default
     try:
-        return float(raw)
+        val = float(raw)
     except ValueError:
         return default
+    return val if math.isfinite(val) else default
+
+
+_HEX_COLOR_RE = re.compile(r'^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$')
 
 
 def _cell_diff_for_day(entry: DutyRosterEntry | None, ist_hours: float | None) -> dict | None:
@@ -257,6 +265,7 @@ def _table_context(
     focus: date | None = None,
     editable: bool = False,
     show_person_stats: bool = False,
+    show_time_diffs: bool = True,
 ):
     days = filter_days_by_view(list(roster.days), view, focus)
     cols = visible_columns(roster)
@@ -316,7 +325,7 @@ def _table_context(
     col_user_ids = [col.user_id for col in cols if col.user_id]
     ist_by_user_date: dict[tuple[int, date], float] = {}
     entries_by_user_date: dict[tuple[int, date], list[DutyTimeEntry]] = {}
-    if days and col_user_ids:
+    if show_time_diffs and days and col_user_ids:
         min_d = min(d.date for d in days)
         max_d = max(d.date for d in days)
         time_entries = (
@@ -342,7 +351,7 @@ def _table_context(
     for day in days:
         for col in cols:
             cell_active[(day.id, col.id)] = column_active_on(col, day.date, person_configs)
-            if not col.user_id:
+            if not show_time_diffs or not col.user_id:
                 continue
             entry = entries.get((day.id, col.id))
             ist_hours = ist_by_user_date.get((col.user_id, day.date))
@@ -594,6 +603,7 @@ def team_delete(roster_id):
     if not can_plan_team(current_user, roster.team_id):
         return _denied()
     team_id = roster.team_id
+    release_vacation_days_for_deleted_entries(roster)
     db.session.delete(roster)
     db.session.commit()
     flash(translate('duty_roster.flash.roster_deleted'), 'success')
@@ -619,7 +629,16 @@ def team_update_day(roster_id, day_id):
         day.whats_happening = (request.form.get('whats_happening') or '').strip()[:500] or None
     if 'row_color' in request.form:
         color = (request.form.get('row_color') or '').strip()
-        day.row_color = color[:20] if color else None
+        if color and not _HEX_COLOR_RE.match(color):
+            if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.accept_mimetypes.best == 'application/json':
+                return jsonify({
+                    'ok': False,
+                    'error': 'invalid_color',
+                    'message': translate('duty_roster.flash.access_denied'),
+                }), 400
+            flash(translate('duty_roster.flash.access_denied'), 'danger')
+            return redirect(url_for('duty_roster.team_view', roster_id=roster.id))
+        day.row_color = color or None
     roster.updated_at = datetime.utcnow()
     db.session.flush()
     push_day_to_peer_rosters(roster, day.date)
@@ -831,6 +850,7 @@ def team_delete_column(roster_id, column_id):
     if not can_plan_team(current_user, roster.team_id):
         return _denied()
     col = DutyRosterColumn.query.filter_by(id=column_id, roster_id=roster.id).first_or_404()
+    release_vacation_days_for_deleted_entries(roster, column_id=col.id)
     db.session.delete(col)
     db.session.commit()
     flash(translate('duty_roster.flash.column_deleted'), 'success')
@@ -900,9 +920,37 @@ def team_settings(team_id):
     effective_month_date = date(selected_year, selected_month, 1)
     prev_year = selected_year - 1
 
+    raw_roster_id = request.form.get('roster_id') if request.method == 'POST' else request.args.get('roster_id')
+    back_roster_id = _parse_int(raw_roster_id)
+    if back_roster_id and not DutyRoster.query.filter_by(id=back_roster_id, team_id=team_id).first():
+        back_roster_id = None
+    raw_next = ((request.form.get('next') if request.method == 'POST' else request.args.get('next')) or '').strip()
+    parsed_next = urlsplit(raw_next) if raw_next else None
+    next_url = (
+        raw_next
+        if (
+            raw_next.startswith('/')
+            and not raw_next.startswith(('//', '/\\'))
+            and '\\' not in raw_next
+            and parsed_next is not None
+            and not parsed_next.scheme
+            and not parsed_next.netloc
+        )
+        else None
+    )
+    back_url = (
+        next_url
+        or (url_for('duty_roster.team_view', roster_id=back_roster_id) if back_roster_id else url_for('duty_roster.team_index', team_id=team_id))
+    )
+
     if request.method == 'POST':
         action = (request.form.get('action') or 'save_configs').strip()
+        is_ajax = (
+            request.headers.get('X-Requested-With') == 'XMLHttpRequest'
+            or request.accept_mimetypes.best == 'application/json'
+        )
         redirect_hash = ''
+        any_ext_deleted = False
         if action == 'save_configs':
             for m in members:
                 cfg = ensure_person_config(team_id, m.user_id)
@@ -959,6 +1007,7 @@ def team_settings(team_id):
                 prefix = f'ext_{ext.id}_'
                 if request.form.get(prefix + 'delete') == 'on':
                     db.session.delete(ext)
+                    any_ext_deleted = True
                     continue
                 name = (request.form.get(prefix + 'name') or '').strip()[:120]
                 if name:
@@ -968,6 +1017,8 @@ def team_settings(team_id):
                 ext.valid_until = _parse_date_field(request.form.get(prefix + 'until'))
                 ext.is_active = request.form.get(prefix + 'active') == 'on'
             db.session.commit()
+            if is_ajax:
+                return jsonify({'ok': True, 'full_reload': any_ext_deleted})
             flash(translate('duty_roster.flash.settings_saved'), 'success')
         elif action == 'save_vacation':
             team_vac_year = ensure_team_vacation_year(team_id, selected_year)
@@ -996,6 +1047,8 @@ def team_settings(team_id):
                     cfg.vacation_days_total = vac_total
                     cfg.vacation_days_used = vac_row.vacation_days_used
             db.session.commit()
+            if is_ajax:
+                return jsonify({'ok': True})
             flash(translate('duty_roster.flash.vacation_saved', year=selected_year), 'success')
             redirect_hash = '#dutyVacationPanel'
         elif action == 'carryover_from_prev_year':
@@ -1054,6 +1107,8 @@ def team_settings(team_id):
                     cfg = ensure_person_config(team_id, m.user_id)
                     cfg.overtime_adjustment = ot_row.overtime_adjustment
             db.session.commit()
+            if is_ajax:
+                return jsonify({'ok': True})
             flash(translate('duty_roster.flash.overtime_saved', year=selected_year), 'success')
             redirect_hash = '#dutyOvertimePanel'
         elif action == 'carryover_overtime_from_prev_year':
@@ -1143,7 +1198,17 @@ def team_settings(team_id):
                 db.session.delete(row)
                 db.session.commit()
                 flash(translate('duty_roster.flash.planner_removed'), 'info')
-        return redirect(url_for('duty_roster.team_settings', team_id=team_id, year=selected_year, month=selected_month) + redirect_hash)
+        return redirect(
+            url_for(
+                'duty_roster.team_settings',
+                team_id=team_id,
+                year=selected_year,
+                month=selected_month,
+                roster_id=back_roster_id,
+                next=next_url,
+            )
+            + redirect_hash
+        )
 
     configs = {
         c.user_id: c
@@ -1247,6 +1312,9 @@ def team_settings(team_id):
         selected_year=selected_year,
         selected_month=selected_month,
         prev_year=prev_year,
+        back_url=back_url,
+        back_roster_id=back_roster_id,
+        next_url=next_url,
         today_iso=today.isoformat(),
         current_month_label=f'{MONTH_NAMES_DE[selected_month - 1]} {selected_year}',
         vacation_years=vacation_years,
@@ -1292,6 +1360,8 @@ def public_index():
 @login_required
 @check_module_access(MODULE_KEY)
 def public_view(roster_id):
+    if not _module_on() or not is_global_public_enabled():
+        return _denied()
     roster = _get_roster_or_404(roster_id)
     if not can_view_published_roster(current_user, roster):
         return _denied('duty_roster.public_index')
@@ -1312,7 +1382,14 @@ def public_view(roster_id):
     if pull_boundary_days_from_owners(roster):
         db.session.commit()
 
-    ctx = _table_context(roster, view=view, focus=focus, editable=False)
+    ctx = _table_context(
+        roster,
+        view=view,
+        focus=focus,
+        editable=False,
+        show_person_stats=False,
+        show_time_diffs=False,
+    )
     ctx.update(_pager_urls(
         roster, view, focus,
         published_only=True,
@@ -1326,6 +1403,8 @@ def public_view(roster_id):
 @login_required
 @check_module_access(MODULE_KEY)
 def public_pdf(roster_id):
+    if not _module_on() or not is_global_public_enabled():
+        return _denied()
     roster = _get_roster_or_404(roster_id)
     if not can_view_published_roster(current_user, roster):
         return _denied('duty_roster.public_index')
@@ -1869,13 +1948,21 @@ def private_update_preferences():
 @login_required
 @check_module_access(MODULE_KEY)
 def private_add_entry():
-    if not user_may_access_private(current_user):
+    if not _module_on() or not is_global_private_enabled() or not user_may_access_private(current_user):
         return _denied()
 
     next_raw = (request.form.get('next') or '').strip()
+    parsed_next = urlsplit(next_raw) if next_raw else None
     redirect_target = (
         next_raw
-        if (next_raw.startswith('/') and not next_raw.startswith('//'))
+        if (
+            next_raw.startswith('/')
+            and not next_raw.startswith(('//', '/\\'))
+            and '\\' not in next_raw
+            and parsed_next is not None
+            and not parsed_next.scheme
+            and not parsed_next.netloc
+        )
         else url_for('duty_roster.private_index')
     )
 
@@ -1942,6 +2029,8 @@ def private_add_entry():
 @login_required
 @check_module_access(MODULE_KEY)
 def private_delete_entry(entry_id):
+    if not _module_on() or not is_global_private_enabled() or not user_may_access_private(current_user):
+        return _denied()
     entry = DutyTimeEntry.query.get_or_404(entry_id)
     if entry.user_id != current_user.id:
         return _denied('duty_roster.private_index')

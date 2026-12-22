@@ -516,34 +516,27 @@ def export_event_participants() -> List[Dict]:
 
 
 def export_credentials() -> List[Dict]:
-    """Exportiert Zugangsdaten (entschlüsselt)."""
+    """Exportiert Zugangsdaten (Passwörter bleiben Fernet-verschlüsselt)."""
     credentials = Credential.query.all()
-    key = get_encryption_key()
     result = []
     for cred in credentials:
-        try:
-            decrypted_password = cred.get_password(key)
-            result.append({
-                'entry_type': getattr(cred, 'entry_type', 'website') or 'website',
-                'website_url': cred.website_url,
-                'website_name': cred.website_name,
-                'username': cred.username,
-                'password': decrypted_password,  # Entschlüsselt
-                'notes': cred.notes,
-                'favicon_url': cred.favicon_url,
-                'visibility': getattr(cred, 'visibility', 'public'),
-                'team_id': getattr(cred, 'team_id', None),
-                'team_name': lookup_team_name(cred.team_id) if getattr(cred, 'team_id', None) else None,
-                'folder_name': cred.folder.name if getattr(cred, 'folder', None) else None,
-                'is_favorite': getattr(cred, 'is_favorite', False),
-                'created_by_email': lookup_user_email(cred.created_by),
-                'created_at': cred.created_at.isoformat() if cred.created_at else None,
-                'updated_at': cred.updated_at.isoformat() if cred.updated_at else None
-            })
-        except Exception as e:
-            # Wenn Entschlüsselung fehlschlägt, überspringen
-            current_app.logger.error(f"Fehler beim Entschlüsseln von Credential {cred.id}: {str(e)}")
-            continue
+        result.append({
+            'entry_type': getattr(cred, 'entry_type', 'website') or 'website',
+            'website_url': cred.website_url,
+            'website_name': cred.website_name,
+            'username': cred.username,
+            'password_encrypted': cred.password_encrypted,
+            'notes': cred.notes,
+            'favicon_url': cred.favicon_url,
+            'visibility': getattr(cred, 'visibility', 'private'),
+            'team_id': getattr(cred, 'team_id', None),
+            'team_name': lookup_team_name(cred.team_id) if getattr(cred, 'team_id', None) else None,
+            'folder_name': cred.folder.name if getattr(cred, 'folder', None) else None,
+            'is_favorite': getattr(cred, 'is_favorite', False),
+            'created_by_email': lookup_user_email(cred.created_by),
+            'created_at': cred.created_at.isoformat() if cred.created_at else None,
+            'updated_at': cred.updated_at.isoformat() if cred.updated_at else None
+        })
     return result
 
 

@@ -298,15 +298,23 @@ def sanitize_email_iframe_html(html: str) -> str:
         flags=re.IGNORECASE,
     )
     html = re.sub(
-        r'<meta\b[^>]*http-equiv\s*=\s*["\']?refresh[^>]*>',
+        r'<meta\b[^>]*http-equiv\s*=\s*["\']?(?:refresh|set-cookie|content-security-policy)[^>]*>',
         '',
         html,
         flags=re.IGNORECASE,
     )
+    html = re.sub(r'<base\b[^>]*>', '', html, flags=re.IGNORECASE)
     html = re.sub(r'\s+on\w+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)', '', html, flags=re.IGNORECASE)
     html = re.sub(
-        r'\s+(href|src|xlink:href|action)\s*=\s*["\']?\s*javascript:[^"\'>\s]*["\']?',
+        r'\s+(href|src|xlink:href|action|formaction)\s*=\s*["\']?\s*javascript:[^"\'>\s]*["\']?',
         ' href="#"',
+        html,
+        flags=re.IGNORECASE,
+    )
+    # Prevent relative/same-origin img src requests inside allow-same-origin srcdoc iframe
+    html = re.sub(
+        r'(<img\b[^>]*\bsrc\s*=\s*["\']?)/(?!/)[^"\'>\s]*',
+        r'\1#',
         html,
         flags=re.IGNORECASE,
     )
@@ -348,7 +356,7 @@ def sanitize_email_inline_html(html: str) -> str:
             'colgroup': ['span'],
             'font': ['color', 'face', 'size'],
         }
-        return bleach.clean(
+        cleaned = bleach.clean(
             html,
             tags=allowed_tags,
             attributes=allowed_attributes,
@@ -356,19 +364,33 @@ def sanitize_email_inline_html(html: str) -> str:
             strip=True,
             strip_comments=True,
         )
+        # Prevent data: URIs on anchor links while keeping cid:/data: on inline images
+        return re.sub(
+            r'(<a\b[^>]*\bhref\s*=\s*["\']?)\s*data:[^"\'>\s]*',
+            r'\1#',
+            cleaned,
+            flags=re.IGNORECASE,
+        )
     except Exception as exc:
         logging.error('sanitize_email_inline_html failed: %s', exc)
         from markupsafe import escape
         return f'<div class="email-content-isolated-inner">{escape(html)}</div>'
 
 
+_IFRAME_CSP_META = (
+    '<meta http-equiv="Content-Security-Policy" '
+    'content="script-src \'none\'; object-src \'none\'; base-uri \'none\'; '
+    'form-action \'none\'; connect-src \'none\';"/>'
+)
+
+
 def inject_iframe_head_meta_and_base(html: str) -> str:
-    """Ensure charset + base target for links; keep sender <head> intact."""
+    """Ensure charset + CSP + base target for links; keep sender <head> intact."""
     meta_charset = '<meta charset="utf-8"/>'
     base_tag = '<base target="_blank" rel="noopener noreferrer"/>'
     has_charset = bool(re.search(r'<meta[^>]+charset', html, re.IGNORECASE))
     has_base = bool(re.search(r'<base\s', html, re.IGNORECASE))
-    inject = ''
+    inject = _IFRAME_CSP_META
     if not has_charset:
         inject += meta_charset
     if not has_base:
@@ -449,10 +471,11 @@ def build_rich_email_iframe_document(
         html = sanitize_email_iframe_html(html)
 
         if not re.search(r'<html[\s>]', html, re.IGNORECASE):
-            # Complete document: charset + base so links open safely; avoids broken <head></head> injection.
+            # Complete document: charset + CSP + base so links open safely; avoids broken <head></head> injection.
             html = (
                 '<!DOCTYPE html><html><head>'
-                '<meta charset="utf-8"/>'
+                + _IFRAME_CSP_META
+                + '<meta charset="utf-8"/>'
                 '<base target="_blank" rel="noopener noreferrer"/>'
                 '</head><body>' + html + '</body></html>'
             )

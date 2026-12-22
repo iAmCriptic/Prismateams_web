@@ -300,7 +300,10 @@
         <div class="inventory-form-fields inventory-form-fields--3">
             <div class="inventory-form-field">
                 <label for="purchase_date" class="form-label">{{ _('inventory.product.form.purchase_date') }}</label>
-                <input type="date" class="form-control mod-pill-input" id="purchase_date" name="purchase_date"
+                <input type="text" class="form-control mod-pill-input" id="purchase_date" name="purchase_date"
+                       data-mod-pill-datetime data-date-only="true"
+                       data-placeholder="{{ _('kanban.card.date_placeholder') }}"
+                       data-clear-label="{{ _('common.delete') }}"
                        value="{{ purchase_date_formatted if purchase_date_formatted else '' }}">
             </div>
             <div class="inventory-form-field">
@@ -377,7 +380,10 @@
                             <i class="bi bi-info-circle" aria-hidden="true"></i>
                         </button>
                     </label>
-                    <input type="date" class="form-control mod-pill-input" id="dguv_last_check" name="dguv_last_check"
+                    <input type="text" class="form-control mod-pill-input" id="dguv_last_check" name="dguv_last_check"
+                           data-mod-pill-datetime data-date-only="true"
+                           data-placeholder="{{ _('kanban.card.date_placeholder') }}"
+                           data-clear-label="{{ _('common.delete') }}"
                            value="{{ product.dguv_last_check.strftime('%Y-%m-%d') if product and product.dguv_last_check else '' }}">
                 </div>
                 <div class="inventory-form-field">

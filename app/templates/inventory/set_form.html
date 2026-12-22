@@ -103,6 +103,7 @@
 {% endblock %}
 
 {% block inventory_extra_js %}
+<script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}"></script>
 <script>
 function addProductRow() {
     const container = document.getElementById('productsContainer');
@@ -110,16 +111,10 @@ function addProductRow() {
     row.className = 'inventory-set-product-row product-row';
 
     const productsData = {{ products_data | tojson }};
-    let optionsHtml = '<option value="">Produkt auswählen...</option>';
-    if (productsData && productsData.length > 0) {
-        productsData.forEach(product => {
-            optionsHtml += `<option value="${product.id}">${product.name}</option>`;
-        });
-    }
 
     row.innerHTML = `
         <select class="form-select product-select mod-pill-input" name="product_ids" required>
-            ${optionsHtml}
+            <option value="">Produkt auswählen...</option>
         </select>
         <input type="number" class="form-control inventory-set-qty mod-pill-input" name="quantities" value="1" min="1" required aria-label="Menge">
         <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--outline-danger" onclick="removeProductRow(this)" aria-label="Entfernen">
@@ -127,7 +122,20 @@ function addProductRow() {
         </button>
     `;
 
+    const selectEl = row.querySelector('select.product-select');
+    if (selectEl && Array.isArray(productsData)) {
+        productsData.forEach(product => {
+            const option = document.createElement('option');
+            option.value = String(product.id ?? '');
+            option.textContent = product.name ?? '';
+            selectEl.appendChild(option);
+        });
+    }
+
     container.appendChild(row);
+    if (window.InventoryPillSelect && selectEl) {
+        window.InventoryPillSelect.enhance(selectEl);
+    }
 }
 
 function removeProductRow(button) {
@@ -145,12 +153,18 @@ document.addEventListener('change', function(e) {
         document.querySelectorAll('.product-select').forEach(select => {
             if (select !== e.target && select.value === selectedValue && selectedValue !== '') {
                 select.value = '';
+                if (window.InventoryPillSelect) {
+                    window.InventoryPillSelect.sync(select);
+                }
             }
         });
     }
 });
 
 document.addEventListener('DOMContentLoaded', function() {
+    if (window.InventoryPillSelect) {
+        window.InventoryPillSelect.enhanceAll(document.getElementById('setForm') || document);
+    }
     document.querySelectorAll('[data-bs-toggle="tooltip"]').forEach(function(el) {
         if (typeof bootstrap !== 'undefined' && bootstrap.Tooltip) {
             new bootstrap.Tooltip(el);

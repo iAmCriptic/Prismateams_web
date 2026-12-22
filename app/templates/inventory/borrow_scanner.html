@@ -100,7 +100,10 @@
                     </div>
                     <div class="mb-3">
                         <label for="end_date" class="form-label">Rückgabe bis (optional)</label>
-                        <input type="datetime-local" class="form-control mod-pill-input" id="end_date" name="end_date">
+                        <input type="text" class="form-control mod-pill-input" id="end_date" name="end_date"
+                               data-mod-pill-datetime
+                               data-placeholder="{{ _('kanban.card.date_placeholder') }}"
+                               data-clear-label="{{ _('common.delete') }}">
                     </div>
                     <button type="submit" class="btn btn-accent mod-pill-btn w-100" {% if not cart_products %}disabled{% endif %}>
                         <i class="bi bi-check-circle"></i> Ausleihe bestätigen
@@ -116,6 +119,7 @@
 {% block inventory_extra_js %}
 <script src="{{ url_for('static', filename='vendor/jsqr/jsQR.min.js') }}"></script>
 <script src="{{ url_for('static', filename='vendor/zxing/index.min.js') }}"></script>
+<script src="{{ url_for('static', filename='js/inventory_barcode_decoder.js') }}"></script>
 <script src="{{ url_for('static', filename='js/inventory.js') }}"></script>
 <script src="{{ url_for('static', filename='js/inventory_scan_lookup.js') }}"></script>
 <script src="{{ url_for('static', filename='js/inventory-borrow-scanner.js') }}"></script>

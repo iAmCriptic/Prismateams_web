@@ -290,10 +290,31 @@
         });
     }
 
+    function verifyAssertion(optionsUrl) {
+        if (!supportsWebAuthn()) {
+            return Promise.reject(new Error('WebAuthn not supported'));
+        }
+        return postJson(optionsUrl, {})
+            .then(function (res) {
+                if (!res.ok || (!res.data.success && !res.data.ok)) {
+                    throw new Error((res.data && res.data.error) || 'Options failed');
+                }
+                var publicKey = decodeRequestOptions(res.data.options);
+                return navigator.credentials.get({ publicKey: publicKey, mediation: 'optional' });
+            })
+            .then(function (credential) {
+                if (!credential) {
+                    return null;
+                }
+                return credentialToJSON(credential);
+            });
+    }
+
     global.PrismateamsPasskeys = {
         supportsWebAuthn: supportsWebAuthn,
         initRegisterButton: initRegisterButton,
         initLogin: initLogin,
         init2fa: init2fa,
+        verifyAssertion: verifyAssertion,
     };
 })(window);

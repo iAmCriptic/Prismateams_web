@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import glob
 import json
 import logging
 import os
 import re
 import shutil
 import signal
+import site
 import subprocess
 import sys
+import sysconfig
 import threading
 import time
 from datetime import datetime, timezone
@@ -40,6 +43,25 @@ def _status_file_path(instance_path: str) -> str:
 
 def _sanitize_remote_url(url: str) -> str:
     return _GIT_CREDENTIAL_RE.sub(r'\1***@', (url or '').strip())
+
+
+def _extract_repo_slug(url: str) -> str:
+    """Extrahiert 'benutzername/reponame' aus einer Git-Remote-URL."""
+    raw = (url or '').strip().rstrip('/')
+    if not raw:
+        return ''
+    if raw.endswith('.git'):
+        raw = raw[:-4]
+    if '://' not in raw and ':' in raw:
+        raw = raw.split(':', 1)[1]
+    elif '://' in raw:
+        from urllib.parse import urlparse
+        parsed = urlparse(raw)
+        raw = parsed.path or ''
+    parts = [p for p in raw.strip('/').split('/') if p]
+    if len(parts) >= 2:
+        return f'{parts[-2]}/{parts[-1]}'
+    return ''
 
 
 def _is_gunicorn() -> bool:
@@ -80,6 +102,90 @@ def _remove_file_quiet(path: str) -> None:
             os.remove(path)
     except OSError:
         pass
+
+
+def _collect_site_packages_dirs(python_exec: str) -> list[str]:
+    """Ermittelt site-packages-Verzeichnisse für den verwendeten Python-Interpreter."""
+    candidates: list[str] = []
+
+    try:
+        same_python = os.path.realpath(python_exec) == os.path.realpath(sys.executable)
+    except OSError:
+        same_python = False
+
+    if same_python:
+        try:
+            candidates.extend(site.getsitepackages())
+        except Exception:
+            pass
+        for key in ('purelib', 'platlib'):
+            p = sysconfig.get_path(key)
+            if p:
+                candidates.append(p)
+
+    # Fallback / explizites venv-Layout relativ zu python_exec
+    venv_root = os.path.dirname(os.path.dirname(os.path.abspath(python_exec)))
+    candidates.extend(glob.glob(os.path.join(venv_root, 'lib', 'python*', 'site-packages')))
+    candidates.append(os.path.join(venv_root, 'Lib', 'site-packages'))
+
+    seen: set[str] = set()
+    result: list[str] = []
+    for raw in candidates:
+        if not raw:
+            continue
+        try:
+            real = os.path.realpath(raw)
+        except OSError:
+            continue
+        if real in seen or not os.path.isdir(real):
+            continue
+        if os.path.basename(real) not in ('site-packages', 'dist-packages'):
+            continue
+        seen.add(real)
+        result.append(real)
+    return result
+
+
+def _cleanup_pip_leftovers(python_exec: str) -> int:
+    """Entfernt unvollständige `~`-Verzeichnisse aus site-packages (Best-Effort)."""
+    removed = 0
+    for sp_dir in _collect_site_packages_dirs(python_exec):
+        try:
+            entries = list(os.scandir(sp_dir))
+        except OSError:
+            continue
+        for entry in entries:
+            if not entry.name.startswith('~'):
+                continue
+            try:
+                if entry.is_dir(follow_symlinks=False):
+                    shutil.rmtree(entry.path)
+                else:
+                    os.unlink(entry.path)
+                removed += 1
+            except OSError as exc:
+                logger.debug('Konnte pip-Rest %s nicht entfernen: %s', entry.path, exc)
+    return removed
+
+
+def _summarize_pip_error(stderr: str, stdout: str, max_len: int = 800) -> str:
+    """Extrahiert die eigentliche pip-Fehlermeldung ohne lange WARNING-Listen."""
+    combined = ((stderr or '') + '\n' + (stdout or '')).strip()
+    if not combined:
+        return 'pip install fehlgeschlagen'
+
+    lines = [line.strip() for line in combined.splitlines() if line.strip()]
+    error_lines = [line for line in lines if line.lower().startswith('error:')]
+    if error_lines:
+        summary = '\n'.join(error_lines)
+    else:
+        non_warning = [line for line in lines if not line.lower().startswith('warning:')]
+        chosen = non_warning[-8:] if non_warning else lines[-8:]
+        summary = '\n'.join(chosen)
+
+    if len(summary) > max_len:
+        summary = '…' + summary[-(max_len - 1):]
+    return summary
 
 
 def is_maintenance_mode_active(instance_path: str) -> bool:
@@ -205,6 +311,7 @@ def get_updater_environment(project_root: str) -> dict:
         'commit_date': '',
         'dirty': False,
         'remote_url': '',
+        'repo_slug': '',
     }
 
     if git_bin and has_git_dir:
@@ -228,6 +335,7 @@ def get_updater_environment(project_root: str) -> dict:
             res_remote = _run_git(project_root, ['remote', 'get-url', 'origin'], timeout=10)
             if res_remote.returncode == 0:
                 info['remote_url'] = _sanitize_remote_url(res_remote.stdout)
+                info['repo_slug'] = _extract_repo_slug(info['remote_url'])
         except Exception as exc:
             logger.warning('Git-Status konnte nicht gelesen werden: %s', exc)
 
@@ -300,6 +408,7 @@ def check_for_updates(project_root: str) -> dict:
         'has_requirements': has_requirements,
         'dirty': env['dirty'],
         'branch': branch,
+        'repo_slug': env.get('repo_slug', ''),
         'current_commit': env['commit'],
         'remote_commit': remote_commit,
         'can_restart': env['can_restart'],
@@ -432,18 +541,38 @@ def _run_update_worker(
 
         # 3. Python-Abhängigkeiten bei Bedarf aktualisieren
         if 'requirements.txt' in changed_files:
+            cleaned = _cleanup_pip_leftovers(python_exec)
+            if cleaned:
+                log_lines.append(f'{cleaned} unvollständige Paket-Reste (~*) bereinigt.')
             _update_state('running', 55, 'dependencies', 'Aktualisiere Python-Pakete (requirements.txt)...')
             pip_res = subprocess.run(
-                [python_exec, '-m', 'pip', 'install', '--no-input', '-r', 'requirements.txt'],
+                [
+                    python_exec,
+                    '-m',
+                    'pip',
+                    'install',
+                    '--no-input',
+                    '--prefer-binary',
+                    '--disable-pip-version-check',
+                    '-r',
+                    'requirements.txt',
+                ],
                 cwd=project_root,
                 capture_output=True,
                 text=True,
                 encoding='utf-8',
                 errors='replace',
-                timeout=300,
+                timeout=600,
             )
+            _cleanup_pip_leftovers(python_exec)
             if pip_res.returncode != 0:
-                raise RuntimeError((pip_res.stderr or pip_res.stdout or 'pip install fehlgeschlagen').strip())
+                raw_lines = [
+                    ln.strip()
+                    for ln in ((pip_res.stderr or '') + '\n' + (pip_res.stdout or '')).splitlines()
+                    if ln.strip()
+                ]
+                log_lines.extend(raw_lines[-25:])
+                raise RuntimeError(_summarize_pip_error(pip_res.stderr, pip_res.stdout))
         else:
             _update_state('running', 55, 'dependencies', 'Keine neuen Python-Abhängigkeiten.')
 

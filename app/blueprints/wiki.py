@@ -109,13 +109,24 @@ def index():
     view = (request.args.get('view') or '').strip().lower()
     section, filter_team_id = parse_section_args('wiki', current_user)
     favorites_only = request.args.get('favorites', type=int) == 1 or section == 'favorites'
-    sort_by = request.args.get('sort', 'updated')  # updated, created, title
-    sort_dir = request.args.get('dir', 'desc')
+    sort_raw = (request.args.get('sort') or 'updated').strip()
+    sort_dir = (request.args.get('dir') or 'desc').strip()
+    if '_' in sort_raw:
+        maybe_field, maybe_dir = sort_raw.rsplit('_', 1)
+        if maybe_field in ('updated', 'created', 'title') and maybe_dir in ('asc', 'desc'):
+            sort_by = maybe_field
+            sort_dir = maybe_dir
+        else:
+            sort_by = 'updated'
+    else:
+        sort_by = sort_raw
     list_page = max(1, request.args.get('page', 1, type=int) or 1)
     if sort_dir not in ('asc', 'desc'):
         sort_dir = 'desc'
     if sort_by not in ('updated', 'created', 'title'):
         sort_by = 'updated'
+    sort_value = f'{sort_by}_{sort_dir}'
+    has_active_filter = bool(category_id or tag_id or sort_value != 'updated_desc')
     
     # Basis-Query (ohne Markdown-Content in der Liste)
     query = accessible_query(current_user, WikiPage, 'wiki').options(
@@ -185,6 +196,8 @@ def index():
                          selected_tag=tag_id,
                          sort_by=sort_by,
                          sort_dir=sort_dir,
+                         sort_value=sort_value,
+                         has_active_filter=has_active_filter,
                          favorites_only=favorites_only,
                          active_favorites=favorites_only,
                          favorite_ids=favorite_ids,

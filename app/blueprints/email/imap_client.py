@@ -360,11 +360,7 @@ def _open_imap_connection(timeout=20, mailbox=None):
         conn = imaplib.IMAP4_SSL(imap_server, imap_port, ssl_context=ctx, timeout=timeout)
     else:
         conn = imaplib.IMAP4(imap_server, imap_port, timeout=timeout)
-        try:
-            conn.starttls(ssl_context=ssl.create_default_context())
-        except Exception:
-            # Server ohne STARTTLS auf Klartext-Port
-            pass
+        conn.starttls(ssl_context=ssl.create_default_context())
 
     if auth_type == 'oauth' and mailbox is not None:
         from app.utils.mailbox_oauth import get_valid_access_token, imap_authenticate_xoauth2
@@ -1015,7 +1011,7 @@ def _parse_imap_list_line(folder_info):
     """
     name, sep, _ = _parse_imap_list_entry(folder_info)
     return name, sep
-def delete_email_from_imap(email_id, folder_name):
+def delete_email_from_imap(email_id, folder_name, mailbox=None):
     """Delete email from IMAP server."""
     # Validiere email_id
     if not email_id:
@@ -1031,7 +1027,7 @@ def delete_email_from_imap(email_id, folder_name):
     except (ValueError, AttributeError):
         return False, f"Ungültige E-Mail-ID Format: {email_id}"
     
-    mail_conn = connect_imap()
+    mail_conn = connect_imap(mailbox=mailbox)
     if not mail_conn:
         return False, "IMAP-Verbindung fehlgeschlagen"
     
@@ -1068,7 +1064,7 @@ def delete_email_from_imap(email_id, folder_name):
         return False, f"Lösch-Fehler: {str(e)}"
 
 
-def move_email_in_imap(email_id, from_folder, to_folder):
+def move_email_in_imap(email_id, from_folder, to_folder, mailbox=None):
     """Move email between IMAP folders."""
     # Validiere email_id
     if not email_id:
@@ -1084,7 +1080,7 @@ def move_email_in_imap(email_id, from_folder, to_folder):
     except (ValueError, AttributeError):
         return False, f"Ungültige E-Mail-ID Format: {email_id}"
     
-    mail_conn = connect_imap()
+    mail_conn = connect_imap(mailbox=mailbox)
     if not mail_conn:
         return False, "IMAP-Verbindung fehlgeschlagen"
     
@@ -1208,14 +1204,14 @@ def _encode_imap_folder(name):
     return name
 
 
-def imap_create_folder(folder_path):
+def imap_create_folder(folder_path, mailbox=None):
     """Create an IMAP folder (supports nested paths with '/' or server separator)."""
     if not folder_path or not folder_path.strip():
         return _imap_error_payload("Ordnerpfad darf nicht leer sein")
 
     folder_path = folder_path.strip()
 
-    mail_conn = connect_imap()
+    mail_conn = connect_imap(mailbox=mailbox)
     if not mail_conn:
         return _imap_error_payload("IMAP-Verbindung fehlgeschlagen", retryable=True)
 
@@ -1249,7 +1245,7 @@ def imap_create_folder(folder_path):
             pass
 
 
-def imap_delete_folder(folder_path):
+def imap_delete_folder(folder_path, mailbox=None):
     """Delete an IMAP folder (must be empty on most servers)."""
     if not folder_path or not folder_path.strip():
         return _imap_error_payload("Ordnerpfad darf nicht leer sein")
@@ -1258,7 +1254,7 @@ def imap_delete_folder(folder_path):
     if folder_path in SYSTEM_FOLDER_NAMES:
         return _imap_error_payload("Systemordner können nicht gelöscht werden")
 
-    mail_conn = connect_imap()
+    mail_conn = connect_imap(mailbox=mailbox)
     if not mail_conn:
         return _imap_error_payload("IMAP-Verbindung fehlgeschlagen", retryable=True)
 
@@ -1287,20 +1283,20 @@ def imap_delete_folder(folder_path):
             pass
 
 
-def imap_move_message(uid, from_folder, to_folder):
+def imap_move_message(uid, from_folder, to_folder, mailbox=None):
     """Move a message (thin wrapper around move_email_in_imap returning structured payload)."""
     if not uid:
         return _imap_error_payload("Ungültige IMAP-UID")
     if not to_folder:
         return _imap_error_payload("Zielordner fehlt")
-    ok, msg = move_email_in_imap(uid, from_folder or 'INBOX', to_folder)
+    ok, msg = move_email_in_imap(uid, from_folder or 'INBOX', to_folder, mailbox=mailbox)
     if ok:
         return _imap_success_payload(msg)
     retryable = 'Verbindung' in (msg or '')
     return _imap_error_payload(msg, retryable=retryable)
 
 
-def imap_mark_seen(uid, folder, seen=True):
+def imap_mark_seen(uid, folder, seen=True, mailbox=None):
     """Mark a message as seen/unseen on IMAP."""
     if not uid:
         return _imap_error_payload("Ungültige IMAP-UID")
@@ -1310,7 +1306,7 @@ def imap_mark_seen(uid, folder, seen=True):
     except (ValueError, AttributeError):
         return _imap_error_payload(f"Ungültige UID: {uid}")
 
-    mail_conn = connect_imap()
+    mail_conn = connect_imap(mailbox=mailbox)
     if not mail_conn:
         return _imap_error_payload("IMAP-Verbindung fehlgeschlagen", retryable=True)
 
@@ -1340,7 +1336,7 @@ def imap_mark_seen(uid, folder, seen=True):
             pass
 
 
-def imap_set_keyword(uid, folder, keyword, enabled=True):
+def imap_set_keyword(uid, folder, keyword, enabled=True, mailbox=None):
     """Add/remove a custom IMAP keyword. Returns success payload even when server
     rejects the keyword (treat as local-only) so the caller can fall back cleanly."""
     if not uid:
@@ -1354,7 +1350,7 @@ def imap_set_keyword(uid, folder, keyword, enabled=True):
     except (ValueError, AttributeError):
         return _imap_error_payload(f"Ungültige UID: {uid}")
 
-    mail_conn = connect_imap()
+    mail_conn = connect_imap(mailbox=mailbox)
     if not mail_conn:
         return _imap_error_payload("IMAP-Verbindung fehlgeschlagen", retryable=True)
 

@@ -1073,7 +1073,13 @@ def send_inventory_dguv_due_notification() -> int:
     if due_count <= 0:
         return 0
 
-    url = "/inventory/dashboard"
+    from flask import url_for
+
+    url = "/inventory/"
+    try:
+        url = url_for('inventory.dashboard')
+    except Exception:
+        pass
     sent_count = 0
     for user in _iter_module_notification_recipients(
         'module_inventory',

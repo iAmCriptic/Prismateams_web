@@ -50,17 +50,25 @@ from app.utils.lock_manager import (
 from app.utils.common import format_datetime
 from app.blueprints.email._bp import EMAIL_LIST_PER_PAGE, email_bp, logger
 
-from app.blueprints.email.sync import sync_all_configured_mailboxes
+from app.blueprints.email.sync import cleanup_old_emails, sync_all_configured_mailboxes
 
 DEFAULT_EMAIL_SYNC_INTERVAL_MINUTES = 30
 MIN_EMAIL_SYNC_INTERVAL_MINUTES = 15
 MAX_EMAIL_SYNC_INTERVAL_MINUTES = 60
+LOCK_WAIT_SECONDS = 30
+LOCK_BUSY_RETRY_SECONDS = 60
 
 sync_thread = None
 _sync_started = False
 _sync_lock = threading.Lock()
 _email_sync_leader = None
 _leader_heartbeat_stop = threading.Event()
+_sync_wakeup_event = threading.Event()
+
+
+def wake_email_sync_scheduler():
+    """Weckt den Scheduler sofort (z. B. nach Änderung des Sync-Intervalls)."""
+    _sync_wakeup_event.set()
 
 
 def _email_sync_interval_seconds():
@@ -82,10 +90,12 @@ def _email_sync_interval_seconds():
 def email_sync_scheduler(app):
     """Background thread: IMAP-Sync im Admin-Intervall (Default 30 Min)."""
     logger.info("E-Mail-Sync-Scheduler Thread gestartet, warte 30 Sekunden vor erster Synchronisation...")
-    time.sleep(30)
+    _sync_wakeup_event.wait(timeout=30)
+    _sync_wakeup_event.clear()
 
     while True:
         lock_acquired = False
+        module_disabled = False
         wait_seconds = DEFAULT_EMAIL_SYNC_INTERVAL_MINUTES * 60
         try:
             with app.app_context():
@@ -95,10 +105,11 @@ def email_sync_scheduler(app):
 
                 # PERF-01: Admin hat Modul abgeschaltet → keine IMAP-Arbeit
                 if not is_module_enabled('module_email'):
+                    module_disabled = True
                     logger.debug("module_email deaktiviert — Auto-Sync idle")
                 else:
-                    # Non-blocking: Leader-Thread wartet nicht hinter manuellem Sync
-                    with acquire_email_sync_lock(timeout=0) as acquired:
+                    # Kurz warten falls manueller Sync gerade läuft, statt ganzes Intervall zu überspringen
+                    with acquire_email_sync_lock(timeout=LOCK_WAIT_SECONDS) as acquired:
                         lock_acquired = acquired
                         if acquired:
                             try:
@@ -109,8 +120,14 @@ def email_sync_scheduler(app):
                                     logger.error("Auto-sync failed: %s", message)
                             except Exception as sync_error:
                                 logger.error(f"Fehler während der Synchronisation: {sync_error}", exc_info=True)
+                            try:
+                                deleted_count = cleanup_old_emails()
+                                if deleted_count > 0:
+                                    logger.info("E-Mail-Bereinigung: %s E-Mails gelöscht", deleted_count)
+                            except Exception as cleanup_error:
+                                logger.error(f"Fehler bei E-Mail-Bereinigung: {cleanup_error}", exc_info=True)
                         else:
-                            logger.debug("E-Mail-Synchronisation wird bereits von anderem Worker durchgeführt, überspringe...")
+                            logger.debug("E-Mail-Synchronisation läuft bereits in anderem Worker, erneuter Versuch in %ss...", LOCK_BUSY_RETRY_SECONDS)
         except Exception as e:
             logger.error(f"E-Mail-Sync-Scheduler Fehler: {e}", exc_info=True)
         finally:
@@ -120,7 +137,9 @@ def email_sync_scheduler(app):
                     max(1, int(wait_seconds // 60)),
                 )
 
-        time.sleep(wait_seconds)
+        sleep_seconds = wait_seconds if (lock_acquired or module_disabled) else LOCK_BUSY_RETRY_SECONDS
+        _sync_wakeup_event.wait(timeout=sleep_seconds)
+        _sync_wakeup_event.clear()
 
 
 def _leader_heartbeat_loop():

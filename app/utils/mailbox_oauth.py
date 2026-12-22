@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import logging
 import os
+import secrets
 from datetime import datetime, timedelta
 from typing import Optional, Tuple
 from urllib.parse import urlencode
@@ -49,9 +51,16 @@ def provider_oauth_ready(provider: str) -> bool:
 
 def build_oauth_authorize_url(provider: str, *, popup: bool = True) -> str:
     state = os.urandom(16).hex()
+    verifier = secrets.token_urlsafe(48)
+    challenge = (
+        base64.urlsafe_b64encode(hashlib.sha256(verifier.encode('ascii')).digest())
+        .rstrip(b'=')
+        .decode('ascii')
+    )
     session['mailbox_oauth_state'] = state
     session['mailbox_oauth_provider'] = provider
     session['mailbox_oauth_popup'] = bool(popup)
+    session['mailbox_oauth_code_verifier'] = verifier
 
     if provider == 'google':
         creds = get_google_credentials()
@@ -67,6 +76,8 @@ def build_oauth_authorize_url(provider: str, *, popup: bool = True) -> str:
             'access_type': 'offline',
             'prompt': 'consent',
             'include_granted_scopes': 'true',
+            'code_challenge': challenge,
+            'code_challenge_method': 'S256',
         }
         return f'{GOOGLE_AUTH_URL}?{urlencode(params)}'
 
@@ -84,6 +95,8 @@ def build_oauth_authorize_url(provider: str, *, popup: bool = True) -> str:
             'state': state,
             'response_mode': 'query',
             'prompt': 'select_account',
+            'code_challenge': challenge,
+            'code_challenge_method': 'S256',
         }
         return f'https://login.microsoftonline.com/{tenant}/oauth2/v2.0/authorize?{urlencode(params)}'
 
@@ -93,15 +106,19 @@ def build_oauth_authorize_url(provider: str, *, popup: bool = True) -> str:
 def _exchange_google_code(code: str, *, redirect_uri: Optional[str] = None) -> dict:
     creds = get_google_credentials()
     redirect_uri = redirect_uri or google_oauth_redirect_uri()
+    token_payload = {
+        'code': code,
+        'client_id': creds['client_id'],
+        'client_secret': creds['client_secret'],
+        'redirect_uri': redirect_uri,
+        'grant_type': 'authorization_code',
+    }
+    verifier = session.pop('mailbox_oauth_code_verifier', None)
+    if verifier:
+        token_payload['code_verifier'] = verifier
     resp = requests.post(
         GOOGLE_TOKEN_URL,
-        data={
-            'code': code,
-            'client_id': creds['client_id'],
-            'client_secret': creds['client_secret'],
-            'redirect_uri': redirect_uri,
-            'grant_type': 'authorization_code',
-        },
+        data=token_payload,
         timeout=20,
     )
     resp.raise_for_status()
@@ -125,16 +142,20 @@ def _exchange_microsoft_code(code: str) -> dict:
     creds = get_microsoft_credentials()
     tenant = creds.get('tenant') or 'common'
     redirect_uri = url_for('settings.mailbox_oauth_callback', provider='microsoft', _external=True)
+    token_payload = {
+        'client_id': creds['client_id'],
+        'client_secret': creds['client_secret'],
+        'code': code,
+        'redirect_uri': redirect_uri,
+        'grant_type': 'authorization_code',
+        'scope': MS_SCOPES,
+    }
+    verifier = session.pop('mailbox_oauth_code_verifier', None)
+    if verifier:
+        token_payload['code_verifier'] = verifier
     resp = requests.post(
         f'https://login.microsoftonline.com/{tenant}/oauth2/v2.0/token',
-        data={
-            'client_id': creds['client_id'],
-            'client_secret': creds['client_secret'],
-            'code': code,
-            'redirect_uri': redirect_uri,
-            'grant_type': 'authorization_code',
-            'scope': MS_SCOPES,
-        },
+        data=token_payload,
         timeout=20,
     )
     resp.raise_for_status()
@@ -186,12 +207,15 @@ def handle_oauth_callback(provider: str, code: str, state: str, *, redirect_uri:
 
 def mailbox_oauth_popup_error_html(message: str) -> Tuple[str, int]:
     import json
+    from markupsafe import escape
+    safe_text = escape(message or '')
+    js_error = json.dumps(str(message or '')).replace('<', '\\u003c').replace('>', '\\u003e')
     return (
         '<!doctype html><html><body><script>'
         'window.opener&&window.opener.postMessage({type:"mailbox_oauth_error",error:'
-        + json.dumps(message)
-        + '},"*");window.close();</script>'
-        f'<p>{message}</p></body></html>'
+        + js_error
+        + '},window.location.origin);window.close();</script>'
+        f'<p>{safe_text}</p></body></html>'
     ), 400
 
 
@@ -206,7 +230,7 @@ def mailbox_oauth_popup_success_html(result: dict) -> str:
         '<!doctype html><html><body><script>'
         'window.opener&&window.opener.postMessage('
         + json.dumps(payload)
-        + ',"*");window.close();</script>'
+        + ',window.location.origin);window.close();</script>'
         '<p>OK</p></body></html>'
     )
 

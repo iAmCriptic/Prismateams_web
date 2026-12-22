@@ -12,6 +12,9 @@
            title="{{ _(mod.label_key) }}">
             <span class="dashboard-module-icon" aria-hidden="true">
                 <i class="bi {{ mod.icon }}"></i>
+                {% if mod.key == 'chat' %}
+                <span class="nav-mention-dot{% if not chat_mention_count %} d-none{% endif %}" data-chat-mention-dot aria-hidden="true"></span>
+                {% endif %}
             </span>
             <span class="dashboard-module-label">{{ _(mod.label_key) }}</span>
         </a>

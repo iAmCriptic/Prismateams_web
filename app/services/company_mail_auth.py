@@ -192,10 +192,7 @@ def verify_mailbox_credentials(
             conn = imaplib.IMAP4_SSL(imap_server, imap_port, ssl_context=ctx, timeout=timeout)
         else:
             conn = imaplib.IMAP4(imap_server, imap_port, timeout=timeout)
-            try:
-                conn.starttls(ssl_context=ssl.create_default_context())
-            except Exception:
-                pass
+            conn.starttls(ssl_context=ssl.create_default_context())
                 
         # Authentifizierung versuchen
         res, data = conn.login(email.strip(), password)
@@ -228,17 +225,28 @@ def verify_mailbox_credentials(
                 pass
 
 
+def _find_company_mailbox(user) -> Optional[Mailbox]:
+    """Findet gezielt das Unternehmenspostfach eines Nutzers (ohne andere private Postfächer zu überschreiben)."""
+    mb = Mailbox.query.filter_by(
+        owner_id=user.id,
+        mailbox_type='private',
+        imap_username=user.email,
+    ).first()
+    if mb:
+        return mb
+    return Mailbox.query.filter_by(
+        owner_id=user.id,
+        mailbox_type='private',
+        name='Unternehmenspostfach',
+    ).first()
+
+
 def provision_user_company_mailbox(user, password: str) -> Mailbox:
     """
     Legt das persönliche Unternehmens-Postfach für den Benutzer an oder aktualisiert es.
     """
     cfg = get_company_mail_server_config()
-    
-    # Suche bestehendes persönliches Postfach
-    existing_mb = Mailbox.query.filter_by(
-        owner_id=user.id,
-        mailbox_type='private'
-    ).first()
+    existing_mb = _find_company_mailbox(user)
     
     encrypted_pw = encrypt_password(password)
     
@@ -299,10 +307,7 @@ def sync_credentials_if_needed(user, password: str) -> None:
             user.set_password(password)
             
         encrypted_pw = encrypt_password(password)
-        mb = Mailbox.query.filter_by(
-            owner_id=user.id,
-            mailbox_type='private'
-        ).first()
+        mb = _find_company_mailbox(user)
         if mb:
             mb.imap_password_enc = encrypted_pw
             mb.smtp_password_enc = encrypted_pw

@@ -529,9 +529,6 @@ def about():
     first_admin = User.query.filter_by(is_admin=True).order_by(User.created_at.asc()).first()
     creator_name = first_admin.full_name if first_admin else translate('settings.about.creator_unknown')
 
-    portal_name_setting = SystemSettings.query.filter_by(key='portal_name').first()
-    portal_name = (portal_name_setting.value or '').strip() if portal_name_setting else ''
-
     # OnlyOffice Status prüfen
     from app.utils.onlyoffice import is_onlyoffice_enabled, get_onlyoffice_version
     from app.utils.media_downloader import is_media_downloader_compatible, get_ffmpeg_version
@@ -554,7 +551,6 @@ def about():
     return render_template(
         'settings/about.html',
         creator_name=creator_name,
-        portal_name=portal_name,
         release_version=current_app.config.get('ABOUT_RELEASE_VERSION', 'v0.0.0'),
         build_number=current_app.config.get('ABOUT_BUILD_NUMBER', ''),
         onlyoffice_enabled=onlyoffice_enabled,

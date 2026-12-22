@@ -3,6 +3,7 @@ from datetime import date, datetime, time, timedelta
 from app import db
 from app.models.booking import BookingRequest, BookingRoom
 from app.models.booking_personal import BookingPersonalEvent
+from app.models.credential import Credential, CredentialFavorite
 from app.models.duty_roster import DutyRoster, DutyRosterColumn, DutyRosterDay, DutyRosterEntry
 from app.models.event import Event
 from app.models.excalidraw import ExcalidrawDrawing
@@ -263,3 +264,29 @@ def test_default_dashboard_widgets_start_with_todos(app):
         config = user.get_dashboard_config()
         widget_types = [w['type'] for w in config['widgets']]
         assert widget_types == ['todos', 'nachrichten', 'emails', 'passwoerter']
+
+
+def test_dashboard_password_widget_eye_button_uses_safe_data_attributes(client, app):
+    with app.app_context():
+        user = _create_admin()
+        cred = Credential(
+            website_name='TestPortal',
+            username='admin"test\'user',
+            password_encrypted='dummy-encrypted',
+            visibility='private',
+            created_by=user.id,
+        )
+        db.session.add(cred)
+        db.session.flush()
+        db.session.add(CredentialFavorite(user_id=user.id, credential_id=cred.id))
+        db.session.commit()
+        cred_id = cred.id
+
+    _login(client)
+    resp = client.get('/dashboard')
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert 'TestPortal' in html
+    assert f'data-credential-id="{cred_id}"' in html
+    assert 'onclick="revealDashboardCredential(Number(this.dataset.credentialId), this.dataset.credentialUsername, this)"' in html
+    assert f'revealDashboardCredential({cred_id}, "' not in html

@@ -246,13 +246,9 @@ def view_email(email_id):
     email_msg = EmailMessage.query.get_or_404(email_id)
 
     # Multi-Postfach: kein Zugriff auf fremde Postfächer
-    if email_msg.mailbox_id is not None:
-        from app.utils.multi_mailboxes import user_has_mailbox_access, is_email_multi_enabled
-        if is_email_multi_enabled():
-            mb = email_msg.mailbox
-            if not mb or not user_has_mailbox_access(current_user, mb, 'read'):
-                flash(translate('email.flash.no_read_permission'), 'danger')
-                return redirect(url_for('email.index'))
+    if not user_can_access_email_message(email_msg, 'read'):
+        flash(translate('email.flash.no_read_permission'), 'danger')
+        return redirect(url_for('email.index'))
     
     # Wenn es sich um einen Entwurf handelt, weiterleiten zur Bearbeitungsseite
     if email_msg.folder == 'Drafts':
@@ -418,6 +414,7 @@ def download_attachment(attachment_id):
                 response.headers['Content-Disposition'] = f'attachment; filename*=UTF-8\'\'{encoded_filename}'
                 response.headers['Content-Length'] = str(attachment.size)
                 response.headers['Accept-Ranges'] = 'bytes'
+                response.headers['X-Content-Type-Options'] = 'nosniff'
                 return response
             else:
                 flash(translate('email.flash.attachment_file_not_found'), 'danger')
@@ -443,6 +440,7 @@ def download_attachment(attachment_id):
             
             response.headers['Content-Length'] = str(attachment.size)
             response.headers['Accept-Ranges'] = 'bytes'
+            response.headers['X-Content-Type-Options'] = 'nosniff'
             
             return response
         

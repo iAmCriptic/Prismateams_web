@@ -148,8 +148,11 @@
         return candidate;
     }
 
-    function triggerBlobAnchorDownload(blob, filename) {
-        var blobUrl = URL.createObjectURL(blob);
+    function triggerBlobAnchorDownload(blob, filename, forceOctetStream) {
+        var downloadBlob = (forceOctetStream && blob && blob.type !== 'application/octet-stream')
+            ? new Blob([blob], { type: 'application/octet-stream' })
+            : blob;
+        var blobUrl = URL.createObjectURL(downloadBlob);
         var a = document.createElement('a');
         a.href = blobUrl;
         a.download = filename;
@@ -192,7 +195,7 @@
         if (!document.querySelector('link[href*="/static/css/pdf-embed.css"]')) {
             var link = document.createElement('link');
             link.rel = 'stylesheet';
-            link.href = '/static/css/pdf-embed.css';
+            link.href = '/static/css/pdf-embed.css?v=20261218';
             document.head.appendChild(link);
         }
         if (!global.PortalPdfEmbed) {
@@ -216,7 +219,13 @@
             .replace(/"/g, '&quot;');
     }
 
+    var overlayKeyHandler = null;
+
     function closePdfOverlay() {
+        if (overlayKeyHandler) {
+            document.removeEventListener('keydown', overlayKeyHandler, true);
+            overlayKeyHandler = null;
+        }
         var existing = document.getElementById(ACTIVE_OVERLAY_ID);
         if (!existing) return;
         var container = existing.querySelector('[data-apple-pdf-mount]');
@@ -247,7 +256,9 @@
             'z-index: 2050',
             'display: flex',
             'flex-direction: column',
-            'background: var(--bs-body-bg)',
+            'background: rgba(10, 12, 16, 0.78)',
+            'backdrop-filter: blur(6px)',
+            '-webkit-backdrop-filter: blur(6px)',
             'color: var(--bs-body-color)',
             'padding-top: env(safe-area-inset-top, 0px)',
             'padding-bottom: env(safe-area-inset-bottom, 0px)'
@@ -263,7 +274,7 @@
             '    <i class="bi bi-download me-1" aria-hidden="true"></i>' + escapeHtml(i18n.download) +
             '  </button>' +
             '</div>' +
-            '<div class="flex-grow-1 position-relative" style="min-height:0;overflow:auto;" data-apple-pdf-mount ' +
+            '<div class="flex-grow-1 position-relative" style="min-height:0;overflow:auto;background:transparent;" data-apple-pdf-mount ' +
             '  data-pdf-url="' + escapeHtml(blobUrl) + '" ' +
             '  data-download-url="' + escapeHtml(blobUrl) + '" ' +
             '  data-loading="' + escapeHtml(i18n.loading) + '" ' +
@@ -280,15 +291,23 @@
         if (closeBtn) {
             closeBtn.addEventListener('click', closePdfOverlay);
         }
+        overlayKeyHandler = function (e) {
+            if (e.key === 'Escape') {
+                e.preventDefault();
+                e.stopPropagation();
+                closePdfOverlay();
+            }
+        };
+        document.addEventListener('keydown', overlayKeyHandler, true);
         if (saveBtn) {
             saveBtn.addEventListener('click', function () {
                 if (isIosOrIpadOs() && canSharePdfFile(pdfBlob, filename)) {
                     sharePdfFile(pdfBlob, filename).catch(function (err) {
                         if (err && err.name === 'AbortError') return;
-                        triggerBlobAnchorDownload(pdfBlob, filename);
+                        triggerBlobAnchorDownload(pdfBlob, filename, true);
                     });
                 } else {
-                    triggerBlobAnchorDownload(pdfBlob, filename);
+                    triggerBlobAnchorDownload(pdfBlob, filename, isIosOrIpadOs());
                 }
             });
         }
@@ -300,7 +319,7 @@
         }).catch(function () {});
     }
 
-    function deliverPdfBlob(blob, filename) {
+    function deliverPdfBlob(blob, filename, mode) {
         var pdfBlob = blob.type === 'application/pdf'
             ? blob
             : new Blob([blob], { type: 'application/pdf' });
@@ -316,20 +335,40 @@
             return Promise.resolve();
         }
 
-        triggerBlobAnchorDownload(pdfBlob, filename);
+        if (mode === 'view' && !isApplePdfPlatform()) {
+            openInAppPdfOverlay(pdfBlob, filename);
+            return Promise.resolve();
+        }
+
+        triggerBlobAnchorDownload(pdfBlob, filename, mode !== 'view' && isIosOrIpadOs());
         return Promise.resolve();
     }
 
-    function handlePdfUrl(url, suggestedFilename, fallbackNav) {
+    function isDownloadPath(urlStr) {
+        try {
+            var parsed = new URL(urlStr, global.location.href);
+            return /\/download(\/|$)/i.test(parsed.pathname) || /[?&]download=1(&|$)/i.test(parsed.search);
+        } catch (_) {
+            return false;
+        }
+    }
+
+    function isPdfContentType(ct) {
+        if (!ct) return true;
+        return ct.indexOf('application/pdf') !== -1 || ct.indexOf('application/octet-stream') !== -1;
+    }
+
+    function handlePdfUrl(url, suggestedFilename, fallbackNav, mode) {
         if (!url) return Promise.resolve(false);
+        var effectiveMode = mode || 'download';
         return fetch(url, { credentials: 'same-origin' })
             .then(function (resp) {
                 if (!resp.ok) {
                     throw new Error('HTTP ' + resp.status);
                 }
                 var ct = (resp.headers.get('Content-Type') || '').toLowerCase();
-                if (ct.indexOf('text/html') !== -1) {
-                    // Session expired or HTML page: let normal navigation handle it
+                if (ct.indexOf('text/html') !== -1 || (effectiveMode === 'view' && !isPdfContentType(ct))) {
+                    // Session expired, HTML page, or non-PDF asset: let normal navigation handle it
                     if (typeof fallbackNav === 'function') {
                         fallbackNav();
                     } else {
@@ -345,7 +384,7 @@
                         if (typeof fallbackNav === 'function') fallbackNav();
                         return false;
                     }
-                    return deliverPdfBlob(blob, finalName).then(function () { return true; });
+                    return deliverPdfBlob(blob, finalName, effectiveMode).then(function () { return true; });
                 });
             })
             .catch(function () {
@@ -373,19 +412,36 @@
 
             var target = e.target && e.target.closest ? e.target.closest('a[href]') : null;
             if (!target) return;
-            if (target.hasAttribute(INTERNAL_ATTR) || target.hasAttribute('data-no-apple-pdf-intercept')) return;
+            if (target.hasAttribute(INTERNAL_ATTR) || target.hasAttribute('data-no-apple-pdf-intercept') || target.hasAttribute('data-no-pdf-intercept')) return;
 
             var href = target.href;
             var dlAttr = target.getAttribute('download');
-            var explicitPdf = target.hasAttribute('data-pdf-download') || target.hasAttribute('data-duty-pdf-link');
+            var explicitPdf = target.hasAttribute('data-pdf-download')
+                || target.hasAttribute('data-duty-pdf-link')
+                || target.hasAttribute('data-pdf-view');
 
             if (!explicitPdf && !isPdfUrl(href, dlAttr)) return;
             if (!isSameOriginUrl(href)) return;
 
+            var explicitView = target.hasAttribute('data-pdf-view');
+            var hasDownloadIntent = !explicitView && (
+                target.hasAttribute('download')
+                || target.hasAttribute('data-pdf-download')
+                || target.hasAttribute('data-duty-pdf-link')
+                || isDownloadPath(href)
+            );
+            var mode = hasDownloadIntent ? 'download' : 'view';
+            // In normal browsers (including iPadOS/iOS/macOS Safari, non-PWA),
+            // let same-origin HTTP(S) download links use the native browser
+            // download flow so Content-Disposition: attachment triggers Safari's
+            // native Download prompt instead of opening a blob: PDF inline.
+            if (mode === 'download' && !(isIosOrIpadOs() && isStandalonePwa()) && href.indexOf('blob:') !== 0) {
+                return;
+            }
             e.preventDefault();
             handlePdfUrl(href, dlAttr, function () {
                 win.location.assign(href);
-            });
+            }, mode);
         }, false);
 
         // 2. Intercept GET <form> submissions targeting a PDF endpoint (e.g. duty_roster private PDF)
@@ -400,6 +456,7 @@
 
             var action = form.getAttribute('action') || win.location.href;
             if (!isPdfUrl(action, null)) return;
+            if (!(isIosOrIpadOs() && isStandalonePwa())) return;
 
             e.preventDefault();
             var urlObj = new URL(action, win.location.href);
@@ -409,7 +466,7 @@
             });
             handlePdfUrl(urlObj.toString(), null, function () {
                 form.submit();
-            });
+            }, 'download');
         }, false);
 
         // 3. Intercept programmatic anchor.click() (e.g. React/Next.js/HyCanvas unattached <a download>)
@@ -420,10 +477,14 @@
                     var href = this.href;
                     var dlAttr = this.getAttribute('download');
                     if (href && isSameOriginUrl(href) && (isPdfUrl(href, dlAttr) || (href.indexOf('blob:') === 0 && /\.pdf$/i.test(dlAttr || '')))) {
+                        var isBlobHref = href.indexOf('blob:') === 0;
+                        if (!isBlobHref && !(isIosOrIpadOs() && isStandalonePwa())) {
+                            return origAnchorClick.apply(this, arguments);
+                        }
                         var self = this;
                         handlePdfUrl(href, dlAttr, function () {
                             origAnchorClick.call(self);
-                        });
+                        }, 'download');
                         return;
                     }
                 }
@@ -437,15 +498,19 @@
             win.open = function (url, target, features) {
                 if (url && typeof url === 'string' && isSameOriginUrl(url)) {
                     if (isPdfUrl(url, null)) {
+                        var openMode = isDownloadPath(url) ? 'download' : 'view';
+                        if (openMode === 'download' && !(isIosOrIpadOs() && isStandalonePwa())) {
+                            return origOpen.apply(this, arguments);
+                        }
                         handlePdfUrl(url, null, function () {
                             origOpen.call(win, url, target, features);
-                        });
+                        }, openMode);
                         return null;
                     }
                     if (url.indexOf('blob:') === 0) {
                         handlePdfUrl(url, null, function () {
                             origOpen.call(win, url, target, features);
-                        });
+                        }, 'download');
                         return null;
                     }
                 }
@@ -482,10 +547,6 @@
         handlePdfUrl: handlePdfUrl,
         closeOverlay: closePdfOverlay
     };
-
-    if (!isApplePdfPlatform()) {
-        return;
-    }
 
     attachWindowHooks(global);
     if (document.readyState === 'loading') {
