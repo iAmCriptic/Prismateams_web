@@ -134,8 +134,8 @@
                             <input type="text" id="bpNewStageNotes" class="form-control form-control-sm bp-stage-inline-input" placeholder="Stage-Anweisungen...">
                         </td>
                         <td></td>
-                        <td class="text-end pe-3">
-                            <button type="button" id="bpAddStageBtn" class="btn btn-sm mod-pill-btn mod-pill-btn--accent px-3">
+                        <td class="text-end pe-3 text-nowrap">
+                            <button type="button" id="bpAddStageBtn" class="btn btn-sm mod-pill-btn mod-pill-btn--accent px-2.5 text-nowrap">
                                 <i class="bi bi-plus-lg me-1"></i>{{ _('common.add') }}
                             </button>
                         </td>
@@ -143,25 +143,253 @@
                 </tbody>
                 <tfoot>
                     <tr class="bp-finance-footer-row">
-                        <td class="text-center text-muted small">Σ</td>
+                        <td class="text-center text-muted small fw-semibold" id="bpStagesCountDisplay">{{ stages|length }}</td>
                         <td></td>
                         <td class="small text-muted fw-medium">{{ _('booking_personal.stage_budgets_sum_label') }}</td>
                         <td class="fw-semibold text-end font-monospace" id="bpStagesSumDisplay">
                             {{ '€%.2f'|format(budget_summary.stage_budget_sum) if budget_summary.stage_budget_sum is not none else '€0.00' }}
                         </td>
-                        <td colspan="3" class="small text-muted">
+                        <td class="small text-muted">
                             {% if budget_summary.effective_total_budget is not none %}
                             {{ _('booking_personal.nav_overview') }}: <strong class="text-body">€{{ '%.2f'|format(budget_summary.effective_total_budget) }}</strong>
                             {% endif %}
                         </td>
+                        <td class="text-center small fw-semibold text-body" id="bpStagesActsSumDisplay">
+                            {{ stage_entry_counts.values()|sum }}
+                        </td>
+                        <td></td>
                     </tr>
                 </tfoot>
             </table>
         </div>
+
+        {% if stages %}
+        <!-- Spielzeiten pro Stage & Tag (für Timetable & Einzel-Stage PDF) -->
+        <div class="card border rounded-4 mt-3 overflow-hidden shadow-sm">
+            <div class="card-header bg-transparent border-bottom py-2.5 px-3 d-flex align-items-center justify-content-between flex-wrap gap-2">
+                <div>
+                    <h6 class="fw-semibold mb-0 text-body">Spielzeiten pro Stage &amp; Tag</h6>
+                    <div class="text-muted small">Definiere für jede Stage und jeden Tag die Uhrzeit (z. B. 00:00 – 23:59). Wird im Timetable &amp; Einzel-Stage-PDF verwendet.</div>
+                </div>
+                <button type="button" class="btn mod-pill-btn mod-pill-btn--sm mod-pill-btn--outline" id="bpStagesAddDayBtn">
+                    <i class="bi bi-plus-lg me-1"></i>{{ _('booking_personal.timetable_add_day') }}
+                </button>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-hover align-middle mb-0" id="bpStageHoursTable">
+                    <thead class="bp-settings-thead">
+                        <tr>
+                            <th>Stage / Bühne</th>
+                            {% for d in days %}
+                            <th class="text-center bp-stage-day-th" style="min-width: 13.5rem;" data-day-id="{{ d.id }}">
+                                <div class="d-inline-flex align-items-center justify-content-center gap-1">
+                                    {% if not loop.first %}
+                                    <button type="button" class="btn btn-link btn-xs text-muted p-0 lh-1 bp-stage-day-move" data-dir="-1" data-day-id="{{ d.id }}" title="Nach links verschieben">
+                                        <i class="bi bi-chevron-left"></i>
+                                    </button>
+                                    {% endif %}
+                                    <span>{{ d.label }}</span>
+                                    {% if d.day_date %}
+                                    <span class="text-muted fw-normal small">({{ d.day_date.strftime('%d.%m.') }})</span>
+                                    {% endif %}
+                                    {% if not loop.last %}
+                                    <button type="button" class="btn btn-link btn-xs text-muted p-0 lh-1 bp-stage-day-move" data-dir="1" data-day-id="{{ d.id }}" title="Nach rechts verschieben">
+                                        <i class="bi bi-chevron-right"></i>
+                                    </button>
+                                    {% endif %}
+                                </div>
+                            </th>
+                            {% endfor %}
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for st in stages %}
+                        {% set st_hours = st.get_schedule_hours() %}
+                        <tr data-stage-id="{{ st.id }}">
+                            <td class="fw-medium text-body">{{ st.name }}</td>
+                            {% for d in days %}
+                            {% set dh = st_hours.get(d.id|string, {}) %}
+                            {% set is_day_active = dh.get('active', true) %}
+                            {% set sh_default = '%02d:00'|format(d.start_hour) %}
+                            {% set eh_default = '23:59' if d.end_hour >= 24 else '%02d:00'|format(d.end_hour) %}
+                            {% set st_val = '' if not is_day_active else dh.get('start_time', sh_default) %}
+                            {% set et_val = '' if not is_day_active else dh.get('end_time', eh_default) %}
+                            <td class="text-center">
+                                <div class="d-inline-flex align-items-center gap-1.5" data-day-id="{{ d.id }}">
+                                    <input type="time"
+                                           class="form-control form-control-sm mod-pill-input rounded-pill px-2.5 bp-stage-time-input bp-stage-time-start"
+                                           value="{{ st_val }}"
+                                           data-mod-pill-datetime
+                                           data-time-only="1"
+                                           aria-label="{{ st.name }} {{ d.label }} Start">
+                                    <span class="text-muted small">–</span>
+                                    <input type="time"
+                                           class="form-control form-control-sm mod-pill-input rounded-pill px-2.5 bp-stage-time-input bp-stage-time-end"
+                                           value="{{ et_val }}"
+                                           data-mod-pill-datetime
+                                           data-time-only="1"
+                                           aria-label="{{ st.name }} {{ d.label }} Ende">
+                                </div>
+                            </td>
+                            {% endfor %}
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+        {% endif %}
     </main>
 </div>
 
 {{ booking_personal_mobile_offcanvas(events, current_event, "stages", stages, none) }}
+
+<!-- Modal: Tag anlegen (außerhalb mod-shell--nav) -->
+<div class="modal fade" id="bpStagesDayModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content rounded-4 border-0 shadow">
+            <div class="modal-header border-bottom border-light-subtle pb-3">
+                <h5 class="modal-title fw-bold">{{ _('booking_personal.timetable_add_day') }}</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('common.close') }}"></button>
+            </div>
+            <div class="modal-body p-4">
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold">{{ _('booking_personal.timetable_day_label') }}</label>
+                    <input type="text" id="bpStagesDayLabel" class="form-control mod-pill-input rounded-pill px-3 py-2" placeholder="z. B. Freitag / Tag {{ (days|length) + 1 }}" required>
+                </div>
+                <div>
+                    <label class="form-label small fw-semibold">{{ _('booking_personal.timetable_day_date') }}</label>
+                    <input type="date" id="bpStagesDayDate" class="form-control mod-pill-input rounded-pill px-3 py-2" data-mod-pill-datetime>
+                </div>
+            </div>
+            <div class="modal-footer border-top border-light-subtle pt-3 gap-2">
+                <button type="button" class="btn mod-pill-btn mod-pill-btn--outline-muted px-4" data-bs-dismiss="modal">{{ _('common.cancel') }}</button>
+                <button type="button" class="btn mod-pill-btn mod-pill-btn--accent px-4" id="bpStagesDaySaveBtn">{{ _('common.add') }}</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    if (window.enhancePillDateTimeInputs) {
+        window.enhancePillDateTimeInputs(document);
+    }
+
+    const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+    const eventId = {{ current_event.id }};
+
+    // Tag anlegen Modal
+    const dayModalEl = document.getElementById('bpStagesDayModal');
+    const dayModal = dayModalEl && window.bootstrap ? new bootstrap.Modal(dayModalEl) : null;
+    document.getElementById('bpStagesAddDayBtn')?.addEventListener('click', function () {
+        if (dayModal) dayModal.show();
+    });
+    document.getElementById('bpStagesDaySaveBtn')?.addEventListener('click', async function () {
+        const label = (document.getElementById('bpStagesDayLabel')?.value || '').trim();
+        const dayDate = document.getElementById('bpStagesDayDate')?.value || null;
+        if (!label) return;
+        try {
+            const resp = await fetch(`/booking-personal/api/event/${eventId}/timetable/days`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': csrfToken
+                },
+                body: JSON.stringify({ label: label, day_date: dayDate, start_hour: 0, end_hour: 24 })
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (resp.ok && data.success) {
+                window.location.reload();
+            } else if (typeof showToast === 'function') {
+                showToast(data.error || 'Tag konnte nicht angelegt werden.', 'error');
+            }
+        } catch (err) {
+            console.error(err);
+        }
+    });
+
+    // Tage verschieben (links/rechts)
+    document.querySelectorAll('.bp-stage-day-move').forEach(function (btn) {
+        btn.addEventListener('click', async function () {
+            const ths = Array.from(document.querySelectorAll('#bpStageHoursTable thead th.bp-stage-day-th'));
+            const ids = ths.map(th => Number(th.dataset.dayId));
+            const dayId = Number(btn.dataset.dayId);
+            const dir = Number(btn.dataset.dir);
+            const idx = ids.indexOf(dayId);
+            const swapIdx = idx + dir;
+            if (idx < 0 || swapIdx < 0 || swapIdx >= ids.length) return;
+            const tmp = ids[idx];
+            ids[idx] = ids[swapIdx];
+            ids[swapIdx] = tmp;
+            try {
+                const resp = await fetch(`/booking-personal/api/event/${eventId}/timetable/days/reorder`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'X-CSRFToken': csrfToken
+                    },
+                    body: JSON.stringify({ day_ids: ids })
+                });
+                const data = await resp.json().catch(() => ({}));
+                if (resp.ok && data.success) {
+                    window.location.reload();
+                }
+            } catch (err) {
+                console.error(err);
+            }
+        });
+    });
+
+    const table = document.getElementById('bpStageHoursTable');
+    if (!table) return;
+    let saveTimer = null;
+
+    function collectRowSchedule(tr) {
+        const map = {};
+        tr.querySelectorAll('[data-day-id]').forEach(function (cell) {
+            const did = cell.dataset.dayId;
+            const st = (cell.querySelector('.bp-stage-time-start')?.value || '').trim();
+            const et = (cell.querySelector('.bp-stage-time-end')?.value || '').trim();
+            if (!st && !et) {
+                map[did] = { active: false, start_time: '', end_time: '' };
+            } else {
+                map[did] = { active: true, start_time: st || '00:00', end_time: et || '23:59' };
+            }
+        });
+        return map;
+    }
+
+    table.querySelectorAll('.bp-stage-time-input').forEach(function (inp) {
+        inp.addEventListener('change', function () {
+            const tr = inp.closest('tr[data-stage-id]');
+            if (!tr) return;
+            const stageId = tr.dataset.stageId;
+            clearTimeout(saveTimer);
+            saveTimer = setTimeout(async function () {
+                try {
+                    const resp = await fetch(`/booking-personal/api/event/${eventId}/stage/${stageId}/update`, {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/json',
+                            'X-CSRFToken': csrfToken
+                        },
+                        body: JSON.stringify({ schedule_hours: collectRowSchedule(tr) })
+                    });
+                    const data = await resp.json().catch(() => ({}));
+                    if (resp.ok && data.success) {
+                        if (typeof window.showPortalSaveToast === 'function') {
+                            window.showPortalSaveToast('Gespeichert');
+                        }
+                    }
+                } catch (err) {
+                    console.error(err);
+                }
+            }, 300);
+        });
+    });
+});
+</script>
 
 <script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}"></script>
 <script src="{{ url_for('static', filename='js/booking_personal.js') }}"></script>

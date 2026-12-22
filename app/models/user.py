@@ -68,6 +68,7 @@ class User(UserMixin, db.Model):
     
     # Module Access Control
     has_full_access = db.Column(db.Boolean, default=False, nullable=False)  # Vollzugriff auf alle Module
+    files_folder_restricted = db.Column(db.Boolean, default=False, nullable=False)  # Nur ausgewählte Ordner statt ganzes Dateien-Modul
 
     # Content space access (Public / Team / Private sections)
     can_access_public = db.Column(db.Boolean, default=True, nullable=False)

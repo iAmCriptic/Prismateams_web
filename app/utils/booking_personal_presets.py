@@ -18,6 +18,21 @@ FESTIVAL_STANDARD_FIELDS = [
         'help_text': 'Name des Acts oder Künstlers',
     },
     {
+        'field_key': 'artist_image',
+        'label': 'Künstlerbild',
+        'label_en': 'Artist Image',
+        'field_type': 'image_upload',
+        'category': 'Stammdaten & Status',
+        'width': 130,
+        'is_required': False,
+        'is_external': True,
+        'is_internal': True,
+        'visible_in_overview': True,
+        'options': [],
+        'formula_definition': '',
+        'help_text': 'Profil- oder Künstlerbild für die Übersicht',
+    },
+    {
         'field_key': 'status_booking',
         'label': 'STATUS BOOKING',
         'label_en': 'Booking Status',
@@ -649,7 +664,7 @@ def infer_category(field_key):
     """Ermittelt eine sinnvolle Standard-Kategorie anhand des Feld-Schlüssels."""
     key = (field_key or '').lower().strip()
     if key in (
-        'project_name', 'status_booking', 'bereich', 'intern_extern',
+        'project_name', 'artist_image', 'kuenstlerbild', 'status_booking', 'bereich', 'intern_extern',
         'kommentar_team', 'contact_name', 'pronouns', 'mail', 'phone',
         'label', 'instagram', 'auftrittsname_projektname', 'auftrittsname'
     ):

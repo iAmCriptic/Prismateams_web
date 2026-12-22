@@ -20,6 +20,8 @@ from .mail import get_available_placeholders, render_template_string
 ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'webp', 'gif', 'pdf', 'zip', 'doc', 'docx'}
 IMAGE_EXTENSIONS = {'png', 'jpg', 'jpeg', 'webp', 'gif'}
 MAX_PUBLIC_UPLOAD_BYTES = 50 * 1024 * 1024  # 50 MB
+MAX_PUBLIC_FILES_PER_SUBMIT = 10
+MAX_PUBLIC_TOTAL_UPLOAD_BYTES = 100 * 1024 * 1024  # 100 MB
 
 CATEGORY_EN_MAP = {
     'Stammdaten & Status': 'Basic Information & Status',
@@ -47,8 +49,12 @@ def _allowed_file(filename, *, image_only: bool = False):
     return ext in (IMAGE_EXTENSIONS if image_only else ALLOWED_EXTENSIONS)
 
 
-def _validate_and_scan_upload(file_item, *, image_only: bool = False):
-    """Prüft Dateityp, Größe und Viren-/Inhaltssicherheit für Personal-Booking-Uploads."""
+def _validate_and_scan_upload(file_item, *, image_only: bool = False, batch_state=None):
+    """Prüft Dateityp, Größe, Batch-Limits und Viren-/Inhaltssicherheit für Personal-Booking-Uploads."""
+    if batch_state is not None:
+        batch_state['count'] = batch_state.get('count', 0) + 1
+        if batch_state['count'] > MAX_PUBLIC_FILES_PER_SUBMIT:
+            return f'Es können maximal {MAX_PUBLIC_FILES_PER_SUBMIT} Dateien pro Formularübermittlung hochgeladen werden.'
     if not _allowed_file(file_item.filename, image_only=image_only):
         return (
             'Es sind nur gültige Bilddateien (PNG, JPG, WEBP, GIF) erlaubt.'
@@ -60,6 +66,10 @@ def _validate_and_scan_upload(file_item, *, image_only: bool = False):
     file_item.seek(0)
     if file_size > MAX_PUBLIC_UPLOAD_BYTES:
         return f'Datei „{file_item.filename}“ überschreitet die maximale Größe (50 MB).'
+    if batch_state is not None:
+        batch_state['bytes'] = batch_state.get('bytes', 0) + file_size
+        if batch_state['bytes'] > MAX_PUBLIC_TOTAL_UPLOAD_BYTES:
+            return 'Die Gesamtgröße aller hochgeladenen Dateien überschreitet das Limit (100 MB).'
     scan_res = scan_uploaded_file(
         file_item,
         file_item.filename,
@@ -123,6 +133,7 @@ def public_form_submit(token):
 
     upload_dir = os.path.join(current_app.config.get('UPLOAD_FOLDER', 'uploads'), 'booking_personal', str(event.id))
     os.makedirs(upload_dir, exist_ok=True)
+    upload_batch = {'count': 0, 'bytes': 0}
 
     for field in external_fields:
         f_key = field.field_key
@@ -139,7 +150,7 @@ def public_form_submit(token):
             for file_item in files:
                 if not file_item or not file_item.filename:
                     continue
-                err_msg = _validate_and_scan_upload(file_item, image_only=image_only)
+                err_msg = _validate_and_scan_upload(file_item, image_only=image_only, batch_state=upload_batch)
                 if err_msg:
                     db.session.rollback()
                     if request.is_json:
@@ -259,7 +270,7 @@ def public_overview(token):
 def public_apply(token):
     """Öffentliches Anmelde- / Bewerbungsformular für eine Veranstaltung."""
     event = BookingPersonalEvent.query.filter_by(apply_token=token).first()
-    if not event or not event.is_active:
+    if not event or not event.is_active or not event.apply_enabled:
         abort(404)
 
     # Sprachauswahl (Standard: de)
@@ -307,7 +318,7 @@ def public_apply(token):
 def public_apply_submit(token):
     """Verarbeitet eine neue Bewerbung / Anmeldung und legt einen neuen Act an."""
     event = BookingPersonalEvent.query.filter_by(apply_token=token).first()
-    if not event or not event.is_active:
+    if not event or not event.is_active or not event.apply_enabled:
         abort(404)
 
     apply_fields = [f for f in event.fields if f.is_external]
@@ -345,6 +356,7 @@ def public_apply_submit(token):
     custom_data = {}
     upload_dir = os.path.join(current_app.config.get('UPLOAD_FOLDER', 'uploads'), 'booking_personal', str(event.id))
     os.makedirs(upload_dir, exist_ok=True)
+    upload_batch = {'count': 0, 'bytes': 0}
 
     for field in apply_fields:
         f_key = field.field_key
@@ -357,7 +369,7 @@ def public_apply_submit(token):
             for file_item in files:
                 if not file_item or not file_item.filename:
                     continue
-                err_msg = _validate_and_scan_upload(file_item, image_only=image_only)
+                err_msg = _validate_and_scan_upload(file_item, image_only=image_only, batch_state=upload_batch)
                 if err_msg:
                     db.session.rollback()
                     if request.is_json:

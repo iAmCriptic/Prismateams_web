@@ -382,6 +382,7 @@ def ensure_critical_columns(db) -> None:
                 ("can_access_public", bool_true),
                 ("can_access_private", bool_true),
                 ("has_full_access", bool_false),
+                ("files_folder_restricted", bool_false),
                 ("dguv_signature_confirmed_until", "TIMESTAMP NULL" if is_pg else "DATETIME NULL"),
                 ("account_active_until", "DATE NULL"),
                 ("auto_deactivated_at", "TIMESTAMP NULL" if is_pg else "DATETIME NULL"),
@@ -575,6 +576,18 @@ def ensure_critical_columns(db) -> None:
                     logger.info("[OK] booking_personal_templates.total_budget ergänzt")
                 except Exception as bpt_err:
                     logger.warning("Konnte booking_personal_templates.total_budget nicht ergänzen: %s", bpt_err)
+
+        if "booking_personal_stages" in table_names:
+            bps_cols = {c["name"] for c in inspector.get_columns("booking_personal_stages")}
+            if "schedule_hours_json" not in bps_cols:
+                try:
+                    with db.engine.begin() as conn:
+                        conn.execute(
+                            text("ALTER TABLE booking_personal_stages ADD COLUMN schedule_hours_json TEXT NULL")
+                        )
+                    logger.info("[OK] booking_personal_stages.schedule_hours_json ergänzt")
+                except Exception as bps_err:
+                    logger.warning("Konnte booking_personal_stages.schedule_hours_json nicht ergänzen: %s", bps_err)
 
         if "helper_events" in table_names:
             he_cols = {c["name"] for c in inspector.get_columns("helper_events")}

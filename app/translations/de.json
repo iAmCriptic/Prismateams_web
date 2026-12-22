@@ -1706,7 +1706,8 @@
           "restart_btn": "Container neu starten",
           "restart_ok": "HyCanvas-Container wurde neu gestartet.",
           "restart_failed": "Container-Neustart fehlgeschlagen: {error}"
-        }
+        },
+        "module_ai_assistant": "KI-Assistent"
       },
       "users": {
         "page_title": "Benutzerverwaltung - Administration",
@@ -1816,7 +1817,14 @@
         "limited_admin_help": "Gewährt diesem Benutzer ohne volle Admin-Rechte gezielt Zugriff auf einzelne Karten der Admin-Einstellungen (z. B. Helferverwaltung).",
         "limited_admin_full_hint": "Dieser Benutzer ist Voll-Admin und hat automatisch Zugriff auf alle Admin-Einstellungen.",
         "select_all": "Alle auswählen",
-        "select_none": "Keine"
+        "select_none": "Keine",
+        "files_folder_access_title": "Dateien: Limitierter Ordnerzugriff",
+        "files_folder_access_help": "Beschränkt das Dateien-Modul auf ausgewählte Ordner statt des gesamten Moduls (inkl. Unterordner).",
+        "files_folder_restricted_toggle": "Nur einzelne Ordner freigeben (kein ganzes Dateien-Modul)",
+        "files_folder_search_placeholder": "Ordner suchen…",
+        "files_folder_empty": "Keine Ordner verfügbar.",
+        "files_folder_perm_view": "Lesen",
+        "files_folder_perm_edit": "Bearbeiten"
       },
       "create_user": {
         "page_title": "Benutzer erstellen - Administration",
@@ -3269,7 +3277,11 @@
       "nextcloud_testing": "Teste Verbindung …",
       "nextcloud_test_missing": "Bitte Server-URL, Benutzername und Passwort angeben.",
       "nextcloud_test_ok": "Verbindung erfolgreich hergestellt.",
-      "nextcloud_test_failed": "Verbindung fehlgeschlagen"
+      "nextcloud_test_failed": "Verbindung fehlgeschlagen",
+      "soundcloud_title": "SoundCloud",
+      "soundcloud_help": "Optional: Client ID und Client Secret für SoundCloud-Integrationen. Öffentliche SoundCloud-Links von Künstlern lassen sich direkt im Portal anhören.",
+      "soundcloud_client_id": "Client ID",
+      "soundcloud_client_secret": "Client Secret"
     },
     "cloud_import": {
       "page_title": "Cloud-Import",
@@ -9303,6 +9315,9 @@
     "timetable_pdf_all_internal": "Alle Stages – Intern mit Notizen (PDF)",
     "timetable_add_slot": "Slot",
     "timetable_add_day": "Tag hinzufügen",
+    "timetable_edit_day": "Tag bearbeiten",
+    "timetable_day_delete_confirm": "Diesen Tag und alle zugehörigen Slots wirklich löschen?",
+    "timetable_day_min_one": "Mindestens ein Tag muss bestehen bleiben.",
     "timetable_day": "Tag",
     "timetable_day_label": "Bezeichnung",
     "timetable_day_date": "Datum (optional)",
@@ -9334,7 +9349,17 @@
     "timetable_public_notes_placeholder": "Sichtbar im öffentlichen Timetable...",
     "timetable_internal_notes": "Interne Notizen",
     "timetable_internal_notes_placeholder": "Nur intern & im internen PDF sichtbar...",
-    "timetable_slot_is_public": "Im öffentlichen Timetable anzeigen"
+    "timetable_slot_is_public": "Im öffentlichen Timetable anzeigen",
+    "event_manage": "Veranstaltung verwalten",
+    "view_list": "Listenansicht",
+    "view_grid": "Rasteransicht",
+    "soundcloud_listen": "Reinhören",
+    "soundcloud_player_title": "SoundCloud Vorschau",
+    "soundcloud_open_external": "Auf SoundCloud öffnen",
+    "archive_nav": "Archiv",
+    "archive_lead": "Archivierte Veranstaltungen bleiben mit allen Daten erhalten und können jederzeit wiederhergestellt werden.",
+    "archive_empty": "Keine archivierten Veranstaltungen",
+    "archive_empty_hint": "Du kannst Veranstaltungen unter Veranstaltung verwalten archivieren."
   },
   "keys": {
     "nav": {
@@ -9561,5 +9586,148 @@
       "credential_folder": "Zugangsdaten-Ordner",
       "credential": "Zugangsdaten"
     }
+  },
+  "portal_links": {
+    "kanban_board": "Kanban-Board",
+    "kanban_card": "Kanban-Karte",
+    "wiki_page": "Wiki-Seite"
+  },
+  "ai_assistant": {
+    "title": "KI-Assistent",
+    "input_placeholder": "Frage oder Aufgabe eingeben…",
+    "send": "Senden",
+    "thinking": "Denkt nach…",
+    "new_chat": "Neuer Chat",
+    "report_btn": "Problem melden",
+    "report_starter": "Hier geht etwas nicht. Bitte hilf mir beim Problem-Report.",
+    "empty_state": "Stelle eine Frage, suche im Portal oder bereite eine Aktion vor.",
+    "open_item": "Öffnen",
+    "action_cancelled": "Aktion abgebrochen.",
+    "confirm_prompt": "Bitte bestätige die vorbereitete Aktion.",
+    "providers": {
+      "groq": "Groq",
+      "gemini": "Google Gemini",
+      "mistral": "Mistral",
+      "openai": "OpenAI",
+      "claude": "Anthropic Claude",
+      "custom": "Eigenes Modell (OpenAI-kompatibel)"
+    },
+    "modules": {
+      "kanban": "Kanban",
+      "calendar": "Kalender",
+      "files": "Dateien",
+      "todos": "To-Dos",
+      "search": "Globale Suche",
+      "feedback": "Problem-Report"
+    },
+    "actions": {
+      "create_board": "Board anlegen",
+      "create_list": "Liste anlegen",
+      "create_card": "Karte anlegen",
+      "create_event": "Termin anlegen",
+      "create_file": "Datei anlegen",
+      "create_todo": "Aufgabe anlegen",
+      "send_report": "Report per E-Mail senden"
+    },
+    "risk": {
+      "file_exists": "Achtung: Eine Datei mit diesem Namen existiert bereits.",
+      "send_email": "Sendet eine E-Mail mit deiner Problembeschreibung und Nutzerdaten an {email}."
+    },
+    "executed": {
+      "board_created": "Board „{title}“ wurde angelegt.",
+      "list_created": "Liste „{title}“ wurde angelegt.",
+      "card_created": "Karte „{title}“ wurde angelegt.",
+      "event_created": "Termin „{title}“ wurde angelegt.",
+      "file_created": "Datei „{name}“ wurde angelegt.",
+      "todo_created": "Aufgabe „{title}“ wurde angelegt.",
+      "report_sent": "Problem-Report wurde an {email} gesendet."
+    },
+    "errors": {
+      "not_configured": "Der KI-Assistent ist noch nicht vollständig konfiguriert.",
+      "empty_message": "Bitte gib eine Nachricht ein.",
+      "max_rounds": "Maximale Tool-Schritte erreicht.",
+      "provider_error": "Fehler beim KI-Anbieter",
+      "request_failed": "Anfrage fehlgeschlagen.",
+      "action_expired": "Die Aktion ist abgelaufen. Bitte neu anfordern.",
+      "action_invalid": "Ungültige Aktion.",
+      "action_forbidden": "Diese Aktion ist nicht erlaubt.",
+      "no_feedback_email": "Keine Support-E-Mail-Adresse hinterlegt.",
+      "report_send_failed": "Problem-Report konnte nicht gesendet werden."
+    },
+    "settings": {
+      "title": "KI-Assistent",
+      "short": "Anbieter, API-Keys, Zugriffsrechte & DSGVO-Hinweis",
+      "lead": "Konfiguriere KI-Anbieter, API-Schlüssel, Zugriffsbeschränkungen und den Hinweistext.",
+      "provider_heading": "Anbieter & Modell",
+      "provider_help": "Standardmäßig sind schnelle, token-sparsame Modelle vorkonfiguriert.",
+      "provider_label": "Aktiver KI-Anbieter",
+      "model_label": "Modell",
+      "model_hint": "Leer lassen für das sparsame Standard-Modell des Anbieters.",
+      "custom_url_label": "OpenAI-kompatible Base-URL",
+      "keys_heading": "API-Schlüssel (verschlüsselt gespeichert)",
+      "key_saved": "Gespeichert",
+      "key_unset": "Nicht gesetzt",
+      "key_placeholder": "Neuen API-Schlüssel eingeben…",
+      "key_clear": "Gespeicherten Schlüssel entfernen",
+      "limits_heading": "Zugriffslimitierung (Admin-Kontrolle)",
+      "limits_help": "Lege fest, welche Module und Schreibrechte der KI-Assistent nutzen darf.",
+      "access_mode_label": "Zugriffsmodus",
+      "access_modes": {
+        "read_write": "Lesen & Aktionen vorschlagen (mit Nutzer-Bestätigung)",
+        "read_only": "Nur Lesen & Suchen (keine Schreibaktionen)",
+        "feedback_only": "Nur Chat & Problem-Report (kein Modulzugriff)"
+      },
+      "scopes_label": "Erlaubte Module für die KI",
+      "notice_heading": "Hinweistext & Problem-Report",
+      "notice_label": "Anpassbarer Hinweis im KI-Fenster (z. B. DSGVO)",
+      "notice_placeholder": "Die Nutzung der KI kann gegen die DSGVO verstoßen. Keine sensiblen Daten eingeben.",
+      "notice_help": "Wird oben im KI-Fenster angezeigt. Leer lassen, um keinen Hinweis anzuzeigen.",
+      "feedback_email_label": "E-Mail-Adresse für Problem-Reports",
+      "feedback_email_help": "An diese Adresse sendet der Assistent bestätigte Fehlerberichte.",
+      "btn_test": "Verbindung testen",
+      "flash_saved": "KI-Einstellungen gespeichert.",
+      "test_ok": "Verbindung erfolgreich ({detail}).",
+      "test_failed": "Verbindungstest fehlgeschlagen: {error}",
+      "btn_fetch_models": "Modelle abrufen",
+      "usage_heading": "Verbrauch & Rate-Limit-Tracking",
+      "usage_help": "Wähle die Metrik passend zu deinem Anbieter-Limit (z. B. TPD, RPD, TPM, RPM oder Monat).",
+      "monthly_limit_label": "Monatliches Token-Limit (0 = kein Limit)",
+      "monthly_limit_help": "Optionales Monatslimit zur Kostenkontrolle.",
+      "usage_month_label": "Verbrauch ({month})",
+      "usage_breakdown": "Input: {prompt} · Output: {completion} · Anfragen: {requests}",
+      "btn_reset_usage": "Zähler zurücksetzen",
+      "usage_reset_ok": "Verbrauchszähler zurückgesetzt.",
+      "assistant_name_label": "Name des Assistenten",
+      "assistant_avatar_label": "Profilbild des Assistenten",
+      "assistant_avatar_clear": "Profilbild entfernen",
+      "limit_metric_label": "Tracking-Metrik",
+      "limit_value_label": "Limit (0 = aus)",
+      "usage_windows": "Heute: {day_tokens} Tokens · {day_requests} Anfragen · Monat: {month_tokens} Tokens",
+      "limit_metrics": {
+        "tpd": "TPD (Tokens pro Tag)",
+        "rpd": "RPD (Anfragen pro Tag)",
+        "tpm": "TPM (Tokens pro Minute)",
+        "rpm": "RPM (Anfragen pro Minute)",
+        "monthly_tokens": "Monat (Tokens pro Monat)"
+      },
+      "fallback_heading": "KI-Reihenfolge & Modelle",
+      "fallback_help": "Der erste aktive Anbieter wird primär genutzt; weitere aktivierte Anbieter dienen in dieser Reihenfolge als Fallback.",
+      "no_configured_providers": "Bitte zuerst mindestens einen API-Schlüssel (oder eine Custom Base-URL) hinterlegen.",
+      "primary_badge": "Primär"
+    },
+    "confirm_all": "Alle bestätigen",
+    "suggestions": {
+      "module": "Frage zu einem Modul",
+      "module_prefill": "Wie funktioniert im Portal ",
+      "task": "Aufgabe oder Termin anlegen",
+      "task_prefill": "Erstelle für mich ",
+      "search": "Im Portal suchen",
+      "search_prefill": "Suche im Portal nach "
+    },
+    "report_ask_page": "Hängt das Problem mit der aktuellen Seite zusammen?",
+    "report_yes_page": "Ja, aktuelle Seite (+ Browser-Log)",
+    "report_no_page": "Nein, anderes Modul",
+    "report_with_page": "Problem auf der aktuellen Seite ({page}). Was genau funktioniert nicht?",
+    "report_other_page": "Problem in einem anderen Bereich – welches Modul betrifft es?"
   }
 }

@@ -95,6 +95,7 @@
 {% set events_active = ep == 'settings.admin_events_settings' %}
 {% set helpers_active = ep == 'settings.admin_helpers_settings' %}
 {% set keys_active = ep == 'settings.admin_keys_settings' %}
+{% set ai_active = ep == 'settings.admin_ai_settings' %}
 {% set show_cloud_import = is_module_enabled('module_files') %}
 {% set show_kanban_import = is_module_enabled('module_kanban') and (kanban_import_targets is defined and kanban_import_targets) %}
 {% set show_imports = show_cloud_import or show_kanban_import %}
@@ -215,7 +216,7 @@
     {% endif %}
     {% endif %}
 
-    {% set show_admin_modules_nav = (is_module_enabled('module_booking') and has_admin_card('admin_booking')) or (is_module_enabled('module_music') and has_admin_card('admin_music')) or (is_module_enabled('module_email') and has_admin_card('admin_email')) or (is_module_enabled('module_inventory') and has_admin_card('admin_inventory')) or (is_module_enabled('module_calendar') and has_admin_card('admin_calendar')) or (is_module_enabled('module_events') and has_admin_card('admin_events')) or (is_module_enabled('module_helpers') and has_admin_card('admin_helpers')) or (is_module_enabled('module_protocols') and has_admin_card('admin_protocols')) or (is_module_enabled('module_duty_roster') and has_admin_card('admin_duty_roster')) or (is_module_enabled('module_booking_personal') and has_admin_card('admin_booking_personal')) or (is_module_enabled('module_canvas') and has_admin_card('admin_canvas')) or has_admin_card('admin_files') %}
+    {% set show_admin_modules_nav = (is_module_enabled('module_booking') and has_admin_card('admin_booking')) or (is_module_enabled('module_music') and has_admin_card('admin_music')) or (is_module_enabled('module_email') and has_admin_card('admin_email')) or (is_module_enabled('module_inventory') and has_admin_card('admin_inventory')) or (is_module_enabled('module_calendar') and has_admin_card('admin_calendar')) or (is_module_enabled('module_events') and has_admin_card('admin_events')) or (is_module_enabled('module_helpers') and has_admin_card('admin_helpers')) or (is_module_enabled('module_protocols') and has_admin_card('admin_protocols')) or (is_module_enabled('module_duty_roster') and has_admin_card('admin_duty_roster')) or (is_module_enabled('module_booking_personal') and has_admin_card('admin_booking_personal')) or (is_module_enabled('module_canvas') and has_admin_card('admin_canvas')) or (is_module_enabled('module_ai_assistant') and (has_admin_card('admin_ai') or has_admin_card('admin_modules'))) or has_admin_card('admin_files') %}
     {% if show_admin_modules_nav %}
     <div class="settings-nav-section">
         <div class="settings-nav-section-title">{{ _('settings.sidebar.sections.modules') }}</div>
@@ -283,6 +284,11 @@
     {% if is_module_enabled('module_files') and has_admin_card('admin_files') %}
     <a href="{{ url_for('settings.admin_file_settings') }}" class="nav-link mod-nav-link{% if files_active %} active{% endif %}"{% if dismiss_offcanvas %} data-settings-dismiss-offcanvas="1"{% endif %}>
         <i class="bi bi-folder me-2"></i>{{ _('settings.admin.cards.file_settings.title') }}
+    </a>
+    {% endif %}
+    {% if is_module_enabled('module_ai_assistant') and (has_admin_card('admin_ai') or has_admin_card('admin_modules')) %}
+    <a href="{{ url_for('settings.admin_ai_settings') }}" class="nav-link mod-nav-link{% if ai_active %} active{% endif %}"{% if dismiss_offcanvas %} data-settings-dismiss-offcanvas="1"{% endif %}>
+        <i class="bi bi-robot me-2"></i>{{ _('ai_assistant.settings.title') }}
     </a>
     {% endif %}
     {% endif %}

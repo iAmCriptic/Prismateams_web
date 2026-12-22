@@ -50,7 +50,21 @@ def _fetch_url_title(raw_url: str, timeout: float = 3.5) -> str | None:
 
     parsed = urlparse(raw_url)
     if not parsed.scheme or not parsed.netloc:
-        return None
+        if not raw_url.startswith('/'):
+            return None
+
+    try:
+        from flask_login import current_user as _cu
+        from app.utils.portal_links import is_portal_url, resolve_portal_link
+
+        if is_portal_url(raw_url):
+            user = _cu if _cu and getattr(_cu, 'is_authenticated', False) else None
+            resolved = resolve_portal_link(raw_url, user=user)
+            if resolved and resolved.get('access') and resolved.get('title'):
+                return resolved['title'][:250]
+            return None
+    except Exception:
+        pass
 
     try:
         import requests
@@ -139,7 +153,7 @@ def api_fetch_url_title():
         raw_url = (request.args.get('url') or '').strip()
     if not raw_url:
         return jsonify({'error': 'URL required'}), 400
-    if not raw_url.startswith(('http://', 'https://')):
+    if not raw_url.startswith(('http://', 'https://', '/')):
         raw_url = 'https://' + raw_url
     title = _fetch_url_title(raw_url)
     return jsonify({'title': title or ''})
@@ -152,9 +166,9 @@ def api_portal_files():
     if not is_kanban_module_enabled():
         return jsonify({'error': 'Forbidden', 'code': 'module_disabled'}), 403
     from sqlalchemy.orm import joinedload
-    from app.models.file import File
+    from app.models.file import File, Folder
     from app.utils.nextcloud_settings import is_nextcloud_active
-    from app.utils.private_files import can_view_file
+    from app.utils.private_files import can_view_file, can_view_folder
 
     if is_nextcloud_active():
         try:
@@ -164,6 +178,36 @@ def api_portal_files():
             pass
 
     q = (request.args.get('q') or '').strip()
+    folder_query = (
+        Folder.query
+        .options(joinedload(Folder.parent))
+        .filter(
+            Folder.deleted_at.is_(None),
+            Folder.is_personal_root.is_(False),
+            Folder.is_team_root.is_(False),
+        )
+    )
+    if q:
+        folder_query = folder_query.filter(Folder.name.ilike(f'%{q}%'))
+    folder_candidates = folder_query.order_by(Folder.updated_at.desc(), Folder.id.desc()).limit(100).all()
+    folder_results = []
+    for fld in folder_candidates:
+        if not can_view_folder(fld, current_user):
+            continue
+        parent_name = (
+            fld.parent.name
+            if fld.parent and not fld.parent.is_personal_root and not fld.parent.is_team_root
+            else None
+        )
+        folder_results.append({
+            'id': fld.id,
+            'name': fld.name,
+            'space': fld.space,
+            'parent_name': parent_name,
+        })
+        if len(folder_results) >= 25:
+            break
+
     query = (
         File.query
         .options(joinedload(File.folder))
@@ -185,7 +229,7 @@ def api_portal_files():
         })
         if len(results) >= 50:
             break
-    return jsonify({'success': True, 'files': results})
+    return jsonify({'success': True, 'files': results, 'folders': folder_results})
 
 
 @kanban_bp.route('/api/cards/<int:card_id>/attachments', methods=['POST'])
@@ -226,6 +270,39 @@ def api_upload_attachment(card_id):
                 file_size=file_obj.file_size,
                 storage_path='',
                 url=f'portal-file://{file_obj.id}',
+                uploaded_by=_actor_user_id(board),
+            )
+            db.session.add(att)
+            _log_activity(board.id, 'attachment_added', title, card.id)
+            db.session.commit()
+            payload = _serialize_card_detail(card, share_token=_share_token_from_request())
+            _emit_board(board.id, 'card_updated', payload)
+            return jsonify({
+                'success': True,
+                'card': payload,
+                'attachment': _serialize_attachment(att, share_token=_share_token_from_request()),
+            }), 201
+        if data.get('portal_folder_id') is not None:
+            if not current_user or not getattr(current_user, 'is_authenticated', False):
+                return jsonify({'error': 'Forbidden'}), 403
+            from app.models.file import Folder
+            from app.utils.private_files import can_view_folder
+            try:
+                folder_id = int(data.get('portal_folder_id'))
+            except (TypeError, ValueError):
+                return jsonify({'error': 'Invalid portal_folder_id'}), 400
+            folder_obj = Folder.query.filter_by(id=folder_id, deleted_at=None).first_or_404()
+            if not can_view_folder(folder_obj, current_user):
+                return jsonify({'error': 'Forbidden'}), 403
+            title = (folder_obj.name or f'Ordner #{folder_obj.id}')[:255]
+            att = KanbanAttachment(
+                card_id=card.id,
+                filename='portal-folder',
+                original_filename=title,
+                mime_type='text/uri-list',
+                file_size=None,
+                storage_path='',
+                url=f'portal-folder://{folder_obj.id}',
                 uploaded_by=_actor_user_id(board),
             )
             db.session.add(att)
@@ -388,6 +465,12 @@ def _resolve_external_or_portal_redirect(att: KanbanAttachment, *, preview: bool
         file_id = int(portal_match.group(1))
         endpoint = 'files.view_file' if preview else 'files.download_file'
         return redirect(url_for(endpoint, file_id=file_id))
+    folder_match = re.match(r'^portal-folder://(\d+)$', raw_url)
+    if folder_match:
+        if is_share:
+            return jsonify({'error': 'Forbidden'}), 403
+        folder_id = int(folder_match.group(1))
+        return redirect(url_for('files.browse_folder', folder_id=folder_id))
     abort(404)
 
 

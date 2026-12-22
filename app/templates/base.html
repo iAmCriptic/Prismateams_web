@@ -320,6 +320,23 @@
                 {% endfor %}
             </div>
             <div class="mobile-nav-actions">
+                {% if ai_assistant_active %}
+                {% set _ai_title = ai_assistant_name or _('ai_assistant.title') %}
+                <button type="button"
+                        class="mobile-nav-action-btn"
+                        id="aiAssistantMobileToggleBtn"
+                        data-nav-tip
+                        aria-label="{{ _ai_title }}"
+                        title="{{ _ai_title }}"
+                        aria-expanded="false"
+                        aria-controls="aiAssistantPanel">
+                    {% if ai_assistant_avatar_url %}
+                    <img src="{{ ai_assistant_avatar_url }}" alt="" class="ai-assistant-mobile-avatar">
+                    {% else %}
+                    <i class="bi bi-robot" aria-hidden="true"></i>
+                    {% endif %}
+                </button>
+                {% endif %}
                 <button type="button"
                         class="mobile-nav-action-btn notification-bell-btn border-0 bg-transparent position-relative"
                         id="notificationBellBtnMobile"
@@ -370,6 +387,9 @@
 
     {% if current_user.is_authenticated and session.get('user_scope') != 'assessment' and not _is_setup and not _is_embed and not _is_auth_shell %}
     {% include 'partials/notification_center.html' %}
+    {% if ai_assistant_active %}
+    {% include 'partials/ai_assistant_panel.html' %}
+    {% endif %}
     {% endif %}
 
     <!-- Main Content -->
@@ -465,6 +485,9 @@
     <script src="{{ url_for('static', filename='js/module-launcher.js') }}"></script>
     <script src="{{ url_for('static', filename='js/account-popup.js') }}"></script>
     <script src="{{ url_for('static', filename='js/notification-center.js') }}"></script>
+    {% if ai_assistant_active %}
+    <script src="{{ url_for('static', filename='js/ai-assistant.js') }}?v=20261222g"></script>
+    {% endif %}
     {% endif %}
 
     {% if not (request.args.get('embed') or request.form.get('embed') or _is_meetings_call) %}

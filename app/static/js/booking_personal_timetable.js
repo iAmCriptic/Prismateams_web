@@ -168,18 +168,38 @@ document.addEventListener('DOMContentLoaded', function () {
         const inner = document.getElementById('bpTtGridInner');
         if (!inner) return;
         const day = getActiveDay();
-        const stages = getVisibleStages();
-        const startHour = 0;
-        const endHour = 24;
-        const totalHours = 24;
-        const pxPerHour = getPxPerHour();
-        const gridHeight = totalHours * pxPerHour;
-        const startMin = startHour * 60;
+        const allVisibleStages = getVisibleStages();
+        const stages = allVisibleStages.filter(s => {
+            const cfg = s.schedule_hours && s.schedule_hours[String(day.id)];
+            return !(cfg && cfg.active === false);
+        });
 
-        if (stages.length === 0) {
+        if (allVisibleStages.length === 0) {
             inner.innerHTML = `<div class="p-5 text-center text-muted w-100">Keine Stages vorhanden. Lege zuerst eine Stage an.</div>`;
             return;
         }
+        if (stages.length === 0) {
+            inner.innerHTML = `<div class="p-5 text-center text-muted w-100">Keine Stage wird an diesem Tag bespielt. Lege unter „Stages verwalten“ Spielzeiten fest.</div>`;
+            return;
+        }
+
+        let startHour = Number(day.start_hour ?? 0);
+        let endHour = Number(day.end_hour ?? 24);
+        const activeCfgs = stages
+            .map(s => s.schedule_hours && s.schedule_hours[String(day.id)])
+            .filter(c => c && c.active !== false);
+        if (stages.length === 1 && activeCfgs.length === 1) {
+            startHour = Number(activeCfgs[0].start_hour ?? startHour);
+            endHour = Number(activeCfgs[0].end_hour ?? endHour);
+        } else if (stages.length > 1 && activeCfgs.length === stages.length) {
+            startHour = Math.min(...activeCfgs.map(c => Number(c.start_hour ?? 0)));
+            endHour = Math.max(...activeCfgs.map(c => Number(c.end_hour ?? 24)));
+        }
+        if (endHour <= startHour) endHour = 24;
+        const totalHours = Math.max(1, endHour - startHour);
+        const pxPerHour = getPxPerHour();
+        const gridHeight = totalHours * pxPerHour;
+        const startMin = startHour * 60;
 
         const isInternalMode = (currentMode === 'internal');
 
@@ -195,10 +215,21 @@ document.addEventListener('DOMContentLoaded', function () {
         }
         axisHtml += `</div></div>`;
 
-        function renderSlotsHtml(slotList) {
+        function parseStageTimeToMin(timeStr, fallbackHour) {
+            if (timeStr && /^\d{1,2}:\d{2}$/.test(timeStr)) {
+                const [hh, mm] = timeStr.split(':').map(Number);
+                if (hh === 23 && mm === 59) return 24 * 60;
+                return hh * 60 + mm;
+            }
+            return Number(fallbackHour) * 60;
+        }
+
+        function renderSlotsHtml(slotList, stStartMin, stEndMin) {
             return slotList.map(sl => {
                 const topPx = Math.max(0, ((sl.start_minute - startMin) / 60) * pxPerHour);
                 const heightPx = Math.max(26, ((sl.end_minute - sl.start_minute) / 60) * pxPerHour);
+                const isOffHours = (stStartMin !== undefined && stEndMin !== undefined)
+                    && (sl.start_minute < stStartMin || sl.end_minute > stEndMin);
                 const isPlaceholder = sl.slot_type === 'artist' && !sl.entry_id;
                 const displayTitle = sl.entry_name || sl.title || (isPlaceholder ? (appEl.dataset.i18nFreeLabel || 'Frei') : sl.slot_type);
                 const subLabel = sl.entry_name && sl.title ? sl.title : (isPlaceholder ? (appEl.dataset.i18nPlaceholderLabel || 'Platzhalter') : '');
@@ -219,14 +250,19 @@ document.addEventListener('DOMContentLoaded', function () {
                     }
                 }
 
-                return `<div class="bp-tt-slot bp-tt-slot--${escapeHtml(sl.slot_type)} ${isPlaceholder ? 'is-placeholder' : ''} border rounded-3"
-                             style="top:${topPx}px; height:${heightPx}px;"
+                const hasCustomColor = Boolean(sl.color && sl.color.startsWith('#'));
+                const customStyle = hasCustomColor ? `--bp-slot-color:${escapeHtml(sl.color)};` : '';
+                return `<div class="bp-tt-slot bp-tt-slot--${escapeHtml(sl.slot_type)} ${isPlaceholder ? 'is-placeholder' : ''} ${hasCustomColor ? 'has-custom-color' : ''} ${isOffHours ? 'is-offhours' : ''} border rounded-3"
+                             style="top:${topPx}px; height:${heightPx}px; ${customStyle}"
                              draggable="true"
                              data-slot-id="${sl.id}"
                              data-is-placeholder="${isPlaceholder ? '1' : '0'}">
                     <div class="d-flex justify-content-between align-items-center gap-1">
                         <span class="bp-tt-slot-time">${escapeHtml(sl.time_range)}</span>
-                        ${!sl.is_public ? '<i class="bi bi-lock-fill text-warning" style="font-size:0.68rem;" title="Nur intern"></i>' : ''}
+                        <span class="d-inline-flex align-items-center gap-1">
+                            ${isOffHours ? '<i class="bi bi-exclamation-triangle-fill text-warning" style="font-size:0.72rem;" title="Außerhalb der Stage-Spielzeit"></i>' : ''}
+                            ${!sl.is_public ? '<i class="bi bi-lock-fill text-warning" style="font-size:0.68rem;" title="Nur intern"></i>' : ''}
+                        </span>
                     </div>
                     <div class="bp-tt-slot-title fw-semibold text-truncate">${escapeHtml(displayTitle)}</div>
                     ${subLabel ? `<div class="bp-tt-slot-sub text-truncate">${escapeHtml(subLabel)}</div>` : ''}
@@ -253,6 +289,36 @@ document.addEventListener('DOMContentLoaded', function () {
                 linesHtml += `<div class="bp-tt-hour-line" style="top:${top}px; height:${pxPerHour}px;"></div>`;
             }
 
+            const stCfg = st.schedule_hours && st.schedule_hours[String(day.id)];
+            const stRangeLabel = (stCfg && stCfg.active !== false && stCfg.start_time && stCfg.end_time)
+                ? `${stCfg.start_time}–${stCfg.end_time}`
+                : `${String(startHour).padStart(2, '0')}:00–${endHour >= 24 ? '23:59' : String(endHour).padStart(2, '0') + ':00'}`;
+            const stStartMin = (stCfg && stCfg.active !== false)
+                ? parseStageTimeToMin(stCfg.start_time, stCfg.start_hour ?? startHour)
+                : startMin;
+            const stEndMin = (stCfg && stCfg.active !== false)
+                ? parseStageTimeToMin(stCfg.end_time, stCfg.end_hour ?? endHour)
+                : endHour * 60;
+            const gridEndMin = endHour * 60;
+            let offHoursHtml = '';
+            if (stStartMin > startMin) {
+                const clampedEnd = Math.min(stStartMin, gridEndMin);
+                const hPx = ((clampedEnd - startMin) / 60) * pxPerHour;
+                if (hPx > 2) {
+                    const showLbl = hPx >= 32;
+                    offHoursHtml += `<div class="bp-tt-offhours-zone border-bottom" style="top:0px; height:${hPx}px;">${showLbl ? '<span class="bp-tt-offhours-label">Nicht geplant</span>' : ''}</div>`;
+                }
+            }
+            if (stEndMin < gridEndMin) {
+                const clampedStart = Math.max(stEndMin, startMin);
+                const topPx = ((clampedStart - startMin) / 60) * pxPerHour;
+                const hPx = ((gridEndMin - clampedStart) / 60) * pxPerHour;
+                if (hPx > 2) {
+                    const showLbl = hPx >= 32;
+                    offHoursHtml += `<div class="bp-tt-offhours-zone border-top" style="top:${topPx}px; height:${hPx}px;">${showLbl ? '<span class="bp-tt-offhours-label">Nicht geplant</span>' : ''}</div>`;
+                }
+            }
+
             if (isInternalMode) {
                 const publicSlots = stageSlots.filter(sl => Boolean(sl.is_public) && sl.slot_type !== 'changeover' && sl.slot_type !== 'soundcheck');
                 const internalSlots = stageSlots.filter(sl => !sl.is_public || sl.slot_type === 'changeover' || sl.slot_type === 'soundcheck');
@@ -261,6 +327,7 @@ document.addEventListener('DOMContentLoaded', function () {
                         <div class="d-flex align-items-center gap-2 min-width-0">
                             ${(st.color && st.color.startsWith('#')) ? `<span class="bp-stage-dot" style="background-color:${escapeHtml(st.color)};"></span>` : `<span class="bp-stage-dot bg-${escapeHtml(st.color || 'primary')}"></span>`}
                             <span class="fw-bold text-truncate">${escapeHtml(st.name)}</span>
+                            <span class="badge rounded-pill bg-body-secondary text-muted border fw-normal" style="font-size: 0.7rem;">${escapeHtml(stRangeLabel)}</span>
                             <span class="badge rounded-pill bg-body-secondary text-muted border">${stageSlots.length}</span>
                         </div>
                         <div class="d-flex align-items-center gap-1">
@@ -279,7 +346,8 @@ document.addEventListener('DOMContentLoaded', function () {
                             </div>
                             <div class="bp-tt-col-body position-relative" style="height:${gridHeight}px;" data-stage-id="${st.id}" data-subcol-public="1">
                                 ${linesHtml}
-                                ${renderSlotsHtml(publicSlots)}
+                                ${offHoursHtml}
+                                ${renderSlotsHtml(publicSlots, stStartMin, stEndMin)}
                             </div>
                         </div>
                         <div class="bp-tt-subcol flex-grow-1 w-50">
@@ -288,7 +356,8 @@ document.addEventListener('DOMContentLoaded', function () {
                             </div>
                             <div class="bp-tt-col-body position-relative" style="height:${gridHeight}px;" data-stage-id="${st.id}" data-subcol-public="0">
                                 ${linesHtml}
-                                ${renderSlotsHtml(internalSlots)}
+                                ${offHoursHtml}
+                                ${renderSlotsHtml(internalSlots, stStartMin, stEndMin)}
                             </div>
                         </div>
                     </div>
@@ -299,6 +368,7 @@ document.addEventListener('DOMContentLoaded', function () {
                         <div class="d-flex align-items-center gap-2 min-width-0">
                             ${(st.color && st.color.startsWith('#')) ? `<span class="bp-stage-dot" style="background-color:${escapeHtml(st.color)};"></span>` : `<span class="bp-stage-dot bg-${escapeHtml(st.color || 'primary')}"></span>`}
                             <span class="fw-bold text-truncate">${escapeHtml(st.name)}</span>
+                            <span class="badge rounded-pill bg-body-secondary text-muted border fw-normal" style="font-size: 0.7rem;">${escapeHtml(stRangeLabel)}</span>
                             <span class="badge rounded-pill bg-body-secondary text-muted border">${stageSlots.length}</span>
                         </div>
                         <button type="button" class="btn btn-xs mod-pill-btn mod-pill-btn--outline bp-tt-col-add-btn" data-stage-id="${st.id}" data-is-public="1" title="Slot auf dieser Stage anlegen">
@@ -307,7 +377,8 @@ document.addEventListener('DOMContentLoaded', function () {
                     </div>
                     <div class="bp-tt-col-body position-relative" style="height:${gridHeight}px;" data-stage-id="${st.id}" data-subcol-public="1">
                         ${linesHtml}
-                        ${renderSlotsHtml(stageSlots)}
+                        ${offHoursHtml}
+                        ${renderSlotsHtml(stageSlots, stStartMin, stEndMin)}
                     </div>
                 </div>`;
             }
@@ -550,7 +621,7 @@ document.addEventListener('DOMContentLoaded', function () {
         }
     }
 
-    function renderOverviewFieldValue(field, rawVal, fileNames) {
+    function renderOverviewFieldValue(field, rawVal, fileNames, fileMeta) {
         if (rawVal === null || rawVal === undefined || rawVal === '' || rawVal === '-') {
             return '<span class="text-muted">—</span>';
         }
@@ -558,10 +629,24 @@ document.addEventListener('DOMContentLoaded', function () {
             const items = Array.isArray(rawVal) ? rawVal : [rawVal];
             const valid = items.filter(Boolean);
             if (!valid.length) return '<span class="text-muted">—</span>';
-            return `<div class="d-flex flex-wrap gap-1.5">${valid.map(url => {
+            return `<div class="d-flex flex-wrap gap-1.5 bp-tt-overview-file-list">${valid.map(url => {
                 const name = (fileNames && fileNames[url]) || String(url).split('/').pop() || 'Datei';
-                return `<a href="${escapeHtml(url)}" target="_blank" class="badge rounded-pill bg-body-secondary text-body border text-decoration-none px-2.5 py-1">
-                    <i class="bi bi-paperclip me-1"></i>${escapeHtml(name)}
+                const ext = name.includes('.') ? name.split('.').pop().toLowerCase() : '';
+                const meta = fileMeta && fileMeta[url];
+                const ooUrl = meta && meta.eurooffice_url;
+                if (ooUrl) {
+                    return `<a href="${escapeHtml(ooUrl)}" class="badge rounded-pill bg-body-secondary text-body border text-decoration-none px-2.5 py-1 bp-tt-overview-oo-link" title="In Euro-Office bearbeiten">
+                        <i class="bi bi-pencil-square me-1 text-primary"></i>${escapeHtml(name)}
+                    </a>`;
+                }
+                const icon = field.field_type === 'image_upload' ? 'bi-image' : (ext === 'pdf' ? 'bi-file-earmark-pdf' : 'bi-paperclip');
+                return `<a href="${escapeHtml(url)}"
+                           class="badge rounded-pill bg-body-secondary text-body border text-decoration-none px-2.5 py-1 bp-tt-overview-preview-link"
+                           data-bp-preview-src="${escapeHtml(url)}"
+                           data-bp-preview-name="${escapeHtml(name)}"
+                           data-bp-preview-ext="${escapeHtml(ext)}"
+                           data-bp-preview-kind="${field.field_type === 'image_upload' ? 'image' : ''}">
+                    <i class="bi ${icon} me-1"></i>${escapeHtml(name)}
                 </a>`;
             }).join('')}</div>`;
         }
@@ -617,6 +702,7 @@ document.addEventListener('DOMContentLoaded', function () {
             const customData = entry.custom_data || {};
             const fields = data.fields || [];
             const fileNames = data.file_names || {};
+            const fileMeta = data.file_meta || {};
 
             // 1. Timetable & Stage Infos
             let stageSlotRows = `
@@ -681,7 +767,7 @@ document.addEventListener('DOMContentLoaded', function () {
                     })
                     .map(f => `<div class="row g-2 small">
                         <div class="col-sm-4 text-muted">${escapeHtml(f.label)}</div>
-                        <div class="col-sm-8">${renderOverviewFieldValue(f, customData[f.field_key], fileNames)}</div>
+                        <div class="col-sm-8">${renderOverviewFieldValue(f, customData[f.field_key], fileNames, fileMeta)}</div>
                     </div>`).join('');
             }
 
@@ -694,6 +780,25 @@ document.addEventListener('DOMContentLoaded', function () {
                 renderOverviewSection('Riders & Technik', 'bi-speaker', ridersHtml) +
                 renderOverviewSection('Hospitality & Logistik', 'bi-cup-straw', hospHtml) +
                 renderOverviewSection('Veranstaltungs- & Stage-Daten', 'bi-info-circle', baseHtml);
+
+            bodyEl.querySelectorAll('.bp-tt-overview-preview-link').forEach(link => {
+                link.addEventListener('click', function (ev) {
+                    if (typeof window.openBpMediaPreview !== 'function') return;
+                    ev.preventDefault();
+                    const wrap = link.closest('.bp-tt-overview-file-list');
+                    const allLinks = wrap
+                        ? Array.from(wrap.querySelectorAll('.bp-tt-overview-preview-link[data-bp-preview-src]'))
+                        : [link];
+                    const previewItems = allLinks.map(el => ({
+                        src: el.dataset.bpPreviewSrc,
+                        title: el.dataset.bpPreviewName || 'Datei',
+                        ext: el.dataset.bpPreviewExt || '',
+                        kind: el.dataset.bpPreviewKind || ''
+                    }));
+                    const idx = Math.max(0, allLinks.indexOf(link));
+                    window.openBpMediaPreview(previewItems, idx);
+                });
+            });
         } catch (err) {
             console.error(err);
             bodyEl.innerHTML = `<div class="text-danger small">Netzwerkfehler beim Laden der Übersicht.</div>`;
@@ -774,6 +879,11 @@ document.addEventListener('DOMContentLoaded', function () {
         document.getElementById('bpTtSlotPublicNotes').value = sl ? (sl.public_notes || '') : '';
         document.getElementById('bpTtSlotInternalNotes').value = sl ? (sl.internal_notes || '') : '';
         document.getElementById('bpTtSlotIsPublic').checked = sl ? Boolean(sl.is_public) : (opts.isPublic !== undefined ? Boolean(opts.isPublic) : true);
+        const slotColor = (sl && sl.color) ? sl.color : '';
+        const colorValEl = document.getElementById('bpTtSlotColorValue');
+        const colorPickerEl = document.getElementById('bpTtSlotColor');
+        if (colorValEl) colorValEl.value = slotColor;
+        if (colorPickerEl && slotColor.startsWith('#')) colorPickerEl.value = slotColor;
         renderSlotCustomFieldsInputs(sl ? (sl.custom_values || {}) : {});
         if (window.InventoryPillSelect) {
             window.InventoryPillSelect.enhanceAll(slotModalEl);
@@ -801,6 +911,7 @@ document.addEventListener('DOMContentLoaded', function () {
             public_notes: document.getElementById('bpTtSlotPublicNotes').value.trim(),
             internal_notes: document.getElementById('bpTtSlotInternalNotes').value.trim(),
             is_public: document.getElementById('bpTtSlotIsPublic').checked,
+            color: (document.getElementById('bpTtSlotColorValue')?.value || '').trim(),
             custom_values: customValues,
         };
         const url = slotId
@@ -819,7 +930,7 @@ document.addEventListener('DOMContentLoaded', function () {
             setStatus(appEl.dataset.i18nSaved || 'Gespeichert');
             renderAll();
         } else {
-            alert(data.error || 'Fehler beim Speichern.');
+            ptAlert(data.error || 'Fehler beim Speichern.', 'danger');
         }
     });
 
@@ -894,22 +1005,191 @@ document.addEventListener('DOMContentLoaded', function () {
     });
 
     // -----------------------------------------------------------------
-    // DAY MODAL
+    // DAY MODAL (CREATE, EDIT, DELETE)
     // -----------------------------------------------------------------
+    const dayModalEl = document.getElementById('bpTtDayModal');
+    const dayModal = dayModalEl ? new bootstrap.Modal(dayModalEl) : null;
+
+    function syncDayTabsAndSelect() {
+        const tabsWrap = document.getElementById('bpTtDaysTabs');
+        if (tabsWrap) {
+            tabsWrap.innerHTML = '';
+            state.days.forEach(d => {
+                const wrap = document.createElement('div');
+                const isActive = d.id === activeDayId;
+                wrap.className = `bp-tt-day-seg-item d-inline-flex align-items-center ${isActive ? 'is-active' : ''}`;
+                wrap.dataset.dayId = d.id;
+
+                const dayBtn = document.createElement('button');
+                dayBtn.type = 'button';
+                dayBtn.className = `bp-tt-day-btn ${isActive ? 'active' : ''}`;
+                dayBtn.dataset.dayId = d.id;
+                dayBtn.dataset.startHour = d.start_hour;
+                dayBtn.dataset.endHour = d.end_hour;
+                const lblSpan = document.createElement('span');
+                lblSpan.textContent = d.label;
+                dayBtn.appendChild(lblSpan);
+
+                const editBtn = document.createElement('button');
+                editBtn.type = 'button';
+                editBtn.className = `bp-tt-day-edit-btn ${isActive ? '' : 'd-none'}`;
+                editBtn.dataset.dayId = d.id;
+                editBtn.title = appEl.dataset.i18nEditDay || 'Tag bearbeiten';
+                editBtn.setAttribute('aria-label', appEl.dataset.i18nEditDay || 'Tag bearbeiten');
+                editBtn.innerHTML = '<i class="bi bi-pencil" aria-hidden="true"></i>';
+
+                wrap.appendChild(dayBtn);
+                wrap.appendChild(editBtn);
+                tabsWrap.appendChild(wrap);
+            });
+            bindDayTabEvents();
+        }
+
+        const daySelect = document.getElementById('bpTtSlotDay');
+        if (daySelect) {
+            const prevVal = daySelect.value;
+            daySelect.innerHTML = '';
+            state.days.forEach(d => {
+                const opt = document.createElement('option');
+                opt.value = d.id;
+                opt.textContent = d.label;
+                daySelect.appendChild(opt);
+            });
+            if (state.days.some(d => String(d.id) === String(prevVal))) {
+                daySelect.value = prevVal;
+            } else if (state.days.length) {
+                daySelect.value = state.days[0].id;
+            }
+            if (window.InventoryPillSelect) {
+                window.InventoryPillSelect.enhanceAll(daySelect.parentElement || document);
+            }
+        }
+    }
+
+    function openDayModal(dayObj = null) {
+        if (!dayModal) return;
+        const idEl = document.getElementById('bpTtDayId');
+        const titleEl = document.getElementById('bpTtDayModalTitle');
+        const labelEl = document.getElementById('bpTtDayLabelInput');
+        const dateEl = document.getElementById('bpTtDayDateInput');
+        const startEl = document.getElementById('bpTtDayStartHour');
+        const endEl = document.getElementById('bpTtDayEndHour');
+        const saveBtn = document.getElementById('bpTtDaySaveBtn');
+        const delBtn = document.getElementById('bpTtDayDeleteBtn');
+
+        if (dayObj) {
+            if (idEl) idEl.value = dayObj.id;
+            if (titleEl) titleEl.textContent = appEl.dataset.i18nEditDay || 'Tag bearbeiten';
+            if (labelEl) labelEl.value = dayObj.label || '';
+            if (dateEl) dateEl.value = dayObj.day_date || '';
+            if (startEl) startEl.value = dayObj.start_hour ?? 0;
+            if (endEl) endEl.value = dayObj.end_hour ?? 24;
+            if (saveBtn) saveBtn.textContent = appEl.dataset.i18nSave || 'Speichern';
+            if (delBtn) {
+                delBtn.classList.remove('d-none');
+                delBtn.disabled = state.days.length <= 1;
+                delBtn.title = state.days.length <= 1 ? (appEl.dataset.i18nDayMinOne || 'Mindestens ein Tag muss bestehen bleiben.') : '';
+            }
+        } else {
+            if (idEl) idEl.value = '';
+            if (titleEl) titleEl.textContent = appEl.dataset.i18nAddDay || 'Tag hinzufügen';
+            if (labelEl) labelEl.value = '';
+            if (dateEl) dateEl.value = '';
+            if (startEl) startEl.value = 0;
+            if (endEl) endEl.value = 24;
+            if (saveBtn) saveBtn.textContent = appEl.dataset.i18nAdd || 'Hinzufügen';
+            if (delBtn) delBtn.classList.add('d-none');
+        }
+        dayModal.show();
+    }
+
+    function bindDayTabEvents() {
+        document.querySelectorAll('.bp-tt-day-btn').forEach(btn => {
+            btn.addEventListener('click', () => {
+                activeDayId = Number(btn.dataset.dayId);
+                document.querySelectorAll('.bp-tt-day-seg-item').forEach(seg => {
+                    const act = Number(seg.dataset.dayId) === activeDayId;
+                    seg.classList.toggle('is-active', act);
+                    seg.querySelector('.bp-tt-day-btn')?.classList.toggle('active', act);
+                    seg.querySelector('.bp-tt-day-edit-btn')?.classList.toggle('d-none', !act);
+                });
+                renderAll();
+            });
+            btn.addEventListener('dblclick', () => {
+                const dayObj = state.days.find(d => d.id === Number(btn.dataset.dayId));
+                if (dayObj) openDayModal(dayObj);
+            });
+        });
+
+        document.querySelectorAll('.bp-tt-day-edit-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const dayObj = state.days.find(d => d.id === Number(btn.dataset.dayId));
+                if (dayObj) openDayModal(dayObj);
+            });
+        });
+    }
+
+    document.getElementById('bpTtAddDayBtn')?.addEventListener('click', () => openDayModal(null));
+
     document.getElementById('bpTtDaySaveBtn')?.addEventListener('click', async () => {
+        const dayId = document.getElementById('bpTtDayId')?.value;
         const label = document.getElementById('bpTtDayLabelInput')?.value.trim();
         const dayDate = document.getElementById('bpTtDayDateInput')?.value || null;
         const startHour = Number(document.getElementById('bpTtDayStartHour')?.value ?? 0);
         const endHour = Number(document.getElementById('bpTtDayEndHour')?.value ?? 24);
         if (!label) return;
-        const resp = await fetch(`/booking-personal/api/event/${eventId}/timetable/days`, {
+
+        const url = dayId
+            ? `/booking-personal/api/event/${eventId}/timetable/day/${dayId}/update`
+            : `/booking-personal/api/event/${eventId}/timetable/days`;
+
+        const resp = await fetch(url, {
             method: 'POST',
             headers: getHeaders(),
             body: JSON.stringify({ label, day_date: dayDate, start_hour: startHour, end_hour: endHour }),
         });
         const data = await resp.json();
         if (data.success) {
-            window.location.href = `/booking-personal/event/${eventId}/timetable?day_id=${data.day.id}`;
+            if (dayId) {
+                const idx = state.days.findIndex(d => d.id === Number(dayId));
+                if (idx >= 0) state.days[idx] = data.day;
+            } else {
+                state.days.push(data.day);
+                activeDayId = data.day.id;
+            }
+            syncDayTabsAndSelect();
+            dayModal?.hide();
+            renderAll();
+            setStatus(appEl.dataset.i18nSaved || 'Gespeichert');
+        } else if (data.error) {
+            ptAlert(data.error, 'danger');
+        }
+    });
+
+    document.getElementById('bpTtDayDeleteBtn')?.addEventListener('click', async () => {
+        const dayId = Number(document.getElementById('bpTtDayId')?.value);
+        if (!dayId || state.days.length <= 1) return;
+        const confirmMsg = appEl.dataset.i18nDeleteDayConfirm || 'Diesen Tag und alle zugehörigen Slots wirklich löschen?';
+        if (!window.confirm(confirmMsg)) return;
+
+        const resp = await fetch(`/booking-personal/api/event/${eventId}/timetable/day/${dayId}/delete`, {
+            method: 'POST',
+            headers: getHeaders(),
+        });
+        const data = await resp.json();
+        if (data.success) {
+            state.days = state.days.filter(d => d.id !== dayId);
+            state.slots = state.slots.filter(s => s.day_id !== dayId);
+            if (activeDayId === dayId) {
+                activeDayId = state.days[0]?.id || null;
+            }
+            syncDayTabsAndSelect();
+            dayModal?.hide();
+            renderAll();
+            setStatus(appEl.dataset.i18nSaved || 'Gespeichert');
+        } else if (data.error) {
+            ptAlert(data.error, 'danger');
         }
     });
 
@@ -920,13 +1200,15 @@ document.addEventListener('DOMContentLoaded', function () {
     document.getElementById('bpTtMobileAddSlotBtn')?.addEventListener('click', () => openSlotModal());
     document.getElementById('bpTtPoolNewPlaceholderBtn')?.addEventListener('click', () => openSlotModal({ slotType: 'custom' }));
 
-    document.getElementById('bpTtPoolToggleBtn')?.addEventListener('click', function () {
+    function setPoolCollapsed(collapsed) {
         const pool = document.getElementById('bpTtPoolPanel');
+        const expandBtn = document.getElementById('bpTtPoolExpandBtn');
         if (!pool) return;
-        const hidden = pool.classList.toggle('d-none');
-        this.classList.toggle('active', !hidden);
-        this.setAttribute('aria-pressed', String(!hidden));
-    });
+        pool.classList.toggle('d-none', collapsed);
+        if (expandBtn) expandBtn.classList.toggle('d-none', !collapsed);
+    }
+    document.getElementById('bpTtPoolCollapseBtn')?.addEventListener('click', () => setPoolCollapsed(true));
+    document.getElementById('bpTtPoolExpandBtn')?.addEventListener('click', () => setPoolCollapsed(false));
 
     document.getElementById('bpTtSidebarToggleBtn')?.addEventListener('click', function () {
         const shell = document.querySelector('.booking-personal-shell');
@@ -946,15 +1228,6 @@ document.addEventListener('DOMContentLoaded', function () {
         this.setAttribute('aria-pressed', String(collapsed));
     });
 
-    document.querySelectorAll('[data-tt-view]').forEach(btn => {
-        btn.addEventListener('click', () => {
-            currentView = btn.dataset.ttView;
-            document.querySelectorAll('[data-tt-view]').forEach(b => b.classList.toggle('active', b === btn));
-            document.getElementById('bpTtGridView')?.classList.toggle('d-none', currentView !== 'grid');
-            document.getElementById('bpTtListView')?.classList.toggle('d-none', currentView !== 'list');
-        });
-    });
-
     document.querySelectorAll('[data-tt-mode]').forEach(btn => {
         btn.addEventListener('click', () => {
             currentMode = btn.dataset.ttMode;
@@ -968,18 +1241,7 @@ document.addEventListener('DOMContentLoaded', function () {
         renderAll();
     });
 
-    document.querySelectorAll('.bp-tt-day-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-            activeDayId = Number(btn.dataset.dayId);
-            document.querySelectorAll('.bp-tt-day-btn').forEach(b => {
-                const act = b === btn;
-                b.classList.toggle('mod-pill-btn--accent', act);
-                b.classList.toggle('active', act);
-                b.classList.toggle('mod-pill-btn--outline', !act);
-            });
-            renderAll();
-        });
-    });
+    bindDayTabEvents();
 
     document.getElementById('bpTtZoomOutBtn')?.addEventListener('click', () => {
         zoomPct = Math.max(60, zoomPct - 15);
@@ -1002,6 +1264,22 @@ document.addEventListener('DOMContentLoaded', function () {
     }
     navSearch?.addEventListener('input', e => syncSearch(e.target.value));
     poolSearch?.addEventListener('input', e => syncSearch(e.target.value));
+
+    const slotColorInput = document.getElementById('bpTtSlotColor');
+    const slotColorVal = document.getElementById('bpTtSlotColorValue');
+    slotColorInput?.addEventListener('input', () => {
+        if (slotColorVal) slotColorVal.value = slotColorInput.value;
+    });
+    document.querySelectorAll('#bpTtSlotColorPresets .bp-tt-color-swatch').forEach(btn => {
+        btn.addEventListener('click', () => {
+            const c = btn.dataset.color || '';
+            if (slotColorVal) slotColorVal.value = c;
+            if (slotColorInput && c) slotColorInput.value = c;
+        });
+    });
+    document.getElementById('bpTtSlotColorResetBtn')?.addEventListener('click', () => {
+        if (slotColorVal) slotColorVal.value = '';
+    });
 
     if (window.InventoryPillSelect) {
         window.InventoryPillSelect.enhanceAll(document);

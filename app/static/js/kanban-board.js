@@ -2601,6 +2601,9 @@
     });
 
     function attachThumb(a) {
+      if (a.is_portal_folder) {
+        return `<div class="kanban-attach-thumb kanban-attach-thumb--icon"><i class="bi bi-folder-fill text-warning"></i></div>`;
+      }
       if (a.is_portal_file) {
         if (a.is_image && a.preview_url) {
           const lbIdx = lightboxIndexById.get(Number(a.id));
@@ -2612,6 +2615,10 @@
         if (a.is_image && a.preview_url) {
           const lbIdx = lightboxIndexById.get(Number(a.id));
           return `<img class="kanban-attach-thumb" src="${esc(a.preview_url)}" alt=""${lbIdx != null ? ` data-lightbox-index="${lbIdx}"` : ''}>`;
+        }
+        if (a.is_portal_link) {
+          const iconClass = a.portal_icon || 'bi-link-45deg';
+          return `<div class="kanban-attach-thumb kanban-attach-thumb--icon"><i class="bi ${esc(iconClass)}"></i></div>`;
         }
         const fav = a.favicon_url || getFaviconUrl(a.external_url || a.url);
         if (fav) {
@@ -2639,9 +2646,10 @@
       const downloadUrl = a.url || a.preview_url;
       const isCover = coverId && Number(coverId) === Number(a.id);
       const rawUrl = a.external_url || (a.is_link ? a.url : null);
-      const showSubUrl = a.is_link && !a.is_portal_file && rawUrl && rawUrl !== a.filename;
-      const accessBlocked = a.google_access === false || a.portal_file_access === false;
-      const openDisabled = a.portal_file_access === false;
+      const showPortalSub = Boolean(a.is_link && a.is_portal_link && a.portal_subtitle);
+      const showSubUrl = !showPortalSub && a.is_link && !a.is_portal_file && rawUrl && rawUrl !== a.filename;
+      const accessBlocked = a.google_access === false || a.portal_file_access === false || a.portal_link_access === false;
+      const openDisabled = a.portal_file_access === false || a.portal_link_access === false;
       const openTarget = useEuroOffice ? '_self' : '_blank';
       const lbIdx = lightboxIndexById.get(Number(a.id));
       const lbAttr = lbIdx != null ? ` data-lightbox-index="${lbIdx}"` : '';
@@ -2652,6 +2660,7 @@
           ${openDisabled
             ? `<span class="kanban-attach-row__name text-warning"><i class="bi bi-lock-fill me-1"></i>${esc(a.filename)}</span>`
             : `<a class="kanban-attach-row__name${accessBlocked ? ' text-warning' : ''}" href="${esc(safeUrl(viewUrl))}"${lbIdx != null ? lbAttr : ` target="${openTarget}" rel="noopener"`}>${accessBlocked ? '<i class="bi bi-lock-fill me-1"></i>' : ''}${esc(a.filename)}</a>`}
+          ${showPortalSub ? `<div class="kanban-attach-row__url" title="${esc(rawUrl || '')}">${esc(a.portal_subtitle)}</div>` : ''}
           ${showSubUrl ? `<div class="kanban-attach-row__url" title="${esc(rawUrl)}">${esc(rawUrl)}</div>` : ''}
           <div class="kanban-attach-row__meta">
             ${a.created_at ? `<span>${formatAddedAt(a.created_at)}</span>` : ''}
@@ -2661,7 +2670,7 @@
         <div class="kanban-attach-row__actions">
           ${openDisabled ? '' : `<a class="btn btn-sm mod-pill-btn mod-pill-btn--icon" href="${esc(safeUrl(viewUrl))}"${useLightboxForAction ? lbAttr : ` target="${openTarget}" rel="noopener"`} title="${esc(useEuroOffice ? (i18n.editEuroOffice || 'In Euro-Office bearbeiten') : (i18n.view || 'Ansehen'))}"><i class="bi ${useEuroOffice ? 'bi-pencil-square' : (useLightboxForAction ? 'bi-arrows-fullscreen' : 'bi-box-arrow-up-right')}"></i></a>`}
           ${!openDisabled && useEuroOffice && downloadUrl ? `<a class="btn btn-sm mod-pill-btn mod-pill-btn--icon" href="${esc(safeUrl(downloadUrl))}" target="_blank" rel="noopener" title="${esc(i18n.download || 'Herunterladen')}"><i class="bi bi-download"></i></a>` : ''}
-          ${!openDisabled && !accessBlocked ? `<button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--icon" data-share-att="${a.id}" title="${esc(i18n.shareFile || 'Datei teilen')}"><i class="bi bi-share"></i></button>` : ''}
+          ${!openDisabled && !accessBlocked && !a.is_portal_folder ? `<button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--icon" data-share-att="${a.id}" title="${esc(i18n.shareFile || 'Datei teilen')}"><i class="bi bi-share"></i></button>` : ''}
           ${canEdit && a.is_image && !isCover ? `<button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--icon" data-set-cover="${a.id}" title="${esc(i18n.setCover || 'Titelbild')}"><i class="bi bi-image"></i></button>` : ''}
           ${canEdit && isCover ? `<button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--icon" data-clear-cover="1" title="${esc(i18n.removeCover || 'Titelbild entfernen')}"><i class="bi bi-image-fill text-warning"></i></button>` : ''}
           ${canEdit ? `<button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--icon mod-pill-btn--ghost" data-del-att="${a.id}" title="${esc(i18n.delete || 'Löschen')}"><i class="bi bi-trash"></i></button>` : ''}
@@ -2992,7 +3001,7 @@
     if (!rawVal || (linkTitleInput && linkTitleInput.value.trim())) return;
     clearTimeout(linkTitleFetchTimer);
     linkTitleFetchTimer = setTimeout(async () => {
-      if (linkTitleInput && !linkTitleInput.value.trim() && (rawVal.startsWith('http://') || rawVal.startsWith('https://') || rawVal.includes('.'))) {
+      if (linkTitleInput && !linkTitleInput.value.trim() && (rawVal.startsWith('http://') || rawVal.startsWith('https://') || rawVal.startsWith('/') || rawVal.includes('.'))) {
         try {
           linkTitleInput.setAttribute('placeholder', 'Titel wird ermittelt…');
           const res = await api(`/kanban/api/fetch-url-title?url=${encodeURIComponent(rawVal)}`);
@@ -3405,16 +3414,23 @@
           controller ? { signal: controller.signal } : undefined
         );
         if (seq !== requestSeq) return;
+        const folders = (res && res.folders) || [];
         const files = (res && res.files) || [];
-        if (!files.length) {
+        if (!folders.length && !files.length) {
           listEl.innerHTML = `<div class="small text-muted px-2 py-2">${esc(i18n.portalFileEmpty || 'Keine Dateien gefunden')}</div>`;
           return;
         }
-        listEl.innerHTML = files.map((f) => `
+        const folderHtml = folders.map((fld) => `
+          <button type="button" class="dropdown-item rounded d-flex align-items-center justify-content-between gap-2 text-truncate" data-portal-folder-id="${fld.id}">
+            <span class="text-truncate"><i class="bi bi-folder-fill me-2 text-warning"></i>${esc(fld.name)}</span>
+            ${fld.parent_name ? `<small class="text-muted flex-shrink-0">${esc(fld.parent_name)}</small>` : ''}
+          </button>`).join('');
+        const fileHtml = files.map((f) => `
           <button type="button" class="dropdown-item rounded d-flex align-items-center justify-content-between gap-2 text-truncate" data-portal-file-id="${f.id}">
             <span class="text-truncate"><i class="bi bi-file-earmark-text me-2"></i>${esc(f.name)}</span>
             ${f.folder_name ? `<small class="text-muted flex-shrink-0">${esc(f.folder_name)}</small>` : ''}
           </button>`).join('');
+        listEl.innerHTML = folderHtml + fileHtml;
       } catch (err) {
         if (err && err.name === 'AbortError') return;
         if (seq !== requestSeq) return;
@@ -3452,16 +3468,20 @@
     });
 
     listEl.addEventListener('click', async (ev) => {
-      const btn = ev.target.closest('[data-portal-file-id]');
+      const folderBtn = ev.target.closest('[data-portal-folder-id]');
+      const fileBtn = ev.target.closest('[data-portal-file-id]');
+      const btn = folderBtn || fileBtn;
       if (!btn || !currentCardId) return;
-      const fileId = Number(btn.getAttribute('data-portal-file-id'));
-      if (!fileId) return;
+      const body = folderBtn
+        ? { portal_folder_id: Number(folderBtn.getAttribute('data-portal-folder-id')) }
+        : { portal_file_id: Number(fileBtn.getAttribute('data-portal-file-id')) };
+      if (!(body.portal_folder_id || body.portal_file_id)) return;
       btn.disabled = true;
       setLoading(true);
       try {
         await api(`/kanban/api/cards/${currentCardId}/attachments`, {
           method: 'POST',
-          body: { portal_file_id: fileId },
+          body,
         });
         if (window.bootstrap && bootstrap.Dropdown) {
           bootstrap.Dropdown.getOrCreateInstance(toggleBtn).hide();

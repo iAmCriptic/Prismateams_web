@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+
+{% block title %}{{ _('booking_personal.archive_nav') }} - Booking{% endblock %}
+
+{% block navbar_search %}
+<div class="mod-search" role="search">
+    <label class="mod-search-field" for="bpArchiveSearchInput">
+        <i class="bi bi-search" aria-hidden="true"></i>
+        <input type="text"
+               id="bpArchiveSearchInput"
+               class="mod-search-input"
+               placeholder="{{ _('booking_personal.search_placeholder') }}"
+               autocomplete="off"
+               spellcheck="false">
+    </label>
+</div>
+{% endblock %}
+
+{% block content %}
+{% from 'booking_personal/_sidebar.html' import booking_personal_sidebar, booking_personal_mobile_offcanvas %}
+<div class="mod-shell--nav booking-personal-shell">
+    {{ booking_personal_sidebar(events, none, "archive") }}
+
+    <main class="mod-main flex-grow-1 min-width-0 overflow-y-auto p-4">
+        <div class="mod-mobile-topbar d-lg-none mb-3">
+            <div class="d-flex justify-content-between align-items-center gap-2">
+                <div class="d-flex align-items-center min-width-0 gap-2">
+                    <button type="button" class="btn btn-outline-secondary mod-menu-btn" data-bs-toggle="offcanvas" data-bs-target="#bpMobileNav" aria-controls="bpMobileNav" aria-label="{{ _('common.menu') }}">
+                        <i class="bi bi-list"></i>
+                    </button>
+                    <strong class="text-truncate">{{ _('booking_personal.archive_nav') }}</strong>
+                </div>
+            </div>
+        </div>
+
+        <div class="mod-back-row mb-3 d-none d-lg-block">
+            <a href="{{ url_for('booking_personal.index') }}" class="mod-back-link">
+                <i class="bi bi-arrow-left" aria-hidden="true"></i>
+                <span>{{ _('layout.nav.back') }}</span>
+            </a>
+        </div>
+
+        <header class="sp-page-header mb-4">
+            <h1 class="sp-page-title d-flex align-items-center gap-2">
+                <i class="bi bi-archive text-primary" aria-hidden="true"></i>
+                <span>{{ _('booking_personal.archive_nav') }}</span>
+            </h1>
+            <p class="sp-page-lead text-muted">{{ _('booking_personal.archive_lead') }}</p>
+        </header>
+
+        {% if archived_events %}
+        <div class="mod-list-table-wrap rounded-4 border bg-body shadow-sm overflow-hidden">
+            <table class="table mod-list-table table-hover align-middle mb-0" id="bpArchiveTable">
+                <thead class="bp-settings-thead">
+                    <tr>
+                        <th>Veranstaltung</th>
+                        <th class="text-center">Acts</th>
+                        <th class="text-center">Stages</th>
+                        <th class="text-end pe-3">{{ _('common.actions') }}</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for ev in archived_events %}
+                    <tr data-search="{{ ev.name|lower|e }}">
+                        <td>
+                            <a href="{{ url_for('booking_personal.index', event_id=ev.id) }}" class="fw-semibold text-body text-decoration-none">
+                                {{ ev.name }}
+                            </a>
+                        </td>
+                        <td class="text-center">
+                            <span class="badge rounded-pill bg-body-secondary text-body border">{{ ev.entries|length }}</span>
+                        </td>
+                        <td class="text-center">
+                            <span class="badge rounded-pill bg-body-secondary text-secondary border">{{ ev.stages|length }}</span>
+                        </td>
+                        <td class="text-end pe-3 text-nowrap">
+                            <div class="d-inline-flex align-items-center gap-1.5">
+                                <a href="{{ url_for('booking_personal.index', event_id=ev.id) }}"
+                                   class="btn mod-pill-btn mod-pill-btn--sm mod-pill-btn--outline">
+                                    <i class="bi bi-eye me-1"></i>Öffnen
+                                </a>
+                                <form action="{{ url_for('booking_personal.unarchive_event', event_id=ev.id) }}" method="POST" class="d-inline">
+                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                    <button type="submit" class="btn mod-pill-btn mod-pill-btn--sm mod-pill-btn--accent">
+                                        <i class="bi bi-arrow-counterclockwise me-1"></i>Wiederherstellen
+                                    </button>
+                                </form>
+                            </div>
+                        </td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% else %}
+        <div class="card border rounded-4 p-5 text-center text-muted">
+            <i class="bi bi-archive display-5 d-block mb-2 opacity-50"></i>
+            <div class="fw-semibold text-body mb-1">{{ _('booking_personal.archive_empty') }}</div>
+            <div class="small">{{ _('booking_personal.archive_empty_hint') }}</div>
+        </div>
+        {% endif %}
+    </main>
+</div>
+
+{{ booking_personal_mobile_offcanvas(events, none, "archive") }}
+
+<script>
+document.getElementById('bpArchiveSearchInput')?.addEventListener('input', function () {
+    const q = (this.value || '').trim().toLowerCase();
+    document.querySelectorAll('#bpArchiveTable tbody tr').forEach(function (tr) {
+        tr.style.display = (!q || (tr.dataset.search || '').includes(q)) ? '' : 'none';
+    });
+});
+</script>
+{% endblock %}

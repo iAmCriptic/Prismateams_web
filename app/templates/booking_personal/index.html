@@ -220,20 +220,16 @@
                     </ul>
                 </div>
 
-                <!-- Timetable Link Button -->
-                <a href="{{ url_for('booking_personal.timetable_view', event_id=current_event.id, stage_id=current_stage.id if current_stage else none) }}"
-                   class="btn mod-pill-btn mod-pill-btn--sm mod-pill-btn--outline text-decoration-none d-none d-lg-inline-flex"
-                   title="{{ _('booking_personal.nav_timetable') }}">
-                    <i class="bi bi-calendar3-week"></i>
-                    <span>{{ _('booking_personal.nav_timetable') }}</span>
-                </a>
-
-                <!-- Spalten & Einstellungen Icon Button (öffnet eigene Seite) -->
-                <a href="{{ url_for('booking_personal.event_settings', event_id=current_event.id) }}"
-                   class="btn mod-pill-btn mod-pill-btn--outline mod-pill-btn--icon text-decoration-none d-none d-lg-inline-flex"
-                   title="Spalten & Einstellungen öffnen">
-                    <i class="bi bi-gear"></i>
-                </a>
+                <!-- List / Grid View Toggle -->
+                <div class="mod-view-toggle d-none d-lg-inline-flex" id="bpViewToggle" data-view="list" role="group" aria-label="{{ _('booking_personal.view_list') }} / {{ _('booking_personal.view_grid') }}">
+                    <span class="mod-view-toggle__indicator" aria-hidden="true"></span>
+                    <button type="button" class="mod-view-toggle__btn active is-active" id="bpListViewBtn" title="{{ _('booking_personal.view_list') }}">
+                        <i class="bi bi-list"></i>
+                    </button>
+                    <button type="button" class="mod-view-toggle__btn" id="bpGridViewBtn" title="{{ _('booking_personal.view_grid') }}">
+                        <i class="bi bi-grid-3x3-gap"></i>
+                    </button>
+                </div>
 
                 <!-- Neuer Act Button mit Dropdown-Option "Bewerbungslink kopieren" -->
                 <div class="btn-group d-none d-lg-inline-flex" role="group" aria-label="Act Aktionen">
@@ -277,6 +273,8 @@
         </div>
 
         <!-- Interaktive Spreadsheet-Tabelle im Style wie bei Dateien -->
+        <div id="bpViewStage" class="flex-grow-1 d-flex flex-column min-height-0" data-view="list">
+        <div id="bpListViewContainer" class="mod-view-pane mod-view-pane--active flex-grow-1 min-height-0 d-flex flex-column">
         <div class="mod-list-table-wrap bp-table-wrapper flex-grow-1 overflow-auto">
             <table class="table mod-list-table bp-table align-middle mb-0"
                    id="bpTable"
@@ -340,12 +338,12 @@
                             <div class="bp-thumbnails">
                                 {% if val and val is iterable and val is not string %}
                                 {% for img_path in val %}
-                                <a href="{{ img_path }}" target="_blank">
+                                <a href="{{ img_path }}" class="bp-thumb-preview-link" data-bp-preview-src="{{ img_path }}" data-bp-preview-name="{{ img_path.split('/')[-1] }}" data-bp-preview-ext="{{ img_path.rsplit('.', 1)[-1]|lower if '.' in img_path else 'png' }}" onclick="event.preventDefault(); openBpThumbPreview(this);">
                                     <img src="{{ img_path }}" class="bp-thumbnail" alt="Promo">
                                 </a>
                                 {% endfor %}
                                 {% elif val and val is string and val != '-' %}
-                                <a href="{{ val }}" target="_blank">
+                                <a href="{{ val }}" class="bp-thumb-preview-link" data-bp-preview-src="{{ val }}" data-bp-preview-name="{{ val.split('/')[-1] }}" data-bp-preview-ext="{{ val.rsplit('.', 1)[-1]|lower if '.' in val else 'png' }}" onclick="event.preventDefault(); openBpThumbPreview(this);">
                                     <img src="{{ val }}" class="bp-thumbnail" alt="Promo">
                                 </a>
                                 {% else %}
@@ -370,16 +368,19 @@
                                 data-field-key="{{ f.field_key }}" data-field-type="badge_select"
                                 data-raw-value="{{ val }}" data-options='{{ f.options_json or "[]" }}'>
                                 {% if val and val != '-' %}
-                                {% set badge_color = 'secondary' %}
+                                {% set ns = namespace(color='secondary') %}
                                 {% if f.options_json %}
                                 {% for opt in f.get_options() %}
-                                {% if opt.value == val and opt.color %}
-                                {% set badge_color = opt.color %}
+                                {% set opt_val = opt.value if opt is mapping else opt %}
+                                {% set opt_col = opt.color if opt is mapping else none %}
+                                {% if opt_val == val and opt_col %}
+                                {% set ns.color = opt_col %}
                                 {% endif %}
                                 {% endfor %}
                                 {% endif %}
+                                {% set badge_color = ns.color %}
                                 {% if badge_color and badge_color.startswith('#') %}
-                                <span class="bp-badge" style="background-color: {{ badge_color }}; color: #fff;">{{ val }}</span>
+                                <span class="bp-badge bp-badge-custom" style="--bp-badge-color: {{ badge_color }};">{{ val }}</span>
                                 {% else %}
                                 <span class="bp-badge bp-badge-{{ badge_color }}">{{ val }}</span>
                                 {% endif %}
@@ -395,16 +396,19 @@
                                 {% if m_vals %}
                                 <div class="bp-badge-group">
                                     {% for mv in m_vals %}
-                                    {% set badge_color = 'primary' %}
+                                    {% set ns = namespace(color='primary') %}
                                     {% if f.options_json %}
                                     {% for opt in f.get_options() %}
-                                    {% if (opt.value if opt is mapping else opt) == mv and (opt.color if opt is mapping else false) %}
-                                    {% set badge_color = opt.color %}
+                                    {% set opt_val = opt.value if opt is mapping else opt %}
+                                    {% set opt_col = opt.color if opt is mapping else none %}
+                                    {% if opt_val == mv and opt_col %}
+                                    {% set ns.color = opt_col %}
                                     {% endif %}
                                     {% endfor %}
                                     {% endif %}
+                                    {% set badge_color = ns.color %}
                                     {% if badge_color and badge_color.startswith('#') %}
-                                    <span class="bp-badge" style="background-color: {{ badge_color }}; color: #fff;">{{ mv }}</span>
+                                    <span class="bp-badge bp-badge-custom" style="--bp-badge-color: {{ badge_color }};">{{ mv }}</span>
                                     {% else %}
                                     <span class="bp-badge bp-badge-{{ badge_color }}">{{ mv }}</span>
                                     {% endif %}
@@ -435,12 +439,51 @@
                                     aria-label="{{ f.label }}">
                                 <span class="small text-muted bp-boolean-label">{{ 'Ja' if is_checked else 'Nein' }}</span>
                             </div>
+                            {% elif f.field_type == 'text' and (f.field_key == 'soundcloud' or (val and ('soundcloud.com' in val|string|lower or 'snd.sc' in val|string|lower))) %}
+                            <div class="d-flex align-items-center gap-1.5 min-width-0">
+                                <div class="bp-cell-editable text-truncate flex-grow-1 min-width-0" data-entry-id="{{ entry.id }}"
+                                    data-field-key="{{ f.field_key }}" data-field-type="{{ f.field_type }}"
+                                    data-raw-value="{{ val }}">
+                                    {% if val and val != '-' %}
+                                    {{ val|truncate(32) }}
+                                    {% else %}
+                                    <span class="bp-cell-empty">-</span>
+                                    {% endif %}
+                                </div>
+                                {% if row_meta.get('soundcloud_url') %}
+                                <button type="button"
+                                        class="btn mod-pill-btn mod-pill-btn--sm mod-pill-btn--outline px-2 py-0 flex-shrink-0"
+                                        onclick="event.stopPropagation(); openSoundCloudPlayer('{{ row_meta.get('soundcloud_url')|e }}', '{{ (row_meta.get('name') or 'Act')|e }}')"
+                                        title="{{ _('booking_personal.soundcloud_listen') }}">
+                                    <i class="bi bi-play-fill"></i>
+                                </button>
+                                {% endif %}
+                            </div>
                             {% else %}
+                            {% set raw_str = (val|string).strip() if val is not none else '' %}
+                            {% set is_url = raw_str.startswith('http://') or raw_str.startswith('https://') or raw_str.startswith('www.') %}
+                            {% set is_email = ('@' in raw_str and ' ' not in raw_str and '.' in raw_str.split('@')[-1]) %}
                             <div class="bp-cell-editable" data-entry-id="{{ entry.id }}"
                                 data-field-key="{{ f.field_key }}" data-field-type="{{ f.field_type }}"
-                                data-raw-value="{{ val }}">
-                                {% if val and val != '-' %}
-                                {{ val|truncate(40) }}
+                                data-raw-value="{{ val }}"
+                                {% if is_url %}data-link-url="{{ raw_str if raw_str.startswith('http') else 'https://' ~ raw_str }}"{% elif is_email %}data-link-url="mailto:{{ raw_str }}"{% endif %}>
+                                {% if raw_str and raw_str != '-' %}
+                                    {% if is_url %}
+                                    <a href="{{ raw_str if raw_str.startswith('http') else 'https://' ~ raw_str }}"
+                                       target="_blank" rel="noopener noreferrer"
+                                       class="bp-cell-link text-decoration-none"
+                                       title="Klicken zum Öffnen · Doppelklick zum Bearbeiten">
+                                        {{ raw_str|truncate(40) }}
+                                    </a>
+                                    {% elif is_email %}
+                                    <a href="mailto:{{ raw_str }}"
+                                       class="bp-cell-link text-decoration-none"
+                                       title="Klicken für E-Mail · Doppelklick zum Bearbeiten">
+                                        {{ raw_str|truncate(40) }}
+                                    </a>
+                                    {% else %}
+                                    {{ raw_str|truncate(40) }}
+                                    {% endif %}
                                 {% else %}
                                 <span class="bp-cell-empty">-</span>
                                 {% endif %}
@@ -614,6 +657,89 @@
                     </tr>
                 </tfoot>
             </table>
+        </div>
+        </div>
+
+        <!-- Grid-Ansicht (Kacheln mit Künstlerbild) -->
+        <div id="bpGridViewContainer" class="mod-view-pane d-none flex-grow-1 overflow-auto">
+            <div id="gridView" class="row g-3 pb-3">
+                {% for entry in entries %}
+                {% set row_meta = entry_filter_meta.get(entry.id, {}) %}
+                {% set artist_img = row_meta.get('artist_image', '') %}
+                {% set sc_url = row_meta.get('soundcloud_url', '') %}
+                {% set act_title = row_meta.get('name') or entry.name or 'Act' %}
+                <div class="col-12 col-sm-6 col-md-4 col-xl-3 bp-grid-col"
+                     data-entry-id="{{ entry.id }}"
+                     data-order-index="{{ loop.index0 }}">
+                    <div class="card border h-100 bp-grid-card overflow-hidden position-relative">
+                        <div class="mod-grid-preview position-relative d-flex align-items-center justify-content-center bg-body-secondary overflow-hidden">
+                            {% if artist_img %}
+                            <img src="{{ artist_img }}" alt="{{ act_title }}" class="w-100 h-100 object-fit-cover">
+                            {% else %}
+                            <i class="bi bi-person-badge fs-1 text-muted opacity-50" aria-hidden="true"></i>
+                            {% endif %}
+                            <div class="mod-grid-hover-actions">
+                                <a href="{{ url_for('booking_personal.act_detail', event_id=current_event.id, entry_id=entry.id) }}"
+                                   class="btn btn-sm mod-pill-btn mod-pill-btn--outline"
+                                   title="Artist-Dossier öffnen">
+                                    <i class="bi bi-person-lines-fill"></i>
+                                </a>
+                                <button type="button"
+                                        class="btn btn-sm mod-pill-btn mod-pill-btn--outline"
+                                        onclick="openEntryDetail({{ entry.id }})"
+                                        title="Schnell bearbeiten">
+                                    <i class="bi bi-pencil"></i>
+                                </button>
+                                {% if sc_url %}
+                                <button type="button"
+                                        class="btn btn-sm mod-pill-btn mod-pill-btn--accent"
+                                        onclick="openSoundCloudPlayer('{{ sc_url|e }}', '{{ act_title|e }}')"
+                                        title="{{ _('booking_personal.soundcloud_listen') }}">
+                                    <i class="bi bi-play-fill"></i>
+                                </button>
+                                {% endif %}
+                                <button type="button"
+                                        class="btn btn-sm mod-pill-btn mod-pill-btn--outline-danger"
+                                        onclick="deleteEntry({{ entry.id }})"
+                                        title="Act löschen">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            </div>
+                        </div>
+                        <div class="card-body p-3 d-flex flex-column gap-2">
+                            <div class="d-flex align-items-start justify-content-between gap-2">
+                                <a href="{{ url_for('booking_personal.act_detail', event_id=current_event.id, entry_id=entry.id) }}"
+                                   class="mod-item-name fw-semibold text-body text-decoration-none stretched-link-title">
+                                    {{ act_title }}
+                                </a>
+                            </div>
+                            <div class="d-flex flex-wrap align-items-center gap-1.5">
+                                {% if row_meta.get('status') and row_meta.get('status') != '-' %}
+                                <span class="badge rounded-pill bg-body-secondary text-body border small">{{ row_meta.get('status') }}</span>
+                                {% endif %}
+                                {% for area_name in row_meta.get('areas', []) %}
+                                <span class="badge rounded-pill bg-body-secondary text-secondary border small">{{ area_name }}</span>
+                                {% endfor %}
+                            </div>
+                            {% if sc_url %}
+                            <div class="mt-auto pt-1">
+                                <button type="button"
+                                        class="btn btn-sm mod-pill-btn mod-pill-btn--outline w-100"
+                                        onclick="openSoundCloudPlayer('{{ sc_url|e }}', '{{ act_title|e }}')">
+                                    <i class="bi bi-soundwave me-1"></i>{{ _('booking_personal.soundcloud_listen') }}
+                                </button>
+                            </div>
+                            {% endif %}
+                        </div>
+                    </div>
+                </div>
+                {% endfor %}
+            </div>
+            <div id="bpGridNoFilterResults" class="text-center py-5 text-muted d-none">
+                <i class="bi bi-search me-1" aria-hidden="true"></i>
+                {{ _('booking_personal.no_filter_results') }}
+            </div>
+        </div>
         </div>
         {% else %}
         <!-- Leerer Zustand wenn keine Veranstaltung ausgewählt/angelegt ist -->
@@ -1005,8 +1131,40 @@
         </div>
     </div>
 </div>
+<!-- Modal: SoundCloud In-Portal Player -->
+<div class="modal fade" id="bpSoundCloudModal" tabindex="-1" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg">
+        <div class="modal-content rounded-4 border-0 shadow">
+            <div class="modal-header border-bottom border-light-subtle pb-3">
+                <h5 class="modal-title fw-bold d-flex align-items-center gap-2">
+                    <i class="bi bi-soundwave text-primary"></i>
+                    <span id="bpSoundCloudModalTitle">SoundCloud</span>
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('common.close') }}"></button>
+            </div>
+            <div class="modal-body p-3">
+                <div class="rounded-3 overflow-hidden border bg-body-secondary">
+                    <iframe id="bpSoundCloudIframe"
+                            width="100%"
+                            height="300"
+                            scrolling="no"
+                            frameborder="no"
+                            allow="autoplay"
+                            src="about:blank"></iframe>
+                </div>
+                <div class="d-flex justify-content-end mt-2">
+                    <a id="bpSoundCloudExternalLink" href="#" target="_blank" rel="noopener noreferrer" class="small text-muted text-decoration-none">
+                        <i class="bi bi-box-arrow-up-right me-1"></i>{{ _('booking_personal.soundcloud_open_external') }}
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
 {% endif %}
 
+{% include 'booking_personal/_media_lightbox.html' %}
+<script src="{{ url_for('static', filename='js/mod-view-toggle.js') }}"></script>
 <script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}"></script>
 <script src="{{ url_for('static', filename='js/booking_personal.js') }}"></script>
 {% endblock %}

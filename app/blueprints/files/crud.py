@@ -33,6 +33,7 @@ from app.utils.private_files import (
     is_files_spaces_enabled,
     is_private_folders_enabled,
     is_team_folders_enabled,
+    is_user_folder_restricted,
     list_acl_for_resource,
     list_folder_favorites,
     list_move_destinations,
@@ -154,6 +155,10 @@ def create_folder():
         return redirect(url_for('files.index', view='trash'))
 
     parent_id, parent_folder = _resolve_create_parent(files_view, parent_id, team_id)
+    if is_user_folder_restricted(current_user):
+        if not parent_folder or not can_edit_folder(parent_folder, current_user):
+            flash('Keine Berechtigung für diesen Ordner.', 'danger')
+            return redirect(_safe_referrer_or(url_for('files.index')))
     if files_view in ('team', 'nc_team') and (team_enabled or files_view == 'nc_team') and not parent_folder:
         flash('Keine Berechtigung für diese Team-Ablage.', 'danger')
         return redirect(_safe_referrer_or(url_for('files.index')))

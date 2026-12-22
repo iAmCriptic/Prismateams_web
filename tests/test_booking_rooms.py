@@ -2,7 +2,7 @@ from datetime import date, time, datetime, timedelta
 import pytest
 from app import db
 from app.models.user import User
-from app.models.booking import BookingRoom, BookingForm, BookingRequest, BookingRequestApproval, BookingFormRole
+from app.models.booking import BookingRoom, BookingForm, BookingRequest, BookingRequestApproval, BookingFormRole, BookingFormRoleUser
 from app.models.calendar import Calendar, CalendarEvent
 from app.models.event import Event
 from app.utils.booking_rooms import (
@@ -230,3 +230,88 @@ def test_booking_form_room_settings(app):
 
         assert form_strict.room_id == room3.id
         assert form_strict.allow_room_selection is False
+
+
+def test_cross_form_role_action_is_blocked(app):
+    with app.app_context():
+        user = User(
+            email='role_bypass_test@example.com',
+            first_name='Role',
+            last_name='Tester',
+            is_active=True,
+            is_email_confirmed=True,
+            is_admin=False,
+            has_full_access=True,
+            can_access_public=True,
+            can_access_team=True,
+            can_access_private=True,
+        )
+        user.set_password('Secret123!')
+        db.session.add(user)
+        db.session.flush()
+
+        form_a = BookingForm(title='Form A', created_by=user.id)
+        form_b = BookingForm(title='Form B', created_by=user.id)
+        db.session.add_all([form_a, form_b])
+        db.session.flush()
+
+        role_a = BookingFormRole(form_id=form_a.id, role_name='Role A', is_required=True)
+        role_b = BookingFormRole(form_id=form_b.id, role_name='Role B', is_required=True)
+        db.session.add_all([role_a, role_b])
+        db.session.flush()
+
+        db.session.add(BookingFormRoleUser(role_id=role_a.id, user_id=user.id))
+
+        req_a = BookingRequest(
+            form_id=form_a.id,
+            event_name='Event A',
+            applicant_name='Alice',
+            email='alice@example.com',
+            token='token-form-a-test',
+            status='pending',
+        )
+        req_b = BookingRequest(
+            form_id=form_b.id,
+            event_name='Event B',
+            applicant_name='Bob',
+            email='bob@example.com',
+            token='token-form-b-test',
+            status='pending',
+        )
+        db.session.add_all([req_a, req_b])
+        db.session.commit()
+
+        user_id = user.id
+        req_a_id = req_a.id
+        req_b_id = req_b.id
+        role_a_id = role_a.id
+
+    with app.test_client() as client:
+        login_resp = client.post(
+            '/login',
+            data={'email': 'role_bypass_test@example.com', 'password': 'Secret123!'},
+            follow_redirects=False,
+        )
+        assert login_resp.status_code in (200, 302)
+
+        # Cross-form role actions using role_a on req_b must be blocked with 404
+        for endpoint in (
+            f'/booking/request/{req_b_id}/approve/{role_a_id}',
+            f'/booking/request/{req_b_id}/reject-role/{role_a_id}',
+            f'/booking/request/{req_b_id}/acknowledge/{role_a_id}',
+            f'/booking/request/{req_b_id}/report-issue/{role_a_id}',
+        ):
+            resp = client.post(endpoint, data={'issue_comment': 'test', 'rejection_reason': 'test'})
+            assert resp.status_code == 404
+
+        # Legitimate same-form approval on req_a with role_a still succeeds
+        ok_resp = client.post(f'/booking/request/{req_a_id}/approve/{role_a_id}')
+        assert ok_resp.status_code == 302
+
+    with app.app_context():
+        req_b_db = db.session.get(BookingRequest, req_b_id)
+        req_a_db = db.session.get(BookingRequest, req_a_id)
+        assert req_b_db.status == 'pending'
+        assert req_b_db.issue_reported is False
+        assert BookingRequestApproval.query.filter_by(request_id=req_b_id).count() == 0
+        assert req_a_db.status == 'accepted'

@@ -1,6 +1,30 @@
 {% extends "base.html" %}
 
-{% block title %}{{ entry.name or 'Act' }} - {{ current_event.name }} - Booking{% endblock %}
+{% block title %}{{ entry.name or 'Act' }} - {{ current_event.name }} - Booking<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const scSection = document.getElementById('bpActSoundCloudSection');
+    const scIframe = document.getElementById('bpActSoundCloudIframe');
+    const scExtLink = document.getElementById('bpActSoundCloudExtLink');
+    if (scSection && scIframe && scSection.classList.contains('d-none')) {
+        // Fallback: SoundCloud-URL direkt aus den Dossier-Zeilen erkennen
+        const rows = document.querySelectorAll('.bp-editable-row[data-raw-value]');
+        for (const r of rows) {
+            const raw = (r.dataset.rawValue || '').trim();
+            const m = raw.match(/https?:\/\/(?:www\.|m\.|on\.)?(?:soundcloud\.com|snd\.sc)\/[^\s<>"']+/i);
+            if (m) {
+                const url = m[0];
+                scIframe.src = 'https://w.soundcloud.com/player/?url=' + encodeURIComponent(url) +
+                    '&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&show_teaser=false';
+                if (scExtLink) scExtLink.href = url;
+                scSection.classList.remove('d-none');
+                break;
+            }
+        }
+    }
+});
+</script>
+{% include 'booking_personal/_media_lightbox.html' %}
+{% endblock %}
 
 {% block navbar_search %}
 <div class="mod-search" role="search">
@@ -19,6 +43,30 @@
         <i class="bi bi-x-lg"></i>
     </button>
 </div>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const scSection = document.getElementById('bpActSoundCloudSection');
+    const scIframe = document.getElementById('bpActSoundCloudIframe');
+    const scExtLink = document.getElementById('bpActSoundCloudExtLink');
+    if (scSection && scIframe && scSection.classList.contains('d-none')) {
+        // Fallback: SoundCloud-URL direkt aus den Dossier-Zeilen erkennen
+        const rows = document.querySelectorAll('.bp-editable-row[data-raw-value]');
+        for (const r of rows) {
+            const raw = (r.dataset.rawValue || '').trim();
+            const m = raw.match(/https?:\/\/(?:www\.|m\.|on\.)?(?:soundcloud\.com|snd\.sc)\/[^\s<>"']+/i);
+            if (m) {
+                const url = m[0];
+                scIframe.src = 'https://w.soundcloud.com/player/?url=' + encodeURIComponent(url) +
+                    '&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&show_teaser=false';
+                if (scExtLink) scExtLink.href = url;
+                scSection.classList.remove('d-none');
+                break;
+            }
+        }
+    }
+});
+</script>
+{% include 'booking_personal/_media_lightbox.html' %}
 {% endblock %}
 
 {% block content %}
@@ -148,6 +196,29 @@
         <!-- Einfache, professionelle Trennlinie statt Kasten -->
         <hr class="my-3 opacity-25">
 
+        <section class="card border mb-3 overflow-hidden {% if not soundcloud_url %}d-none{% endif %}" id="bpActSoundCloudSection">
+            <div class="card-header bg-transparent border-bottom py-2.5 px-3 d-flex align-items-center justify-content-between gap-2">
+                <h2 class="h6 fw-bold mb-0 text-body d-flex align-items-center gap-2">
+                    <i class="bi bi-soundwave text-primary" aria-hidden="true"></i>
+                    <span>{{ _('booking_personal.soundcloud_player_title') }}</span>
+                </h2>
+                <a href="{{ soundcloud_url or '#' }}" id="bpActSoundCloudExtLink" target="_blank" rel="noopener noreferrer" class="small text-muted text-decoration-none">
+                    <i class="bi bi-box-arrow-up-right me-1"></i>{{ _('booking_personal.soundcloud_open_external') }}
+                </a>
+            </div>
+            <div class="card-body p-3">
+                <div class="rounded-3 overflow-hidden border bg-body-secondary">
+                    <iframe id="bpActSoundCloudIframe"
+                            width="100%"
+                            height="300"
+                            scrolling="no"
+                            frameborder="no"
+                            allow="autoplay"
+                            src="{% if soundcloud_url %}https://w.soundcloud.com/player/?url={{ soundcloud_url|urlencode }}&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&show_teaser=false{% else %}about:blank{% endif %}"></iframe>
+                </div>
+            </div>
+        </section>
+
         <!-- Detailansicht als strukturierte Informations-Karten nach Portalstandard -->
         <div class="row g-3">
             {% for cat_name, cat_fields in categories.items() %}
@@ -258,10 +329,15 @@
                                     {% elif ext in ('mp4', 'mov', 'avi', 'mkv', 'webm') %}
                                         {% set file_icon = 'bi-file-earmark-play' %}
                                     {% endif %}
-                                    <div class="bp-detail-file-item">
+                                    {% set oo_url = file_eurooffice_urls.get(item_url) if file_eurooffice_urls else none %}
+                                    <div class="bp-detail-file-item"
+                                         data-bp-preview-src="{{ item_url }}"
+                                         data-bp-preview-name="{{ display_name|e }}"
+                                         data-bp-preview-ext="{{ ext }}">
                                         <div class="d-flex align-items-center gap-2.5 min-width-0 flex-grow-1">
                                             {% if is_img_field %}
-                                            <a href="{{ item_url }}" target="_blank" class="bp-detail-file-thumb-link flex-shrink-0" title="Vorschau öffnen">
+                                            <a href="{{ item_url }}" class="bp-detail-file-thumb-link flex-shrink-0" title="Vorschau öffnen"
+                                               onclick="event.preventDefault(); openBpFieldPreview(this);">
                                                 <img src="{{ item_url }}" alt="{{ display_name }}" class="bp-detail-file-thumb">
                                             </a>
                                             {% else %}
@@ -270,20 +346,36 @@
                                             </span>
                                             {% endif %}
                                             <div class="min-width-0 flex-grow-1">
-                                                <a href="{{ item_url }}" target="_blank" class="bp-detail-file-name text-truncate d-block text-decoration-none" title="{{ display_name }}">
+                                                {% if oo_url %}
+                                                <a href="{{ oo_url }}" class="bp-detail-file-name text-truncate d-block text-decoration-none" title="In Euro-Office bearbeiten">
                                                     {{ display_name }}
                                                 </a>
+                                                {% else %}
+                                                <a href="{{ item_url }}" class="bp-detail-file-name text-truncate d-block text-decoration-none" title="{{ display_name }}"
+                                                   onclick="event.preventDefault(); openBpFieldPreview(this);">
+                                                    {{ display_name }}
+                                                </a>
+                                                {% endif %}
                                                 {% if ext %}
                                                 <span class="bp-detail-file-ext text-uppercase">{{ ext }}</span>
                                                 {% endif %}
                                             </div>
                                         </div>
                                         <div class="bp-detail-file-actions d-inline-flex align-items-center gap-1 flex-shrink-0">
-                                            <a href="{{ item_url }}" target="_blank"
-                                               class="bp-detail-file-action-btn"
-                                               title="Ansehen / Öffnen" aria-label="Ansehen">
-                                                <i class="bi bi-eye"></i>
+                                            {% if oo_url %}
+                                            <a href="{{ oo_url }}"
+                                               class="bp-detail-file-action-btn bp-detail-file-action-btn--accent"
+                                               title="In Euro-Office bearbeiten" aria-label="In Euro-Office bearbeiten">
+                                                <i class="bi bi-pencil-square"></i>
                                             </a>
+                                            {% else %}
+                                            <button type="button"
+                                                    class="bp-detail-file-action-btn"
+                                                    onclick="openBpFieldPreview(this)"
+                                                    title="Vorschau öffnen" aria-label="Vorschau öffnen">
+                                                <i class="bi bi-eye"></i>
+                                            </button>
+                                            {% endif %}
                                             <a href="{{ item_url }}" download="{{ display_name }}"
                                                class="bp-detail-file-action-btn bp-detail-file-action-btn--accent"
                                                title="Herunterladen" aria-label="Herunterladen">
@@ -403,6 +495,62 @@
                 </section>
             </div>
             {% endfor %}
+
+            <!-- Mails vom Artist (daneben bei <= 2 Mails, volle Breite bei mehr Mails) -->
+            <div class="{% if artist_mails|length > 2 %}col-12{% else %}col-lg-6{% endif %}">
+                <section class="card border mb-3 h-100 overflow-hidden">
+                    <div class="card-header bg-transparent border-bottom py-2.5 px-3 d-flex align-items-center justify-content-between flex-wrap gap-2">
+                        <h2 class="h6 fw-bold mb-0 text-body d-flex align-items-center gap-2">
+                            <i class="bi bi-envelope-paper text-primary" aria-hidden="true"></i>
+                            <span>Mails vom Artist</span>
+                            {% if artist_mail_addresses %}
+                            <span class="text-muted fw-normal small">({{ artist_mail_addresses|join(', ') }})</span>
+                            {% endif %}
+                        </h2>
+                        <span class="badge rounded-pill bg-body-secondary text-muted border small">{{ artist_mails|length }} Mails</span>
+                    </div>
+                    <div class="card-body p-0">
+                        {% if not artist_mail_addresses %}
+                        <div class="p-4 text-center text-muted small">
+                            Keine E-Mail-Adresse beim Act hinterlegt.
+                        </div>
+                        {% elif artist_mails %}
+                        <div class="list-group list-group-flush">
+                            {% for m in artist_mails %}
+                            {% set m_dt = m.received_at or m.sent_at or m.created_at %}
+                            <a href="{{ url_for('email.view_email', email_id=m.id) }}"
+                               class="list-group-item list-group-item-action bg-transparent py-2.5 px-3 d-flex align-items-center justify-content-between gap-3">
+                                <div class="min-width-0 flex-grow-1">
+                                    <div class="d-flex align-items-center gap-2 mb-0.5">
+                                        {% if m.is_sent %}
+                                        <span class="badge rounded-pill bg-body-secondary text-secondary border small">Gesendet</span>
+                                        {% else %}
+                                        <span class="badge rounded-pill bg-body-secondary text-primary border small">Eingang</span>
+                                        {% endif %}
+                                        <span class="fw-semibold text-body text-truncate">{{ m.subject or '(Kein Betreff)' }}</span>
+                                        {% if m.has_attachments %}
+                                        <i class="bi bi-paperclip text-muted small flex-shrink-0" aria-hidden="true"></i>
+                                        {% endif %}
+                                    </div>
+                                    {% if m.body_text %}
+                                    <div class="text-muted small text-truncate">{{ m.body_text|truncate(140) }}</div>
+                                    {% endif %}
+                                </div>
+                                <div class="text-muted small text-nowrap flex-shrink-0">
+                                    {{ m_dt.strftime('%d.%m.%Y %H:%M') if m_dt else '' }}
+                                    <i class="bi bi-box-arrow-up-right ms-1 opacity-50" aria-hidden="true"></i>
+                                </div>
+                            </a>
+                            {% endfor %}
+                        </div>
+                        {% else %}
+                        <div class="p-4 text-center text-muted small">
+                            Keine Mails mit {{ artist_mail_addresses|join(', ') }} im verknüpften Postfach gefunden.
+                        </div>
+                        {% endif %}
+                    </div>
+                </section>
+            </div>
         </div>
     </main>
 </div>
@@ -674,5 +822,29 @@ async function changeActStatus(entryId, newStatus) {
     }
 }
 </script>
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const scSection = document.getElementById('bpActSoundCloudSection');
+    const scIframe = document.getElementById('bpActSoundCloudIframe');
+    const scExtLink = document.getElementById('bpActSoundCloudExtLink');
+    if (scSection && scIframe && scSection.classList.contains('d-none')) {
+        // Fallback: SoundCloud-URL direkt aus den Dossier-Zeilen erkennen
+        const rows = document.querySelectorAll('.bp-editable-row[data-raw-value]');
+        for (const r of rows) {
+            const raw = (r.dataset.rawValue || '').trim();
+            const m = raw.match(/https?:\/\/(?:www\.|m\.|on\.)?(?:soundcloud\.com|snd\.sc)\/[^\s<>"']+/i);
+            if (m) {
+                const url = m[0];
+                scIframe.src = 'https://w.soundcloud.com/player/?url=' + encodeURIComponent(url) +
+                    '&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&show_teaser=false';
+                if (scExtLink) scExtLink.href = url;
+                scSection.classList.remove('d-none');
+                break;
+            }
+        }
+    }
+});
+</script>
+{% include 'booking_personal/_media_lightbox.html' %}
 {% endblock %}
 

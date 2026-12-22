@@ -149,10 +149,45 @@ def admin_roles_user(user_id):
                 'can_send': email_perm.can_send
             }
         
+        from app.models.file import Folder, UserFolderAccess
+        from app.models.team import Team
+
         admin_cards = [
             p.card_key
             for p in UserAdminCardPermission.query.filter_by(user_id=user.id).all()
         ]
+
+        folder_access = [
+            {'folder_id': r.folder_id, 'permission': r.permission}
+            for r in UserFolderAccess.query.filter_by(user_id=user.id).all()
+        ]
+        all_folders = (
+            Folder.query.filter(
+                Folder.deleted_at.is_(None),
+                Folder.is_personal_root.is_(False),
+                Folder.is_team_root.is_(False),
+            )
+            .order_by(Folder.name)
+            .all()
+        )
+        Folder.prefetch_paths(all_folders)
+        team_ids = {f.team_id for f in all_folders if f.team_id}
+        team_names = {
+            t.id: t.name for t in Team.query.filter(Team.id.in_(list(team_ids))).all()
+        } if team_ids else {}
+        available_folders = sorted(
+            [
+                {
+                    'id': f.id,
+                    'name': f.name,
+                    'path': f.path,
+                    'space': f.space or 'public',
+                    'team_name': team_names.get(f.team_id),
+                }
+                for f in all_folders
+            ],
+            key=lambda item: (item['space'], (item['path'] or '').casefold()),
+        )
 
         return jsonify({
             'has_full_access': user.has_full_access,
@@ -161,6 +196,9 @@ def admin_roles_user(user_id):
             'can_access_public': bool(getattr(user, 'can_access_public', True)),
             'can_access_team': bool(getattr(user, 'can_access_team', True)),
             'can_access_private': bool(getattr(user, 'can_access_private', True)),
+            'files_folder_restricted': bool(getattr(user, 'files_folder_restricted', False)),
+            'folder_access': folder_access,
+            'available_folders': available_folders,
             'module_roles': module_roles,
             'booking_roles': booking_roles,
             'email_permissions': email_permissions,
@@ -229,12 +267,23 @@ def admin_roles_user_update(user_id):
         ]
         
         # Aktualisiere Modul-Rollen
+        from app.models.file import Folder, UserFolderAccess
+
+        is_folder_restricted = (
+            (not user.has_full_access)
+            and (not getattr(user, 'is_guest', False))
+            and (request.form.get('files_folder_restricted') == 'on')
+        )
+        user.files_folder_restricted = is_folder_restricted
+
         if not user.has_full_access:
             # Lösche alle bestehenden Modul-Rollen
             UserModuleRole.query.filter_by(user_id=user.id).delete()
             
             # Erstelle neue Modul-Rollen
             for module_key in all_modules:
+                if module_key == 'module_files' and is_folder_restricted:
+                    continue
                 if request.form.get(module_key) == 'on':
                     role = UserModuleRole(
                         user_id=user.id,
@@ -245,6 +294,39 @@ def admin_roles_user_update(user_id):
         else:
             # Bei Vollzugriff: Lösche alle Modul-Rollen
             UserModuleRole.query.filter_by(user_id=user.id).delete()
+
+        UserFolderAccess.query.filter_by(user_id=user.id).delete()
+        if is_folder_restricted:
+            raw_folder_ids = request.form.getlist('folder_access_id')
+            parsed_ids = []
+            for raw_fid in raw_folder_ids:
+                try:
+                    fid = int(raw_fid)
+                except (TypeError, ValueError):
+                    continue
+                if fid not in parsed_ids:
+                    parsed_ids.append(fid)
+            if parsed_ids:
+                valid_folders = {
+                    f.id
+                    for f in Folder.query.filter(
+                        Folder.id.in_(parsed_ids),
+                        Folder.deleted_at.is_(None),
+                        Folder.is_personal_root.is_(False),
+                    ).all()
+                }
+                for fid in parsed_ids:
+                    if fid not in valid_folders:
+                        continue
+                    perm = (request.form.get(f'folder_access_perm_{fid}') or 'view').strip().lower()
+                    if perm not in ('view', 'edit'):
+                        perm = 'view'
+                    db.session.add(UserFolderAccess(
+                        user_id=user.id,
+                        folder_id=fid,
+                        permission=perm,
+                        created_by=current_user.id,
+                    ))
         
         # Aktualisiere E-Mail-Berechtigungen
         email_can_read = request.form.get('email_can_read') == 'on'
@@ -540,8 +622,8 @@ def booking_secondary_logo_upload(form_id):
         flash('Keine Datei ausgewählt.', 'danger')
         return redirect(url_for('settings.booking_form_edit', form_id=form_id))
     
-    # Validate file type
-    allowed_extensions = {'png', 'jpg', 'jpeg', 'gif', 'svg'}
+    # Validate file type (kein SVG wegen XSS-Risiko)
+    allowed_extensions = {'png', 'jpg', 'jpeg', 'gif', 'webp'}
     if '.' in file.filename and file.filename.rsplit('.', 1)[1].lower() in allowed_extensions:
         # Validate file size (5MB limit)
         file.seek(0, 2)  # Seek to end
@@ -551,6 +633,12 @@ def booking_secondary_logo_upload(form_id):
         max_size = 5 * 1024 * 1024  # 5MB in bytes
         if file_size > max_size:
             flash(f'Logo ist zu groß. Maximale Größe: 5MB. Ihre Datei: {file_size / (1024*1024):.1f}MB', 'danger')
+            return redirect(url_for('settings.booking_form_edit', form_id=form_id))
+
+        from app.utils.upload_scanner import scan_uploaded_file
+        scan_res = scan_uploaded_file(file, file.filename, strict_content_match=True, require_image=True)
+        if not scan_res.clean:
+            flash(scan_res.reason or 'Logo wurde aus Sicherheitsgründen abgelehnt.', 'danger')
             return redirect(url_for('settings.booking_form_edit', form_id=form_id))
         
         # Create filename with timestamp
@@ -583,7 +671,7 @@ def booking_secondary_logo_upload(form_id):
         
         flash('Optionales 2. Logo wurde erfolgreich hochgeladen.', 'success')
     else:
-        flash('Ungültiger Dateityp. Erlaubt: PNG, JPG, JPEG, GIF, SVG', 'danger')
+        flash('Ungültiger Dateityp. Erlaubt: PNG, JPG, JPEG, GIF, WEBP', 'danger')
     
     return redirect(url_for('settings.booking_form_edit', form_id=form_id))
 
@@ -627,17 +715,32 @@ def booking_secondary_logo(form_id, filename):
         abort(403)
     
     try:
+        import mimetypes
         from urllib.parse import unquote
+        from app.utils.upload_scanner import matches_safe_inline_magic
         filename = unquote(filename)
         
         project_root = os.path.dirname(current_app.root_path)
-        directory = os.path.join(project_root, current_app.config['UPLOAD_FOLDER'], 'booking_forms', str(form_id))
-        full_path = os.path.join(directory, filename)
+        directory = os.path.abspath(os.path.join(project_root, current_app.config['UPLOAD_FOLDER'], 'booking_forms', str(form_id)))
+        full_path = os.path.abspath(os.path.join(directory, filename))
         
-        if not os.path.isfile(full_path):
+        if os.path.commonpath([directory, full_path]) != directory or not os.path.isfile(full_path):
             abort(404)
-        
-        return send_from_directory(directory, filename)
+
+        guessed_mime = (mimetypes.guess_type(full_path)[0] or 'application/octet-stream').lower()
+        safe_inline_image = (
+            guessed_mime in {'image/png', 'image/jpeg', 'image/jpg', 'image/gif', 'image/webp'}
+            and matches_safe_inline_magic(full_path, guessed_mime)
+        )
+        rel_path = os.path.relpath(full_path, directory).replace('\\', '/')
+        resp = send_from_directory(
+            directory,
+            rel_path,
+            as_attachment=not safe_inline_image,
+            mimetype=guessed_mime if safe_inline_image else 'application/octet-stream',
+        )
+        resp.headers['X-Content-Type-Options'] = 'nosniff'
+        return resp
     except FileNotFoundError:
         abort(404)
 
@@ -1052,6 +1155,33 @@ def booking_rooms():
     return render_template('booking/admin/rooms.html', rooms=rooms)
 
 
+def _save_booking_room_image(room, file):
+    """Validiert, scannt und speichert ein Raumbild (ohne SVG)."""
+    if not file or not file.filename or '.' not in file.filename:
+        return
+    allowed_exts = {'png', 'jpg', 'jpeg', 'webp'}
+    if file.filename.rsplit('.', 1)[1].lower() not in allowed_exts:
+        return
+    file.seek(0, 2)
+    file_size = file.tell()
+    file.seek(0)
+    if file_size > 5 * 1024 * 1024:
+        return
+    from app.utils.upload_scanner import scan_uploaded_file
+    scan_res = scan_uploaded_file(file, file.filename, strict_content_match=True, require_image=True)
+    if not scan_res.clean:
+        return
+    fname = secure_filename(file.filename)
+    ts = datetime.utcnow().strftime('%Y%m%d_%H%M%S')
+    filename = f"room_{room.id}_{ts}_{fname}"
+    project_root = os.path.dirname(current_app.root_path)
+    upload_dir = os.path.join(project_root, current_app.config['UPLOAD_FOLDER'], 'booking_rooms', str(room.id))
+    os.makedirs(upload_dir, exist_ok=True)
+    filepath = os.path.join(upload_dir, filename)
+    file.save(filepath)
+    room.image_path = os.path.join('booking_rooms', str(room.id), filename).replace('\\', '/')
+
+
 @settings_bp.route('/admin/booking-rooms/create', methods=['GET', 'POST'])
 @login_required
 def booking_room_create():
@@ -1093,19 +1223,7 @@ def booking_room_create():
 
         # Image Upload
         if 'image' in request.files:
-            file = request.files['image']
-            if file and file.filename:
-                allowed_exts = {'png', 'jpg', 'jpeg', 'webp', 'svg'}
-                if '.' in file.filename and file.filename.rsplit('.', 1)[1].lower() in allowed_exts:
-                    fname = secure_filename(file.filename)
-                    ts = datetime.utcnow().strftime('%Y%m%d_%H%M%S')
-                    filename = f"room_{room.id}_{ts}_{fname}"
-                    project_root = os.path.dirname(current_app.root_path)
-                    upload_dir = os.path.join(project_root, current_app.config['UPLOAD_FOLDER'], 'booking_rooms', str(room.id))
-                    os.makedirs(upload_dir, exist_ok=True)
-                    filepath = os.path.join(upload_dir, filename)
-                    file.save(filepath)
-                    room.image_path = os.path.join('booking_rooms', str(room.id), filename).replace('\\', '/')
+            _save_booking_room_image(room, request.files['image'])
 
         ensure_room_calendar(room)
         db.session.commit()
@@ -1155,19 +1273,7 @@ def booking_room_edit(room_id):
 
         # Image Upload
         if 'image' in request.files:
-            file = request.files['image']
-            if file and file.filename:
-                allowed_exts = {'png', 'jpg', 'jpeg', 'webp', 'svg'}
-                if '.' in file.filename and file.filename.rsplit('.', 1)[1].lower() in allowed_exts:
-                    fname = secure_filename(file.filename)
-                    ts = datetime.utcnow().strftime('%Y%m%d_%H%M%S')
-                    filename = f"room_{room.id}_{ts}_{fname}"
-                    project_root = os.path.dirname(current_app.root_path)
-                    upload_dir = os.path.join(project_root, current_app.config['UPLOAD_FOLDER'], 'booking_rooms', str(room.id))
-                    os.makedirs(upload_dir, exist_ok=True)
-                    filepath = os.path.join(upload_dir, filename)
-                    file.save(filepath)
-                    room.image_path = os.path.join('booking_rooms', str(room.id), filename).replace('\\', '/')
+            _save_booking_room_image(room, request.files['image'])
 
         ensure_room_calendar(room)
         db.session.commit()
@@ -1306,3 +1412,219 @@ def admin_keys_settings():
         default_notices_text=default_notices_text,
         default_return_notices_text=default_return_notices_text,
     )
+
+
+@settings_bp.route('/admin/ai-assistant', methods=['GET', 'POST'])
+@login_required
+def admin_ai_settings():
+    """Admin settings for the AI Assistant module."""
+    if not (has_admin_card_access(current_user, 'admin_ai') or has_admin_card_access(current_user, 'admin_modules')):
+        flash(translate('settings.admin.booking_forms.flash_unauthorized'), 'danger')
+        return redirect(url_for('settings.index'))
+
+    import json as _json
+    from app.blueprints.settings._bp import _settings_save_response
+    from app.utils.ai_providers import (
+        AI_ACCESS_MODES,
+        AI_LIMIT_METRICS,
+        AI_PROVIDERS,
+        AI_SCOPE_KEYS,
+        SETTING_AI_ACCESS_MODE,
+        SETTING_AI_ALLOWED_SCOPES,
+        SETTING_AI_API_KEYS,
+        SETTING_AI_CUSTOM_BASE_URL,
+        SETTING_AI_FALLBACK_MODELS,
+        SETTING_AI_FALLBACK_ORDER,
+        SETTING_AI_FEEDBACK_EMAIL,
+        SETTING_AI_LIMIT_METRIC,
+        SETTING_AI_LIMIT_VALUE,
+        SETTING_AI_PROVIDER_LIMITS,
+        SETTING_AI_MODEL,
+        SETTING_AI_NAME,
+        SETTING_AI_AVATAR,
+        SETTING_AI_NOTICE_TEXT,
+        SETTING_AI_PROVIDER,
+        dump_encrypted_api_keys,
+        get_ai_config,
+        get_ai_usage_stats,
+        reset_ai_usage_stats,
+        scope_label_key,
+        test_provider_connection,
+    )
+    from app.utils.bot_protection import upsert_setting
+    from app.utils.system_settings_cache import invalidate_system_settings_cache
+
+    if request.method == 'POST':
+        action = (request.form.get('action') or 'save').strip()
+        if action == 'reset_usage':
+            reset_ai_usage_stats()
+            invalidate_system_settings_cache()
+            return _settings_save_response(
+                True,
+                translate('ai_assistant.settings.usage_reset_ok'),
+                'settings.admin_ai_settings',
+            )
+
+        cfg = get_ai_config(include_secrets=True)
+        existing_keys = dict(cfg.get('all_api_keys') or {})
+
+        provider = (request.form.get('ai_provider') or 'groq').strip().lower()
+        if provider not in AI_PROVIDERS:
+            provider = 'groq'
+        model = (request.form.get('ai_model') or '').strip()
+        custom_base_url = (request.form.get('ai_custom_base_url') or '').strip()
+        access_mode = (request.form.get('ai_access_mode') or 'read_write').strip()
+        if access_mode not in AI_ACCESS_MODES:
+            access_mode = 'read_write'
+
+        allowed_scopes = {
+            key: (request.form.get(f'scope_{key}') == 'on')
+            for key in AI_SCOPE_KEYS
+        }
+        notice_text = (request.form.get('ai_notice_text') or '').strip()[:2000]
+        feedback_email = (request.form.get('ai_feedback_email') or '').strip()[:255]
+        assistant_name = (request.form.get('ai_assistant_name') or '').strip()[:80]
+        limit_metric = (request.form.get('ai_limit_metric') or 'tpd').strip().lower()
+        if limit_metric not in AI_LIMIT_METRICS:
+            limit_metric = 'tpd'
+        try:
+            limit_value = max(0, int(request.form.get('ai_limit_value') or 0))
+        except (TypeError, ValueError):
+            limit_value = 0
+
+        avatar_filename = cfg.get('assistant_avatar') or ''
+        if request.form.get('clear_ai_avatar') == 'on':
+            avatar_filename = ''
+        avatar_file = request.files.get('ai_assistant_avatar')
+        if avatar_file and avatar_file.filename:
+            import os as _os
+            import secrets as _secrets
+            from flask import current_app as _current_app
+            from werkzeug.utils import secure_filename as _secure_filename
+
+            ext = _os.path.splitext(_secure_filename(avatar_file.filename))[1].lower()
+            if ext in ('.png', '.jpg', '.jpeg', '.webp', '.gif'):
+                avatar_dir = _os.path.join(_current_app.instance_path, 'ai_avatars')
+                _os.makedirs(avatar_dir, exist_ok=True)
+                avatar_filename = f"ai_avatar_{_secrets.token_hex(6)}{ext}"
+                avatar_file.save(_os.path.join(avatar_dir, avatar_filename))
+
+        for prov_key in AI_PROVIDERS:
+            if request.form.get(f'clear_key_{prov_key}') == 'on':
+                existing_keys.pop(prov_key, None)
+                continue
+            new_key = (request.form.get(f'api_key_{prov_key}') or '').strip()
+            if new_key:
+                existing_keys[prov_key] = new_key
+
+        fallback_order_list = [
+            p.strip().lower()
+            for p in (request.form.get('ai_fallback_order') or '').split(',')
+            if p.strip().lower() in AI_PROVIDERS and request.form.get(f'fb_enabled_{p.strip().lower()}') == 'on'
+        ]
+        fallback_models_map = {}
+        for prov_key in AI_PROVIDERS:
+            m_val = (request.form.get(f'fb_model_{prov_key}') or '').strip()[:120]
+            if m_val:
+                fallback_models_map[prov_key] = m_val
+
+        # If unified list has enabled providers, the first one is primary; otherwise keep explicit/configured fallback
+        if fallback_order_list:
+            provider = fallback_order_list[0]
+            model = fallback_models_map.get(provider) or model or AI_PROVIDERS[provider]['default_model']
+        elif not request.form.get('ai_provider'):
+            first_configured = next((p for p in AI_PROVIDERS if existing_keys.get(p)), 'groq')
+            provider = first_configured
+            model = fallback_models_map.get(provider) or model or AI_PROVIDERS[provider]['default_model']
+        elif not model and fallback_models_map.get(provider):
+            model = fallback_models_map[provider]
+
+        upsert_setting(SETTING_AI_PROVIDER, provider, 'Aktiver KI-Anbieter')
+        upsert_setting(SETTING_AI_MODEL, model, 'KI-Modell')
+        upsert_setting(SETTING_AI_CUSTOM_BASE_URL, custom_base_url, 'Eigene OpenAI-kompatible Base-URL')
+        upsert_setting(SETTING_AI_API_KEYS, dump_encrypted_api_keys(existing_keys), 'Verschlüsselte KI-API-Schlüssel')
+        upsert_setting(SETTING_AI_FALLBACK_ORDER, ','.join(fallback_order_list), 'KI-Fallback-Reihenfolge')
+        upsert_setting(SETTING_AI_FALLBACK_MODELS, _json.dumps(fallback_models_map), 'KI-Fallback-Modelle')
+        upsert_setting(SETTING_AI_ACCESS_MODE, access_mode, 'Zugriffslimit für KI-Assistent')
+        upsert_setting(SETTING_AI_ALLOWED_SCOPES, _json.dumps(allowed_scopes), 'Erlaubte KI-Module')
+        provider_limits_map = {}
+        for prov_key in AI_PROVIDERS:
+            pm = (request.form.get(f'limit_metric_{prov_key}') or '').strip().lower()
+            pv_raw = request.form.get(f'limit_value_{prov_key}')
+            if pm in AI_LIMIT_METRICS or pv_raw is not None:
+                try:
+                    pv = max(0, int(pv_raw or 0))
+                except (TypeError, ValueError):
+                    pv = 0
+                provider_limits_map[prov_key] = {
+                    'metric': pm if pm in AI_LIMIT_METRICS else 'tpd',
+                    'value': pv,
+                }
+
+        upsert_setting(SETTING_AI_NOTICE_TEXT, notice_text, 'Hinweistext im KI-Assistenten')
+        upsert_setting(SETTING_AI_FEEDBACK_EMAIL, feedback_email, 'Ziel-E-Mail für KI-Problem-Reports')
+        upsert_setting(SETTING_AI_LIMIT_METRIC, limit_metric, 'KI-Tracking-Metrik')
+        upsert_setting(SETTING_AI_LIMIT_VALUE, str(limit_value), 'KI-Limit-Wert')
+        if provider_limits_map:
+            upsert_setting(SETTING_AI_PROVIDER_LIMITS, _json.dumps(provider_limits_map), 'KI-Limits pro Anbieter')
+        upsert_setting(SETTING_AI_NAME, assistant_name, 'Name des KI-Assistenten')
+        upsert_setting(SETTING_AI_AVATAR, avatar_filename, 'Profilbild des KI-Assistenten')
+        db.session.commit()
+        invalidate_system_settings_cache()
+
+        if action == 'test':
+            effective_model = model or AI_PROVIDERS[provider]['default_model']
+            ok, msg = test_provider_connection(
+                provider=provider,
+                api_key=existing_keys.get(provider, ''),
+                model=effective_model,
+                base_url=custom_base_url,
+            )
+            if ok:
+                flash(translate('ai_assistant.settings.test_ok', detail=msg), 'success')
+            else:
+                flash(translate('ai_assistant.settings.test_failed', error=msg), 'danger')
+            return redirect(url_for('settings.admin_ai_settings'))
+        return _settings_save_response(
+            True,
+            translate('settings.autosave.saved'),
+            'settings.admin_ai_settings',
+        )
+
+    cfg = get_ai_config(include_secrets=False)
+    usage = get_ai_usage_stats(cfg.get('limit_metric'), cfg.get('limit_value'))
+    return render_template(
+        'settings/admin_ai_settings.html',
+        ai_cfg=cfg,
+        ai_usage=usage,
+        ai_providers=AI_PROVIDERS,
+        ai_access_modes=AI_ACCESS_MODES,
+        ai_scope_keys=AI_SCOPE_KEYS,
+        ai_limit_metrics=AI_LIMIT_METRICS,
+        scope_label_key=scope_label_key,
+    )
+
+
+@settings_bp.route('/admin/ai-assistant/models', methods=['POST'])
+@login_required
+def admin_ai_models():
+    """Fetch available models for the selected provider (JSON)."""
+    if not (has_admin_card_access(current_user, 'admin_ai') or has_admin_card_access(current_user, 'admin_modules')):
+        return jsonify({'ok': False, 'error': translate('settings.admin.booking_forms.flash_unauthorized')}), 403
+
+    from app.utils.ai_providers import AI_PROVIDERS, get_ai_config, list_provider_models
+
+    data = request.get_json(silent=True) or {}
+    provider = (data.get('provider') or 'groq').strip().lower()
+    if provider not in AI_PROVIDERS:
+        return jsonify({'ok': False, 'error': 'Unsupported provider'}), 400
+
+    cfg = get_ai_config(include_secrets=True)
+    typed_key = (data.get('api_key') or '').strip()
+    effective_key = typed_key or (cfg.get('all_api_keys') or {}).get(provider, '')
+    custom_base_url = (data.get('custom_base_url') or '').strip() or cfg.get('custom_base_url', '')
+
+    ok, models, err = list_provider_models(provider, effective_key, base_url=custom_base_url)
+    if not ok:
+        return jsonify({'ok': False, 'models': [], 'error': err}), 400
+    return jsonify({'ok': True, 'models': models})

@@ -45,6 +45,26 @@ def _template_is_bp_formula_field(field, include_formula=False):
     return is_booking_formula_field(field, include_formula=include_formula)
 
 
+@booking_personal_bp.app_template_global('bp_stage_entry_count')
+def _template_bp_stage_entry_count(event, stage):
+    """Zählt die Acts/Einträge eines Events, die dieser Stage zugeordnet sind."""
+    if not event or not stage:
+        return 0
+    area_field = _find_area_field(getattr(event, 'fields', None) or [])
+    if not area_field:
+        return 0
+    target = (stage.name or '').strip().lower()
+    if not target:
+        return 0
+    count = 0
+    for entry in (getattr(event, 'entries', None) or []):
+        raw_val = entry.get_custom_data().get(area_field.field_key)
+        vals = _normalize_area_values(raw_val, area_field)
+        if any(v.strip().lower() == target for v in vals):
+            count += 1
+    return count
+
+
 ALLOWED_IMAGE_EXTENSIONS = {'png', 'jpg', 'jpeg', 'webp', 'gif'}
 
 
@@ -79,7 +99,9 @@ def before_request():
         request.endpoint.endswith('.public_form_submit') or
         request.endpoint.endswith('.public_overview') or
         request.endpoint.endswith('.public_apply') or
-        request.endpoint.endswith('.public_apply_submit')
+        request.endpoint.endswith('.public_apply_submit') or
+        request.endpoint.endswith('.onlyoffice_document') or
+        request.endpoint.endswith('.onlyoffice_callback')
     ):
         return
     if not current_user.is_authenticated:
@@ -227,6 +249,54 @@ def _compute_budget_summary(event):
     }
 
 
+def _extract_first_image_url(val):
+    """Extrahiert den ersten gültigen Bildpfad aus einem Feldwert."""
+    if not val or val == '-':
+        return ''
+    if isinstance(val, list):
+        for item in val:
+            s = str(item or '').strip()
+            if s and s != '-':
+                return s
+        return ''
+    s = str(val).strip()
+    if s.startswith('[') and s.endswith(']'):
+        try:
+            parsed = json.loads(s)
+            if isinstance(parsed, list):
+                for item in parsed:
+                    p = str(item or '').strip()
+                    if p and p != '-':
+                        return p
+        except Exception:
+            pass
+    return s if s != '-' else ''
+
+
+def _extract_soundcloud_url(fields, custom):
+    """Sucht nach einer gültigen SoundCloud-URL in den Feldern eines Acts."""
+    if not custom:
+        return ''
+    # Priorität: explizites SoundCloud-Feld
+    candidate_keys = [
+        f.field_key for f in (fields or [])
+        if 'soundcloud' in (f.field_key or '').lower() or 'soundcloud' in (f.label or '').lower()
+    ]
+    for k in candidate_keys + list(custom.keys()):
+        raw = custom.get(k)
+        if not raw or not isinstance(raw, str):
+            continue
+        val = raw.strip()
+        if not val or val == '-':
+            continue
+        match = re.search(r'(https?://(?:www\.|m\.|on\.)?(?:soundcloud\.com|snd\.sc)/[^\s<>"\']+)', val, re.IGNORECASE)
+        if match:
+            return match.group(1)
+        if k in candidate_keys and ('soundcloud.com/' in val.lower() or 'snd.sc/' in val.lower()):
+            return val if val.startswith('http') else f'https://{val}'
+    return ''
+
+
 def _build_index_filter_metadata(fields, entries):
     """Bereitet Status-/Bereichs-Optionen und normalisierte Zeilen-Metadaten für Filter & Sortierung auf."""
     status_field = next(
@@ -234,6 +304,11 @@ def _build_index_filter_metadata(fields, entries):
         None
     )
     area_field = _find_area_field(fields)
+    image_fields = [f for f in fields if f.field_type == 'image_upload']
+    artist_image_field = next(
+        (f for f in image_fields if f.field_key in ('artist_image', 'kuenstlerbild') or 'künstlerbild' in (f.label or '').lower()),
+        None
+    )
 
     status_field_key = status_field.field_key if status_field else 'status_booking'
     area_field_key = area_field.field_key if area_field else 'bereich'
@@ -263,10 +338,23 @@ def _build_index_filter_metadata(fields, entries):
             or ''
         ).strip()
 
+        artist_img = ''
+        if artist_image_field:
+            artist_img = _extract_first_image_url(custom.get(artist_image_field.field_key))
+        if not artist_img:
+            for img_f in image_fields:
+                artist_img = _extract_first_image_url(custom.get(img_f.field_key))
+                if artist_img:
+                    break
+
+        soundcloud_url = _extract_soundcloud_url(fields, custom)
+
         entry_filter_meta[entry.id] = {
             'status': row_status,
             'areas': row_areas,
             'name': row_name,
+            'artist_image': artist_img,
+            'soundcloud_url': soundcloud_url,
         }
 
     return status_field_key, area_field_key, status_options, area_options, entry_filter_meta
@@ -344,6 +432,12 @@ def index(event_id=None, stage_id=None):
         for entry in all_entries:
             entry.compute_formula_values(fields)
         stages = _ensure_stages_for_event(current_event)
+        area_field = _find_area_field(fields)
+        if stages and area_field:
+            expected_opts = [{'value': s.name, 'color': s.color or 'primary'} for s in stages]
+            if area_field.get_options() != expected_opts:
+                area_field.set_options(expected_opts)
+                db.session.commit()
 
         req_stage_id = stage_id or request.args.get('stage', type=int)
         if req_stage_id:
@@ -425,6 +519,69 @@ def act_detail(event_id, entry_id):
         if bf.file_path and bf.file_name
     }
 
+    soundcloud_url = _extract_soundcloud_url(current_event.fields, custom_data)
+    artist_image_url = ''
+    image_fields = [f for f in current_event.fields if f.field_type == 'image_upload']
+    artist_img_f = next(
+        (f for f in image_fields if f.field_key in ('artist_image', 'kuenstlerbild') or 'künstlerbild' in (f.label or '').lower()),
+        None
+    )
+    if artist_img_f:
+        artist_image_url = _extract_first_image_url(custom_data.get(artist_img_f.field_key))
+    if not artist_image_url:
+        for img_f in image_fields:
+            artist_image_url = _extract_first_image_url(custom_data.get(img_f.field_key))
+            if artist_image_url:
+                break
+
+    artist_mail_addresses = []
+    for candidate in (
+        entry.email,
+        custom_data.get('mail'),
+        custom_data.get('email'),
+    ):
+        if candidate and isinstance(candidate, str):
+            val_c = candidate.strip().lower()
+            if '@' in val_c and val_c not in artist_mail_addresses:
+                artist_mail_addresses.append(val_c)
+    for f in current_event.fields:
+        if 'mail' in (f.field_key or '').lower() or 'mail' in (f.label or '').lower():
+            raw_m = custom_data.get(f.field_key)
+            if raw_m and isinstance(raw_m, str):
+                val_m = raw_m.strip().lower()
+                if '@' in val_m and val_m not in artist_mail_addresses:
+                    artist_mail_addresses.append(val_m)
+
+    artist_mails = []
+    if artist_mail_addresses:
+        from sqlalchemy import or_
+        from app.models.email import EmailMessage
+        q = EmailMessage.query.filter(
+            EmailMessage.is_deleted_imap.is_(False),
+            EmailMessage.folder != 'Trash',
+        )
+        if current_event.mailbox_id:
+            q = q.filter(EmailMessage.mailbox_id == current_event.mailbox_id)
+        else:
+            q = q.filter(EmailMessage.mailbox_id.is_(None))
+        addr_filters = []
+        for addr in artist_mail_addresses:
+            pat = f'%{addr}%'
+            addr_filters.append(EmailMessage.sender.ilike(pat))
+            addr_filters.append(EmailMessage.recipients.ilike(pat))
+            addr_filters.append(EmailMessage.cc.ilike(pat))
+        q = q.filter(or_(*addr_filters)).order_by(
+            db.func.coalesce(EmailMessage.received_at, EmailMessage.sent_at, EmailMessage.created_at).desc()
+        ).limit(50)
+        artist_mails = q.all()
+
+    _, file_meta = _build_bp_file_meta_map(entry)
+    file_eurooffice_urls = {
+        path: meta['eurooffice_url']
+        for path, meta in file_meta.items()
+        if meta.get('eurooffice_url')
+    }
+
     return render_template(
         'booking_personal/act_detail.html',
         events=events,
@@ -436,6 +593,11 @@ def act_detail(event_id, entry_id):
         mailboxes=mailboxes,
         categories=categories,
         file_names=file_names,
+        file_eurooffice_urls=file_eurooffice_urls,
+        soundcloud_url=soundcloud_url,
+        artist_image_url=artist_image_url,
+        artist_mails=artist_mails,
+        artist_mail_addresses=artist_mail_addresses,
     )
 
 
@@ -555,6 +717,8 @@ def update_event_settings(event_id):
     event.invite_template_body_en = request.form.get('invite_template_body_en', event.invite_template_body_en)
 
     db.session.commit()
+    if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.is_json:
+        return jsonify({'success': True, 'message': 'Einstellungen gespeichert'})
     flash('Einstellungen erfolgreich gespeichert.', 'success')
     return redirect(url_for('booking_personal.event_settings', event_id=event.id, tab=active_tab))
 
@@ -568,6 +732,11 @@ def update_event_design(event_id):
     if 'header_image' in request.files:
         file_item = request.files['header_image']
         if file_item and file_item.filename and ('.' in file_item.filename and file_item.filename.rsplit('.', 1)[1].lower() in ALLOWED_IMAGE_EXTENSIONS):
+            from app.utils.upload_scanner import scan_uploaded_file
+            scan_res = scan_uploaded_file(file_item, file_item.filename, strict_content_match=True, require_image=True)
+            if not scan_res.clean:
+                flash(scan_res.reason or 'Das hochgeladene Bild wurde aus Sicherheitsgründen abgelehnt.', 'danger')
+                return redirect(url_for('booking_personal.event_settings', event_id=event.id, tab='design'))
             old_rel = event.header_image_path
             upload_dir = os.path.join(current_app.config.get('UPLOAD_FOLDER', 'uploads'), 'booking_personal', str(event.id))
             os.makedirs(upload_dir, exist_ok=True)
@@ -601,9 +770,49 @@ def update_event_design(event_id):
     event.overview_intro_text_en = (request.form.get('overview_intro_text_en') or '').strip() or None
 
     db.session.commit()
+    if request.headers.get('X-Requested-With') == 'XMLHttpRequest' or request.is_json:
+        return jsonify({'success': True, 'message': 'Gespeichert'})
     flash('Formular-Texte und Veranstaltungs-Bild erfolgreich aktualisiert.', 'success')
     return redirect(url_for('booking_personal.event_settings', event_id=event.id, tab='design'))
 
+
+
+@booking_personal_bp.route('/archive')
+def archive_view():
+    """Zeigt archivierte Veranstaltungen (is_active=False) zur Einsicht oder Wiederherstellung."""
+    events = BookingPersonalEvent.query.filter_by(is_active=True).order_by(
+        BookingPersonalEvent.created_at.desc()
+    ).all()
+    archived_events = BookingPersonalEvent.query.filter_by(is_active=False).order_by(
+        BookingPersonalEvent.updated_at.desc(),
+        BookingPersonalEvent.created_at.desc(),
+    ).all()
+    return render_template(
+        'booking_personal/archive.html',
+        events=events,
+        archived_events=archived_events,
+        current_event=None,
+    )
+
+
+@booking_personal_bp.route('/events/<int:event_id>/archive', methods=['POST'])
+def archive_event(event_id):
+    """Archiviert eine Veranstaltung (is_active=False), alle Daten bleiben erhalten."""
+    event = BookingPersonalEvent.query.get_or_404(event_id)
+    event.is_active = False
+    db.session.commit()
+    flash(f'Veranstaltung „{event.name}“ wurde ins Archiv verschoben.', 'info')
+    return redirect(url_for('booking_personal.index'))
+
+
+@booking_personal_bp.route('/events/<int:event_id>/unarchive', methods=['POST'])
+def unarchive_event(event_id):
+    """Stellt eine archivierte Veranstaltung wieder her (is_active=True)."""
+    event = BookingPersonalEvent.query.get_or_404(event_id)
+    event.is_active = True
+    db.session.commit()
+    flash(f'Veranstaltung „{event.name}“ wurde wiederhergestellt.', 'success')
+    return redirect(url_for('booking_personal.index', event_id=event.id))
 
 
 @booking_personal_bp.route('/events/<int:event_id>/delete', methods=['POST'])
@@ -768,6 +977,7 @@ def api_upload_entry_file(entry_id):
     if not isinstance(uploaded_paths, list):
         uploaded_paths = [uploaded_paths] if uploaded_paths and uploaded_paths != '-' else []
 
+    from app.utils.upload_scanner import scan_uploaded_file
     added_count = 0
     for file_item in files:
         if not file_item or not file_item.filename or '.' not in file_item.filename:
@@ -775,6 +985,14 @@ def api_upload_entry_file(entry_id):
         ext = file_item.filename.rsplit('.', 1)[1].lower()
         if ext not in _BOOKING_ALLOWED_EXTS:
             continue
+        scan_res = scan_uploaded_file(
+            file_item,
+            file_item.filename,
+            strict_content_match=True,
+            require_image=(ext in _BOOKING_IMAGE_EXTS),
+        )
+        if not scan_res.clean:
+            return jsonify({'success': False, 'error': scan_res.reason or 'Datei wurde aus Sicherheitsgründen abgelehnt.'}), 400
         filename = secure_filename(
             f"{entry.id}_{field_key}_{datetime.utcnow().strftime('%Y%m%d%H%M%S')}_{file_item.filename}"
         )
@@ -836,16 +1054,13 @@ def api_get_entry(entry_id):
     """Liefert die kompletten Details eines Eintrags für das Detail-Modal."""
     entry = BookingPersonalEntry.query.get_or_404(entry_id)
     entry.compute_formula_values(entry.event.fields)
-    file_names = {
-        bf.file_path: bf.file_name
-        for bf in BookingPersonalFile.query.filter_by(entry_id=entry.id).all()
-        if bf.file_path and bf.file_name
-    }
+    file_names, file_meta = _build_bp_file_meta_map(entry)
     return jsonify({
         'success': True,
         'entry': entry.to_dict(),
         'fields': [f.to_dict() for f in entry.event.fields],
         'file_names': file_names,
+        'file_meta': file_meta,
     })
 
 
@@ -970,6 +1185,17 @@ def api_update_field(field_id):
         field.help_text = data['help_text'] or ''
     if 'options' in data:
         field.set_options(data['options'])
+        area_field = _find_area_field(field.event.fields)
+        if area_field and area_field.id == field.id and field.event.stages:
+            opt_colors = {
+                str(opt.get('value') or '').strip().lower(): (opt.get('color') or 'primary').strip() or 'primary'
+                for opt in field.get_options()
+                if isinstance(opt, dict) and str(opt.get('value') or '').strip()
+            }
+            for st in field.event.stages:
+                key = st.name.strip().lower()
+                if key in opt_colors:
+                    st.color = opt_colors[key]
 
     db.session.commit()
 
@@ -1622,6 +1848,7 @@ def stages_view(event_id):
     ).all()
     current_event = BookingPersonalEvent.query.get_or_404(event_id)
     stages = _ensure_stages_for_event(current_event)
+    days = _ensure_timetable_days_for_event(current_event)
     budget_summary = _compute_budget_summary(current_event)
 
     area_field = _find_area_field(current_event.fields)
@@ -1640,6 +1867,7 @@ def stages_view(event_id):
         events=events,
         current_event=current_event,
         stages=stages,
+        days=days,
         budget_summary=budget_summary,
         stage_entry_counts=stage_entry_counts,
     )
@@ -1730,6 +1958,9 @@ def api_update_stage(event_id, stage_id):
             stage.order_index = int(data.get('order_index'))
         except (ValueError, TypeError):
             pass
+
+    if 'schedule_hours' in data and isinstance(data.get('schedule_hours'), dict):
+        stage.set_schedule_hours(data.get('schedule_hours'))
 
     # Bei Umbenennung auch vorhandene Einträge im Bereichs-Feld mitziehen
     if stage.name != old_name:
@@ -1961,6 +2192,18 @@ def timetable_view(event_id):
     )
 
 
+def _sort_timetable_days_by_date(event):
+    """Sortiert Timetable-Tage chronologisch nach day_date (Tage ohne Datum bleiben am Ende)."""
+    from datetime import date as _date_cls
+    all_days = BookingPersonalTimetableDay.query.filter_by(event_id=event.id).order_by(
+        BookingPersonalTimetableDay.order_index.asc(),
+        BookingPersonalTimetableDay.id.asc(),
+    ).all()
+    all_days.sort(key=lambda d: (d.day_date is None, d.day_date or _date_cls.max, d.order_index, d.id))
+    for idx, d_obj in enumerate(all_days):
+        d_obj.order_index = idx
+
+
 @booking_personal_bp.route('/api/event/<int:event_id>/timetable/days', methods=['POST'])
 def api_create_timetable_day(event_id):
     """Fügt einen neuen Timetable-Tag hinzu."""
@@ -1990,8 +2233,75 @@ def api_create_timetable_day(event_id):
         order_index=(max_order + 1) if max_order is not None else 0,
     )
     db.session.add(day)
+    db.session.flush()
+    if day_date is not None:
+        _sort_timetable_days_by_date(event)
     db.session.commit()
     return jsonify({'success': True, 'day': day.to_dict()})
+
+
+@booking_personal_bp.route('/api/event/<int:event_id>/timetable/day/<int:day_id>/update', methods=['POST'])
+def api_update_timetable_day(event_id, day_id):
+    """Aktualisiert einen Timetable-Tag (Name, Datum, Zeitbereich)."""
+    event = BookingPersonalEvent.query.get_or_404(event_id)
+    day = BookingPersonalTimetableDay.query.filter_by(id=day_id, event_id=event.id).first_or_404()
+    data = request.get_json() or {}
+
+    if 'label' in data:
+        label = (data.get('label') or '').strip()
+        if not label:
+            return jsonify({'success': False, 'error': 'Bitte eine Tagesbezeichnung eingeben.'}), 400
+        day.label = label
+
+    if 'day_date' in data:
+        raw_date = (data.get('day_date') or '').strip() if data.get('day_date') else ''
+        if raw_date:
+            try:
+                day.day_date = datetime.strptime(raw_date, '%Y-%m-%d').date()
+            except ValueError:
+                return jsonify({'success': False, 'error': 'Ungültiges Datum (YYYY-MM-DD).'}), 400
+            _sort_timetable_days_by_date(event)
+        else:
+            day.day_date = None
+
+    if 'start_hour' in data or 'end_hour' in data:
+        raw_start = data.get('start_hour') if data.get('start_hour') is not None else day.start_hour
+        raw_end = data.get('end_hour') if data.get('end_hour') is not None else day.end_hour
+        start_hour = max(0, min(23, int(raw_start)))
+        end_hour = max(start_hour + 1, min(24, int(raw_end)))
+        day.start_hour = start_hour
+        day.end_hour = end_hour
+
+    db.session.commit()
+    return jsonify({'success': True, 'day': day.to_dict()})
+
+
+@booking_personal_bp.route('/api/event/<int:event_id>/timetable/days/reorder', methods=['POST'])
+def api_reorder_timetable_days(event_id):
+    """Sortiert Timetable-Tage manuell anhand einer ID-Liste."""
+    event = BookingPersonalEvent.query.get_or_404(event_id)
+    data = request.get_json() or {}
+    day_ids = data.get('day_ids') or []
+    days_map = {
+        d.id: d for d in BookingPersonalTimetableDay.query.filter_by(event_id=event.id).all()
+    }
+    order = 0
+    seen = set()
+    for raw_id in day_ids:
+        try:
+            did = int(raw_id)
+        except (TypeError, ValueError):
+            continue
+        if did in days_map and did not in seen:
+            days_map[did].order_index = order
+            seen.add(did)
+            order += 1
+    for did, d_obj in sorted(days_map.items(), key=lambda kv: (kv[1].order_index, kv[0])):
+        if did not in seen:
+            d_obj.order_index = order
+            order += 1
+    db.session.commit()
+    return jsonify({'success': True})
 
 
 @booking_personal_bp.route('/api/event/<int:event_id>/timetable/day/<int:day_id>/delete', methods=['POST'])
@@ -2227,3 +2537,263 @@ def export_timetable_pdf(event_id):
         mimetype="application/pdf",
         headers={"Content-Disposition": f"attachment;filename={filename}"}
     )
+
+
+# =============================================================================
+# Euro-Office / ONLYOFFICE Integration für Booking-Anhänge (z. B. .docx)
+# =============================================================================
+
+def _resolve_bp_file_disk_path(bp_file):
+    """Löst den sicheren lokalen Dateipfad eines BookingPersonalFile auf."""
+    if not bp_file or not bp_file.file_path or not bp_file.entry:
+        return None
+    upload_dir = os.path.join(
+        current_app.config.get('UPLOAD_FOLDER', 'uploads'),
+        'booking_personal',
+        str(bp_file.entry.event_id),
+    )
+    return os.path.join(upload_dir, os.path.basename(bp_file.file_path))
+
+
+def _build_bp_file_meta_map(entry):
+    """Erstellt file_names und file_meta (inkl. Euro-Office-URL falls aktiviert) für ein Entry."""
+    from app.utils.onlyoffice import is_onlyoffice_enabled, is_onlyoffice_file_type
+
+    oo_enabled = bool(is_onlyoffice_enabled())
+    files = BookingPersonalFile.query.filter_by(entry_id=entry.id).all()
+    file_names = {}
+    file_meta = {}
+    for bf in files:
+        if not bf.file_path:
+            continue
+        display_name = bf.file_name or os.path.basename(bf.file_path)
+        file_names[bf.file_path] = display_name
+        ext = os.path.splitext(display_name)[1].lower()
+        eurooffice_url = None
+        if oo_enabled and ext and is_onlyoffice_file_type(ext):
+            eurooffice_url = url_for('booking_personal.edit_onlyoffice', file_id=bf.id)
+        file_meta[bf.file_path] = {
+            'id': bf.id,
+            'name': display_name,
+            'eurooffice_url': eurooffice_url,
+        }
+    return file_names, file_meta
+
+
+def _bp_oo_cors(payload, status=200):
+    resp = jsonify(payload)
+    resp.status_code = status
+    resp.headers['Access-Control-Allow-Origin'] = '*'
+    resp.headers['Access-Control-Allow-Methods'] = 'GET, HEAD, POST, OPTIONS'
+    resp.headers['Access-Control-Allow-Headers'] = 'Content-Type, Authorization'
+    return resp
+
+
+@booking_personal_bp.route('/file/<int:file_id>/edit-onlyoffice')
+@booking_personal_bp.route('/file/<int:file_id>/edit-eurooffice')
+def edit_onlyoffice(file_id):
+    """Öffnet einen Booking-Dateianhang (z. B. .docx) in Euro-Office / ONLYOFFICE."""
+    from types import SimpleNamespace
+    from urllib.parse import quote
+    import logging
+
+    from app.utils.onlyoffice import (
+        is_onlyoffice_enabled,
+        is_onlyoffice_file_type,
+        get_onlyoffice_document_server_url,
+        get_onlyoffice_document_type,
+        get_onlyoffice_file_type,
+        generate_onlyoffice_access_token,
+        generate_onlyoffice_token,
+        build_onlyoffice_document_key,
+    )
+
+    bp_file = BookingPersonalFile.query.get_or_404(file_id)
+    entry = bp_file.entry
+    return_url = url_for('booking_personal.act_detail', event_id=entry.event_id, entry_id=entry.id)
+
+    if not is_onlyoffice_enabled():
+        flash('Euro-Office ist nicht aktiviert.', 'warning')
+        return redirect(return_url)
+
+    disk_path = _resolve_bp_file_disk_path(bp_file)
+    if not disk_path or not os.path.isfile(disk_path):
+        flash('Datei nicht gefunden.', 'danger')
+        return redirect(return_url)
+
+    name = bp_file.file_name or os.path.basename(bp_file.file_path) or 'Dokument'
+    file_ext = os.path.splitext(name)[1].lower()
+    if not is_onlyoffice_file_type(file_ext):
+        flash('Dieser Dateityp wird von Euro-Office nicht unterstützt.', 'warning')
+        return redirect(return_url)
+
+    document_type = get_onlyoffice_document_type(file_ext)
+    file_type = get_onlyoffice_file_type(file_ext)
+    file_size = os.path.getsize(disk_path)
+    document_key = build_onlyoffice_document_key('bp_file', bp_file.id, file_size, disk_path)
+    access_token = generate_onlyoffice_access_token(bp_file.id, current_user.id)
+
+    public_url = (current_app.config.get('ONLYOFFICE_PUBLIC_URL') or '').strip()
+    if public_url:
+        public_url = public_url.rstrip('/')
+        base_url = url_for('booking_personal.onlyoffice_document', file_id=bp_file.id)
+        document_url = f"{public_url}{base_url}?token={quote(access_token, safe='')}"
+        callback_url = f"{public_url}{url_for('booking_personal.onlyoffice_callback', file_id=bp_file.id)}"
+    else:
+        base_url = url_for('booking_personal.onlyoffice_document', file_id=bp_file.id, _external=True)
+        document_url = f"{base_url}?token={quote(access_token, safe='')}"
+        callback_url = url_for('booking_personal.onlyoffice_callback', file_id=bp_file.id, _external=True)
+
+    onlyoffice_url = get_onlyoffice_document_server_url()
+    if onlyoffice_url.startswith('http'):
+        api_url = f"{onlyoffice_url.rstrip('/')}/web-apps/apps/api/documents/api.js"
+    else:
+        if not onlyoffice_url.startswith('/'):
+            onlyoffice_url = '/' + onlyoffice_url
+        onlyoffice_url = onlyoffice_url.rstrip('/')
+        api_url = f"{request.scheme}://{request.host}{onlyoffice_url}/web-apps/apps/api/documents/api.js"
+
+    editor_config = {
+        "document": {
+            "fileType": file_type,
+            "key": document_key,
+            "title": name,
+            "url": document_url,
+        },
+        "documentType": document_type,
+        "editorConfig": {
+            "callbackUrl": callback_url,
+            "mode": "edit",
+            "user": {
+                "id": str(current_user.id),
+                "name": current_user.full_name or current_user.email,
+            },
+            "customization": {
+                "uiTheme": (
+                    "theme-contrast-dark"
+                    if getattr(current_user, "oled_mode", False)
+                    else ("theme-dark" if getattr(current_user, "dark_mode", False) else "theme-classic-light")
+                )
+            },
+        },
+    }
+
+    token = generate_onlyoffice_token(editor_config)
+    file_proxy = SimpleNamespace(
+        id=bp_file.id,
+        name=name,
+        created_at=bp_file.uploaded_at,
+        updated_at=bp_file.uploaded_at,
+        folder_id=None,
+        uploader=None,
+    )
+    logging.info("BookingPersonal OnlyOffice document_url=%s callback=%s", document_url, callback_url)
+
+    return render_template(
+        'files/edit_onlyoffice.html',
+        file=file_proxy,
+        document_key=document_key,
+        document_type=document_type,
+        file_type=file_type,
+        document_url=document_url,
+        callback_url=callback_url,
+        onlyoffice_api_url=api_url,
+        onlyoffice_url=onlyoffice_url,
+        token=token or '',
+        guest_mode=False,
+        return_url=return_url,
+        download_url=bp_file.file_path,
+        accent_color=getattr(current_user, 'accent_color', None) or '#0d6efd',
+        accent_style=getattr(current_user, 'accent_style', None) or 'linear-gradient(45deg, #0d6efd, #0d6efd)',
+        onlyoffice_ui_theme=editor_config["editorConfig"]["customization"]["uiTheme"],
+    )
+
+
+@booking_personal_bp.route('/api/onlyoffice-document/<int:file_id>', methods=['GET', 'HEAD', 'OPTIONS'])
+@booking_personal_bp.route('/api/eurooffice-document/<int:file_id>', methods=['GET', 'HEAD', 'OPTIONS'])
+def onlyoffice_document(file_id):
+    from flask import send_file
+    from app.utils.onlyoffice import is_onlyoffice_enabled, validate_onlyoffice_access_token
+
+    if request.method == 'OPTIONS':
+        return _bp_oo_cors({})
+
+    if not is_onlyoffice_enabled():
+        return jsonify({'error': 'ONLYOFFICE not enabled'}), 404
+
+    access_token = request.args.get('token')
+    if not access_token or not validate_onlyoffice_access_token(access_token, file_id):
+        return jsonify({'error': 'Invalid access token'}), 403
+
+    bp_file = BookingPersonalFile.query.get_or_404(file_id)
+    disk_path = _resolve_bp_file_disk_path(bp_file)
+    if not disk_path or not os.path.isfile(disk_path):
+        return jsonify({'error': 'File not found'}), 404
+
+    name = bp_file.file_name or os.path.basename(bp_file.file_path) or 'document'
+    mime = bp_file.mime_type or 'application/octet-stream'
+    return send_file(disk_path, mimetype=mime, download_name=name, as_attachment=False)
+
+
+@booking_personal_bp.route('/onlyoffice-callback/<int:file_id>', methods=['POST', 'OPTIONS'])
+@booking_personal_bp.route('/eurooffice-callback/<int:file_id>', methods=['POST', 'OPTIONS'])
+def onlyoffice_callback(file_id):
+    import logging
+    from app.utils.onlyoffice import (
+        is_onlyoffice_enabled,
+        is_onlyoffice_callback_download_url_allowed,
+        onlyoffice_document_key_matches_resource,
+        verify_onlyoffice_callback_token,
+    )
+
+    if request.method == 'OPTIONS':
+        return _bp_oo_cors({})
+
+    if not is_onlyoffice_enabled():
+        return jsonify({'error': 'ONLYOFFICE not enabled'}), 404
+
+    data = request.get_json(silent=True)
+    if not data:
+        return _bp_oo_cors({'error': 'No data'}, 400)
+
+    ok, signed_payload, reason = verify_onlyoffice_callback_token(
+        data, request.headers.get('Authorization', '')
+    )
+    if not ok:
+        logging.warning('BookingPersonal OnlyOffice callback rejected: %s', reason)
+        return _bp_oo_cors({'error': 'Unauthorized callback'}, 403)
+
+    payload = signed_payload if isinstance(signed_payload, dict) else data
+    key = payload.get('key')
+    if not onlyoffice_document_key_matches_resource(key, 'bp_file', file_id):
+        return _bp_oo_cors({'error': 'key mismatch'}, 403)
+
+    status = payload.get('status')
+    if status in (2, 6):
+        saved_url = payload.get('url')
+        if saved_url:
+            allowed, why = is_onlyoffice_callback_download_url_allowed(saved_url)
+            if not allowed:
+                logging.warning('BookingPersonal OnlyOffice download blocked: %s', why)
+                return _bp_oo_cors({'error': 0})
+            try:
+                import requests as http_requests
+                resp = http_requests.get(saved_url, timeout=60)
+                resp.raise_for_status()
+                content = resp.content
+            except Exception as exc:
+                logging.error('BookingPersonal OnlyOffice download failed: %s', exc)
+                return _bp_oo_cors({'error': 0})
+
+            bp_file = BookingPersonalFile.query.get(file_id)
+            disk_path = _resolve_bp_file_disk_path(bp_file)
+            if disk_path:
+                try:
+                    os.makedirs(os.path.dirname(disk_path) or '.', exist_ok=True)
+                    with open(disk_path, 'wb') as fh:
+                        fh.write(content)
+                    logging.info('BookingPersonal OnlyOffice saved file %s (%s bytes)', file_id, len(content))
+                except Exception as exc:
+                    logging.error('BookingPersonal OnlyOffice write failed: %s', exc)
+
+    return _bp_oo_cors({'error': 0})

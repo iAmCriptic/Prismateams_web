@@ -226,15 +226,153 @@ def mark_in_app_notifications_read(
     return count
 
 
+_NOTIFICATION_TYPE_MODULE_MAP = {
+    'chat': 'module_chat',
+    'email': 'module_email',
+    'calendar': 'module_calendar',
+    'calendar_invite': 'module_calendar',
+    'file': 'module_files',
+    'booking': 'module_booking',
+    'booking_issue': 'module_booking',
+    'room_booking': 'module_booking',
+    'inventory': 'module_inventory',
+    'kanban': 'module_kanban',
+    'survey': 'module_surveys',
+    'meeting': 'module_meetings',
+}
+
+_URL_PREFIX_MODULE_MAP = (
+    ('/kanban', 'module_kanban'),
+    ('/files', 'module_files'),
+    ('/wiki', 'module_wiki'),
+    ('/inventory', 'module_inventory'),
+    ('/calendar', 'module_calendar'),
+    ('/booking', 'module_booking'),
+    ('/chat', 'module_chat'),
+    ('/email', 'module_email'),
+    ('/surveys', 'module_surveys'),
+    ('/meetings', 'module_meetings'),
+    ('/helpers', 'module_helpers'),
+    ('/protocols', 'module_protocols'),
+    ('/events', 'module_events'),
+    ('/todos', 'module_todos'),
+    ('/keys', 'module_keys'),
+    ('/duty_roster', 'module_duty_roster'),
+    ('/assessment', 'module_assessment'),
+)
+
+
+def resolve_notification_module_key(notification) -> Optional[str]:
+    """Ermittelt den Modul-Schlüssel einer Benachrichtigung anhand Typ oder URL."""
+    ntype = (getattr(notification, 'notification_type', None) or '').strip().lower()
+    module_key = _NOTIFICATION_TYPE_MODULE_MAP.get(ntype)
+    if module_key:
+        return module_key
+
+    url = (getattr(notification, 'url', None) or '').strip().lower()
+    if not url:
+        return None
+    for prefix, mod_key in _URL_PREFIX_MODULE_MAP:
+        if url == prefix or url.startswith(prefix + '/') or url.startswith(prefix + '?'):
+            return mod_key
+    return None
+
+
+def _extract_kanban_board_id(notification) -> Optional[int]:
+    dedup_key = getattr(notification, 'dedup_key', None) or ''
+    if dedup_key.startswith('kanban:'):
+        parts = dedup_key.split(':')
+        if len(parts) >= 2 and parts[1].isdigit():
+            return int(parts[1])
+    url = getattr(notification, 'url', None) or ''
+    match = re.search(r'/kanban/board/(\d+)', url)
+    if match:
+        return int(match.group(1))
+    return None
+
+
+def _extract_chat_id(notification) -> Optional[int]:
+    source_id = getattr(notification, 'source_id', None)
+    if isinstance(source_id, int) and source_id > 0:
+        return source_id
+    dedup_key = getattr(notification, 'dedup_key', None) or ''
+    if dedup_key.startswith('chat:'):
+        parts = dedup_key.split(':')
+        if len(parts) >= 2 and parts[1].isdigit():
+            return int(parts[1])
+    url = getattr(notification, 'url', None) or ''
+    match = re.search(r'/chat/(\d+)', url)
+    if match:
+        return int(match.group(1))
+    return None
+
+
+def is_notification_accessible_to_user(user, notification) -> bool:
+    """Prüft, ob ein Nutzer eine gespeicherte Benachrichtigung aktuell sehen darf."""
+    if not user or not getattr(user, 'is_active', False) or not notification:
+        return False
+
+    module_key = resolve_notification_module_key(notification)
+    if module_key:
+        from app.utils.access_control import has_module_access
+        if not has_module_access(user, module_key):
+            return False
+
+    if module_key == 'module_kanban':
+        board_id = _extract_kanban_board_id(notification)
+        if board_id is not None:
+            from app.models.kanban import KanbanBoard
+            from app.utils.kanban_access import can_view_board
+            board = db.session.get(KanbanBoard, board_id)
+            if not board or not can_view_board(user, board):
+                return False
+
+    if module_key == 'module_inventory':
+        dedup_key = getattr(notification, 'dedup_key', None) or ''
+        from app.utils.inventory_features import (
+            is_inventory_borrow_enabled,
+            is_inventory_dguv_enabled,
+        )
+        if dedup_key.startswith('inventory_borrow:') and not is_inventory_borrow_enabled():
+            return False
+        if dedup_key.startswith('inventory_dguv_due:') and not is_inventory_dguv_enabled():
+            return False
+
+    if module_key == 'module_chat':
+        chat_id = _extract_chat_id(notification)
+        if chat_id is not None:
+            is_member = ChatMember.query.filter_by(chat_id=chat_id, user_id=user.id).first() is not None
+            if not is_member:
+                return False
+
+    return True
+
+
+def get_accessible_unread_notifications(user, *, limit: Optional[int] = None) -> tuple[List[NotificationLog], int]:
+    """Liefert aktuell zugreifbare ungelesene Benachrichtigungen und deren Gesamtanzahl."""
+    if not user or not getattr(user, 'is_active', False):
+        return [], 0
+
+    rows = (
+        NotificationLog.query.filter_by(user_id=user.id, is_read=False)
+        .order_by(NotificationLog.sent_at.desc())
+        .all()
+    )
+    accessible = [n for n in rows if is_notification_accessible_to_user(user, n)]
+    total = len(accessible)
+    if limit is not None:
+        accessible = accessible[:limit]
+    return accessible, total
+
+
 def emit_notification_badge(user_id: int, unread_count: Optional[int] = None) -> None:
     """Aktualisiert das Glocken-Badge über Dashboard-SSE (andere Tabs)."""
     if not user_id:
         return
     try:
         if unread_count is None:
-            unread_count = NotificationLog.query.filter_by(
-                user_id=user_id, is_read=False
-            ).count()
+            user = db.session.get(User, user_id)
+            _, unread_count = get_accessible_unread_notifications(user)
         from app.utils.dashboard_events import emit_dashboard_update
         emit_dashboard_update(
             user_id,
@@ -641,8 +779,7 @@ def send_kanban_notification(
 ) -> int:
     """Benachrichtigt Board-Mitglieder über Kanban-Ereignisse."""
     from app.models.kanban import KanbanBoard, KanbanCard
-    from app.utils.access_control import has_module_access
-    from app.utils.kanban_access import get_board_member_roles
+    from app.utils.kanban_access import can_view_board, get_board_member_roles
 
     if not actor_id or event_kind not in ('upload', 'change', 'checklist'):
         return 0
@@ -680,7 +817,7 @@ def send_kanban_notification(
         user = User.query.get(user_id)
         if not user or not user.is_active or not user.notifications_enabled:
             continue
-        if not has_module_access(user, 'module_kanban'):
+        if not can_view_board(user, board):
             continue
 
         settings = get_or_create_notification_settings(user.id)
@@ -992,8 +1129,9 @@ def send_inventory_borrow_notification(checkout, *, actor_id: Optional[int] = No
         return 0
 
     from app.utils.common import is_module_enabled
+    from app.utils.inventory_features import is_inventory_borrow_enabled
 
-    if not is_module_enabled('module_inventory'):
+    if not is_module_enabled('module_inventory') or not is_inventory_borrow_enabled():
         return 0
 
     exclude_id = int(actor_id) if actor_id else None
@@ -1235,7 +1373,13 @@ def send_comment_notification(
 
     actor_name = actor.full_name if actor else (comment.author.full_name if getattr(comment, 'author', None) else "Jemand")
     comment_obj = comment.get_content_object() if hasattr(comment, 'get_content_object') else None
-    if getattr(comment, 'content_type', None) == 'kanban_card' and comment_obj and getattr(comment_obj, 'list', None):
+    content_type = getattr(comment, 'content_type', None)
+    if content_type == 'kanban_card':
+        if not comment_obj or not getattr(comment_obj, 'list', None) or not getattr(comment_obj.list, 'board', None):
+            return False
+        from app.utils.kanban_access import can_view_board
+        if not can_view_board(target_user, comment_obj.list.board):
+            return False
         board_id = comment_obj.list.board_id
         if not _should_send_kanban_external_notification(
             board_id,
@@ -1243,6 +1387,14 @@ def send_comment_notification(
             target_user_id,
             is_mention=(event_kind == 'mention'),
         ):
+            return False
+    elif content_type == 'file':
+        from app.utils.access_control import has_module_access
+        if not has_module_access(target_user, 'module_files'):
+            return False
+    elif content_type == 'wiki':
+        from app.utils.access_control import has_module_access
+        if not has_module_access(target_user, 'module_wiki'):
             return False
     content_name = ""
     if comment_obj:

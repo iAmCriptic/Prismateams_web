@@ -576,6 +576,7 @@ def test_disabling_all_27_modules_via_settings_admin_ui_locks_every_module_and_w
         '/helfer/',
         '/todos/',
         '/keys/',
+        '/ai-assistant/status',
     ]
     assert len(module_entry_urls) == len(AVAILABLE_MODULES)
     for url in module_entry_urls:

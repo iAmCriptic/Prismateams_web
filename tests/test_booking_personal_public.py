@@ -288,3 +288,52 @@ def test_uploaded_file_serving(client, app):
                 os.rmdir(upload_dir)
             except OSError:
                 pass
+
+
+def test_public_apply_respects_apply_enabled_and_file_limit(client, app):
+    import io
+    from app.models.booking_personal import BookingPersonalField
+    with app.app_context():
+        event = BookingPersonalEvent(name='Closed Apply Festival', is_active=True, apply_enabled=False)
+        db.session.add(event)
+        db.session.flush()
+        db.session.add(BookingPersonalField(
+            event_id=event.id,
+            field_key='promo_pictures',
+            label='Promo Bilder',
+            field_type='image_upload',
+            is_external=True,
+            field_order=1,
+        ))
+        token = event.get_apply_token()
+        db.session.commit()
+        event_id = event.id
+
+    # 1. apply_enabled=False -> GET and POST must return 404
+    assert client.get(f'/booking-personal/apply/{token}').status_code == 404
+    assert client.post(
+        f'/booking-personal/apply/{token}/submit',
+        data={'project_name': 'Blocked Act'},
+    ).status_code == 404
+
+    # 2. Enable apply -> GET includes csrf_token, >10 files is rejected
+    with app.app_context():
+        ev = db.session.get(BookingPersonalEvent, event_id)
+        ev.apply_enabled = True
+        db.session.commit()
+
+    res_get = client.get(f'/booking-personal/apply/{token}')
+    assert res_get.status_code == 200
+    assert 'name="csrf_token"' in res_get.data.decode('utf-8')
+
+    png_bytes = b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x02\x00\x00\x00\x90wS\xde'
+    files_payload = [(io.BytesIO(png_bytes), f'img_{i}.png') for i in range(11)]
+    res_limit = client.post(
+        f'/booking-personal/apply/{token}/submit',
+        data={'project_name': 'Flood Act', 'promo_pictures': files_payload},
+        content_type='multipart/form-data',
+        headers={'Accept': 'application/json'},
+    )
+    assert res_limit.status_code == 302  # Redirect back with flash error
+    with app.app_context():
+        assert BookingPersonalEntry.query.filter_by(event_id=event_id, name='Flood Act').first() is None

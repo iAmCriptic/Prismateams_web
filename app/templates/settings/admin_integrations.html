@@ -135,6 +135,32 @@
         </div>
       </section>
 
+      <section class="sp-group sp-group--span2" id="soundcloud" data-settings-search-id="integrations-soundcloud" aria-labelledby="integrations-soundcloud-title">
+        <div class="sp-group-head">
+          <h2 id="integrations-soundcloud-title" class="sp-group-title"><i class="bi bi-soundwave" aria-hidden="true"></i>{{ _('settings.integrations.soundcloud_title') }}</h2>
+          {{ sp_info(_('settings.integrations.soundcloud_help')) }}
+        </div>
+        <div class="sp-group-body">
+          <p class="settings-integrations-lead">{{ _('settings.integrations.soundcloud_help') }}</p>
+          <div class="sp-row sp-row--stack">
+            <div class="sp-row-label">
+              <span class="sp-row-label-text">{{ _('settings.integrations.soundcloud_client_id') }}</span>
+            </div>
+            <div class="sp-row-control" style="width:100%">
+              <input type="text" class="form-control" id="soundcloud_client_id" name="soundcloud_client_id" value="{{ soundcloud.client_id if soundcloud else '' }}" autocomplete="off">
+            </div>
+          </div>
+          <div class="sp-row sp-row--stack">
+            <div class="sp-row-label">
+              <span class="sp-row-label-text">{{ _('settings.integrations.soundcloud_client_secret') }}</span>
+            </div>
+            <div class="sp-row-control" style="width:100%">
+              <input type="password" class="form-control" id="soundcloud_client_secret" name="soundcloud_client_secret" value="{{ soundcloud.client_secret if soundcloud else '' }}" autocomplete="new-password">
+            </div>
+          </div>
+        </div>
+      </section>
+
       <section class="sp-group sp-group--span2" id="integrations-nextcloud" data-settings-search-id="integrations-nextcloud" aria-labelledby="integrations-nextcloud-title">
         <div class="sp-group-head">
           <h2 id="integrations-nextcloud-title" class="sp-group-title"><i class="bi bi-cloud-check" aria-hidden="true"></i>{{ _('settings.integrations.nextcloud_title') }}</h2>

@@ -44,6 +44,7 @@ ADMIN_CARD_SECTIONS = [
             {'key': 'admin_booking_personal', 'title_key': 'settings.admin.admin_modules.module_booking_personal', 'module_key': 'module_booking_personal'},
             {'key': 'admin_canvas', 'title_key': 'settings.admin.cards.canvas.title', 'module_key': 'module_canvas'},
             {'key': 'admin_files', 'title_key': 'settings.admin.cards.file_settings.title', 'module_key': 'module_files'},
+            {'key': 'admin_ai', 'title_key': 'ai_assistant.settings.title', 'module_key': 'module_ai_assistant'},
         ],
     },
 ]

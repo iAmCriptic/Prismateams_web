@@ -578,7 +578,7 @@ def _sanitize_attachment_url(raw_url: str | None) -> str | None:
     lower = cleaned.lower()
     if lower.startswith(('http://', 'https://')):
         return cleaned
-    if re.match(r'^portal-file://\d+$', lower):
+    if re.match(r'^portal-(?:file|folder)://\d+$', lower):
         return cleaned
     return None
 

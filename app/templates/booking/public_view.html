@@ -107,7 +107,7 @@
                     <div class="booking-public-meta-row mb-2">
                         <strong>{{ field.field_label }}:</strong>
                         {% if field_values[field.id].file_path %}
-                        <a href="{{ url_for('booking.download_file', request_id=booking_request.id, field_id=field.id) }}" target="_blank">
+                        <a href="{{ url_for('booking.download_file', request_id=booking_request.id, field_id=field.id, token=token) }}" target="_blank">
                             Datei anzeigen
                         </a>
                         {% else %}

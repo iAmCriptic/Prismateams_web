@@ -20,6 +20,8 @@ from app.utils.private_files import (
     can_edit_folder,
     can_view_file,
     can_view_folder,
+    get_user_assigned_folders,
+    is_user_folder_restricted,
     natural_name_key,
     sanitize_files_item_name,
 )
@@ -196,6 +198,28 @@ def get_folders():
     if not _check_files_access():
         return _files_access_denied_response()
     parent_id = request.args.get("parent_id", type=int)
+    if parent_id is None and not _is_guest() and is_user_folder_restricted(current_user):
+        assigned_folders, _ = get_user_assigned_folders(current_user)
+        assigned_ids = {f.id for f in assigned_folders}
+        folders = []
+        for folder in assigned_folders:
+            ancestor = folder.parent
+            has_assigned_ancestor = False
+            seen = {folder.id}
+            while ancestor is not None and ancestor.id not in seen:
+                seen.add(ancestor.id)
+                if ancestor.id in assigned_ids:
+                    has_assigned_ancestor = True
+                    break
+                ancestor = ancestor.parent
+            if not has_assigned_ancestor:
+                folders.append(folder)
+        folders.sort(key=natural_name_key)
+        return jsonify([{
+            "id": folder.id,
+            "name": folder.name,
+            "created_at": folder.created_at.isoformat(),
+        } for folder in folders])
     folders = Folder.query.filter_by(parent_id=parent_id).filter(Folder.deleted_at.is_(None)).all()
     folders = [
         folder for folder in folders

@@ -615,6 +615,9 @@
 <script>
 const EMAIL_I18N = {{ i18n_ns('email', 'index')|tojson }};
 const EMAIL_MESSAGES = EMAIL_I18N.messages || {};
+const EMAIL_CURRENT_FOLDER = {{ current_folder|tojson }};
+const EMAIL_HAS_SEARCH = Boolean({{ (search_query|default(''))|tojson }});
+let _emailManualSyncActive = false;
 const EMAIL_FOLDER_URLS = {
     messages: "{{ url_for('email.move_email', email_id=0) }}".replace('/0', ''),
     readState: "{{ url_for('email.set_email_read_state', email_id=0) }}".replace('/0/', '/EMAIL_ID/'),
@@ -646,6 +649,7 @@ function emailAlert(message, category = 'info') {
 }
 
 function setSyncButtonsState(disabled) {
+    _emailManualSyncActive = Boolean(disabled);
     document.querySelectorAll('.sync-btn').forEach(btn => {
         btn.disabled = disabled;
         const spin = btn.querySelector('.spinner-border');
@@ -766,10 +770,45 @@ function updateFolderUnreadCounts(byFolder) {
     });
 }
 
-function applyUnreadUpdate(data) {
+function _readDomFolderUnreadSum(folder) {
+    let total = 0;
+    let found = false;
+    document.querySelectorAll('[data-email-folder-unread]').forEach((el) => {
+        if (el.getAttribute('data-email-folder-unread') === folder) {
+            total += Math.max(0, parseInt(el.dataset.count || el.textContent, 10) || 0);
+            found = true;
+        }
+    });
+    return found ? total : null;
+}
+
+let _lastKnownFolderUnread = _readDomFolderUnreadSum(EMAIL_CURRENT_FOLDER);
+let _autoRefreshScheduled = false;
+
+function _canAutoReloadEmailList() {
+    if (_emailManualSyncActive || _autoRefreshScheduled || EMAIL_HAS_SEARCH) return false;
+    if (document.querySelector('.mod-select-check:checked')) return false;
+    if (document.querySelector('.modal.show')) return false;
+    return true;
+}
+
+function applyUnreadUpdate(data, opts) {
     if (!data) return;
+    const fromUserAction = Boolean(opts && opts.fromUserAction);
     if (data.by_folder) {
         updateFolderUnreadCounts(data.by_folder);
+        if (Object.prototype.hasOwnProperty.call(data.by_folder, EMAIL_CURRENT_FOLDER)) {
+            const nextCount = Math.max(0, parseInt(data.by_folder[EMAIL_CURRENT_FOLDER], 10) || 0);
+            if (!fromUserAction && _lastKnownFolderUnread !== null && nextCount > _lastKnownFolderUnread) {
+                _lastKnownFolderUnread = nextCount;
+                if (_canAutoReloadEmailList()) {
+                    _autoRefreshScheduled = true;
+                    setTimeout(() => window.location.reload(), 400);
+                    return;
+                }
+            }
+            _lastKnownFolderUnread = nextCount;
+        }
     }
     if (typeof window.updateEmailNavBadge === 'function' && typeof data.unread_count !== 'undefined') {
         window.updateEmailNavBadge(data.unread_count);
@@ -809,7 +848,7 @@ async function handleToggleRead(emailId, state) {
     try {
         const data = await emailApi(EMAIL_FOLDER_URLS.readState.replace('EMAIL_ID', emailId), { body: { state } });
         updateEmailItemState(emailId, { isRead: data.is_read });
-        applyUnreadUpdate(data);
+        applyUnreadUpdate(data, { fromUserAction: true });
         if (data.imap_warning) emailAlert(data.imap_warning, 'warning');
     } catch (e) {
         emailAlert(e.message, 'danger');

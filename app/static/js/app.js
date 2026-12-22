@@ -490,6 +490,56 @@ window.ptAlert = function ptAlert(message, category, options) {
     window.alert(String(message || ''));
 };
 
+/**
+ * Shared top-center save confirmation check icon (same design as Settings).
+ * @param {string} [message='Gespeichert']
+ */
+window.showPortalSaveToast = (function () {
+    let timer = null;
+    return function showPortalSaveToast(message) {
+        let host = document.getElementById('spToastHost');
+        if (!host) {
+            host = document.createElement('div');
+            host.id = 'spToastHost';
+            host.className = 'sp-toast-host';
+            host.setAttribute('aria-live', 'polite');
+            document.body.appendChild(host);
+        }
+        let el = host.querySelector('.sp-toast');
+        if (!el) {
+            el = document.createElement('div');
+            el.className = 'sp-toast';
+            el.setAttribute('role', 'status');
+            el.innerHTML =
+                '<span class="sp-toast-check" aria-hidden="true">' +
+                  '<svg class="sp-toast-check-svg" viewBox="0 0 52 52" focusable="false">' +
+                    '<circle class="sp-toast-check-circle" cx="26" cy="26" r="24" fill="none"/>' +
+                    '<path class="sp-toast-check-mark" fill="none" d="M14.5 27.2l7.2 7.2 15.8-15.8"/>' +
+                  '</svg>' +
+                '</span>' +
+                '<span class="sp-toast-icon" aria-hidden="true"><i class="bi"></i></span>' +
+                '<span class="sp-toast-msg"></span>';
+            host.appendChild(el);
+        }
+        el.classList.remove('sp-toast--saving', 'sp-toast--success', 'sp-toast--error', 'is-visible', 'is-animating');
+        el.classList.add('sp-toast--success');
+        const msg = el.querySelector('.sp-toast-msg');
+        if (msg) msg.textContent = '';
+        el.setAttribute('aria-label', message || 'Gespeichert');
+        void el.offsetWidth;
+        el.classList.add('is-visible');
+        const reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        if (!reduced) {
+            el.classList.add('is-animating');
+        }
+        if (timer) clearTimeout(timer);
+        timer = setTimeout(function () {
+            el.classList.remove('is-visible', 'is-animating');
+            timer = null;
+        }, 1800);
+    };
+})();
+
 // Status-Meldung beim Laden der Seite
 function showStatusInfo() {
     // Status-Info wird still geprüft, keine Console-Ausgabe

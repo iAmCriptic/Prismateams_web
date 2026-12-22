@@ -1,0 +1,80 @@
+{% set _ai_title = ai_assistant_name or _('ai_assistant.title') %}
+<div class="ai-assistant-panel d-none"
+     id="aiAssistantPanel"
+     role="dialog"
+     aria-modal="false"
+     aria-labelledby="aiAssistantTitle"
+     data-chat-url="{{ url_for('ai_assistant.chat') }}"
+     data-confirm-url="{{ url_for('ai_assistant.confirm_action') }}"
+     data-user-id="{{ current_user.id }}"
+     data-feedback-available="{{ '1' if ai_assistant_feedback_available else '0' }}"
+     data-i18n-placeholder="{{ _('ai_assistant.input_placeholder') }}"
+     data-i18n-thinking="{{ _('ai_assistant.thinking') }}"
+     data-i18n-confirm="{{ _('common.confirm') }}"
+     data-i18n-confirm-all="{{ _('ai_assistant.confirm_all') }}"
+     data-i18n-cancel="{{ _('common.cancel') }}"
+     data-i18n-cancelled="{{ _('ai_assistant.action_cancelled') }}"
+     data-i18n-open="{{ _('ai_assistant.open_item') }}"
+     data-i18n-empty="{{ _('ai_assistant.empty_state') }}"
+     data-i18n-report-btn="{{ _('ai_assistant.report_btn') }}"
+     data-i18n-report-prompt="{{ _('ai_assistant.report_starter') }}"
+     data-i18n-report-ask-page="{{ _('ai_assistant.report_ask_page') }}"
+     data-i18n-report-yes-page="{{ _('ai_assistant.report_yes_page') }}"
+     data-i18n-report-no-page="{{ _('ai_assistant.report_no_page') }}"
+     data-i18n-report-with-page="{{ _('ai_assistant.report_with_page') }}"
+     data-i18n-report-other-page="{{ _('ai_assistant.report_other_page') }}"
+     data-i18n-sug-module="{{ _('ai_assistant.suggestions.module') }}"
+     data-i18n-sug-module-prefill="{{ _('ai_assistant.suggestions.module_prefill') }}"
+     data-i18n-sug-task="{{ _('ai_assistant.suggestions.task') }}"
+     data-i18n-sug-task-prefill="{{ _('ai_assistant.suggestions.task_prefill') }}"
+     data-i18n-sug-search="{{ _('ai_assistant.suggestions.search') }}"
+     data-i18n-sug-search-prefill="{{ _('ai_assistant.suggestions.search_prefill') }}"
+     data-i18n-error="{{ _('ai_assistant.errors.request_failed') }}">
+  <div class="ai-assistant-header">
+    <div class="ai-assistant-title-wrap">
+      {% if ai_assistant_avatar_url %}
+      <img src="{{ ai_assistant_avatar_url }}" alt="" class="ai-assistant-header-avatar">
+      {% else %}
+      <i class="bi bi-robot" aria-hidden="true"></i>
+      {% endif %}
+      <h5 class="mb-0 ai-assistant-title text-truncate" id="aiAssistantTitle">{{ _ai_title }}</h5>
+    </div>
+    <div class="ai-assistant-header-actions">
+      <button type="button"
+              class="btn btn-sm ai-assistant-icon-btn"
+              id="aiAssistantClearBtn"
+              aria-label="{{ _('ai_assistant.new_chat') }}"
+              title="{{ _('ai_assistant.new_chat') }}">
+        <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
+      </button>
+      <button type="button"
+              class="btn-close"
+              id="aiAssistantCloseBtn"
+              aria-label="{{ _('common.close') }}"></button>
+    </div>
+  </div>
+
+  {% if ai_assistant_notice %}
+  <div class="ai-assistant-notice" role="note">
+    <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
+    <span>{{ ai_assistant_notice }}</span>
+  </div>
+  {% endif %}
+
+  <div class="ai-assistant-messages" id="aiAssistantMessages" aria-live="polite"></div>
+
+  <form class="ai-assistant-form" id="aiAssistantForm">
+    <textarea class="form-control ai-assistant-input"
+              id="aiAssistantInput"
+              rows="1"
+              maxlength="4000"
+              placeholder="{{ _('ai_assistant.input_placeholder') }}"
+              aria-label="{{ _('ai_assistant.input_placeholder') }}"></textarea>
+    <button type="submit"
+            class="btn mod-pill-btn ai-assistant-send-btn"
+            id="aiAssistantSendBtn"
+            aria-label="{{ _('ai_assistant.send') }}">
+      <i class="bi bi-send" aria-hidden="true"></i>
+    </button>
+  </form>
+</div>

@@ -13,6 +13,10 @@ logger = logging.getLogger(__name__)
 
 _background_jobs_leader = None
 _leader_heartbeat_stop = threading.Event()
+_standby_lock = threading.Lock()
+_standby_started = False
+_standby_stop = threading.Event()
+STANDBY_POLL_SECONDS = 30
 
 
 def _background_jobs_leader_heartbeat():
@@ -27,19 +31,15 @@ def _background_jobs_leader_heartbeat():
             logger.debug("Background-Jobs-Leader-Heartbeat fehlgeschlagen: %s", exc)
 
 
-def _start_background_jobs(app):
-    """IntervalScheduler + E-Mail-Sync — nur auf dem Leader-Worker (QA G05)."""
+def _acquire_and_start_background_jobs(app, lock_dir):
+    """Versucht Leader-Lock zu erwerben und startet dann alle Scheduler."""
     global _background_jobs_leader
 
     from app.utils.common import is_module_enabled
     from app.utils.lock_manager import try_acquire_background_jobs_leader
 
-    lock_dir = str(Path(app.instance_path) / 'locks')
     leader = try_acquire_background_jobs_leader(lock_dir=lock_dir)
     if leader is None:
-        _log_startup(
-            "[INFO] Background-Jobs: anderer Gunicorn-Worker ist Leader — Scheduler übersprungen"
-        )
         return False
 
     _background_jobs_leader = leader
@@ -91,6 +91,40 @@ def _start_background_jobs(app):
     from app.tasks.access_log_cleanup import start_access_log_cleanup
     start_access_log_cleanup(app)
     return True
+
+
+def _standby_leader_loop(app, lock_dir):
+    """Übernimmt Background-Jobs, falls der bisherige Leader-Worker (z. B. via --max-requests) endet."""
+    while not _standby_stop.wait(STANDBY_POLL_SECONDS):
+        try:
+            if _acquire_and_start_background_jobs(app, lock_dir):
+                return
+        except Exception as exc:
+            logger.debug("Standby-Leader-Prüfung fehlgeschlagen: %s", exc)
+
+
+def _start_background_jobs(app):
+    """IntervalScheduler + E-Mail-Sync — nur auf dem Leader-Worker (QA G05)."""
+    global _standby_started
+
+    lock_dir = str(Path(app.instance_path) / 'locks')
+    if _acquire_and_start_background_jobs(app, lock_dir):
+        return True
+
+    _log_startup(
+        "[INFO] Background-Jobs: anderer Gunicorn-Worker ist Leader — Standby-Übernahme aktiv"
+    )
+    with _standby_lock:
+        if not _standby_started:
+            _standby_started = True
+            _standby_stop.clear()
+            threading.Thread(
+                target=_standby_leader_loop,
+                args=(app, lock_dir),
+                daemon=True,
+                name="background-jobs-standby",
+            ).start()
+    return False
 
 
 def run_app_startup(app):

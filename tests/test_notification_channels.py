@@ -502,3 +502,115 @@ def test_inventory_dguv_due_notification_and_settings_save(app, client, notif_us
     legacy_resp = client.get('/inventory/dashboard', follow_redirects=False)
     assert legacy_resp.status_code == 302
     assert legacy_resp.headers['Location'].endswith('/inventory/')
+
+
+def test_pending_notifications_filters_unauthorized_modules_and_boards(app, client):
+    """Nutzer ohne Modul-/Board-Zugriff dürfen keine fremden Benachrichtigungen sehen."""
+    from app.models.kanban import KanbanBoard
+    from app.models.settings import SystemSettings
+    from app.models.role import UserModuleRole
+    from app.utils.system_settings_cache import invalidate_system_settings_cache
+
+    restricted_user = User(
+        email='restricted_notif@example.com',
+        first_name='Restricted',
+        last_name='User',
+        is_active=True,
+        is_admin=False,
+        has_full_access=False,
+        is_email_confirmed=True,
+    )
+    restricted_user.set_password('Password123!@#')
+    other_user = User(
+        email='board_owner_notif@example.com',
+        first_name='Board',
+        last_name='Owner',
+        is_active=True,
+        is_admin=False,
+        has_full_access=True,
+        is_email_confirmed=True,
+    )
+    other_user.set_password('Password123!@#')
+    db.session.add_all([restricted_user, other_user])
+    db.session.commit()
+
+    # Nur module_booking zuweisen
+    db.session.add(UserModuleRole(user_id=restricted_user.id, module_key='module_booking', has_access=True))
+    private_board = KanbanBoard(
+        title='Geheimes Board',
+        visibility='private',
+        created_by=other_user.id,
+    )
+    db.session.add(private_board)
+    db.session.commit()
+
+    # Alt-Benachrichtigungen für Module ohne Zugriff + erlaubte Booking-Benachrichtigung
+    n_kanban = NotificationLog(
+        user_id=restricted_user.id,
+        title='Checkliste aktualisiert',
+        body='Geheime Karte',
+        url=f'/kanban/board/{private_board.id}',
+        notification_type='kanban',
+        dedup_key=f'kanban:{private_board.id}:1:checklist',
+    )
+    n_inventory = NotificationLog(
+        user_id=restricted_user.id,
+        title='Neue Ausleihe',
+        body='Quick Scan',
+        url='/inventory/borrows',
+        notification_type='inventory',
+        dedup_key=f'inventory_borrow:1:{restricted_user.id}',
+    )
+    n_comment = NotificationLog(
+        user_id=restricted_user.id,
+        title='Kommentar',
+        body='Erwähnung im Kanban',
+        url=f'/kanban/board/{private_board.id}?card=1',
+        notification_type='comment',
+        dedup_key=f'comment:99:mention:{restricted_user.id}',
+    )
+    n_booking = NotificationLog(
+        user_id=restricted_user.id,
+        title='Neue Buchungsanfrage',
+        body='Event XY',
+        url='/booking/request/1',
+        notification_type='booking',
+        dedup_key=f'booking_req:1:{restricted_user.id}',
+    )
+    db.session.add_all([n_kanban, n_inventory, n_comment, n_booking])
+    db.session.commit()
+
+    client.post('/login', data={'email': restricted_user.email, 'password': 'Password123!@#'})
+
+    res = client.get('/api/notifications/pending?limit=50')
+    assert res.status_code == 200
+    payload = res.get_json()
+    assert payload['success'] is True
+    assert payload['unread_count'] == 1
+    assert [item['type'] for item in payload['items']] == ['booking']
+
+    # Unzulässige Benachrichtigung darf nicht als gelesen markiert werden können
+    mark_res = client.post(f'/api/notifications/mark-read/{n_kanban.id}')
+    assert mark_res.status_code == 404
+
+    # Selbst mit module_kanban-Rolle bleibt ein privates fremdes Board verborgen
+    db.session.add(UserModuleRole(user_id=restricted_user.id, module_key='module_kanban', has_access=True))
+    db.session.commit()
+
+    res_with_kanban = client.get('/api/notifications/pending?limit=50')
+    assert res_with_kanban.status_code == 200
+    assert res_with_kanban.get_json()['unread_count'] == 1
+
+    # Global deaktiviertes Modul blendet auch für Vollzugriff-Nutzer Benachrichtigungen aus
+    setting = SystemSettings(key='module_booking', value='false')
+    db.session.add(setting)
+    db.session.commit()
+    invalidate_system_settings_cache()
+    try:
+        res_disabled = client.get('/api/notifications/pending?limit=50')
+        assert res_disabled.status_code == 200
+        assert res_disabled.get_json()['unread_count'] == 0
+    finally:
+        db.session.delete(setting)
+        db.session.commit()
+        invalidate_system_settings_cache()

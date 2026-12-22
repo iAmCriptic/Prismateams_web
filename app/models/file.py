@@ -254,6 +254,29 @@ class ResourceACL(db.Model):
         )
 
 
+class UserFolderAccess(db.Model):
+    """Explicit per-folder access for portal users with limited Files module access."""
+    __tablename__ = 'user_folder_access'
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
+    folder_id = db.Column(db.Integer, db.ForeignKey('folders.id'), nullable=False, index=True)
+    permission = db.Column(db.String(16), nullable=False, default='view')  # view | edit
+    created_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    user = db.relationship('User', foreign_keys=[user_id])
+    folder = db.relationship('Folder', foreign_keys=[folder_id])
+    creator = db.relationship('User', foreign_keys=[created_by])
+
+    __table_args__ = (
+        db.UniqueConstraint('user_id', 'folder_id', name='uq_user_folder_access'),
+    )
+
+    def __repr__(self):
+        return f'<UserFolderAccess user={self.user_id} folder={self.folder_id} perm={self.permission}>'
+
+
 class FolderFavorite(db.Model):
     """Per-user folder favorites for quick access in the files nav (max 10 enforced in API)."""
     __tablename__ = 'folder_favorites'

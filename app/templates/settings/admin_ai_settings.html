@@ -1,0 +1,424 @@
+{% extends "settings/base_settings.html" %}
+{% from 'settings/_macros.html' import sp_info %}
+
+{% block title %}{{ _('ai_assistant.settings.title') }} — {{ _('settings.title') }}{% endblock %}
+{% block settings_mobile_title %}{{ _('ai_assistant.settings.title') }}{% endblock %}
+
+{% block settings_content %}
+<div class="sp-page sp-page--fluid">
+  <header class="sp-page-header">
+    <h1 class="sp-page-title"><i class="bi bi-robot" aria-hidden="true"></i><span>{{ _('ai_assistant.settings.title') }}</span></h1>
+    <p class="sp-page-lead mb-0">{{ _('ai_assistant.settings.lead') }}</p>
+  </header>
+
+  <form method="POST"
+        action="{{ url_for('settings.admin_ai_settings') }}"
+        enctype="multipart/form-data"
+        data-sp-autosave
+        data-sp-save-url="{{ url_for('settings.admin_ai_settings') }}"
+        class="d-grid gap-4">
+    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+
+    <section class="sp-group mb-0" aria-labelledby="ai-provider-heading">
+      <div class="sp-group-head">
+        <h2 id="ai-provider-heading" class="sp-group-title"><i class="bi bi-cpu" aria-hidden="true"></i>{{ _('ai_assistant.settings.provider_heading') }}</h2>
+        {{ sp_info(_('ai_assistant.settings.provider_help')) }}
+      </div>
+      <div class="sp-group-body p-3 p-md-4 d-grid gap-3">
+        <div>
+          <div class="fw-medium mb-2">{{ _('ai_assistant.settings.keys_heading') }}</div>
+          <div class="row g-3">
+            {% for pkey, pmeta in ai_providers.items() %}
+            <div class="col-12 col-md-6">
+              <label class="form-label d-flex justify-content-between align-items-center" for="apiKey_{{ pkey }}">
+                <span>{{ _(pmeta.label_key) }}</span>
+                {% if ai_cfg.provider_key_set.get(pkey) %}
+                <span class="badge rounded-pill text-bg-success">{{ _('ai_assistant.settings.key_saved') }}</span>
+                {% else %}
+                <span class="badge rounded-pill text-bg-secondary">{{ _('ai_assistant.settings.key_unset') }}</span>
+                {% endif %}
+              </label>
+              <input type="password"
+                     class="form-control mod-pill-input"
+                     id="apiKey_{{ pkey }}"
+                     name="api_key_{{ pkey }}"
+                     autocomplete="new-password"
+                     placeholder="{{ _('ai_assistant.settings.key_placeholder') }}">
+              {% if pkey == 'custom' %}
+              <div class="mt-2">
+                <label class="form-label small mb-1" for="aiCustomBaseUrlInput">{{ _('ai_assistant.settings.custom_url_label') }}</label>
+                <input type="url"
+                       class="form-control form-control-sm mod-pill-input"
+                       id="aiCustomBaseUrlInput"
+                       name="ai_custom_base_url"
+                       value="{{ ai_cfg.custom_base_url }}"
+                       placeholder="http://localhost:11434/v1">
+              </div>
+              {% endif %}
+              {% if ai_cfg.provider_key_set.get(pkey) %}
+              <div class="form-check mt-1">
+                <input class="form-check-input" type="checkbox" id="clearKey_{{ pkey }}" name="clear_key_{{ pkey }}">
+                <label class="form-check-label small text-body-secondary" for="clearKey_{{ pkey }}">
+                  {{ _('ai_assistant.settings.key_clear') }}
+                </label>
+              </div>
+              {% endif %}
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+
+        <div class="border-top pt-3">
+          <div class="d-flex align-items-center gap-2 mb-2">
+            <span class="fw-medium">{{ _('ai_assistant.settings.fallback_heading') }}</span>
+            {{ sp_info(_('ai_assistant.settings.fallback_help')) }}
+          </div>
+          {% set configured_providers = [] %}
+          {% for pkey in ai_providers.keys() %}
+            {% if ai_cfg.provider_key_set.get(pkey) or (pkey == 'custom' and ai_cfg.custom_base_url) %}
+              {% set _unused = configured_providers.append(pkey) %}
+            {% endif %}
+          {% endfor %}
+          {% set ordered_providers = [] %}
+          {% for pkey in ai_cfg.fallback_order %}
+            {% if pkey in configured_providers and pkey not in ordered_providers %}
+              {% set _unused = ordered_providers.append(pkey) %}
+            {% endif %}
+          {% endfor %}
+          {% if ai_cfg.provider in configured_providers and ai_cfg.provider not in ordered_providers %}
+            {% set _unused = ordered_providers.insert(0, ai_cfg.provider) %}
+          {% endif %}
+          {% for pkey in configured_providers %}
+            {% if pkey not in ordered_providers %}
+              {% set _unused = ordered_providers.append(pkey) %}
+            {% endif %}
+          {% endfor %}
+
+          <input type="hidden" id="aiFallbackOrderInput" name="ai_fallback_order" value="{{ ordered_providers|join(',') }}">
+          {% if not ordered_providers %}
+          <p class="sp-row-meta mb-0 px-0">{{ _('ai_assistant.settings.no_configured_providers') }}</p>
+          {% else %}
+          <div class="d-grid gap-2" id="aiFallbackList" data-fetch-url="{{ url_for('settings.admin_ai_models') }}">
+            {% for pkey in ordered_providers %}
+            {% set pmeta = ai_providers[pkey] %}
+            {% set cur_model = ai_cfg.fallback_models.get(pkey) or (ai_cfg.model if pkey == ai_cfg.provider else pmeta.default_model) %}
+            {% set is_enabled = (pkey in ai_cfg.fallback_order) or (not ai_cfg.fallback_order and pkey == ai_cfg.provider) %}
+            <div class="sp-row p-2 border rounded-3 d-flex flex-wrap align-items-center justify-content-between gap-2" data-fb-provider="{{ pkey }}">
+              <div class="d-flex align-items-center gap-2">
+                <div class="form-check form-switch mb-0">
+                  <input class="form-check-input"
+                         type="checkbox"
+                         role="switch"
+                         id="fbEnabled_{{ pkey }}"
+                         name="fb_enabled_{{ pkey }}"
+                         {% if is_enabled %}checked{% endif %}>
+                </div>
+                <label class="fw-medium mb-0" for="fbEnabled_{{ pkey }}">{{ _(pmeta.label_key) }}</label>
+                {% if loop.first and is_enabled %}
+                <span class="badge rounded-pill text-bg-primary">{{ _('ai_assistant.settings.primary_badge') }}</span>
+                {% endif %}
+              </div>
+              <div class="d-flex align-items-center gap-2 flex-grow-1 justify-content-end" style="min-width: 16rem;">
+                <select class="form-select form-select-sm mod-pill-input js-fb-model-select"
+                        name="fb_model_{{ pkey }}"
+                        data-provider="{{ pkey }}"
+                        style="max-width: 18rem;">
+                  <option value="{{ cur_model or '' }}" selected>{{ cur_model or '—' }}</option>
+                </select>
+                <button type="button"
+                        class="btn btn-sm btn-outline-secondary mod-pill-btn flex-shrink-0 text-nowrap js-fb-fetch"
+                        data-provider="{{ pkey }}">
+                  <i class="bi bi-arrow-repeat me-1" aria-hidden="true"></i>{{ _('ai_assistant.settings.btn_fetch_models') }}
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn flex-shrink-0 js-fb-up" aria-label="Up">
+                  <i class="bi bi-arrow-up" aria-hidden="true"></i>
+                </button>
+                <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn flex-shrink-0 js-fb-down" aria-label="Down">
+                  <i class="bi bi-arrow-down" aria-hidden="true"></i>
+                </button>
+              </div>
+            </div>
+            {% endfor %}
+          </div>
+          {% endif %}
+        </div>
+      </div>
+    </section>
+
+    <section class="sp-group mb-0" aria-labelledby="ai-limits-heading">
+      <div class="sp-group-head">
+        <h2 id="ai-limits-heading" class="sp-group-title"><i class="bi bi-shield-lock" aria-hidden="true"></i>{{ _('ai_assistant.settings.limits_heading') }}</h2>
+        {{ sp_info(_('ai_assistant.settings.limits_help')) }}
+      </div>
+      <div class="sp-group-body p-3 p-md-4 d-grid gap-3">
+        <div>
+          <label class="form-label" for="aiAccessModeSelect">{{ _('ai_assistant.settings.access_mode_label') }}</label>
+          <select class="form-select mod-pill-input" id="aiAccessModeSelect" name="ai_access_mode">
+            {% for mode in ai_access_modes %}
+            <option value="{{ mode }}"{% if ai_cfg.access_mode == mode %} selected{% endif %}>
+              {{ _('ai_assistant.settings.access_modes.' ~ mode) }}
+            </option>
+            {% endfor %}
+          </select>
+        </div>
+
+        <div>
+          <div class="form-label mb-2">{{ _('ai_assistant.settings.scopes_label') }}</div>
+          <div class="settings-admin-modules-grid">
+            {% for scope_key in ai_scope_keys %}
+            <div class="sp-row settings-admin-modules-switch">
+              <div class="sp-row-label">
+                <label class="sp-row-label-text" for="scope_{{ scope_key }}">
+                  {{ _(scope_label_key(scope_key)) }}
+                </label>
+              </div>
+              <div class="sp-row-control">
+                <div class="form-check form-switch mb-0">
+                  <input class="form-check-input"
+                         type="checkbox"
+                         role="switch"
+                         id="scope_{{ scope_key }}"
+                         name="scope_{{ scope_key }}"
+                         {% if ai_cfg.allowed_scopes.get(scope_key) %}checked{% endif %}>
+                </div>
+              </div>
+            </div>
+            {% endfor %}
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <section class="sp-group mb-0" aria-labelledby="ai-notice-heading">
+      <div class="sp-group-head">
+        <h2 id="ai-notice-heading" class="sp-group-title"><i class="bi bi-shield-exclamation" aria-hidden="true"></i>{{ _('ai_assistant.settings.notice_heading') }}</h2>
+      </div>
+      <div class="sp-group-body p-3 p-md-4 d-grid gap-3">
+        <div class="row g-3">
+          <div class="col-12 col-md-6">
+            <label class="form-label" for="aiAssistantNameInput">{{ _('ai_assistant.settings.assistant_name_label') }}</label>
+            <input type="text"
+                   class="form-control mod-pill-input"
+                   id="aiAssistantNameInput"
+                   name="ai_assistant_name"
+                   maxlength="80"
+                   value="{{ ai_cfg.assistant_name }}"
+                   placeholder="{{ _('ai_assistant.title') }}">
+          </div>
+          <div class="col-12 col-md-6">
+            <label class="form-label" for="aiAssistantAvatarInput">{{ _('ai_assistant.settings.assistant_avatar_label') }}</label>
+            <div class="d-flex align-items-center gap-2">
+              {% if ai_cfg.assistant_avatar %}
+              <img src="{{ url_for('ai_assistant.avatar', filename=ai_cfg.assistant_avatar) }}"
+                   alt=""
+                   class="rounded-circle flex-shrink-0"
+                   style="width: 36px; height: 36px; object-fit: cover;">
+              {% endif %}
+              <input type="file"
+                     class="form-control mod-pill-input"
+                     id="aiAssistantAvatarInput"
+                     name="ai_assistant_avatar"
+                     accept="image/png,image/jpeg,image/webp,image/gif,image/svg+xml">
+            </div>
+            {% if ai_cfg.assistant_avatar %}
+            <div class="form-check mt-1">
+              <input class="form-check-input" type="checkbox" id="clearAiAvatar" name="clear_ai_avatar">
+              <label class="form-check-label small text-body-secondary" for="clearAiAvatar">
+                {{ _('ai_assistant.settings.assistant_avatar_clear') }}
+              </label>
+            </div>
+            {% endif %}
+          </div>
+        </div>
+
+        <div>
+          <label class="form-label d-inline-flex align-items-center gap-2" for="aiNoticeTextInput">
+            <span>{{ _('ai_assistant.settings.notice_label') }}</span>
+            {{ sp_info(_('ai_assistant.settings.notice_help')) }}
+          </label>
+          <textarea class="form-control"
+                    id="aiNoticeTextInput"
+                    name="ai_notice_text"
+                    rows="3"
+                    placeholder="{{ _('ai_assistant.settings.notice_placeholder') }}">{{ ai_cfg.notice_text }}</textarea>
+        </div>
+
+        <div>
+          <label class="form-label d-inline-flex align-items-center gap-2" for="aiFeedbackEmailInput">
+            <span>{{ _('ai_assistant.settings.feedback_email_label') }}</span>
+            {{ sp_info(_('ai_assistant.settings.feedback_email_help')) }}
+          </label>
+          <input type="email"
+                 class="form-control mod-pill-input"
+                 id="aiFeedbackEmailInput"
+                 name="ai_feedback_email"
+                 value="{{ ai_cfg.feedback_email }}"
+                 placeholder="support@example.org">
+        </div>
+      </div>
+    </section>
+
+    <section class="sp-group mb-0" aria-labelledby="ai-usage-heading">
+      <div class="sp-group-head">
+        <h2 id="ai-usage-heading" class="sp-group-title"><i class="bi bi-speedometer2" aria-hidden="true"></i>{{ _('ai_assistant.settings.usage_heading') }}</h2>
+        {{ sp_info(_('ai_assistant.settings.usage_help')) }}
+      </div>
+      <div class="sp-group-body p-3 p-md-4 d-grid gap-3">
+        {% set active_usage_providers = [] %}
+        {% for pkey in ai_providers.keys() %}
+          {% if ai_cfg.provider_key_set.get(pkey) or (pkey == 'custom' and ai_cfg.custom_base_url) %}
+            {% set _unused = active_usage_providers.append(pkey) %}
+          {% endif %}
+        {% endfor %}
+        {% if not active_usage_providers %}
+        <p class="sp-row-meta mb-0 px-0">{{ _('ai_assistant.settings.no_configured_providers') }}</p>
+        {% else %}
+        <div class="d-grid gap-3">
+          {% for pkey in active_usage_providers %}
+          {% set pstat = ai_usage.by_provider.get(pkey, {'metric': 'tpd', 'limit_value': 0, 'current_value': 0, 'percent': 0, 'day_tokens': 0, 'day_requests': 0, 'month_tokens': 0}) %}
+          <div class="sp-row p-3 border rounded-3 d-grid gap-2">
+            <div class="row g-2 align-items-end">
+              <div class="col-12 col-md-3 fw-medium">
+                {{ _(ai_providers[pkey].label_key) }}
+              </div>
+              <div class="col-12 col-md-4">
+                <label class="form-label small mb-1" for="limitMetric_{{ pkey }}">{{ _('ai_assistant.settings.limit_metric_label') }}</label>
+                <select class="form-select form-select-sm mod-pill-input" id="limitMetric_{{ pkey }}" name="limit_metric_{{ pkey }}">
+                  {% for mkey in ai_limit_metrics %}
+                  <option value="{{ mkey }}"{% if pstat.metric == mkey %} selected{% endif %}>
+                    {{ _('ai_assistant.settings.limit_metrics.' ~ mkey) }}
+                  </option>
+                  {% endfor %}
+                </select>
+              </div>
+              <div class="col-12 col-md-2">
+                <label class="form-label small mb-1" for="limitValue_{{ pkey }}">{{ _('ai_assistant.settings.limit_value_label') }}</label>
+                <input type="number"
+                       min="0"
+                       step="1"
+                       class="form-control form-control-sm mod-pill-input"
+                       id="limitValue_{{ pkey }}"
+                       name="limit_value_{{ pkey }}"
+                       value="{{ pstat.limit_value }}">
+              </div>
+              <div class="col-12 col-md-3">
+                <div class="d-flex justify-content-between align-items-center small mb-1" style="font-variant-numeric: tabular-nums;">
+                  <span class="fw-medium">{{ pstat.current_value }}{% if pstat.limit_value > 0 %} / {{ pstat.limit_value }}{% endif %}</span>
+                  {% if pstat.limit_value > 0 %}<span class="text-body-secondary">{{ pstat.percent }}%</span>{% endif %}
+                </div>
+                {% if pstat.limit_value > 0 %}
+                <div class="progress" style="height: 0.45rem;">
+                  <div class="progress-bar{% if pstat.percent >= 90 %} bg-danger{% elif pstat.percent >= 75 %} bg-warning{% endif %}"
+                       role="progressbar"
+                       style="width: {{ pstat.percent }}%"
+                       aria-valuenow="{{ pstat.percent }}"
+                       aria-valuemin="0"
+                       aria-valuemax="100"></div>
+                </div>
+                {% endif %}
+              </div>
+            </div>
+            <div class="small text-body-secondary" style="font-variant-numeric: tabular-nums;">
+              {{ _('ai_assistant.settings.usage_windows', day_tokens=pstat.day_tokens, day_requests=pstat.day_requests, month_tokens=pstat.month_tokens) }}
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+    </section>
+
+    <div class="d-flex flex-wrap justify-content-end gap-2">
+      <button type="submit" name="action" value="reset_usage" class="btn btn-outline-secondary rounded-pill mod-pill-btn">
+        <i class="bi bi-arrow-counterclockwise me-1" aria-hidden="true"></i>{{ _('ai_assistant.settings.btn_reset_usage') }}
+      </button>
+      <button type="submit" name="action" value="test" class="btn btn-outline-secondary rounded-pill mod-pill-btn">
+        <i class="bi bi-plug me-1" aria-hidden="true"></i>{{ _('ai_assistant.settings.btn_test') }}
+      </button>
+    </div>
+  </form>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+  var fbList = document.getElementById('aiFallbackList');
+  var fbOrderInput = document.getElementById('aiFallbackOrderInput');
+  var customUrlInput = document.getElementById('aiCustomBaseUrlInput');
+  if (!fbList || !fbOrderInput) return;
+
+  var fetchUrl = fbList.dataset.fetchUrl;
+  var meta = document.querySelector('meta[name="csrf-token"]');
+  var csrf = meta ? (meta.getAttribute('content') || '') : '';
+
+  async function fetchModelsForProvider(provider, btn) {
+    var row = fbList.querySelector('[data-fb-provider="' + provider + '"]');
+    if (!row) return;
+    var selectEl = row.querySelector('.js-fb-model-select');
+    var keyInput = document.getElementById('apiKey_' + provider);
+    if (!selectEl) return;
+    var currentVal = selectEl.value;
+    if (btn) btn.disabled = true;
+    try {
+      var res = await fetch(fetchUrl, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-CSRFToken': csrf },
+        body: JSON.stringify({
+          provider: provider,
+          api_key: keyInput ? keyInput.value.trim() : '',
+          custom_base_url: customUrlInput ? customUrlInput.value.trim() : ''
+        })
+      });
+      var data = await res.json();
+      if (res.ok && data.ok && Array.isArray(data.models) && data.models.length) {
+        selectEl.innerHTML = '';
+        data.models.forEach(function (m) {
+          var o = document.createElement('option');
+          o.value = m;
+          o.textContent = m;
+          if (currentVal && currentVal === m) o.selected = true;
+          selectEl.appendChild(o);
+        });
+      }
+    } catch (_e) {
+      // keep existing option
+    } finally {
+      if (btn) btn.disabled = false;
+    }
+  }
+
+  function syncFallbackOrder() {
+    var keys = Array.from(fbList.querySelectorAll('[data-fb-provider]')).map(function (el) {
+      return el.getAttribute('data-fb-provider');
+    });
+    fbOrderInput.value = keys.join(',');
+    fbOrderInput.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  fbList.addEventListener('click', function (e) {
+    var fetchBtn = e.target.closest('.js-fb-fetch');
+    if (fetchBtn) {
+      fetchModelsForProvider(fetchBtn.getAttribute('data-provider'), fetchBtn);
+      return;
+    }
+    var upBtn = e.target.closest('.js-fb-up');
+    var downBtn = e.target.closest('.js-fb-down');
+    var row = e.target.closest('[data-fb-provider]');
+    if (!row) return;
+    if (upBtn && row.previousElementSibling) {
+      fbList.insertBefore(row, row.previousElementSibling);
+      syncFallbackOrder();
+    } else if (downBtn && row.nextElementSibling) {
+      fbList.insertBefore(row.nextElementSibling, row);
+      syncFallbackOrder();
+    }
+  });
+
+  fbList.querySelectorAll('.js-fb-fetch').forEach(function (btn) {
+    fetchModelsForProvider(btn.getAttribute('data-provider'), null);
+  });
+});
+</script>
+{% endblock %}

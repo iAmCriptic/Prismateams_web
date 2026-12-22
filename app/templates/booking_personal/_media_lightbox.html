@@ -1,0 +1,60 @@
+<link rel="stylesheet" href="{{ url_for('static', filename='css/pdf-embed.css') }}">
+
+<div class="bp-lightbox" id="bpMediaLightbox" hidden role="dialog" aria-modal="true" aria-labelledby="bpLightboxTitle">
+  <div class="bp-lightbox__topbar">
+    <div class="bp-lightbox__zoom-controls" id="bpLightboxZoomControls">
+      <button type="button" class="bp-lightbox__btn" id="bpLightboxZoomOut" aria-label="{{ _('mail.reader.zoom.out') }}" title="{{ _('mail.reader.zoom.out') }}">
+        <i class="bi bi-zoom-out" aria-hidden="true"></i>
+      </button>
+      <button type="button" class="bp-lightbox__btn bp-lightbox__btn--text" id="bpLightboxZoomReset" title="{{ _('mail.reader.zoom.reset') }}">100%</button>
+      <button type="button" class="bp-lightbox__btn" id="bpLightboxZoomIn" aria-label="{{ _('mail.reader.zoom.in') }}" title="{{ _('mail.reader.zoom.in') }}">
+        <i class="bi bi-zoom-in" aria-hidden="true"></i>
+      </button>
+    </div>
+    <button type="button" class="bp-lightbox__btn bp-lightbox__close" id="bpLightboxClose" aria-label="{{ _('common.close') }}" title="{{ _('common.close') }}">
+      <i class="bi bi-x-lg" aria-hidden="true"></i>
+    </button>
+  </div>
+
+  <button type="button" class="bp-lightbox__nav bp-lightbox__nav--prev" id="bpLightboxPrev" hidden aria-label="Previous">
+    <i class="bi bi-chevron-left" aria-hidden="true"></i>
+  </button>
+  <button type="button" class="bp-lightbox__nav bp-lightbox__nav--next" id="bpLightboxNext" hidden aria-label="Next">
+    <i class="bi bi-chevron-right" aria-hidden="true"></i>
+  </button>
+
+  <div class="bp-lightbox__stage" id="bpLightboxStage">
+    <img class="bp-lightbox__img" id="bpLightboxImg" src="" alt="" draggable="false">
+    <div class="bp-lightbox__pdf"
+         id="bpLightboxPdf"
+         hidden
+         role="document"
+         data-pdf-zoom-controls="false"
+         data-loading="{{ _('files.view.pdf_loading') }}"
+         data-error="{{ _('files.view.pdf_error') }}"
+         data-download-label="{{ _('files.view.download') }}"></div>
+    <div class="bp-lightbox__fallback text-center p-4" id="bpLightboxFallback" hidden>
+      <i class="bi bi-file-earmark-text display-3 d-block mb-3 opacity-75" aria-hidden="true"></i>
+      <div class="fw-semibold fs-5 mb-2" id="bpLightboxFallbackName"></div>
+      <p class="small opacity-75 mb-3">{{ _('kanban.share.file_preview_unavailable') }}</p>
+      <a class="btn mod-pill-btn mod-pill-btn--accent px-4" id="bpLightboxFallbackDownload" href="#" download>
+        <i class="bi bi-download me-1.5" aria-hidden="true"></i>{{ _('kanban.card.download') }}
+      </a>
+    </div>
+  </div>
+
+  <div class="bp-lightbox__footer">
+    <div class="bp-lightbox__title" id="bpLightboxTitle"></div>
+    <div class="bp-lightbox__actions">
+      <a class="bp-lightbox__action" id="bpLightboxOpenTab" href="#" target="_blank" rel="noopener">
+        <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i> {{ _('kanban.card.view') }}
+      </a>
+      <a class="bp-lightbox__action" id="bpLightboxDownload" href="#" download>
+        <i class="bi bi-download" aria-hidden="true"></i> {{ _('kanban.card.download') }}
+      </a>
+    </div>
+  </div>
+</div>
+
+<script src="{{ url_for('static', filename='js/pdf-embed.js') }}"></script>
+<script src="{{ url_for('static', filename='js/booking_personal_lightbox.js') }}"></script>

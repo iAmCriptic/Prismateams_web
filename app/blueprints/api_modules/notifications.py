@@ -32,11 +32,11 @@ def get_pending_notifications():
             limit = 20
         limit = min(limit, 100)
 
-        notifications = (
-            NotificationLog.query.filter_by(user_id=current_user.id, is_read=False)
-            .order_by(NotificationLog.sent_at.desc())
-            .limit(limit)
-            .all()
+        from app.utils.notifications import get_accessible_unread_notifications
+
+        notifications, unread_count = get_accessible_unread_notifications(
+            current_user,
+            limit=limit,
         )
 
         items = []
@@ -55,11 +55,6 @@ def get_pending_notifications():
                 # sent_at ist UTC (datetime.utcnow); ohne Z wertet JS die Zeit als lokal → Offset-Bug
                 "sent_at": (n.sent_at.isoformat() + "Z") if n.sent_at else None,
             })
-
-        unread_count = NotificationLog.query.filter_by(
-            user_id=current_user.id,
-            is_read=False,
-        ).count()
 
         chat_mention_count = 0
         try:
@@ -226,10 +221,15 @@ def update_chat_notification_settings(chat_id):
 
 def mark_notification_read(notification_id):
     try:
+        from app.utils.notifications import (
+            emit_notification_badge,
+            get_accessible_unread_notifications,
+            is_notification_accessible_to_user,
+        )
         notification = NotificationLog.query.filter_by(
             id=notification_id, user_id=current_user.id
         ).first()
-        if not notification:
+        if not notification or not is_notification_accessible_to_user(current_user, notification):
             return jsonify({
                 "success": False,
                 "error": translate("api.errors.notification_not_found"),
@@ -237,10 +237,7 @@ def mark_notification_read(notification_id):
         notification.is_read = True
         notification.read_at = db.func.now()
         db.session.commit()
-        unread_count = NotificationLog.query.filter_by(
-            user_id=current_user.id, is_read=False
-        ).count()
-        from app.utils.notifications import emit_notification_badge
+        _, unread_count = get_accessible_unread_notifications(current_user)
         emit_notification_badge(current_user.id, unread_count)
         return jsonify({
             "success": True,
@@ -280,12 +277,13 @@ def delete_notification(notification_id):
                 "success": False,
                 "error": translate("api.errors.notification_not_found"),
             }), 404
+        from app.utils.notifications import (
+            emit_notification_badge,
+            get_accessible_unread_notifications,
+        )
         db.session.delete(notification)
         db.session.commit()
-        unread_count = NotificationLog.query.filter_by(
-            user_id=current_user.id, is_read=False
-        ).count()
-        from app.utils.notifications import emit_notification_badge
+        _, unread_count = get_accessible_unread_notifications(current_user)
         emit_notification_badge(current_user.id, unread_count)
         return jsonify({"success": True, "unread_count": unread_count}), 200
     except Exception as e:
