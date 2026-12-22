@@ -106,7 +106,11 @@
         <!-- Obere Leiste unter der Navbar: Titel links, Filter & Aktionen rechts -->
         <div class="bp-top-toolbar mod-toolbar align-items-center justify-content-between gap-2 mb-3">
             <div class="d-none d-lg-flex align-items-center gap-2 min-width-0">
+                {% if current_event.header_image_path %}
+                <img src="{{ current_event.header_image_path }}" alt="{{ current_event.name }}" class="bp-brand-event-logo flex-shrink-0">
+                {% else %}
                 <i class="bi bi-calendar2-event text-primary fs-5" aria-hidden="true"></i>
+                {% endif %}
                 <h4 class="fw-bold mb-0 text-truncate text-body">{{ current_event.name }}</h4>
                 {% if current_stage %}
                 <span class="badge rounded-pill bg-body-secondary text-body border px-2.5 py-1 d-inline-flex align-items-center gap-1">

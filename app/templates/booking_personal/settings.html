@@ -169,12 +169,15 @@
                                             <!-- Aktionen: sauber horizontal nebeneinander im neutralen Pill-Format -->
                                             <div class="d-inline-flex align-items-center justify-content-end gap-1.5 text-nowrap">
                                                 <button type="button" class="btn mod-pill-btn mod-pill-btn--sm mod-pill-btn--outline px-2.5"
-                                                    onclick="openColumnModal('edit', {{ f.to_dict()|tojson }})"
+                                                    data-field="{{ f.to_dict()|tojson|forceescape }}"
+                                                    onclick="openColumnModal('edit', JSON.parse(this.dataset.field))"
                                                     title="Spalte bearbeiten">
                                                     <i class="bi bi-pencil text-primary"></i>
                                                 </button>
                                                 <button type="button" class="btn mod-pill-btn mod-pill-btn--sm mod-pill-btn--outline-danger px-2.5"
-                                                    onclick="deleteColumnField({{ f.id }}, '{{ f.label }}')"
+                                                    data-field-id="{{ f.id }}"
+                                                    data-field-label="{{ f.label }}"
+                                                    onclick="deleteColumnField(Number(this.dataset.fieldId), this.dataset.fieldLabel)"
                                                     title="Spalte löschen">
                                                     <i class="bi bi-trash"></i>
                                                 </button>

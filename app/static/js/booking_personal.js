@@ -65,7 +65,7 @@
                 if (onConfirm) onConfirm();
             };
         }
-        const bsModal = new bootstrap.Modal(modalEl);
+        const bsModal = bootstrap.Modal.getOrCreateInstance(modalEl);
         bsModal.show();
     };
 
@@ -1127,7 +1127,7 @@
             document.getElementById('bpColFormulaGroup').style.display = (fieldData.field_type === 'formula') ? 'block' : 'none';
         }
 
-        const bsModal = new bootstrap.Modal(modalEl);
+        const bsModal = bootstrap.Modal.getOrCreateInstance(modalEl);
         bsModal.show();
     };
 
@@ -2032,7 +2032,95 @@
             }
         }
 
+        function syncSidebarStageOrder(ids) {
+            document.querySelectorAll('.bp-sidebar-subnav').forEach(subnav => {
+                const stageLinks = Array.from(subnav.querySelectorAll('[data-sidebar-stage-id]'));
+                if (!stageLinks.length) return;
+                const linkMap = new Map(stageLinks.map(el => [Number(el.dataset.sidebarStageId), el]));
+                const anchorBefore = subnav.querySelector('a[href*="/stages"]') || stageLinks[stageLinks.length - 1].nextSibling;
+                ids.forEach(id => {
+                    const el = linkMap.get(Number(id));
+                    if (el && anchorBefore) {
+                        subnav.insertBefore(el, anchorBefore);
+                    }
+                });
+            });
+        }
+
+        async function saveStageOrder() {
+            if (!stagesList) return;
+            const ids = Array.from(stagesList.querySelectorAll('.bp-stage-manage-row'))
+                .map(r => Number(r.dataset.stageId))
+                .filter(Boolean);
+            try {
+                const resp = await fetch(`/booking-personal/api/event/${stagesEventId}/stages/reorder`, {
+                    method: 'POST',
+                    headers: getHeaders(),
+                    body: JSON.stringify({ stage_ids: ids }),
+                });
+                const data = await resp.json();
+                if (data.success) {
+                    syncSidebarStageOrder(ids);
+                    showToast('Reihenfolge gespeichert.', 'success');
+                } else {
+                    showToast(data.error || 'Fehler beim Sortieren.', 'error');
+                }
+            } catch (err) {
+                console.error(err);
+                showToast('Netzwerkfehler.', 'error');
+            }
+        }
+
         if (stagesList) {
+            let draggedStageRow = null;
+            let dragInitialOrder = '';
+
+            stagesList.addEventListener('dragstart', (e) => {
+                if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA')) {
+                    e.preventDefault();
+                    return;
+                }
+                const row = e.target.closest('.bp-stage-manage-row');
+                if (!row) return;
+                draggedStageRow = row;
+                dragInitialOrder = Array.from(stagesList.querySelectorAll('.bp-stage-manage-row')).map(r => r.dataset.stageId).join(',');
+                row.classList.add('opacity-50');
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', row.dataset.stageId || '');
+            });
+
+            stagesList.addEventListener('dragend', () => {
+                if (draggedStageRow) draggedStageRow.classList.remove('opacity-50');
+                const currentOrder = Array.from(stagesList.querySelectorAll('.bp-stage-manage-row')).map(r => r.dataset.stageId).join(',');
+                const hadChange = draggedStageRow && dragInitialOrder && currentOrder !== dragInitialOrder;
+                draggedStageRow = null;
+                dragInitialOrder = '';
+                if (hadChange) {
+                    saveStageOrder();
+                }
+            });
+
+            stagesList.addEventListener('dragover', (e) => {
+                if (!draggedStageRow) return;
+                e.preventDefault();
+                const targetRow = e.target.closest('.bp-stage-manage-row');
+                if (!targetRow || targetRow === draggedStageRow) return;
+                const rect = targetRow.getBoundingClientRect();
+                const insertAfter = (e.clientY - rect.top) > rect.height / 2;
+                if (insertAfter) {
+                    targetRow.after(draggedStageRow);
+                } else {
+                    targetRow.before(draggedStageRow);
+                }
+            });
+
+            stagesList.addEventListener('drop', (e) => {
+                if (!draggedStageRow) return;
+                e.preventDefault();
+                dragInitialOrder = '';
+                saveStageOrder();
+            });
+
             stagesList.addEventListener('change', (e) => {
                 const row = e.target.closest('.bp-stage-manage-row');
                 if (row) saveStageRow(row);
@@ -2042,6 +2130,23 @@
                 const row = e.target.closest('.bp-stage-manage-row');
                 if (!row) return;
                 const stageId = row.dataset.stageId;
+
+                if (e.target.closest('.bp-stage-move-up')) {
+                    const prev = row.previousElementSibling;
+                    if (prev && prev.classList.contains('bp-stage-manage-row')) {
+                        prev.before(row);
+                        await saveStageOrder();
+                    }
+                    return;
+                }
+                if (e.target.closest('.bp-stage-move-down')) {
+                    const next = row.nextElementSibling;
+                    if (next && next.classList.contains('bp-stage-manage-row')) {
+                        next.after(row);
+                        await saveStageOrder();
+                    }
+                    return;
+                }
 
                 if (e.target.closest('.bp-stage-save-btn')) {
                     await saveStageRow(row);

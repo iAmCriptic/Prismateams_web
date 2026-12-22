@@ -79,8 +79,20 @@
                     {% set _color_hex_map = {'primary':'#3b82f6','success':'#198754','info':'#0dcaf0','warning':'#ffc107','danger':'#dc3545','secondary':'#6c757d','dark':'#212529'} %}
                     {% for st in stages %}
                     {% set st_hex = st.color if (st.color and st.color.startswith('#')) else _color_hex_map.get(st.color or 'primary', '#3b82f6') %}
-                    <tr class="bp-stage-manage-row" data-stage-id="{{ st.id }}">
-                        <td class="text-center text-muted small">{{ loop.index }}</td>
+                    <tr class="bp-stage-manage-row" data-stage-id="{{ st.id }}" draggable="true">
+                        <td class="text-center text-muted small">
+                            <div class="d-inline-flex align-items-center gap-1">
+                                <i class="bi bi-grip-vertical bp-stage-drag-handle" title="Ziehen zum Sortieren" style="cursor: grab;"></i>
+                                <div class="d-inline-flex flex-column lh-1">
+                                    <button type="button" class="btn btn-link btn-xs text-muted p-0 lh-1 bp-stage-move-up" title="Nach oben">
+                                        <i class="bi bi-chevron-up"></i>
+                                    </button>
+                                    <button type="button" class="btn btn-link btn-xs text-muted p-0 lh-1 bp-stage-move-down" title="Nach unten">
+                                        <i class="bi bi-chevron-down"></i>
+                                    </button>
+                                </div>
+                            </div>
+                        </td>
                         <td class="text-center">
                             <input type="color" class="bp-stage-color-swatch bp-stage-color-input" value="{{ st_hex }}" title="Stage-Farbe wählen">
                         </td>

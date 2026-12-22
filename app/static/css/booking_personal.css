@@ -2010,6 +2010,13 @@ a.bp-file-count-badge:hover {
     object-fit: contain;
 }
 
+.bp-brand-event-logo {
+    width: 1.75rem;
+    height: 1.75rem;
+    object-fit: contain;
+    border-radius: 0.45rem;
+}
+
 .booking-personal-shell .bp-settings-thead th {
     background-color: var(--bs-tertiary-bg, rgba(128, 128, 128, 0.08));
     color: var(--bs-secondary-color);
