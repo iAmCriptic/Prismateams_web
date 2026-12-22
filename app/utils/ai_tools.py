@@ -120,6 +120,8 @@ _TOOL_META: dict[str, tuple[str, Optional[str], bool]] = {
     'todo_create': ('todos', 'module_todos', True),
     'duty_roster_get_shifts': ('duty_roster', 'module_duty_roster', False),
     'events_list': ('events', 'module_events', False),
+    'chat_list_chats': ('chat', 'module_chat', False),
+    'chat_send_message': ('chat', 'module_chat', True),
     'module_search_items': ('search', None, False),
     'portal_search': ('search', None, False),
     'submit_problem_report': ('feedback', None, True),
@@ -310,6 +312,23 @@ def _tool_schemas() -> list[dict[str, Any]]:
                     'query': {'type': 'string', 'description': 'Optional search keyword'},
                 },
                 'required': [],
+            },
+        },
+        {
+            'name': 'chat_list_chats',
+            'description': 'List accessible chats (including main chat, team chats, and group/direct chats).',
+            'parameters': {'type': 'object', 'properties': {}, 'required': []},
+        },
+        {
+            'name': 'chat_send_message',
+            'description': 'Stage sending a text message to a chat (requires user confirmation).',
+            'parameters': {
+                'type': 'object',
+                'properties': {
+                    'chat_id': {'type': 'integer'},
+                    'message': {'type': 'string'},
+                },
+                'required': ['chat_id', 'message'],
             },
         },
         {
@@ -589,7 +608,7 @@ def _exec_read_tool(user, tool_name: str, args: dict[str, Any], config: dict[str
         query_obj = Event.query.filter(Event.is_archived.is_(False))
         if q:
             query_obj = query_obj.filter(Event.name.ilike(f'%{q}%'))
-        rows = query_obj.order_by(Event.start_date.asc().nullslast(), Event.id.desc()).limit(15).all()
+        rows = query_obj.order_by(Event.start_date.asc(), Event.id.desc()).limit(15).all()
         return {
             'events': [
                 {
@@ -601,6 +620,36 @@ def _exec_read_tool(user, tool_name: str, args: dict[str, Any], config: dict[str
                     'url': url_for('events.view_event', event_id=ev.id),
                 }
                 for ev in rows
+            ]
+        }
+
+    if tool_name == 'chat_list_chats':
+        from app.models.chat import Chat, ChatMember
+        from app.models.team import TeamMember
+
+        member_chat_ids = [r.chat_id for r in ChatMember.query.filter_by(user_id=user.id).all()]
+        team_ids = [r.team_id for r in TeamMember.query.filter_by(user_id=user.id).all()]
+        chats = (
+            Chat.query.filter(
+                or_(
+                    Chat.is_main_chat.is_(True),
+                    Chat.id.in_(member_chat_ids) if member_chat_ids else False,
+                    Chat.team_id.in_(team_ids) if team_ids else False,
+                )
+            )
+            .order_by(Chat.is_main_chat.desc(), Chat.name.asc())
+            .limit(20)
+            .all()
+        )
+        return {
+            'chats': [
+                {
+                    'id': c.id,
+                    'name': c.name,
+                    'is_main_chat': bool(c.is_main_chat),
+                    'is_team_chat': bool(c.is_team_chat),
+                }
+                for c in chats
             ]
         }
 
@@ -862,6 +911,33 @@ def _stage_write_tool(
             'action_chain': f"{translate('ai_assistant.modules.todos')} → {translate('ai_assistant.actions.create_todo')} → „{title}“",
             'risk_level': 'normal',
             'risk_text': '',
+        }
+        return {'status': 'pending_confirmation', 'action_chain': pending['action_chain']}, pending
+
+    if tool_name == 'chat_send_message':
+        from app.models.chat import Chat, ChatMember
+        from app.models.team import TeamMember
+
+        chat_id = args.get('chat_id')
+        msg_text = (args.get('message') or '').strip()[:4000]
+        chat = db.session.get(Chat, int(chat_id)) if chat_id else None
+        if not chat:
+            return {'error': 'Chat not found'}, None
+        is_member = bool(ChatMember.query.filter_by(chat_id=chat.id, user_id=user.id).first())
+        is_team = bool(chat.team_id and TeamMember.query.filter_by(team_id=chat.team_id, user_id=user.id).first())
+        if not (chat.is_main_chat or is_member or is_team):
+            return {'error': 'No access to this chat'}, None
+        if not msg_text:
+            return {'error': 'Message is required'}, None
+
+        clean_args = {'chat_id': chat.id, 'message': msg_text}
+        preview = msg_text[:60] + ('…' if len(msg_text) > 60 else '')
+        pending = {
+            'token': sign_pending_action(user.id, tool_name, clean_args),
+            'module': translate('settings.admin.admin_modules.module_chat'),
+            'action_chain': f"{translate('settings.admin.admin_modules.module_chat')} → {translate('ai_assistant.actions.send_chat')} → „{preview}“ ({chat.name})",
+            'risk_level': 'warning' if chat.is_main_chat else 'normal',
+            'risk_text': translate('ai_assistant.risk.main_chat_send', chat=chat.name) if chat.is_main_chat else '',
         }
         return {'status': 'pending_confirmation', 'action_chain': pending['action_chain']}, pending
 
@@ -1134,6 +1210,33 @@ def execute_pending_action(token: str, user, config: dict[str, Any]) -> dict[str
             'ok': True,
             'message': translate('ai_assistant.executed.todo_created', title=item.title),
             'url': url_for('todos.index'),
+        }
+
+    if tool_name == 'chat_send_message':
+        from app.models.chat import Chat, ChatMember
+        from app.models.team import TeamMember
+        from app.utils.chat_service import persist_outgoing_message
+
+        chat = db.session.get(Chat, args.get('chat_id'))
+        if not chat:
+            return {'ok': False, 'error': translate('ai_assistant.errors.action_forbidden')}
+        is_member = bool(ChatMember.query.filter_by(chat_id=chat.id, user_id=user.id).first())
+        is_team = bool(chat.team_id and TeamMember.query.filter_by(team_id=chat.team_id, user_id=user.id).first())
+        if not (chat.is_main_chat or is_member or is_team):
+            return {'ok': False, 'error': translate('ai_assistant.errors.action_forbidden')}
+        _consume_action_jti(jti)
+        persist_outgoing_message(
+            chat=chat,
+            sender_id=user.id,
+            content=args['message'],
+            message_type='text',
+            media_url=None,
+            metadata=None,
+        )
+        return {
+            'ok': True,
+            'message': translate('ai_assistant.executed.chat_sent', chat=chat.name),
+            'url': url_for('chat.view_chat', chat_id=chat.id),
         }
 
     if tool_name == 'submit_problem_report':

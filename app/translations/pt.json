@@ -3653,11 +3653,13 @@
       "create_event": "Create event",
       "create_file": "Create file",
       "create_todo": "Create to-do",
-      "send_report": "Send report email"
+      "send_report": "Send report email",
+      "send_chat": "Send message"
     },
     "risk": {
       "file_exists": "Warning: A file with this name already exists.",
-      "send_email": "Sends an email with your issue description and user context to {email}."
+      "send_email": "Sends an email with your issue description and user context to {email}.",
+      "main_chat_send": "Sends a message visible to all members in “{chat}”."
     },
     "executed": {
       "board_created": "Board “{title}” created.",
@@ -3666,7 +3668,8 @@
       "event_created": "Event “{title}” created.",
       "file_created": "File “{name}” created.",
       "todo_created": "To-Do “{title}” created.",
-      "report_sent": "Problem report sent to {email}."
+      "report_sent": "Problem report sent to {email}.",
+      "chat_sent": "Message sent to “{chat}”."
     },
     "errors": {
       "not_configured": "The AI assistant is not configured yet.",

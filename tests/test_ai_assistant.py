@@ -608,6 +608,39 @@ def test_events_list_tool(app):
     assert res['events'][0]['start_date'] == '2026-12-22'
 
 
+def test_chat_send_message_stages_and_confirms(app, client):
+    from app.models.chat import Chat, ChatMessage
+    from app.utils.ai_tools import dispatch_tool_call
+
+    user = _create_user(username='chatter', email='chatter@example.org', is_admin=False)
+    _enable_ai_module(True)
+    db.session.add(SystemSettings(key='module_chat', value='True'))
+    main_chat = Chat(name='Allgemein', is_main_chat=True)
+    db.session.add(main_chat)
+    db.session.commit()
+    invalidate_system_settings_cache()
+
+    cfg = {'access_mode': 'read_write', 'allowed_scopes': {'chat': True}}
+    with app.test_request_context():
+        list_res, _ = dispatch_tool_call(user, 'chat_list_chats', {}, cfg)
+        assert list_res['chats'][0]['name'] == 'Allgemein'
+        stage_res, pending = dispatch_tool_call(
+            user,
+            'chat_send_message',
+            {'chat_id': main_chat.id, 'message': 'Hallo Welt'},
+            cfg,
+        )
+    assert stage_res['status'] == 'pending_confirmation'
+    assert pending['risk_level'] == 'warning'
+    assert ChatMessage.query.count() == 0
+
+    _login(client, user)
+    res = client.post('/ai-assistant/confirm', json={'token': pending['token']})
+    assert res.status_code == 200
+    assert res.get_json()['ok'] is True
+    assert ChatMessage.query.filter_by(chat_id=main_chat.id, content='Hallo Welt').first() is not None
+
+
 def test_signed_assistant_history_tool_delimiter_and_prod_secret_guard(app, client, monkeypatch):
     import pytest
     from app.utils.ai_providers import (

@@ -9627,11 +9627,13 @@
       "create_event": "Termin anlegen",
       "create_file": "Datei anlegen",
       "create_todo": "Aufgabe anlegen",
-      "send_report": "Report per E-Mail senden"
+      "send_report": "Report per E-Mail senden",
+      "send_chat": "Nachricht senden"
     },
     "risk": {
       "file_exists": "Achtung: Eine Datei mit diesem Namen existiert bereits.",
-      "send_email": "Sendet eine E-Mail mit deiner Problembeschreibung und Nutzerdaten an {email}."
+      "send_email": "Sendet eine E-Mail mit deiner Problembeschreibung und Nutzerdaten an {email}.",
+      "main_chat_send": "Sendet eine Nachricht für alle Mitglieder sichtbar in „{chat}“."
     },
     "executed": {
       "board_created": "Board „{title}“ wurde angelegt.",
@@ -9640,7 +9642,8 @@
       "event_created": "Termin „{title}“ wurde angelegt.",
       "file_created": "Datei „{name}“ wurde angelegt.",
       "todo_created": "Aufgabe „{title}“ wurde angelegt.",
-      "report_sent": "Problem-Report wurde an {email} gesendet."
+      "report_sent": "Problem-Report wurde an {email} gesendet.",
+      "chat_sent": "Nachricht in „{chat}“ gesendet."
     },
     "errors": {
       "not_configured": "Der KI-Assistent ist noch nicht vollständig konfiguriert.",
