@@ -6,7 +6,7 @@
     'use strict';
 
     const tableEl = document.getElementById('bpTable');
-    if (!tableEl && !document.getElementById('bpPublicForm') && !document.getElementById('bpPublicOverview') && !document.getElementById('bpActDetailContainer') && !document.getElementById('bpSettingsContainer') && !document.getElementById('bpTemplatesContainer')) {
+    if (!tableEl && !document.getElementById('bpPublicForm') && !document.getElementById('bpPublicOverview') && !document.getElementById('bpActDetailContainer') && !document.getElementById('bpSettingsContainer') && !document.getElementById('bpTemplatesContainer') && !document.getElementById('bpStagesPage')) {
         return;
     }
 
