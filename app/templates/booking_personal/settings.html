@@ -27,7 +27,7 @@
         {{ booking_personal_sidebar(events, current_event, "settings") }}
 
     <!-- Hauptbereich: Dedizierte Einstellungsseite -->
-    <main class="mod-main flex-grow-1 min-width-0 overflow-y-auto p-4" id="bpSettingsContainer">
+    <main class="mod-main flex-grow-1 min-width-0 overflow-y-auto p-4" id="bpSettingsContainer" data-event-id="{{ current_event.id }}">
         <!-- Mobile Topbar (< 992px) mit einklappbarer Navbar / Offcanvas-Sidebar -->
         <div class="mod-mobile-topbar d-lg-none mb-3">
             <div class="d-flex justify-content-between align-items-center gap-2">
@@ -687,6 +687,7 @@
                                 <option value="textarea">Text (Mehrzeilig)</option>
                                 <option value="currency">Zahl / Währung (€)</option>
                                 <option value="counter">Zahl / Counter (z. B. Tickets, Nächte)</option>
+                                <option value="date">Datum</option>
                                 <option value="badge_select">Dropdown / Status-Badges (Single Choice)</option>
                                 <option value="multi_select">Multiple Choice / Badges (Mehrfachauswahl)</option>
                                 <option value="image_upload">Bilder-Upload (Promo-Fotos)</option>

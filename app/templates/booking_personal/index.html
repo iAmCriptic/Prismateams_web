@@ -378,7 +378,11 @@
                                 {% endif %}
                                 {% endfor %}
                                 {% endif %}
+                                {% if badge_color and badge_color.startswith('#') %}
+                                <span class="bp-badge" style="background-color: {{ badge_color }}; color: #fff;">{{ val }}</span>
+                                {% else %}
                                 <span class="bp-badge bp-badge-{{ badge_color }}">{{ val }}</span>
+                                {% endif %}
                                 {% else %}
                                 <span class="bp-cell-empty">-</span>
                                 {% endif %}
@@ -399,7 +403,11 @@
                                     {% endif %}
                                     {% endfor %}
                                     {% endif %}
+                                    {% if badge_color and badge_color.startswith('#') %}
+                                    <span class="bp-badge" style="background-color: {{ badge_color }}; color: #fff;">{{ mv }}</span>
+                                    {% else %}
                                     <span class="bp-badge bp-badge-{{ badge_color }}">{{ mv }}</span>
+                                    {% endif %}
                                     {% endfor %}
                                 </div>
                                 {% else %}
@@ -783,6 +791,7 @@
                                 <option value="textarea">Text (Mehrzeilig)</option>
                                 <option value="currency">Zahl / Währung (€)</option>
                                 <option value="counter">Zahl / Counter (z. B. Tickets, Nächte)</option>
+                                <option value="date">Datum</option>
                                 <option value="badge_select">Dropdown / Status-Badges (Single Choice)</option>
                                 <option value="multi_select">Multiple Choice / Badges (Mehrfachauswahl)</option>
                                 <option value="image_upload">Bilder-Upload (Promo-Fotos)</option>

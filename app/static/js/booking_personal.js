@@ -177,7 +177,7 @@
     function startTextEdit(cell, entryId, fieldKey, currentValue, fieldType) {
         cell.classList.add('is-editing');
         const input = document.createElement('input');
-        input.type = (fieldType === 'counter' || fieldType === 'number') ? 'number' : 'text';
+        input.type = (fieldType === 'counter' || fieldType === 'number') ? 'number' : (fieldType === 'date' ? 'date' : 'text');
         input.className = 'bp-cell-input';
         input.value = fieldType === 'currency'
             ? String(currentValue || '').replace(/€/g, '').trim()
@@ -233,7 +233,7 @@
             const color = typeof opt === 'object' ? (opt.color || 'secondary') : 'secondary';
             const item = document.createElement('div');
             item.className = 'bp-popover-item';
-            item.innerHTML = `<span class="bp-badge bp-badge-${color}">${escapeHtml(val)}</span>`;
+            item.innerHTML = renderBpBadge(val, color);
             item.addEventListener('click', (e) => {
                 e.stopPropagation();
                 popover.remove();
@@ -302,7 +302,7 @@
             item.style.cursor = 'pointer';
             item.innerHTML = `
                 <input type="checkbox" class="form-check-input mt-0 bp-multi-opt" value="${escapeHtml(val)}" ${isChecked ? 'checked' : ''}>
-                <span class="bp-badge bp-badge-${color}">${escapeHtml(val)}</span>
+                ${renderBpBadge(val, color)}
             `;
             listDiv.appendChild(item);
         });
@@ -399,7 +399,7 @@
             cell.innerHTML = formatted ? escapeHtml(formatted) : '<span class="bp-cell-empty">-</span>';
         } else if (fieldType === 'badge_select') {
             const color = badgeColor || cell.dataset.badgeColor || 'secondary';
-            cell.innerHTML = `<span class="bp-badge bp-badge-${color}">${escapeHtml(value)}</span>`;
+            cell.innerHTML = renderBpBadge(value, color);
         } else if (fieldType === 'multi_select') {
             let arr = [];
             if (Array.isArray(value)) {
@@ -425,12 +425,20 @@
             });
             const badgesHtml = arr.map(item => {
                 const c = optMap[item] || 'primary';
-                return `<span class="bp-badge bp-badge-${c}">${escapeHtml(item)}</span>`;
+                return renderBpBadge(item, c);
             }).join(' ');
             cell.innerHTML = `<div class="bp-badge-group">${badgesHtml}</div>`;
         } else {
             cell.textContent = value;
         }
+    }
+
+    function renderBpBadge(label, color) {
+        const c = (color || 'secondary').trim();
+        if (c.startsWith('#')) {
+            return `<span class="bp-badge" style="background-color:${escapeHtml(c)};color:#fff;">${escapeHtml(label)}</span>`;
+        }
+        return `<span class="bp-badge bp-badge-${escapeHtml(c)}">${escapeHtml(label)}</span>`;
     }
 
     function escapeHtml(text) {
@@ -1106,7 +1114,11 @@
             document.getElementById('bpColLabelEn').value = fieldData.label_en || '';
             const catEl = document.getElementById('bpColCategory');
             if (catEl) catEl.value = fieldData.category || 'Allgemein';
-            document.getElementById('bpColType').value = fieldData.field_type || 'text';
+            const typeEl = document.getElementById('bpColType');
+            if (typeEl) {
+                typeEl.value = fieldData.field_type || 'text';
+                typeEl.dispatchEvent(new Event('change', { bubbles: true }));
+            }
             const wEl = document.getElementById('bpColWidth'); if (wEl) wEl.value = fieldData.width || '';
             document.getElementById('bpColIsExternal').checked = !!fieldData.is_external;
             document.getElementById('bpColVisibleOverview').checked = !!fieldData.visible_in_overview;
@@ -1131,29 +1143,85 @@
         bsModal.show();
     };
 
+    const _bpBadgeHexMap = {
+        primary: '#3b82f6',
+        info: '#0dcaf0',
+        success: '#198754',
+        warning: '#ffc107',
+        danger: '#dc3545',
+        purple: '#6f42c1',
+        pink: '#d63384',
+        dark: '#212529',
+        secondary: '#6c757d',
+    };
+
+    function _badgeColorToHex(color) {
+        const c = String(color || 'secondary').trim();
+        if (c.startsWith('#') && /^#[0-9a-fA-F]{6}$/.test(c)) return c;
+        return _bpBadgeHexMap[c] || '#6c757d';
+    }
+
     window.addBadgeOptionRow = function (val = '', color = 'secondary') {
         const list = document.getElementById('bpColOptionsList');
         if (!list) return;
         const row = document.createElement('div');
-        row.className = 'd-flex gap-2 align-items-center';
+        row.className = 'bp-opt-row d-flex gap-2 align-items-center';
+        row.draggable = true;
         row.innerHTML = `
-            <input type="text" class="form-control form-control-sm mod-pill-input bp-badge-val" placeholder="Wert (z. B. Angenommen)" value="${escapeHtml(val)}" required>
-            <select class="form-select form-select-sm mod-pill-input w-auto bp-badge-color" data-mod-pill-select>
-                <option value="primary" ${color === 'primary' ? 'selected' : ''}>Blau</option>
-                <option value="info" ${color === 'info' ? 'selected' : ''}>Hellblau</option>
-                <option value="success" ${color === 'success' ? 'selected' : ''}>Grün</option>
-                <option value="warning" ${color === 'warning' ? 'selected' : ''}>Gelb</option>
-                <option value="danger" ${color === 'danger' ? 'selected' : ''}>Rot</option>
-                <option value="purple" ${color === 'purple' ? 'selected' : ''}>Lila</option>
-                <option value="pink" ${color === 'pink' ? 'selected' : ''}>Pink</option>
-                <option value="dark" ${color === 'dark' ? 'selected' : ''}>Dunkel</option>
-                <option value="secondary" ${color === 'secondary' ? 'selected' : ''}>Grau</option>
-            </select>
-            <button type="button" class="btn btn-xs btn-link text-danger p-0" onclick="this.closest('div').remove()"><i class="bi bi-x-circle-fill"></i></button>
+            <span class="d-inline-flex align-items-center gap-1 text-muted flex-shrink-0">
+                <i class="bi bi-grip-vertical" style="cursor:grab;" title="Ziehen zum Sortieren"></i>
+                <span class="d-inline-flex flex-column lh-1">
+                    <button type="button" class="btn btn-link btn-xs text-muted p-0 lh-1 bp-opt-move-up" title="Nach oben"><i class="bi bi-chevron-up"></i></button>
+                    <button type="button" class="btn btn-link btn-xs text-muted p-0 lh-1 bp-opt-move-down" title="Nach unten"><i class="bi bi-chevron-down"></i></button>
+                </span>
+            </span>
+            <input type="text" class="form-control form-control-sm mod-pill-input rounded-pill px-3 bp-badge-val" placeholder="Wert (z. B. Angenommen)" value="${escapeHtml(val)}" required>
+            <input type="color" class="bp-stage-color-swatch bp-badge-color flex-shrink-0" value="${_badgeColorToHex(color)}" title="Farbe wählen">
+            <button type="button" class="btn btn-xs btn-link text-danger p-0 flex-shrink-0" onclick="this.closest('.bp-opt-row').remove()" title="Entfernen"><i class="bi bi-x-circle-fill"></i></button>
         `;
         list.appendChild(row);
-        if (window.InventoryPillSelect) window.InventoryPillSelect.enhanceAll(row);
     };
+
+    const colOptionsListEl = document.getElementById('bpColOptionsList');
+    if (colOptionsListEl) {
+        let draggedOptRow = null;
+        colOptionsListEl.addEventListener('dragstart', (e) => {
+            if (e.target && e.target.tagName === 'INPUT') {
+                e.preventDefault();
+                return;
+            }
+            const row = e.target.closest('.bp-opt-row');
+            if (!row) return;
+            draggedOptRow = row;
+            row.classList.add('opacity-50');
+            e.dataTransfer.effectAllowed = 'move';
+        });
+        colOptionsListEl.addEventListener('dragend', () => {
+            if (draggedOptRow) draggedOptRow.classList.remove('opacity-50');
+            draggedOptRow = null;
+        });
+        colOptionsListEl.addEventListener('dragover', (e) => {
+            if (!draggedOptRow) return;
+            e.preventDefault();
+            const targetRow = e.target.closest('.bp-opt-row');
+            if (!targetRow || targetRow === draggedOptRow) return;
+            const rect = targetRow.getBoundingClientRect();
+            if ((e.clientY - rect.top) > rect.height / 2) {
+                targetRow.after(draggedOptRow);
+            } else {
+                targetRow.before(draggedOptRow);
+            }
+        });
+        colOptionsListEl.addEventListener('click', (e) => {
+            const row = e.target.closest('.bp-opt-row');
+            if (!row) return;
+            if (e.target.closest('.bp-opt-move-up') && row.previousElementSibling) {
+                row.previousElementSibling.before(row);
+            } else if (e.target.closest('.bp-opt-move-down') && row.nextElementSibling) {
+                row.nextElementSibling.after(row);
+            }
+        });
+    }
 
     const saveColBtn = document.getElementById('bpSaveColumnBtn');
     if (saveColBtn) {
@@ -1197,7 +1265,10 @@
                 options: options
             };
 
-            const currentEventId = document.getElementById('bpAddActBtn')?.dataset.eventId;
+            const currentEventId = document.getElementById('bpAddActBtn')?.dataset.eventId
+                || document.getElementById('bpSettingsContainer')?.dataset.eventId
+                || document.getElementById('bpSaveAsTemplateBtn')?.dataset.eventId
+                || (window.location.pathname.match(/\/event\/(\d+)/)?.[1] || '');
             const url = (mode === 'add')
                 ? `/booking-personal/api/event/${currentEventId}/field/add`
                 : `/booking-personal/api/field/${fieldId}/update`;
