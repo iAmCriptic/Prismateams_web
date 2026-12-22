@@ -167,6 +167,30 @@ class BookingPersonalEvent(db.Model):
         cascade='all, delete-orphan',
         order_by='BookingPersonalEntry.order_index, BookingPersonalEntry.id'
     )
+    stages = db.relationship(
+        'BookingPersonalStage',
+        back_populates='event',
+        cascade='all, delete-orphan',
+        order_by='BookingPersonalStage.order_index, BookingPersonalStage.id'
+    )
+    timetable_days = db.relationship(
+        'BookingPersonalTimetableDay',
+        back_populates='event',
+        cascade='all, delete-orphan',
+        order_by='BookingPersonalTimetableDay.order_index, BookingPersonalTimetableDay.id'
+    )
+    timetable_custom_fields = db.relationship(
+        'BookingPersonalTimetableCustomField',
+        back_populates='event',
+        cascade='all, delete-orphan',
+        order_by='BookingPersonalTimetableCustomField.order_index, BookingPersonalTimetableCustomField.id'
+    )
+    timetable_slots = db.relationship(
+        'BookingPersonalTimetableSlot',
+        back_populates='event',
+        cascade='all, delete-orphan',
+        order_by='BookingPersonalTimetableSlot.start_minute, BookingPersonalTimetableSlot.id'
+    )
     mailbox = db.relationship('Mailbox', foreign_keys=[mailbox_id])
     creator = db.relationship('User', foreign_keys=[created_by])
 
@@ -728,5 +752,216 @@ class BookingPersonalTemplate(db.Model):
             'is_system_default': self.is_system_default,
             'fields': self.get_fields(),
             'fields_count': len(self.get_fields()),
+        }
+
+
+def minutes_to_hhmm(minutes):
+    """Formatiert Minuten ab 00:00 (auch >= 1440 für Folgetag) als HH:MM."""
+    if minutes is None:
+        return ''
+    total = int(minutes) % (24 * 60)
+    hh = total // 60
+    mm = total % 60
+    return f'{hh:02d}:{mm:02d}'
+
+
+class BookingPersonalStage(db.Model):
+    __tablename__ = 'booking_personal_stages'
+
+    id = db.Column(db.Integer, primary_key=True)
+    event_id = db.Column(
+        db.Integer,
+        db.ForeignKey('booking_personal_events.id', ondelete='CASCADE'),
+        nullable=False,
+        index=True,
+    )
+    name = db.Column(db.String(120), nullable=False)
+    color = db.Column(db.String(32), default='primary', nullable=False)
+    budget = db.Column(db.Float, nullable=True)
+    notes = db.Column(db.Text, nullable=True)
+    order_index = db.Column(db.Integer, default=0, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    event = db.relationship('BookingPersonalEvent', back_populates='stages')
+    timetable_slots = db.relationship(
+        'BookingPersonalTimetableSlot',
+        back_populates='stage',
+        cascade='all, delete-orphan',
+        order_by='BookingPersonalTimetableSlot.start_minute, BookingPersonalTimetableSlot.id',
+    )
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'event_id': self.event_id,
+            'name': self.name,
+            'color': self.color or 'primary',
+            'budget': self.budget,
+            'notes': self.notes or '',
+            'order_index': self.order_index,
+        }
+
+
+class BookingPersonalTimetableDay(db.Model):
+    __tablename__ = 'booking_personal_timetable_days'
+
+    id = db.Column(db.Integer, primary_key=True)
+    event_id = db.Column(
+        db.Integer,
+        db.ForeignKey('booking_personal_events.id', ondelete='CASCADE'),
+        nullable=False,
+        index=True,
+    )
+    label = db.Column(db.String(80), nullable=False)
+    day_date = db.Column(db.Date, nullable=True)
+    start_hour = db.Column(db.Integer, default=0, nullable=False)
+    end_hour = db.Column(db.Integer, default=24, nullable=False)
+    order_index = db.Column(db.Integer, default=0, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    event = db.relationship('BookingPersonalEvent', back_populates='timetable_days')
+    slots = db.relationship(
+        'BookingPersonalTimetableSlot',
+        back_populates='day',
+        cascade='all, delete-orphan',
+        order_by='BookingPersonalTimetableSlot.start_minute, BookingPersonalTimetableSlot.id',
+    )
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'event_id': self.event_id,
+            'label': self.label,
+            'day_date': self.day_date.isoformat() if self.day_date else None,
+            'start_hour': self.start_hour,
+            'end_hour': self.end_hour,
+            'order_index': self.order_index,
+        }
+
+
+class BookingPersonalTimetableCustomField(db.Model):
+    __tablename__ = 'booking_personal_timetable_custom_fields'
+
+    id = db.Column(db.Integer, primary_key=True)
+    event_id = db.Column(
+        db.Integer,
+        db.ForeignKey('booking_personal_events.id', ondelete='CASCADE'),
+        nullable=False,
+        index=True,
+    )
+    field_key = db.Column(db.String(80), nullable=False)
+    label = db.Column(db.String(120), nullable=False)
+    field_type = db.Column(db.String(32), default='text', nullable=False)
+    is_internal = db.Column(db.Boolean, default=True, nullable=False)
+    order_index = db.Column(db.Integer, default=0, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    event = db.relationship('BookingPersonalEvent', back_populates='timetable_custom_fields')
+
+    def to_dict(self):
+        return {
+            'id': self.id,
+            'event_id': self.event_id,
+            'field_key': self.field_key,
+            'label': self.label,
+            'field_type': self.field_type or 'text',
+            'is_internal': bool(self.is_internal),
+            'order_index': self.order_index,
+        }
+
+
+class BookingPersonalTimetableSlot(db.Model):
+    __tablename__ = 'booking_personal_timetable_slots'
+
+    id = db.Column(db.Integer, primary_key=True)
+    event_id = db.Column(
+        db.Integer,
+        db.ForeignKey('booking_personal_events.id', ondelete='CASCADE'),
+        nullable=False,
+        index=True,
+    )
+    day_id = db.Column(
+        db.Integer,
+        db.ForeignKey('booking_personal_timetable_days.id', ondelete='CASCADE'),
+        nullable=False,
+        index=True,
+    )
+    stage_id = db.Column(
+        db.Integer,
+        db.ForeignKey('booking_personal_stages.id', ondelete='CASCADE'),
+        nullable=False,
+        index=True,
+    )
+    entry_id = db.Column(
+        db.Integer,
+        db.ForeignKey('booking_personal_entries.id', ondelete='SET NULL'),
+        nullable=True,
+        index=True,
+    )
+    slot_type = db.Column(db.String(32), default='artist', nullable=False)
+    title = db.Column(db.String(200), nullable=True)
+    start_minute = db.Column(db.Integer, nullable=False)
+    end_minute = db.Column(db.Integer, nullable=False)
+    is_public = db.Column(db.Boolean, default=True, nullable=False)
+    public_notes = db.Column(db.Text, nullable=True)
+    internal_notes = db.Column(db.Text, nullable=True)
+    custom_values_json = db.Column(db.Text, nullable=True)
+    color = db.Column(db.String(32), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    event = db.relationship('BookingPersonalEvent', back_populates='timetable_slots')
+    day = db.relationship('BookingPersonalTimetableDay', back_populates='slots')
+    stage = db.relationship('BookingPersonalStage', back_populates='timetable_slots')
+    entry = db.relationship('BookingPersonalEntry', foreign_keys=[entry_id])
+
+    def get_custom_values(self):
+        if self.custom_values_json:
+            try:
+                parsed = json.loads(self.custom_values_json)
+                return parsed if isinstance(parsed, dict) else {}
+            except Exception:
+                return {}
+        return {}
+
+    def set_custom_values(self, data_dict):
+        self.custom_values_json = json.dumps(data_dict or {}, ensure_ascii=False)
+
+    def format_time_range(self):
+        return f'{minutes_to_hhmm(self.start_minute)}–{minutes_to_hhmm(self.end_minute)}'
+
+    def to_dict(self):
+        entry_name = None
+        entry_status = None
+        if self.entry is not None:
+            custom = self.entry.get_custom_data()
+            entry_name = (
+                custom.get('project_name')
+                or custom.get('auftrittsname_projektname')
+                or custom.get('artist_name')
+                or self.entry.name
+            )
+            entry_status = custom.get('status_booking') or self.entry.status
+        return {
+            'id': self.id,
+            'event_id': self.event_id,
+            'day_id': self.day_id,
+            'stage_id': self.stage_id,
+            'entry_id': self.entry_id,
+            'entry_name': entry_name,
+            'entry_status': entry_status,
+            'slot_type': self.slot_type or 'artist',
+            'title': self.title or '',
+            'start_minute': self.start_minute,
+            'end_minute': self.end_minute,
+            'start_time': minutes_to_hhmm(self.start_minute),
+            'end_time': minutes_to_hhmm(self.end_minute),
+            'time_range': self.format_time_range(),
+            'is_public': bool(self.is_public),
+            'public_notes': self.public_notes or '',
+            'internal_notes': self.internal_notes or '',
+            'custom_values': self.get_custom_values(),
+            'color': self.color or '',
         }
 

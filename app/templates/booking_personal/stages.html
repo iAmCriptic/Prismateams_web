@@ -1,0 +1,156 @@
+{% extends "base.html" %}
+
+{% block title %}{{ _('booking_personal.stages_manage') }} – {{ current_event.name }} - Booking{% endblock %}
+
+{% block navbar_search %}
+<div class="mod-search" role="search">
+    <label class="mod-search-field" for="bpSearchInput">
+        <i class="bi bi-search" aria-hidden="true"></i>
+        <input type="text"
+               id="bpSearchInput"
+               class="mod-search-input"
+               placeholder="{{ _('booking_personal.search_placeholder') }}"
+               autocomplete="off"
+               spellcheck="false"
+               enterkeyhint="search"
+               onkeydown="if(event.key==='Enter'){ window.location.href='{{ url_for('booking_personal.index', event_id=current_event.id) }}?q=' + encodeURIComponent(this.value); }">
+    </label>
+</div>
+{% endblock %}
+
+{% block content %}
+{% from 'booking_personal/_sidebar.html' import booking_personal_sidebar, booking_personal_mobile_offcanvas %}
+<div class="mod-shell--nav booking-personal-shell">
+    {{ booking_personal_sidebar(events, current_event, "stages", stages, none) }}
+
+    <main class="mod-main flex-grow-1 min-width-0" id="bpStagesPage" data-event-id="{{ current_event.id }}">
+        <!-- Mobile Topbar (< 992px) -->
+        <div class="mod-mobile-topbar d-lg-none mb-3">
+            <div class="d-flex justify-content-between align-items-center gap-2">
+                <div class="d-flex align-items-center min-width-0 gap-2">
+                    <button type="button" class="btn btn-outline-secondary mod-menu-btn" data-bs-toggle="offcanvas" data-bs-target="#bpMobileNav" aria-controls="bpMobileNav" aria-label="{{ _('common.menu') }}">
+                        <i class="bi bi-list"></i>
+                    </button>
+                    <a href="{{ url_for('booking_personal.index', event_id=current_event.id) }}" class="mod-back-link" title="{{ _('layout.nav.back') }}">
+                        <i class="bi bi-arrow-left" aria-hidden="true"></i>
+                    </a>
+                    <strong class="text-truncate">{{ _('booking_personal.stages_manage') }}</strong>
+                </div>
+            </div>
+        </div>
+
+        <!-- Top Toolbar -->
+        <div class="bp-top-toolbar mod-toolbar align-items-center justify-content-between gap-2 mb-3">
+            <div class="d-flex align-items-center gap-2 min-width-0">
+                <a href="{{ url_for('booking_personal.index', event_id=current_event.id) }}" class="mod-back-link d-none d-lg-inline-flex me-1">
+                    <i class="bi bi-arrow-left" aria-hidden="true"></i>
+                    <span>{{ _('layout.nav.back') }}</span>
+                </a>
+                <h4 class="fw-semibold mb-0 text-truncate text-body">{{ current_event.name }} · {{ _('booking_personal.stages_manage') }}</h4>
+                <span class="badge rounded-pill bg-body-secondary text-secondary border px-2 py-1">
+                    {{ stages|length }}
+                </span>
+            </div>
+
+            <div class="mod-toolbar-actions ms-auto">
+                <a href="{{ url_for('booking_personal.timetable_view', event_id=current_event.id) }}"
+                   class="btn mod-pill-btn mod-pill-btn--sm mod-pill-btn--outline text-decoration-none">
+                    <i class="bi bi-calendar3-week" aria-hidden="true"></i>
+                    <span>{{ _('booking_personal.nav_timetable') }}</span>
+                </a>
+            </div>
+        </div>
+
+        <!-- Aufgeräumte Inline-Tabelle (passt exakt ins Bild, automatisches Speichern, Mobile-Cards) -->
+        <div class="mod-list-table-wrap bp-stages-card rounded-4 border bg-body shadow-sm">
+            <table class="table mod-list-table table-hover align-middle mb-0 w-100" id="bpStagesTable">
+                <thead class="bp-settings-thead">
+                    <tr>
+                        <th class="text-center bp-st-col-num">#</th>
+                        <th class="text-center bp-st-col-color">Farbe</th>
+                        <th class="bp-st-col-name">Stage / Bühne</th>
+                        <th class="text-end bp-st-col-budget">Budget (€)</th>
+                        <th class="bp-st-col-notes">Stage-Anweisungen / Notiz</th>
+                        <th class="text-center bp-st-col-acts">Acts</th>
+                        <th class="text-end pe-3 text-nowrap bp-st-col-actions">{{ _('common.actions') }}</th>
+                    </tr>
+                </thead>
+                <tbody id="bpStagesList">
+                    {% set _color_hex_map = {'primary':'#3b82f6','success':'#198754','info':'#0dcaf0','warning':'#ffc107','danger':'#dc3545','secondary':'#6c757d','dark':'#212529'} %}
+                    {% for st in stages %}
+                    {% set st_hex = st.color if (st.color and st.color.startswith('#')) else _color_hex_map.get(st.color or 'primary', '#3b82f6') %}
+                    <tr class="bp-stage-manage-row" data-stage-id="{{ st.id }}">
+                        <td class="text-center text-muted small">{{ loop.index }}</td>
+                        <td class="text-center">
+                            <input type="color" class="bp-stage-color-swatch bp-stage-color-input" value="{{ st_hex }}" title="Stage-Farbe wählen">
+                        </td>
+                        <td>
+                            <input type="text" class="form-control form-control-sm bp-stage-inline-input bp-stage-name-input fw-medium" value="{{ st.name }}" placeholder="Stage-Name">
+                        </td>
+                        <td>
+                            <input type="number" step="0.01" min="0" class="form-control form-control-sm bp-stage-inline-input bp-stage-budget-input text-end font-monospace" value="{{ '%.2f'|format(st.budget) if st.budget is not none else '' }}" placeholder="0.00">
+                        </td>
+                        <td>
+                            <input type="text" class="form-control form-control-sm bp-stage-inline-input bp-stage-notes-input text-muted" value="{{ st.notes or '' }}" placeholder="Stage-Anweisungen hinzufügen...">
+                        </td>
+                        <td class="text-center">
+                            <a href="{{ url_for('booking_personal.index', event_id=current_event.id, stage_id=st.id) }}" class="text-decoration-none text-secondary small fw-medium">
+                                {{ stage_entry_counts.get(st.id, 0) }}
+                            </a>
+                        </td>
+                        <td class="text-end pe-3 text-nowrap">
+                            <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--outline-danger bp-stage-delete-btn" title="{{ _('common.delete') }}">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        </td>
+                    </tr>
+                    {% endfor %}
+
+                    <!-- Inline Zeile: Neue Stage hinzufügen -->
+                    <tr class="bp-stage-new-row">
+                        <td class="text-center text-muted small"><i class="bi bi-plus-lg"></i></td>
+                        <td class="text-center">
+                            <input type="color" id="bpNewStageColor" class="bp-stage-color-swatch" value="#3b82f6" title="Stage-Farbe wählen">
+                        </td>
+                        <td>
+                            <input type="text" id="bpNewStageName" class="form-control form-control-sm bp-stage-inline-input" placeholder="{{ _('booking_personal.stage_name_placeholder') }}">
+                        </td>
+                        <td>
+                            <input type="number" step="0.01" min="0" id="bpNewStageBudget" class="form-control form-control-sm bp-stage-inline-input text-end font-monospace" placeholder="0.00">
+                        </td>
+                        <td>
+                            <input type="text" id="bpNewStageNotes" class="form-control form-control-sm bp-stage-inline-input" placeholder="Stage-Anweisungen...">
+                        </td>
+                        <td></td>
+                        <td class="text-end pe-3">
+                            <button type="button" id="bpAddStageBtn" class="btn btn-sm mod-pill-btn mod-pill-btn--accent px-3">
+                                <i class="bi bi-plus-lg me-1"></i>{{ _('common.add') }}
+                            </button>
+                        </td>
+                    </tr>
+                </tbody>
+                <tfoot>
+                    <tr class="bp-finance-footer-row">
+                        <td class="text-center text-muted small">Σ</td>
+                        <td></td>
+                        <td class="small text-muted fw-medium">{{ _('booking_personal.stage_budgets_sum_label') }}</td>
+                        <td class="fw-semibold text-end font-monospace" id="bpStagesSumDisplay">
+                            {{ '€%.2f'|format(budget_summary.stage_budget_sum) if budget_summary.stage_budget_sum is not none else '€0.00' }}
+                        </td>
+                        <td colspan="3" class="small text-muted">
+                            {% if budget_summary.effective_total_budget is not none %}
+                            {{ _('booking_personal.nav_overview') }}: <strong class="text-body">€{{ '%.2f'|format(budget_summary.effective_total_budget) }}</strong>
+                            {% endif %}
+                        </td>
+                    </tr>
+                </tfoot>
+            </table>
+        </div>
+    </main>
+</div>
+
+{{ booking_personal_mobile_offcanvas(events, current_event, "stages", stages, none) }}
+
+<script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}"></script>
+<script src="{{ url_for('static', filename='js/booking_personal.js') }}"></script>
+{% endblock %}

@@ -38,3 +38,7 @@ def test_apple_pdf_helper_assets_and_templates():
 
     assert "mode === 'download' && !(isIosOrIpadOs() && isStandalonePwa())" in js_text
     assert "application/octet-stream" in js_text
+
+    pdfjs_dir = ROOT / "app" / "static" / "vendor" / "pdfjs"
+    assert (pdfjs_dir / "pdf.min.js").is_file()
+    assert (pdfjs_dir / "pdf.worker.min.js").is_file()

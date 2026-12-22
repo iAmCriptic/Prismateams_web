@@ -24,7 +24,7 @@
 {% block content %}
 {% from 'booking_personal/_sidebar.html' import booking_personal_sidebar, booking_personal_mobile_offcanvas %}
 <div class="mod-shell--nav booking-personal-shell">
-        {{ booking_personal_sidebar(events, current_event, "index") }}
+        {{ booking_personal_sidebar(events, current_event, "index", stages, current_stage) }}
 
     <!-- Hauptbereich (Einheitlicher Hintergrund wie bei Dateien) -->
     <main class="mod-main flex-grow-1 min-width-0">
@@ -108,6 +108,16 @@
             <div class="d-none d-lg-flex align-items-center gap-2 min-width-0">
                 <i class="bi bi-calendar2-event text-primary fs-5" aria-hidden="true"></i>
                 <h4 class="fw-bold mb-0 text-truncate text-body">{{ current_event.name }}</h4>
+                {% if current_stage %}
+                <span class="badge rounded-pill bg-body-secondary text-body border px-2.5 py-1 d-inline-flex align-items-center gap-1">
+                    {% if current_stage.color and current_stage.color.startswith('#') %}
+                    <span class="bp-stage-dot" style="background-color: {{ current_stage.color }};"></span>
+                    {% else %}
+                    <span class="bp-stage-dot bg-{{ current_stage.color or 'primary' }}"></span>
+                    {% endif %}
+                    <span>{{ current_stage.name }}</span>
+                </span>
+                {% endif %}
                 <span class="badge rounded-pill bg-secondary-subtle text-secondary border px-2.5 py-1">
                     {{ entries|length }} Einträge
                 </span>
@@ -206,6 +216,14 @@
                     </ul>
                 </div>
 
+                <!-- Timetable Link Button -->
+                <a href="{{ url_for('booking_personal.timetable_view', event_id=current_event.id, stage_id=current_stage.id if current_stage else none) }}"
+                   class="btn mod-pill-btn mod-pill-btn--sm mod-pill-btn--outline text-decoration-none d-none d-lg-inline-flex"
+                   title="{{ _('booking_personal.nav_timetable') }}">
+                    <i class="bi bi-calendar3-week"></i>
+                    <span>{{ _('booking_personal.nav_timetable') }}</span>
+                </a>
+
                 <!-- Spalten & Einstellungen Icon Button (öffnet eigene Seite) -->
                 <a href="{{ url_for('booking_personal.event_settings', event_id=current_event.id) }}"
                    class="btn mod-pill-btn mod-pill-btn--outline mod-pill-btn--icon text-decoration-none d-none d-lg-inline-flex"
@@ -218,6 +236,8 @@
                     <button type="button"
                             id="bpAddActBtn"
                             data-event-id="{{ current_event.id }}"
+                            data-stage-id="{{ current_stage.id if current_stage else '' }}"
+                            data-stage-name="{{ current_stage.name if current_stage else '' }}"
                             class="btn mod-pill-btn mod-pill-btn--sm mod-pill-btn--accent px-3"
                             title="Neuen Act anlegen">
                         <i class="bi bi-plus-lg"></i>
@@ -521,8 +541,12 @@
                 {% endfor %}
                 <tfoot id="bpFinanceFooter"
                        data-event-id="{{ current_event.id }}"
+                       data-stage-id="{{ current_stage.id if current_stage else '' }}"
+                       data-stage-name="{{ current_stage.name if current_stage else '' }}"
                        data-finance-col-key="{{ ns_fin.target_key }}"
-                       data-total-budget="{{ current_event.total_budget if current_event.total_budget is not none else '' }}">
+                       data-budget-source="{{ 'stage' if current_stage else budget_summary.budget_source }}"
+                       data-stage-budget-sum="{{ budget_summary.stage_budget_sum if budget_summary.stage_budget_sum is not none else '' }}"
+                       data-total-budget="{{ (current_stage.budget if current_stage.budget is not none else '') if current_stage else (budget_summary.effective_total_budget if budget_summary.effective_total_budget is not none else '') }}">
                     <tr class="bp-finance-footer-row">
                         <td class="text-center text-muted small">Σ</td>
                         {% for f in visible_fields %}
@@ -536,16 +560,17 @@
                             {% elif f.field_key in (status_field_key, area_field_key) %}
                             <div class="bp-footer-counts-grid" data-footer-counts-for="{{ f.field_key }}"></div>
                             {% elif f.field_key == ns_fin.target_key %}
+                            {% set active_budget_val = current_stage.budget if current_stage else budget_summary.effective_total_budget %}
                             <div class="d-inline-flex align-items-center gap-1.5 text-nowrap">
                                 <strong id="bpFooterTotalSpent" class="text-body">€0.00</strong>
                                 <span class="text-muted">/</span>
                                 <button type="button"
                                     id="bpFooterBudgetDisplayBtn"
                                     class="btn btn-link btn-sm p-0 text-decoration-none fw-semibold text-body d-inline-flex align-items-center gap-1"
-                                    title="Gesamtbudget bearbeiten"
-                                    aria-label="Gesamtbudget bearbeiten">
+                                    title="{{ _('booking_personal.stage_budget_edit') if current_stage else _('booking_personal.total_budget_edit') }}"
+                                    aria-label="{{ _('booking_personal.stage_budget_edit') if current_stage else _('booking_personal.total_budget_edit') }}">
                                     <span id="bpFooterBudgetDisplayText">
-                                        {{ '€%.2f'|format(current_event.total_budget) if current_event.total_budget is not none else 'Budget festlegen' }}
+                                        {{ '€%.2f'|format(active_budget_val) if active_budget_val is not none else (_('booking_personal.stage_budget_set') if current_stage else _('booking_personal.total_budget_set')) }}
                                     </span>
                                     <i class="bi bi-pencil text-muted small" style="font-size: 0.72rem;" aria-hidden="true"></i>
                                 </button>
@@ -553,10 +578,10 @@
                                     <input type="number" step="0.01" min="0" id="bpFooterBudgetInput"
                                         class="form-control mod-pill-input rounded-start-pill px-2"
                                         placeholder="Budget €"
-                                        aria-label="Gesamtbudget in Euro"
-                                        value="{{ '%.2f'|format(current_event.total_budget) if current_event.total_budget is not none else '' }}">
+                                        aria-label="Budget in Euro"
+                                        value="{{ '%.2f'|format(active_budget_val) if active_budget_val is not none else '' }}">
                                     <button type="button" class="btn mod-pill-btn mod-pill-btn--outline rounded-end-pill px-2"
-                                        id="bpFooterBudgetSaveBtn" title="Gesamtbudget speichern" aria-label="Gesamtbudget speichern">
+                                        id="bpFooterBudgetSaveBtn" title="Budget speichern" aria-label="Budget speichern">
                                         <i class="bi bi-check2"></i>
                                     </button>
                                 </div>
@@ -565,6 +590,11 @@
                                 <i class="bi bi-wallet2 text-secondary" id="bpFooterRemainingIcon" aria-hidden="true"></i>
                                 <span id="bpFooterRemaining" class="text-muted">Kein Budget hinterlegt</span>
                             </div>
+                            {% if not current_stage and budget_summary.has_stage_budgets %}
+                            <div class="text-muted mt-0.5 text-nowrap" style="font-size: 0.72rem;">
+                                {{ _('booking_personal.stage_budgets_sum_label') }}: €{{ '%.2f'|format(budget_summary.stage_budget_sum) }}
+                            </div>
+                            {% endif %}
                             {% endif %}
                         </td>
                         {% endfor %}
@@ -591,7 +621,7 @@
     </main>
 </div>
 
-{{ booking_personal_mobile_offcanvas(events, current_event, "index") }}
+{{ booking_personal_mobile_offcanvas(events, current_event, "index", stages, current_stage) }}
 
 <!-- =========================================================================
      MODALS & DIALOGE (Keine Browser-Alerts/Prompts)

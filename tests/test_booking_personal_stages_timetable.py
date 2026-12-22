@@ -1,0 +1,250 @@
+import json
+from datetime import date
+
+from app import db
+from app.models.user import User
+from app.models.booking_personal import (
+    BookingPersonalEvent,
+    BookingPersonalEntry,
+    BookingPersonalStage,
+    BookingPersonalTimetableDay,
+    BookingPersonalTimetableSlot,
+    BookingPersonalTimetableCustomField,
+)
+from app.utils.booking_personal_presets import (
+    FESTIVAL_STANDARD_FIELDS,
+    apply_template_to_event,
+)
+
+
+def _login_admin(client):
+    user = User(
+        email='stage-admin@example.com',
+        first_name='Stage',
+        last_name='Admin',
+        is_active=True,
+        is_admin=True,
+        is_email_confirmed=True,
+        has_full_access=True,
+    )
+    user.set_password('secret1234')
+    db.session.add(user)
+    db.session.commit()
+
+    resp = client.post(
+        '/login',
+        data={'email': 'stage-admin@example.com', 'password': 'secret1234'},
+        follow_redirects=True,
+    )
+    assert resp.status_code == 200
+    return user
+
+
+def test_stages_crud_budgets_and_overview_filtering(client, app):
+    with app.app_context():
+        _login_admin(client)
+        event = BookingPersonalEvent(name='Multi-Stage Fest')
+        db.session.add(event)
+        db.session.flush()
+        apply_template_to_event(event, FESTIVAL_STANDARD_FIELDS, db.session)
+        db.session.commit()
+        event_id = event.id
+
+    # 1. Index auto-seeds stages from bereich field & inline stages page loads
+    res = client.get(f'/booking-personal/event/{event_id}')
+    assert res.status_code == 200
+
+    res = client.get(f'/booking-personal/event/{event_id}/stages')
+    assert res.status_code == 200
+    assert 'bpStagesTable' in res.get_data(as_text=True)
+
+    res = client.get(f'/booking-personal/api/event/{event_id}/stages')
+    assert res.status_code == 200
+    stages_data = res.get_json()
+    assert stages_data['success'] is True
+    assert len(stages_data['stages']) >= 3
+    first_stage = stages_data['stages'][0]
+    second_stage = stages_data['stages'][1]
+
+    # 2. Create a custom stage with budget
+    res = client.post(
+        f'/booking-personal/api/event/{event_id}/stages',
+        data=json.dumps({'name': 'Waldbühne', 'color': 'success', 'budget': '2500.00'}),
+        content_type='application/json',
+    )
+    assert res.status_code == 200
+    created = res.get_json()
+    assert created['success'] is True
+    wald_id = created['stage']['id']
+    assert created['stage']['budget'] == 2500.0
+
+    # 3. Set budget on first stage and verify sum in budget_summary
+    res = client.post(
+        f'/booking-personal/api/event/{event_id}/stage/{first_stage["id"]}/budget',
+        data=json.dumps({'budget': '1500.50'}),
+        content_type='application/json',
+    )
+    assert res.status_code == 200
+    b_data = res.get_json()
+    assert b_data['budget'] == 1500.50
+    assert b_data['budget_summary']['stage_budget_sum'] == 4000.50
+    assert b_data['budget_summary']['effective_total_budget'] == 4000.50
+    assert b_data['budget_summary']['budget_source'] == 'stages_sum'
+
+    # 4. Create an Act inside Waldbühne and another in second_stage
+    res = client.post(
+        f'/booking-personal/api/event/{event_id}/entry',
+        data=json.dumps({'name': 'Wald Act', 'stage_id': wald_id, 'gage': '500'}),
+        content_type='application/json',
+    )
+    assert res.status_code == 200
+    res = client.post(
+        f'/booking-personal/api/event/{event_id}/entry',
+        data=json.dumps({'name': 'Other Act', 'stage_id': second_stage['id'], 'gage': '300'}),
+        content_type='application/json',
+    )
+    assert res.status_code == 200
+
+    # 5. Stage view filters entries to only that stage and shows stage budget
+    res = client.get(f'/booking-personal/event/{event_id}/stage/{wald_id}')
+    assert res.status_code == 200
+    html = res.get_data(as_text=True)
+    assert 'Wald Act' in html
+    assert 'Other Act' not in html
+    assert '€2500.00' in html
+
+    # 6. Overview shows all acts and summed stage budget
+    res = client.get(f'/booking-personal/event/{event_id}')
+    assert res.status_code == 200
+    html_all = res.get_data(as_text=True)
+    assert 'Wald Act' in html_all
+    assert 'Other Act' in html_all
+    assert '€4000.50' in html_all
+
+
+def test_timetable_slots_dnd_custom_fields_and_pdf_export(client, app):
+    with app.app_context():
+        _login_admin(client)
+        event = BookingPersonalEvent(
+            name='Timetable Open Air',
+            start_date=date(2026, 7, 24),
+            end_date=date(2026, 7, 25),
+        )
+        db.session.add(event)
+        db.session.flush()
+        apply_template_to_event(event, FESTIVAL_STANDARD_FIELDS, db.session)
+        db.session.commit()
+        event_id = event.id
+
+    # Create an Act in the pool
+    res = client.post(
+        f'/booking-personal/api/event/{event_id}/entry',
+        data=json.dumps({'name': 'Headliner Band'}),
+        content_type='application/json',
+    )
+    assert res.status_code == 200
+    entry_id = res.get_json()['entry']['id']
+
+    # Open timetable page (auto-seeds stages and 2 days)
+    res = client.get(f'/booking-personal/event/{event_id}/timetable')
+    assert res.status_code == 200
+    html = res.get_data(as_text=True)
+    assert 'Headliner Band' in html
+
+    with app.app_context():
+        stages = BookingPersonalStage.query.filter_by(event_id=event_id).all()
+        days = BookingPersonalTimetableDay.query.filter_by(event_id=event_id).all()
+        assert len(stages) >= 2
+        assert len(days) == 2
+        stage1_id = stages[0].id
+        stage2_id = stages[1].id
+        day1_id = days[0].id
+
+    # Add a custom timetable field (Freifeld)
+    res = client.post(
+        f'/booking-personal/api/event/{event_id}/timetable/custom-fields',
+        data=json.dumps({'label': 'Stagehand', 'is_internal': True}),
+        content_type='application/json',
+    )
+    assert res.status_code == 200
+    cf_data = res.get_json()
+    assert cf_data['success'] is True
+    cf_key = cf_data['custom_field']['field_key']
+
+    # Create a placeholder artist slot
+    res = client.post(
+        f'/booking-personal/api/event/{event_id}/timetable/slots',
+        data=json.dumps({
+            'day_id': day1_id,
+            'stage_id': stage1_id,
+            'slot_type': 'artist',
+            'title': 'Freier Slot',
+            'start_time': '20:00',
+            'end_time': '21:30',
+            'is_public': True,
+            'public_notes': 'Live Set',
+            'internal_notes': 'Monitor-Mix beachten',
+            'custom_values': {cf_key: 'Max'},
+        }),
+        content_type='application/json',
+    )
+    assert res.status_code == 200
+    slot_id = res.get_json()['slot']['id']
+
+    # Create a changeover slot (Umbauzeit, internal)
+    res = client.post(
+        f'/booking-personal/api/event/{event_id}/timetable/slots',
+        data=json.dumps({
+            'day_id': day1_id,
+            'stage_id': stage1_id,
+            'slot_type': 'changeover',
+            'title': 'Umbau Headliner',
+            'start_time': '19:30',
+            'end_time': '20:00',
+            'is_public': False,
+            'internal_notes': 'Drum-Riser rollen',
+        }),
+        content_type='application/json',
+    )
+    assert res.status_code == 200
+
+    # Simulate Drag & Drop: assign Headliner Band to placeholder slot & move to stage 2
+    res = client.post(
+        f'/booking-personal/api/event/{event_id}/timetable/slot/{slot_id}/update',
+        data=json.dumps({
+            'entry_id': entry_id,
+            'stage_id': stage2_id,
+            'start_time': '21:00',
+            'end_time': '22:30',
+        }),
+        content_type='application/json',
+    )
+    assert res.status_code == 200
+    updated_slot = res.get_json()['slot']
+    assert updated_slot['entry_id'] == entry_id
+    assert updated_slot['entry_name'] == 'Headliner Band'
+    assert updated_slot['stage_id'] == stage2_id
+    assert updated_slot['time_range'] == '21:00–22:30'
+
+    # PDF Export: Public (all stages)
+    res = client.get(f'/booking-personal/event/{event_id}/timetable/export/pdf?mode=public')
+    assert res.status_code == 200
+    assert res.mimetype == 'application/pdf'
+    assert res.data.startswith(b'%PDF-')
+
+    # PDF Export: Internal (single stage)
+    res = client.get(f'/booking-personal/event/{event_id}/timetable/export/pdf?mode=internal&stage_id={stage2_id}')
+    assert res.status_code == 200
+    assert res.mimetype == 'application/pdf'
+    assert res.data.startswith(b'%PDF-')
+
+    # PDF Export: Per-stage combined PDF (public & internal)
+    res = client.get(f'/booking-personal/event/{event_id}/timetable/export/pdf?mode=public&scope=per_stage')
+    assert res.status_code == 200
+    assert res.mimetype == 'application/pdf'
+    assert res.data.startswith(b'%PDF-')
+
+    res = client.get(f'/booking-personal/event/{event_id}/timetable/export/pdf?mode=internal&scope=per_stage')
+    assert res.status_code == 200
+    assert res.mimetype == 'application/pdf'
+    assert res.data.startswith(b'%PDF-')
