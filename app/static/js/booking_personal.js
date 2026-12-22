@@ -23,25 +23,18 @@
     // Portal Dialog Helpers (Keine nativen Alerts/Confirms/Prompts)
     // -------------------------------------------------------------
     window.showToast = function (message, type = 'info') {
-        let toast = document.getElementById('bpToast');
-        if (!toast) {
-            toast = document.createElement('div');
-            toast.id = 'bpToast';
-            toast.style.cssText = 'position: fixed; bottom: 24px; right: 24px; color: #fff; padding: 12px 20px; border-radius: 8px; z-index: 1090; font-size: 0.9rem; font-weight: 500; box-shadow: 0 4px 12px rgba(0,0,0,0.18); transition: opacity 0.25s ease; pointer-events: none;';
-            document.body.appendChild(toast);
+        if (type === 'save' && typeof window.showPortalSaveToast === 'function') {
+            window.showPortalSaveToast(message);
+            return;
         }
-        if (type === 'error' || type === 'danger') {
-            toast.style.background = '#dc2626';
-        } else if (type === 'success') {
-            toast.style.background = '#16a34a';
-        } else {
-            toast.style.background = '#1e293b';
+        const category = type === 'error' ? 'danger' : (type === 'save' ? 'success' : (type || 'info'));
+        if (typeof window.showAppBanner === 'function') {
+            window.showAppBanner(message, category);
+            return;
         }
-        toast.textContent = message;
-        toast.style.opacity = '1';
-        setTimeout(() => {
-            toast.style.opacity = '0';
-        }, 2800);
+        if (typeof window.ptAlert === 'function') {
+            window.ptAlert(message, category);
+        }
     };
 
     window.showConfirmModal = function ({ title = 'Bestätigung', message = 'Bist du sicher?', confirmText = 'Bestätigen', confirmClass = 'btn-danger', onConfirm }) {
@@ -135,9 +128,26 @@
     // Inline-Cell-Editing
     // -------------------------------------------------------------
     if (tableEl) {
+        let cellClickTimer = null;
+
         tableEl.addEventListener('click', function (e) {
             const cell = e.target.closest('.bp-cell-editable');
             if (!cell || cell.classList.contains('is-editing')) return;
+
+            const linkEl = e.target.closest('a.bp-cell-link');
+            const linkUrl = (linkEl && linkEl.getAttribute('href')) || cell.dataset.linkUrl || '';
+            if (linkEl || linkUrl) {
+                e.preventDefault();
+                clearTimeout(cellClickTimer);
+                cellClickTimer = setTimeout(function () {
+                    if (linkUrl.startsWith('mailto:')) {
+                        window.location.href = linkUrl;
+                    } else if (linkUrl) {
+                        window.open(linkUrl, '_blank', 'noopener,noreferrer');
+                    }
+                }, 220);
+                return;
+            }
 
             const entryId = cell.dataset.entryId;
             const fieldKey = cell.dataset.fieldKey;
@@ -153,6 +163,16 @@
             } else if (fieldType !== 'image_upload' && fieldType !== 'file_upload' && fieldType !== 'formula' && fieldType !== 'form_link') {
                 startTextEdit(cell, entryId, fieldKey, rawValue, fieldType);
             }
+        });
+
+        tableEl.addEventListener('dblclick', function (e) {
+            const cell = e.target.closest('.bp-cell-editable');
+            if (!cell || cell.classList.contains('is-editing')) return;
+            const linkUrl = cell.dataset.linkUrl || (e.target.closest('a.bp-cell-link') ? e.target.closest('a.bp-cell-link').getAttribute('href') : '');
+            if (!linkUrl) return;
+            e.preventDefault();
+            clearTimeout(cellClickTimer);
+            startTextEdit(cell, cell.dataset.entryId, cell.dataset.fieldKey, cell.dataset.rawValue || '', cell.dataset.fieldType);
         });
     }
 
@@ -436,7 +456,7 @@
     function renderBpBadge(label, color) {
         const c = (color || 'secondary').trim();
         if (c.startsWith('#')) {
-            return `<span class="bp-badge" style="background-color:${escapeHtml(c)};color:#fff;">${escapeHtml(label)}</span>`;
+            return `<span class="bp-badge bp-badge-custom" style="--bp-badge-color:${escapeHtml(c)};">${escapeHtml(label)}</span>`;
         }
         return `<span class="bp-badge bp-badge-${escapeHtml(c)}">${escapeHtml(label)}</span>`;
     }
@@ -616,6 +636,25 @@
         if (noResultsRow) {
             tbody.appendChild(noResultsRow);
             noResultsRow.classList.toggle('d-none', !(rows.length > 0 && visibleCount === 0));
+        }
+
+        const gridContainer = document.getElementById('gridView');
+        if (gridContainer) {
+            const cardMap = new Map();
+            gridContainer.querySelectorAll('.bp-grid-col[data-entry-id]').forEach(card => {
+                cardMap.set(card.dataset.entryId, card);
+            });
+            rows.forEach(row => {
+                const card = cardMap.get(row.dataset.entryId);
+                if (card) {
+                    gridContainer.appendChild(card);
+                    card.style.display = row.style.display;
+                }
+            });
+            const gridNoRes = document.getElementById('bpGridNoFilterResults');
+            if (gridNoRes) {
+                gridNoRes.classList.toggle('d-none', !(rows.length > 0 && visibleCount === 0));
+            }
         }
 
         updateFinanceFooter();
@@ -1011,6 +1050,15 @@
             is_external: true,
             overview: false
         },
+        'artist_image': {
+            label: 'Künstlerbild',
+            label_en: 'Artist Image',
+            type: 'image_upload',
+            category: 'Stammdaten & Status',
+            options: [],
+            is_external: true,
+            overview: true
+        },
         'promo_images': {
             label: 'Promo-Bilder',
             label_en: 'Press Photos',
@@ -1281,7 +1329,7 @@
                 });
                 const data = await resp.json();
                 if (data.success) {
-                    showToast('Spalte erfolgreich gespeichert!', 'success');
+                    showToast('Spalte erfolgreich gespeichert!', 'save');
                     setTimeout(() => window.location.reload(), 600);
                 } else {
                     showToast(data.error || 'Fehler beim Speichern', 'error');
@@ -1329,7 +1377,7 @@
             });
             const d = await resp.json();
             if (d.success) {
-                showToast('Einstellung aktualisiert.', 'success');
+                showToast('Einstellung aktualisiert.', 'save');
             } else {
                 showToast(d.error || 'Fehler beim Aktualisieren', 'error');
             }
@@ -1368,7 +1416,7 @@
             });
             const d = await resp.json();
             if (d.success) {
-                showToast('Reihenfolge gespeichert.', 'info');
+                showToast('Reihenfolge gespeichert.', 'save');
             }
         } catch (e) {
             console.error(e);
@@ -1395,7 +1443,7 @@
                         });
                         const data = await resp.json();
                         if (data.success) {
-                            showToast('Vorlage erfolgreich gespeichert!', 'success');
+                            showToast('Vorlage erfolgreich gespeichert!', 'save');
                             setTimeout(() => window.location.reload(), 800);
                         } else {
                             showToast(data.error || 'Fehler beim Speichern der Vorlage.', 'error');
@@ -1805,7 +1853,7 @@
                         }
                     }
                 }
-                showToast('Gespeichert', 'success');
+                showToast('Gespeichert', 'save');
             } else {
                 showToast(data.error || 'Fehler beim Speichern', 'error');
             }
@@ -2020,7 +2068,7 @@
                 }
                 closeBudgetEditMode();
                 updateFinanceFooter();
-                showToast(stageId ? 'Stage-Budget gespeichert.' : 'Gesamtbudget gespeichert.', 'success');
+                showToast(stageId ? 'Stage-Budget gespeichert.' : 'Gesamtbudget gespeichert.', 'save');
             } else {
                 showToast(data.error || 'Fehler beim Speichern des Budgets.', 'error');
             }
@@ -2093,7 +2141,7 @@
                 const data = await resp.json();
                 if (data.success) {
                     updateSumDisplay(data.budget_summary);
-                    showToast('Gespeichert.', 'success');
+                    showToast('Gespeichert.', 'save');
                 } else {
                     showToast(data.error || 'Fehler beim Speichern.', 'error');
                 }
@@ -2132,7 +2180,7 @@
                 const data = await resp.json();
                 if (data.success) {
                     syncSidebarStageOrder(ids);
-                    showToast('Reihenfolge gespeichert.', 'success');
+                    showToast('Reihenfolge gespeichert.', 'save');
                 } else {
                     showToast(data.error || 'Fehler beim Sortieren.', 'error');
                 }
@@ -2301,5 +2349,51 @@
     document.addEventListener('shown.bs.dropdown', function (e) {
         initPillSelects(e.target);
     });
+
+    // List / Grid View Toggle (Styleguide mod-view-toggle)
+    if (typeof window.initModViewToggle === 'function') {
+        window.initModViewToggle({
+            toggleEl: document.getElementById('bpViewToggle'),
+            listBtn: document.getElementById('bpListViewBtn'),
+            gridBtn: document.getElementById('bpGridViewBtn'),
+            listPane: document.getElementById('bpListViewContainer'),
+            gridPane: document.getElementById('bpGridViewContainer'),
+            stageEl: document.getElementById('bpViewStage'),
+            storageKey: 'bp_view_mode',
+            defaultMode: 'list'
+        });
+    }
+
+    // In-Portal SoundCloud Player Modal
+    window.openSoundCloudPlayer = function (url, artistName) {
+        if (!url) return;
+        const modalEl = document.getElementById('bpSoundCloudModal');
+        const iframe = document.getElementById('bpSoundCloudIframe');
+        const titleEl = document.getElementById('bpSoundCloudModalTitle');
+        const extLink = document.getElementById('bpSoundCloudExternalLink');
+        if (!modalEl || !iframe) {
+            window.open(url, '_blank', 'noopener,noreferrer');
+            return;
+        }
+        if (titleEl) {
+            titleEl.textContent = artistName ? ('SoundCloud — ' + artistName) : 'SoundCloud';
+        }
+        if (extLink) {
+            extLink.href = url;
+        }
+        iframe.src = 'https://w.soundcloud.com/player/?url=' + encodeURIComponent(url) +
+            '&auto_play=true&hide_related=true&show_comments=false&show_user=true&show_reposts=false&show_teaser=false';
+        bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    };
+
+    const scModalEl = document.getElementById('bpSoundCloudModal');
+    if (scModalEl) {
+        scModalEl.addEventListener('hidden.bs.modal', function () {
+            const iframe = document.getElementById('bpSoundCloudIframe');
+            if (iframe) iframe.src = 'about:blank';
+        });
+    }
+
+    // Lightbox-Initialisierung erfolgt über booking_personal_lightbox.js (_media_lightbox.html)
 
 })();

@@ -1,6 +1,23 @@
 {% extends "base.html" %}
 
+{% macro bp_info(text) -%}
+<button type="button"
+        class="btn btn-link btn-sm p-0 text-muted ms-1 bp-info-popover"
+        data-bs-toggle="popover"
+        data-bs-trigger="hover focus"
+        data-bs-placement="top"
+        data-bs-content="{{ text|e }}"
+        title="{{ text|e }}"
+        aria-label="{{ text|e }}">
+    <i class="bi bi-info-circle" aria-hidden="true"></i>
+</button>
+{%- endmacro %}
+
 {% block title %}Einstellungen: {{ current_event.name }} - Booking{% endblock %}
+
+{% block extra_css %}
+<link href="{{ url_for('static', filename='vendor/quill/quill.snow.css') }}" rel="stylesheet">
+{% endblock %}
 
 {% block navbar_search %}
 <div class="mod-search" role="search">
@@ -85,23 +102,57 @@
             <!-- TAB 1: SPALTEN-MANAGER                     -->
             <!-- ========================================== -->
             <div class="tab-pane fade {% if active_tab == 'columns' or not active_tab %}show active{% endif %}" id="tabColumns" role="tabpanel">
+                {% set type_labels = {
+                    'text': 'Text',
+                    'textarea': 'Mehrzeilig',
+                    'badge_select': 'Auswahl',
+                    'multi_select': 'Mehrfachauswahl',
+                    'currency': 'Währung (€)',
+                    'counter': 'Zähler',
+                    'number': 'Zahl',
+                    'date': 'Datum',
+                    'image_upload': 'Bild-Upload',
+                    'file_upload': 'Datei-Upload',
+                    'formula': 'Formel',
+                    'form_link': 'Formular-Link',
+                    'action_accept': 'E-Mail-Aktion',
+                    'boolean': 'Schalter'
+                } %}
+                {% set col_categories = [] %}
+                {% for f in fields %}
+                    {% set c_name = f.category or 'Allgemein' %}
+                    {% if c_name not in col_categories %}
+                        {% set _unused = col_categories.append(c_name) %}
+                    {% endif %}
+                {% endfor %}
+
                 <div class="card border mb-3 overflow-hidden">
-                    <div class="card-header bg-transparent border-bottom py-2.5 px-3 d-flex justify-content-between align-items-center flex-wrap gap-2">
+                    <div class="card-header bg-transparent border-bottom py-3 px-3 d-flex justify-content-between align-items-center flex-wrap gap-3">
                         <div class="d-flex align-items-center gap-2">
-                            <i class="bi bi-layout-three-columns text-primary fs-5"></i>
-                            <div>
-                                <h5 class="fw-bold mb-0 text-body">Spalten-Konfiguration für diese Veranstaltung</h5>
-                                <div class="text-muted small">Felder anlegen, anordnen und Sichtbarkeit im Künstler-Formular oder in der Zusage-Übersicht festlegen.</div>
-                            </div>
+                            <h5 class="fw-semibold mb-0 text-body">Spalten-Konfiguration ({{ fields|length }})</h5>
+                            {{ bp_info('Felder anordnen, benennen und Sichtbarkeit für Formular & Übersicht steuern.') }}
                         </div>
                         <div class="d-flex gap-2 flex-wrap">
                             <button type="button" class="btn mod-pill-btn mod-pill-btn--sm mod-pill-btn--outline" id="bpSaveAsTemplateBtn"
                                 data-event-id="{{ current_event.id }}">
-                                <i class="bi bi-bookmark-plus me-1 text-primary"></i>Als Template speichern
+                                <i class="bi bi-bookmark-plus me-1"></i>Als Template speichern
                             </button>
                             <button type="button" class="btn mod-pill-btn mod-pill-btn--sm mod-pill-btn--accent" onclick="openColumnModal('add')">
-                                <i class="bi bi-plus-lg me-1"></i>Neue Spalte hinzufügen
+                                <i class="bi bi-plus-lg me-1"></i>Neue Spalte
                             </button>
+                        </div>
+                    </div>
+
+                    <!-- Filter- & Suchleiste für Spalten -->
+                    <div class="bp-col-filter-bar d-flex align-items-center justify-content-between flex-wrap gap-2">
+                        <div class="d-flex flex-wrap align-items-center gap-2" id="bpColCatFilters">
+                            <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--accent px-3 py-1 bp-col-cat-btn active" data-cat="all">Alle</button>
+                            {% for cat_name in col_categories %}
+                            <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--outline px-3 py-1 bp-col-cat-btn" data-cat="{{ cat_name|e }}">{{ cat_name }}</button>
+                            {% endfor %}
+                        </div>
+                        <div style="min-width: 220px; max-width: 280px;" class="flex-grow-1 flex-sm-grow-0">
+                            <input type="text" id="bpColFilterSearch" class="form-control form-control-sm mod-pill-input px-3" placeholder="Spalte suchen..." autocomplete="off">
                         </div>
                     </div>
 
@@ -110,71 +161,92 @@
                             <table class="table table-hover align-middle mb-0" id="bpSettingsColumnsTable">
                                 <thead class="bp-settings-thead">
                                     <tr>
-                                        <th style="width: 70px;" class="text-center">Pos</th>
-                                        <th>Spaltenname (DE / EN)</th>
+                                        <th style="width: 64px;" class="text-center">Pos</th>
+                                        <th>Spaltenname</th>
                                         <th style="min-width: 140px;">Kategorie</th>
-                                        <th>Feld-Typ</th>
-                                        <th class="text-center" style="width: 140px;">Extern (Formular)</th>
-                                        <th class="text-center" style="width: 160px;">In Zusage-Übersicht</th>
-                                        <th style="width: 110px;" class="text-end pe-4">Aktionen</th>
+                                        <th>Typ</th>
+                                        <th class="text-center" style="width: 130px;">Im Formular</th>
+                                        <th class="text-center" style="width: 140px;">Zusage-Übersicht</th>
+                                        <th style="width: 100px;" class="text-end pe-3">Aktionen</th>
                                     </tr>
                                 </thead>
                                 <tbody id="bpColumnsListBody">
                                     {% for f in fields %}
-                                    <tr data-field-id="{{ f.id }}" data-field-order="{{ f.field_order }}">
+                                    {% set c_name = f.category or 'Allgemein' %}
+                                    <tr data-field-id="{{ f.id }}"
+                                        data-field-order="{{ f.field_order }}"
+                                        data-category="{{ c_name|e }}"
+                                        data-search="{{ (f.label ~ ' ' ~ (f.label_en or '') ~ ' ' ~ f.field_key ~ ' ' ~ c_name)|lower|e }}">
                                         <td class="text-center">
-                                            <div class="d-inline-flex flex-column align-items-center justify-content-center bg-body-secondary rounded-pill p-1 border">
-                                                <button type="button" class="btn btn-link btn-xs text-muted p-0 lh-1"
+                                            <div class="d-inline-flex align-items-center gap-0.5">
+                                                <button type="button" class="btn btn-link btn-sm text-muted p-1 lh-1"
                                                     onclick="moveColumnOrder({{ f.id }}, -1)" title="Nach oben">
                                                     <i class="bi bi-chevron-up"></i>
                                                 </button>
-                                                <button type="button" class="btn btn-link btn-xs text-muted p-0 lh-1"
+                                                <button type="button" class="btn btn-link btn-sm text-muted p-1 lh-1"
                                                     onclick="moveColumnOrder({{ f.id }}, 1)" title="Nach unten">
                                                     <i class="bi bi-chevron-down"></i>
                                                 </button>
                                             </div>
                                         </td>
                                         <td>
-                                            <div class="fw-semibold text-body">{{ f.label }}</div>
+                                            <div class="fw-medium text-body">{{ f.label }}</div>
                                             {% if f.label_en %}
-                                            <div class="text-muted small">({{ f.label_en }})</div>
+                                            <div class="text-muted small">{{ f.label_en }}</div>
                                             {% endif %}
                                         </td>
                                         <td>
-                                            <span class="badge rounded-pill bg-body-secondary text-secondary border px-2.5 py-1">
-                                                <i class="bi bi-tag text-primary me-1"></i>{{ f.category or 'Allgemein' }}
+                                            <span class="text-muted small">{{ c_name }}</span>
+                                        </td>
+                                        <td>
+                                            <span class="badge rounded-pill bg-body-secondary text-body border fw-normal px-2.5 py-1">
+                                                {{ type_labels.get(f.field_type, f.field_type) }}
                                             </span>
-                                        </td>
-                                        <td>
-                                            <span class="badge rounded-pill bg-body-secondary text-body border px-2.5 py-1">{{ f.field_type }}</span>
                                             {% if f.field_type in ('badge_select', 'multi_select') and f.options_json %}
-                                            <span class="text-muted small ms-1">({{ f.get_options()|length }} Optionen)</span>
+                                            {% set opt_list = f.get_options() %}
+                                            {% set opt_names = [] %}
+                                            {% for opt in opt_list %}
+                                                {% set _u = opt_names.append(opt.value if opt is mapping else opt) %}
+                                            {% endfor %}
+                                            {% if opt_names %}
+                                            <button type="button"
+                                                    class="badge rounded-pill bg-body-secondary text-secondary border fw-normal px-2 py-1 ms-1 bp-col-options-info"
+                                                    data-bs-toggle="popover"
+                                                    data-bs-trigger="hover focus"
+                                                    data-bs-placement="top"
+                                                    data-bs-title="Optionen ({{ opt_names|length }})"
+                                                    data-bs-content="{{ opt_names|join(' · ')|e }}"
+                                                    title="{{ opt_names|join(', ')|e }}">
+                                                {{ opt_names|length }} Opt. <i class="bi bi-info-circle ms-1 opacity-75" aria-hidden="true"></i>
+                                            </button>
+                                            {% endif %}
                                             {% elif f.field_type == 'formula' %}
-                                            <div class="text-muted small font-monospace">{{ f.formula_definition }}</div>
+                                            <div class="text-muted small font-monospace mt-1">{{ f.formula_definition }}</div>
                                             {% endif %}
                                         </td>
                                         <td class="text-center">
-                                            <div class="form-check form-switch d-inline-block">
+                                            <div class="form-check form-switch d-inline-block m-0">
                                                 <input class="form-check-input" type="checkbox" {% if f.is_external %}checked{% endif %}
-                                                    onchange="toggleFieldProperty({{ f.id }}, 'is_external', this.checked)">
+                                                    onchange="toggleFieldProperty({{ f.id }}, 'is_external', this.checked)"
+                                                    aria-label="Im Formular">
                                             </div>
                                         </td>
                                         <td class="text-center">
-                                            <div class="form-check form-switch d-inline-block">
+                                            <div class="form-check form-switch d-inline-block m-0">
                                                 <input class="form-check-input" type="checkbox" {% if f.visible_in_overview %}checked{% endif %}
-                                                    onchange="toggleFieldProperty({{ f.id }}, 'visible_in_overview', this.checked)">
+                                                    onchange="toggleFieldProperty({{ f.id }}, 'visible_in_overview', this.checked)"
+                                                    aria-label="In Zusage-Übersicht">
                                             </div>
                                         </td>
-                                        <td class="text-end pe-4">
-                                            <!-- Aktionen: sauber horizontal nebeneinander im neutralen Pill-Format -->
+                                        <td class="text-end pe-3">
                                             <div class="d-inline-flex align-items-center justify-content-end gap-1.5 text-nowrap">
-                                                <button type="button" class="btn mod-pill-btn mod-pill-btn--sm mod-pill-btn--outline px-2.5"
+                                                <button type="button" class="btn mod-pill-btn mod-pill-btn--sm mod-pill-btn--outline px-2"
                                                     data-field="{{ f.to_dict()|tojson|forceescape }}"
                                                     onclick="openColumnModal('edit', JSON.parse(this.dataset.field))"
                                                     title="Spalte bearbeiten">
-                                                    <i class="bi bi-pencil text-primary"></i>
+                                                    <i class="bi bi-pencil"></i>
                                                 </button>
-                                                <button type="button" class="btn mod-pill-btn mod-pill-btn--sm mod-pill-btn--outline-danger px-2.5"
+                                                <button type="button" class="btn mod-pill-btn mod-pill-btn--sm mod-pill-btn--outline-danger px-2"
                                                     data-field-id="{{ f.id }}"
                                                     data-field-label="{{ f.label }}"
                                                     onclick="deleteColumnField(Number(this.dataset.fieldId), this.dataset.fieldLabel)"
@@ -196,24 +268,21 @@
             <!-- TAB 2: E-MAIL & POSTFACH                   -->
             <!-- ========================================== -->
             <div class="tab-pane fade {% if active_tab == 'emails' %}show active{% endif %}" id="tabEmails" role="tabpanel">
-                <form action="{{ url_for('booking_personal.update_event_settings', event_id=current_event.id) }}" method="POST">
+                <form id="bpEmailsSettingsForm" action="{{ url_for('booking_personal.update_event_settings', event_id=current_event.id) }}" method="POST">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <input type="hidden" name="active_tab" value="emails">
 
-                    <!-- Postfach-Auswahl -->
-                    <div class="card border mb-3 overflow-hidden">
-                        <div class="card-header bg-transparent border-bottom py-2.5 px-3 d-flex align-items-center gap-2">
-                            <i class="bi bi-mailbox2 text-primary fs-5"></i>
-                            <h5 class="fw-bold mb-0 text-body">Verknüpftes E-Mail-Postfach</h5>
-                        </div>
-                        <div class="card-body p-3">
-                            <div class="d-flex justify-content-between align-items-center flex-wrap gap-3">
-                                <div>
-                                    <div class="fw-semibold text-body">Absender-Postfach</div>
-                                    <div class="text-muted small">Über dieses Postfach werden Zusagen, Absagen und Fragebogen-Einladungen versendet.</div>
+                    <div class="row g-3 align-items-stretch bp-email-workspace">
+                        <!-- Linke Spalte: Postfach, Vorlagen-Auswahl & Platzhalter -->
+                        <div class="col-lg-4 d-flex flex-column gap-3">
+                            <!-- Postfach-Auswahl -->
+                            <div class="card border overflow-hidden">
+                                <div class="card-header bg-transparent border-bottom py-2.5 px-3 d-flex align-items-center">
+                                    <h5 class="fw-semibold mb-0 text-body fs-6">Absender-Postfach</h5>
+                                    {{ bp_info('Wird für Zusagen, Absagen und Fragebogen-Einladungen verwendet.') }}
                                 </div>
-                                <div style="min-width: 16rem; max-width: 22rem;">
-                                    <select name="mailbox_id" class="form-select mod-pill-input">
+                                <div class="card-body p-3">
+                                    <select name="mailbox_id" class="form-select mod-pill-input bp-email-autosave" aria-label="Absender-Postfach">
                                         <option value="">Standard-Portalabsender (System)</option>
                                         {% for mb in mailboxes %}
                                         <option value="{{ mb.id }}" {% if current_event.mailbox_id == mb.id %}selected{% endif %}>
@@ -223,193 +292,217 @@
                                     </select>
                                 </div>
                             </div>
-                        </div>
-                    </div>
 
-                    <!-- Platzhalter-Leiste (Pill-Chips) -->
-                    <div class="card border mb-3 overflow-hidden">
-                        <div class="card-header bg-transparent border-bottom py-2.5 px-3 d-flex align-items-center justify-content-between flex-wrap gap-2">
-                            <div class="d-flex align-items-center gap-2">
-                                <i class="bi bi-code-square text-primary fs-5"></i>
-                                <h5 class="fw-bold mb-0 text-body">Verfügbare Platzhalter für E-Mails</h5>
-                            </div>
-                            <span class="badge rounded-pill bg-body-secondary text-secondary border small">
-                                <i class="bi bi-cursor-fill me-1 text-primary"></i>Klick fügt Platzhalter an Cursor-Position ein
-                            </span>
-                        </div>
-                        <div class="card-body p-3">
-                            <div class="d-flex flex-wrap gap-1.5 bp-placeholder-chips-bar">
-                                {% raw %}
-                                <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ event_name }}')" title="Name der Veranstaltung"><i class="bi bi-calendar2-event me-1 text-primary"></i>{{ event_name }}</button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ act_name }}')" title="Name des Acts / Künstlers"><i class="bi bi-music-note me-1 text-primary"></i>{{ act_name }}</button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ contact_name }}')" title="Name der Ansprechperson"><i class="bi bi-person me-1 text-primary"></i>{{ contact_name }}</button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ gage }}')" title="Vereinbarte Gage"><i class="bi bi-cash me-1 text-primary"></i>{{ gage }}</button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ area }}')" title="Bereich / Bühne"><i class="bi bi-geo-alt me-1 text-primary"></i>{{ area }}</button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ form_link }}')" title="Persönlicher Link zum Online-Fragebogen"><i class="bi bi-link-45deg me-1 text-primary"></i>{{ form_link }}</button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ overview_link }}')" title="Persönlicher Link zur schreibgeschützten Zusage-Übersicht"><i class="bi bi-eye me-1 text-primary"></i>{{ overview_link }}</button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ email }}')" title="E-Mail-Adresse"><i class="bi bi-envelope me-1 text-primary"></i>{{ email }}</button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ phone }}')" title="Telefonnummer"><i class="bi bi-telephone me-1 text-primary"></i>{{ phone }}</button>
-                                {% endraw %}
-                                {% for f in fields or [] %}
-                                {% if is_bp_formula_field(f, include_formula=True) and f.field_key not in ('gage',) %}
-                                <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ '{{ ' ~ f.field_key ~ ' }}' }}')" title="{{ f.label }}"><i class="bi bi-calculator me-1 text-primary"></i>{{ '{{ ' ~ f.field_key ~ ' }}' }}</button>
-                                {% endif %}
-                                {% endfor %}
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- 1. ZUSAGE-VORLAGE (DE & EN) -->
-                    <div class="card border mb-3 overflow-hidden">
-                        <div class="card-header bg-transparent border-bottom py-2.5 px-3 d-flex align-items-center justify-content-between flex-wrap gap-2">
-                            <div class="d-flex align-items-center gap-2">
-                                <i class="bi bi-check2-circle text-primary fs-5"></i>
-                                <h5 class="fw-bold mb-0 text-body">1. Vorlage für Zusage (Confirmation)</h5>
-                            </div>
-                            <!-- Sprachauswahl Pills -->
-                            <div class="sp-seg" role="tablist">
-                                <button type="button" class="active" data-bs-toggle="pill" data-bs-target="#emailAcceptDe" role="tab">
-                                    🇩🇪 Deutsch
-                                </button>
-                                <button type="button" data-bs-toggle="pill" data-bs-target="#emailAcceptEn" role="tab">
-                                    🇬🇧 English
-                                </button>
-                            </div>
-                        </div>
-
-                        <div class="card-body p-3">
-                            <div class="tab-content">
-                                <!-- Deutsch -->
-                                <div class="tab-pane fade show active" id="emailAcceptDe" role="tabpanel">
-                                    <div class="mb-3">
-                                        <label class="form-label small fw-semibold">Betreff (Deutsch)</label>
-                                        <input type="text" name="accept_template_subject" class="form-control rounded-pill px-3.5 py-2 bp-track-focus"
-                                            value="{{ current_event.get_accept_template_subject('de') }}">
-                                    </div>
-                                    <div>
-                                        <label class="form-label small fw-semibold">Nachrichtentext (Deutsch)</label>
-                                        <textarea name="accept_template_body" class="form-control rounded-3 font-monospace p-3 bp-track-focus" rows="6">{{ current_event.get_accept_template_body('de') }}</textarea>
-                                    </div>
+                            <!-- Vorlagen-Navigation -->
+                            <div class="card border overflow-hidden">
+                                <div class="card-header bg-transparent border-bottom py-2.5 px-3">
+                                    <h5 class="fw-semibold mb-0 text-body fs-6">E-Mail-Vorlage wählen</h5>
                                 </div>
+                                <div class="card-body p-2 d-flex flex-column gap-1" role="tablist">
+                                    <button type="button" class="btn text-start mod-nav-link rounded-3 px-3 py-2 d-flex align-items-center justify-content-between active"
+                                            data-bs-toggle="pill" data-bs-target="#bpEmailPaneAccept" role="tab">
+                                        <span class="d-flex align-items-center gap-2">
+                                            <i class="bi bi-check2-circle"></i>
+                                            <span class="fw-medium">Zusage (Confirmation)</span>
+                                        </span>
+                                        <i class="bi bi-chevron-right small opacity-50"></i>
+                                    </button>
+                                    <button type="button" class="btn text-start mod-nav-link rounded-3 px-3 py-2 d-flex align-items-center justify-content-between"
+                                            data-bs-toggle="pill" data-bs-target="#bpEmailPaneReject" role="tab">
+                                        <span class="d-flex align-items-center gap-2">
+                                            <i class="bi bi-x-circle"></i>
+                                            <span class="fw-medium">Absage (Decline)</span>
+                                        </span>
+                                        <i class="bi bi-chevron-right small opacity-50"></i>
+                                    </button>
+                                    <button type="button" class="btn text-start mod-nav-link rounded-3 px-3 py-2 d-flex align-items-center justify-content-between"
+                                            data-bs-toggle="pill" data-bs-target="#bpEmailPaneInvite" role="tab">
+                                        <span class="d-flex align-items-center gap-2">
+                                            <i class="bi bi-send"></i>
+                                            <span class="fw-medium">Künstler-Fragebogen</span>
+                                        </span>
+                                        <i class="bi bi-chevron-right small opacity-50"></i>
+                                    </button>
+                                </div>
+                            </div>
 
-                                <!-- Englisch -->
-                                <div class="tab-pane fade" id="emailAcceptEn" role="tabpanel">
-                                    <div class="mb-3">
-                                        <label class="form-label small fw-semibold">Subject (English)</label>
-                                        <input type="text" name="accept_template_subject_en" class="form-control rounded-pill px-3.5 py-2 bp-track-focus"
-                                            value="{{ current_event.get_accept_template_subject('en') }}">
-                                    </div>
-                                    <div>
-                                        <label class="form-label small fw-semibold">Message Body (English)</label>
-                                        <textarea name="accept_template_body_en" class="form-control rounded-3 font-monospace p-3 bp-track-focus" rows="6">{{ current_event.get_accept_template_body('en') }}</textarea>
+                            <!-- Platzhalter-Chips direkt griffbereit (lesbare Namen, Drag & Drop + Klick) -->
+                            <div class="card border overflow-hidden">
+                                <div class="card-header bg-transparent border-bottom py-2.5 px-3 d-flex align-items-center justify-content-between gap-2">
+                                    <h5 class="fw-semibold mb-0 text-body fs-6">Verfügbare Platzhalter für E-Mails</h5>
+                                    <span class="text-muted small text-nowrap">Klick / Drag &amp; Drop</span>
+                                </div>
+                                <div class="card-body p-3">
+                                    <div class="d-flex flex-wrap gap-2 bp-placeholder-chips-bar">
+                                        {% raw %}
+                                        <button type="button" draggable="true" data-placeholder="{{ event_name }}" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ event_name }}')" title="Fügt {{ event_name }} ein">Veranstaltung</button>
+                                        <button type="button" draggable="true" data-placeholder="{{ act_name }}" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ act_name }}')" title="Fügt {{ act_name }} ein">Act / Künstler</button>
+                                        <button type="button" draggable="true" data-placeholder="{{ contact_name }}" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ contact_name }}')" title="Fügt {{ contact_name }} ein">Ansprechperson</button>
+                                        <button type="button" draggable="true" data-placeholder="{{ gage }}" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ gage }}')" title="Fügt {{ gage }} ein">Gage</button>
+                                        <button type="button" draggable="true" data-placeholder="{{ area }}" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ area }}')" title="Fügt {{ area }} ein">Stage / Bereich</button>
+                                        <button type="button" draggable="true" data-placeholder="{{ form_link }}" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ form_link }}')" title="Fügt {{ form_link }} ein">Fragebogen-Link</button>
+                                        <button type="button" draggable="true" data-placeholder="{{ overview_link }}" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ overview_link }}')" title="Fügt {{ overview_link }} ein">Zusage-Übersicht</button>
+                                        <button type="button" draggable="true" data-placeholder="{{ email }}" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ email }}')" title="Fügt {{ email }} ein">E-Mail</button>
+                                        <button type="button" draggable="true" data-placeholder="{{ phone }}" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ phone }}')" title="Fügt {{ phone }} ein">Telefon</button>
+                                        {% endraw %}
+                                        {% for f in fields or [] %}
+                                        {% if is_bp_formula_field(f, include_formula=True) and f.field_key not in ('gage',) %}
+                                        <button type="button" draggable="true" data-placeholder="{{ '{{ ' ~ f.field_key ~ ' }}' }}" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ '{{ ' ~ f.field_key ~ ' }}' }}')" title="Fügt {{ '{{ ' ~ f.field_key ~ ' }}' }} ein">{{ f.label }}</button>
+                                        {% endif %}
+                                        {% endfor %}
                                     </div>
                                 </div>
                             </div>
                         </div>
-                    </div>
 
-                    <!-- 2. ABSAGE-VORLAGE (DE & EN) -->
-                    <div class="card border mb-3 overflow-hidden">
-                        <div class="card-header bg-transparent border-bottom py-2.5 px-3 d-flex align-items-center justify-content-between flex-wrap gap-2">
-                            <div class="d-flex align-items-center gap-2">
-                                <i class="bi bi-x-circle text-primary fs-5"></i>
-                                <h5 class="fw-bold mb-0 text-body">2. Vorlage für Absage (Decline)</h5>
-                            </div>
-                            <!-- Sprachauswahl Pills -->
-                            <div class="sp-seg" role="tablist">
-                                <button type="button" class="active" data-bs-toggle="pill" data-bs-target="#emailRejectDe" role="tab">
-                                    🇩🇪 Deutsch
-                                </button>
-                                <button type="button" data-bs-toggle="pill" data-bs-target="#emailRejectEn" role="tab">
-                                    🇬🇧 English
-                                </button>
-                            </div>
-                        </div>
-
-                        <div class="card-body p-3">
-                            <div class="tab-content">
-                                <!-- Deutsch -->
-                                <div class="tab-pane fade show active" id="emailRejectDe" role="tabpanel">
-                                    <div class="mb-3">
-                                        <label class="form-label small fw-semibold">Betreff (Deutsch)</label>
-                                        <input type="text" name="reject_template_subject" class="form-control rounded-pill px-3.5 py-2 bp-track-focus"
-                                            value="{{ current_event.get_reject_template_subject('de') }}">
-                                    </div>
-                                    <div>
-                                        <label class="form-label small fw-semibold">Nachrichtentext (Deutsch)</label>
-                                        <textarea name="reject_template_body" class="form-control rounded-3 font-monospace p-3 bp-track-focus" rows="5">{{ current_event.get_reject_template_body('de') }}</textarea>
+                        <!-- Rechte Spalte: Aktiver Vorlagen-Editor (volle restliche Höhe) -->
+                        <div class="col-lg-8 bp-email-editor-col">
+                            <div class="tab-content flex-grow-1 d-flex flex-column">
+                                <!-- 1. ZUSAGE-VORLAGE -->
+                                <div class="tab-pane fade show active" id="bpEmailPaneAccept" role="tabpanel">
+                                    <div class="card border overflow-hidden bp-email-editor-card">
+                                        <div class="card-header bg-transparent border-bottom py-2.5 px-3 d-flex align-items-center justify-content-between flex-wrap gap-2">
+                                            <div class="d-flex align-items-center">
+                                                <h5 class="fw-semibold mb-0 text-body">Zusage-Vorlage (Confirmation)</h5>
+                                                {{ bp_info('Wird versendet, wenn ein Act bestätigt wird.') }}
+                                            </div>
+                                            <div class="sp-seg" role="tablist">
+                                                <button type="button" class="active" data-bs-toggle="pill" data-bs-target="#emailAcceptDe" role="tab">Deutsch</button>
+                                                <button type="button" data-bs-toggle="pill" data-bs-target="#emailAcceptEn" role="tab">English</button>
+                                            </div>
+                                        </div>
+                                        <div class="card-body p-3">
+                                            <div class="tab-content">
+                                                <div class="tab-pane fade show active" id="emailAcceptDe" role="tabpanel">
+                                                    <div class="mb-3">
+                                                        <label class="form-label small fw-semibold">Betreff (Deutsch)</label>
+                                                        <input type="text" name="accept_template_subject" class="form-control mod-pill-input px-3 py-2 bp-track-focus bp-email-autosave"
+                                                            value="{{ current_event.get_accept_template_subject('de') }}">
+                                                    </div>
+                                                    <div class="bp-quill-field">
+                                                        <label class="form-label small fw-semibold">Nachrichtentext (Deutsch)</label>
+                                                        <textarea name="accept_template_body" id="bpTaAcceptDe" class="d-none bp-quill-sync">{{ current_event.get_accept_template_body('de') }}</textarea>
+                                                        <div class="bp-quill-surface">
+                                                            <div class="bp-quill-editor" data-target-textarea="bpTaAcceptDe"></div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <div class="tab-pane fade" id="emailAcceptEn" role="tabpanel">
+                                                    <div class="mb-3">
+                                                        <label class="form-label small fw-semibold">Subject (English)</label>
+                                                        <input type="text" name="accept_template_subject_en" class="form-control mod-pill-input px-3 py-2 bp-track-focus bp-email-autosave"
+                                                            value="{{ current_event.get_accept_template_subject('en') }}">
+                                                    </div>
+                                                    <div class="bp-quill-field">
+                                                        <label class="form-label small fw-semibold">Message Body (English)</label>
+                                                        <textarea name="accept_template_body_en" id="bpTaAcceptEn" class="d-none bp-quill-sync">{{ current_event.get_accept_template_body('en') }}</textarea>
+                                                        <div class="bp-quill-surface">
+                                                            <div class="bp-quill-editor" data-target-textarea="bpTaAcceptEn"></div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
                                     </div>
                                 </div>
 
-                                <!-- Englisch -->
-                                <div class="tab-pane fade" id="emailRejectEn" role="tabpanel">
-                                    <div class="mb-3">
-                                        <label class="form-label small fw-semibold">Subject (English)</label>
-                                        <input type="text" name="reject_template_subject_en" class="form-control rounded-pill px-3.5 py-2 bp-track-focus"
-                                            value="{{ current_event.get_reject_template_subject('en') }}">
+                                <!-- 2. ABSAGE-VORLAGE -->
+                                <div class="tab-pane fade" id="bpEmailPaneReject" role="tabpanel">
+                                    <div class="card border overflow-hidden bp-email-editor-card">
+                                        <div class="card-header bg-transparent border-bottom py-2.5 px-3 d-flex align-items-center justify-content-between flex-wrap gap-2">
+                                            <div class="d-flex align-items-center">
+                                                <h5 class="fw-semibold mb-0 text-body">Absage-Vorlage (Decline)</h5>
+                                                {{ bp_info('Wird versendet, wenn eine Bewerbung abgelehnt wird.') }}
+                                            </div>
+                                            <div class="sp-seg" role="tablist">
+                                                <button type="button" class="active" data-bs-toggle="pill" data-bs-target="#emailRejectDe" role="tab">Deutsch</button>
+                                                <button type="button" data-bs-toggle="pill" data-bs-target="#emailRejectEn" role="tab">English</button>
+                                            </div>
+                                        </div>
+                                        <div class="card-body p-3">
+                                            <div class="tab-content">
+                                                <div class="tab-pane fade show active" id="emailRejectDe" role="tabpanel">
+                                                    <div class="mb-3">
+                                                        <label class="form-label small fw-semibold">Betreff (Deutsch)</label>
+                                                        <input type="text" name="reject_template_subject" class="form-control mod-pill-input px-3 py-2 bp-track-focus bp-email-autosave"
+                                                            value="{{ current_event.get_reject_template_subject('de') }}">
+                                                    </div>
+                                                    <div class="bp-quill-field">
+                                                        <label class="form-label small fw-semibold">Nachrichtentext (Deutsch)</label>
+                                                        <textarea name="reject_template_body" id="bpTaRejectDe" class="d-none bp-quill-sync">{{ current_event.get_reject_template_body('de') }}</textarea>
+                                                        <div class="bp-quill-surface">
+                                                            <div class="bp-quill-editor" data-target-textarea="bpTaRejectDe"></div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <div class="tab-pane fade" id="emailRejectEn" role="tabpanel">
+                                                    <div class="mb-3">
+                                                        <label class="form-label small fw-semibold">Subject (English)</label>
+                                                        <input type="text" name="reject_template_subject_en" class="form-control mod-pill-input px-3 py-2 bp-track-focus bp-email-autosave"
+                                                            value="{{ current_event.get_reject_template_subject('en') }}">
+                                                    </div>
+                                                    <div class="bp-quill-field">
+                                                        <label class="form-label small fw-semibold">Message Body (English)</label>
+                                                        <textarea name="reject_template_body_en" id="bpTaRejectEn" class="d-none bp-quill-sync">{{ current_event.get_reject_template_body('en') }}</textarea>
+                                                        <div class="bp-quill-surface">
+                                                            <div class="bp-quill-editor" data-target-textarea="bpTaRejectEn"></div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
                                     </div>
-                                    <div>
-                                        <label class="form-label small fw-semibold">Message Body (English)</label>
-                                        <textarea name="reject_template_body_en" class="form-control rounded-3 font-monospace p-3 bp-track-focus" rows="5">{{ current_event.get_reject_template_body('en') }}</textarea>
+                                </div>
+
+                                <!-- 3. EINLADUNGS- / FRAGEBOGEN-VORLAGE -->
+                                <div class="tab-pane fade" id="bpEmailPaneInvite" role="tabpanel">
+                                    <div class="card border overflow-hidden bp-email-editor-card">
+                                        <div class="card-header bg-transparent border-bottom py-2.5 px-3 d-flex align-items-center justify-content-between flex-wrap gap-2">
+                                            <div class="d-flex align-items-center">
+                                                <h5 class="fw-semibold mb-0 text-body">Künstler-Fragebogen (Einladung)</h5>
+                                                {{ bp_info('Einladung zum Ausfüllen von Techrider, Promo-Bildern und Hospitality.') }}
+                                            </div>
+                                            <div class="sp-seg" role="tablist">
+                                                <button type="button" class="active" data-bs-toggle="pill" data-bs-target="#emailInviteDe" role="tab">Deutsch</button>
+                                                <button type="button" data-bs-toggle="pill" data-bs-target="#emailInviteEn" role="tab">English</button>
+                                            </div>
+                                        </div>
+                                        <div class="card-body p-3">
+                                            <div class="tab-content">
+                                                <div class="tab-pane fade show active" id="emailInviteDe" role="tabpanel">
+                                                    <div class="mb-3">
+                                                        <label class="form-label small fw-semibold">Betreff (Deutsch)</label>
+                                                        <input type="text" name="invite_template_subject" class="form-control mod-pill-input px-3 py-2 bp-track-focus bp-email-autosave"
+                                                            value="{{ current_event.get_invite_template_subject('de') }}">
+                                                    </div>
+                                                    <div class="bp-quill-field">
+                                                        <label class="form-label small fw-semibold">Nachrichtentext (Deutsch)</label>
+                                                        <textarea name="invite_template_body" id="bpTaInviteDe" class="d-none bp-quill-sync">{{ current_event.get_invite_template_body('de') }}</textarea>
+                                                        <div class="bp-quill-surface">
+                                                            <div class="bp-quill-editor" data-target-textarea="bpTaInviteDe"></div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                                <div class="tab-pane fade" id="emailInviteEn" role="tabpanel">
+                                                    <div class="mb-3">
+                                                        <label class="form-label small fw-semibold">Subject (English)</label>
+                                                        <input type="text" name="invite_template_subject_en" class="form-control mod-pill-input px-3 py-2 bp-track-focus bp-email-autosave"
+                                                            value="{{ current_event.get_invite_template_subject('en') }}">
+                                                    </div>
+                                                    <div class="bp-quill-field">
+                                                        <label class="form-label small fw-semibold">Message Body (English)</label>
+                                                        <textarea name="invite_template_body_en" id="bpTaInviteEn" class="d-none bp-quill-sync">{{ current_event.get_invite_template_body('en') }}</textarea>
+                                                        <div class="bp-quill-surface">
+                                                            <div class="bp-quill-editor" data-target-textarea="bpTaInviteEn"></div>
+                                                        </div>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
                                     </div>
                                 </div>
                             </div>
                         </div>
-                    </div>
-
-                    <!-- 3. EINLADUNGS- / FRAGEBOGEN-VORLAGE (DE & EN) -->
-                    <div class="card border mb-3 overflow-hidden">
-                        <div class="card-header bg-transparent border-bottom py-2.5 px-3 d-flex align-items-center justify-content-between flex-wrap gap-2">
-                            <div class="d-flex align-items-center gap-2">
-                                <i class="bi bi-send text-primary fs-5"></i>
-                                <h5 class="fw-bold mb-0 text-body">3. Vorlage für Künstler-Fragebogen (Einladung)</h5>
-                            </div>
-                            <!-- Sprachauswahl Pills -->
-                            <div class="sp-seg" role="tablist">
-                                <button type="button" class="active" data-bs-toggle="pill" data-bs-target="#emailInviteDe" role="tab">
-                                    🇩🇪 Deutsch
-                                </button>
-                                <button type="button" data-bs-toggle="pill" data-bs-target="#emailInviteEn" role="tab">
-                                    🇬🇧 English
-                                </button>
-                            </div>
-                        </div>
-
-                        <div class="card-body p-3">
-                            <div class="tab-content">
-                                <!-- Deutsch -->
-                                <div class="tab-pane fade show active" id="emailInviteDe" role="tabpanel">
-                                    <div class="mb-3">
-                                        <label class="form-label small fw-semibold">Betreff (Deutsch)</label>
-                                        <input type="text" name="invite_template_subject" class="form-control rounded-pill px-3.5 py-2 bp-track-focus"
-                                            value="{{ current_event.get_invite_template_subject('de') }}">
-                                    </div>
-                                    <div>
-                                        <label class="form-label small fw-semibold">Nachrichtentext (Deutsch)</label>
-                                        <textarea name="invite_template_body" class="form-control rounded-3 font-monospace p-3 bp-track-focus" rows="5">{{ current_event.get_invite_template_body('de') }}</textarea>
-                                    </div>
-                                </div>
-
-                                <!-- Englisch -->
-                                <div class="tab-pane fade" id="emailInviteEn" role="tabpanel">
-                                    <div class="mb-3">
-                                        <label class="form-label small fw-semibold">Subject (English)</label>
-                                        <input type="text" name="invite_template_subject_en" class="form-control rounded-pill px-3.5 py-2 bp-track-focus"
-                                            value="{{ current_event.get_invite_template_subject('en') }}">
-                                    </div>
-                                    <div>
-                                        <label class="form-label small fw-semibold">Message Body (English)</label>
-                                        <textarea name="invite_template_body_en" class="form-control rounded-3 font-monospace p-3 bp-track-focus" rows="5">{{ current_event.get_invite_template_body('en') }}</textarea>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <div class="text-end">
-                        <button type="submit" class="btn mod-pill-btn mod-pill-btn--accent px-4 py-2">
-                            <i class="bi bi-check-lg me-1"></i>E-Mail-Einstellungen speichern
-                        </button>
                     </div>
                 </form>
             </div>
@@ -418,23 +511,25 @@
             <!-- TAB 3: FORMULAR-TEXTE & BILD               -->
             <!-- ========================================== -->
             <div class="tab-pane fade {% if active_tab in ('design', 'tabPublicDesign') %}show active{% endif %}" id="tabPublicDesign" role="tabpanel">
-                <form action="{{ url_for('booking_personal.update_event_design', event_id=current_event.id) }}"
+                <form id="bpDesignSettingsForm" action="{{ url_for('booking_personal.update_event_design', event_id=current_event.id) }}"
                       method="POST" enctype="multipart/form-data">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
-                    <!-- Banner / Header-Bild -->
+                    <!-- Banner / Header-Bild (volle Breite oben) -->
                     <div class="card border mb-3 overflow-hidden">
-                        <div class="card-header bg-transparent border-bottom py-2.5 px-3 d-flex align-items-center gap-2">
-                            <i class="bi bi-image text-primary fs-5"></i>
-                            <h5 class="fw-bold mb-0 text-body">Veranstaltungs-Bild / Logo für öffentliche Seiten & E-Mails</h5>
+                        <div class="card-header bg-transparent border-bottom py-2.5 px-3 d-flex align-items-center justify-content-between flex-wrap gap-2">
+                            <div class="d-flex align-items-center">
+                                <h5 class="fw-semibold mb-0 text-body fs-6">Veranstaltungs-Bild / Logo für öffentliche Seiten &amp; E-Mails</h5>
+                                {{ bp_info('Dieses Bild wird oben in den öffentlichen Formularen (Bewerbungsformular, Künstler-Fragebogen, Zusage-Übersicht) sowie als Veranstaltungs-Logo im Header aller Booking-E-Mails angezeigt.') }}
+                            </div>
+                            <button type="submit" class="btn mod-pill-btn mod-pill-btn--sm mod-pill-btn--accent px-3">
+                                <i class="bi bi-check-lg me-1"></i>Bild &amp; Texte speichern
+                            </button>
                         </div>
                         <div class="card-body p-3">
-                            <p class="text-muted small mb-3">
-                                Dieses Bild wird oben in den öffentlichen Formularen (Bewerbungsformular, Künstler-Fragebogen, Zusage-Übersicht) sowie als Veranstaltungs-Logo im Header aller Booking-E-Mails angezeigt.
-                            </p>
 
                             {% if current_event.header_image_path %}
-                            <div class="mb-3 d-flex align-items-center gap-3">
+                            <div class="mb-3 d-flex align-items-center gap-3 flex-wrap">
                                 <img src="{{ current_event.header_image_path }}" alt="Banner" class="rounded-3 border shadow-sm bg-body p-1 bp-email-logo-preview">
                                 <div class="form-check">
                                     <input class="form-check-input" type="checkbox" name="delete_header_image" value="1" id="delHdrImg">
@@ -454,102 +549,167 @@
                         </div>
                     </div>
 
-                    <!-- Platzhalter-Leiste für Formular-Texte -->
-                    <div class="card border mb-3 overflow-hidden">
-                        <div class="card-header bg-transparent border-bottom py-2.5 px-3 d-flex align-items-center justify-content-between flex-wrap gap-2">
-                            <div class="d-flex align-items-center gap-2">
-                                <i class="bi bi-magic text-primary fs-5"></i>
-                                <h5 class="fw-bold mb-0 text-body">Platzhalter zur Personalisierung von Formularen</h5>
+                    <!-- 2-Spalten-Workspace für Formular-Texte (wie E-Mail & Postfach) -->
+                    <div class="row g-3 align-items-stretch bp-email-workspace">
+                        <!-- Linke Spalte: Formular-Auswahl & Platzhalter -->
+                        <div class="col-lg-4 d-flex flex-column gap-3">
+                            <div class="card border overflow-hidden">
+                                <div class="card-header bg-transparent border-bottom py-2.5 px-3">
+                                    <h5 class="fw-semibold mb-0 text-body fs-6">Formular-Bereich wählen</h5>
+                                </div>
+                                <div class="card-body p-2 d-flex flex-column gap-1" role="tablist">
+                                    <button type="button" class="btn text-start mod-nav-link rounded-3 px-3 py-2 d-flex align-items-center justify-content-between active"
+                                            data-bs-toggle="pill" data-bs-target="#bpDesignPaneApply" role="tab">
+                                        <span class="d-flex align-items-center gap-2">
+                                            <i class="bi bi-pencil-square"></i>
+                                            <span class="fw-medium">Bewerbungsformular (Apply)</span>
+                                        </span>
+                                        <i class="bi bi-chevron-right small opacity-50"></i>
+                                    </button>
+                                    <button type="button" class="btn text-start mod-nav-link rounded-3 px-3 py-2 d-flex align-items-center justify-content-between"
+                                            data-bs-toggle="pill" data-bs-target="#bpDesignPaneForm" role="tab">
+                                        <span class="d-flex align-items-center gap-2">
+                                            <i class="bi bi-card-checklist"></i>
+                                            <span class="fw-medium">Künstler-Fragebogen</span>
+                                        </span>
+                                        <i class="bi bi-chevron-right small opacity-50"></i>
+                                    </button>
+                                    <button type="button" class="btn text-start mod-nav-link rounded-3 px-3 py-2 d-flex align-items-center justify-content-between"
+                                            data-bs-toggle="pill" data-bs-target="#bpDesignPaneOverview" role="tab">
+                                        <span class="d-flex align-items-center gap-2">
+                                            <i class="bi bi-shield-check"></i>
+                                            <span class="fw-medium">Zusage-Übersicht</span>
+                                        </span>
+                                        <i class="bi bi-chevron-right small opacity-50"></i>
+                                    </button>
+                                </div>
                             </div>
-                            <span class="badge rounded-pill bg-body-secondary text-secondary border small">
-                                <i class="bi bi-person-check me-1 text-primary"></i>Werden im Formular dynamisch für den Act eingesetzt
-                            </span>
-                        </div>
-                        <div class="card-body p-3">
-                            <div class="d-flex flex-wrap gap-1.5 bp-placeholder-chips-bar">
-                                {% raw %}
-                                <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ event_name }}')" title="Name der Veranstaltung"><i class="bi bi-calendar2-event me-1 text-primary"></i>{{ event_name }}</button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ act_name }}')" title="Name des Acts / Künstlers"><i class="bi bi-music-note me-1 text-primary"></i>{{ act_name }}</button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ contact_name }}')" title="Name der Kontaktperson"><i class="bi bi-person me-1 text-primary"></i>{{ contact_name }}</button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ gage }}')" title="Vereinbarte Gage"><i class="bi bi-cash me-1 text-primary"></i>{{ gage }}</button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ area }}')" title="Bereich / Stage"><i class="bi bi-geo-alt me-1 text-primary"></i>{{ area }}</button>
-                                {% endraw %}
-                                {% for f in fields or [] %}
-                                {% if is_bp_formula_field(f, include_formula=True) and f.field_key not in ('gage',) %}
-                                <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ '{{ ' ~ f.field_key ~ ' }}' }}')" title="{{ f.label }}"><i class="bi bi-calculator me-1 text-primary"></i>{{ '{{ ' ~ f.field_key ~ ' }}' }}</button>
-                                {% endif %}
-                                {% endfor %}
-                            </div>
-                        </div>
-                    </div>
 
-                    <!-- 1. Bewerbungsformular (Apply) -->
-                    <div class="card border mb-3 overflow-hidden">
-                        <div class="card-header bg-transparent border-bottom py-2.5 px-3 d-flex align-items-center gap-2">
-                            <i class="bi bi-pencil-square text-primary fs-5"></i>
-                            <h5 class="fw-bold mb-0 text-body">1. Öffentliches Bewerbungsformular (Apply)</h5>
-                        </div>
-                        <div class="card-body p-3">
-                            <p class="text-muted small mb-3">Dieser Text wird oben im offenen Bewerbungsformular für interessierte Künstler angezeigt.</p>
-                            <div class="row g-3">
-                                <div class="col-md-6">
-                                    <label class="form-label small fw-semibold">Einleitungstext (Deutsch)</label>
-                                    <textarea name="apply_intro_text" class="form-control rounded-3 p-3 bp-track-focus" rows="3" placeholder="Bewirb dich jetzt für einen Auftritt bei {{ current_event.name }}...">{{ current_event.apply_intro_text or '' }}</textarea>
+                            <!-- Platzhalter-Chips (lesbare Namen, Klick + Drag & Drop) -->
+                            <div class="card border overflow-hidden">
+                                <div class="card-header bg-transparent border-bottom py-2.5 px-3 d-flex align-items-center justify-content-between gap-2">
+                                    <h5 class="fw-semibold mb-0 text-body fs-6">Platzhalter</h5>
+                                    <span class="text-muted small text-nowrap">Klick / Drag &amp; Drop</span>
                                 </div>
-                                <div class="col-md-6">
-                                    <label class="form-label small fw-semibold">Einleitungstext (Englisch)</label>
-                                    <textarea name="apply_intro_text_en" class="form-control rounded-3 p-3 bp-track-focus" rows="3" placeholder="Apply now to perform at {{ current_event.name }}...">{{ current_event.apply_intro_text_en or '' }}</textarea>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- 2. Künstler-Fragebogen (Form) -->
-                    <div class="card border mb-3 overflow-hidden">
-                        <div class="card-header bg-transparent border-bottom py-2.5 px-3 d-flex align-items-center gap-2">
-                            <i class="bi bi-card-checklist text-primary fs-5"></i>
-                            <h5 class="fw-bold mb-0 text-body">2. Externer Künstler-Fragebogen (Hospitality & Daten)</h5>
-                        </div>
-                        <div class="card-body p-3">
-                            <p class="text-muted small mb-3">Begrüßungstext für den Fragebogen, den Künstler nach Bestätigung oder Anfrage ausfüllen.</p>
-                            <div class="row g-3">
-                                <div class="col-md-6">
-                                    <label class="form-label small fw-semibold">Einleitungstext (Deutsch)</label>
-                                    <textarea name="form_intro_text" class="form-control rounded-3 p-3 bp-track-focus" rows="3" placeholder="Hallo {{ '{{ contact_name }}' }}, bitte vervollständige die nachfolgenden Angaben für Hospitality, Technik...">{{ current_event.form_intro_text or '' }}</textarea>
-                                </div>
-                                <div class="col-md-6">
-                                    <label class="form-label small fw-semibold">Einleitungstext (Englisch)</label>
-                                    <textarea name="form_intro_text_en" class="form-control rounded-3 p-3 bp-track-focus" rows="3" placeholder="Hello {{ '{{ contact_name }}' }}, please provide your details for hospitality, rider, and travel...">{{ current_event.form_intro_text_en or '' }}</textarea>
+                                <div class="card-body p-3">
+                                    <div class="d-flex flex-wrap gap-2 bp-placeholder-chips-bar">
+                                        {% raw %}
+                                        <button type="button" draggable="true" data-placeholder="{{ event_name }}" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ event_name }}')" title="Fügt {{ event_name }} ein">Veranstaltung</button>
+                                        <button type="button" draggable="true" data-placeholder="{{ act_name }}" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ act_name }}')" title="Fügt {{ act_name }} ein">Act / Künstler</button>
+                                        <button type="button" draggable="true" data-placeholder="{{ contact_name }}" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ contact_name }}')" title="Fügt {{ contact_name }} ein">Ansprechperson</button>
+                                        <button type="button" draggable="true" data-placeholder="{{ gage }}" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ gage }}')" title="Fügt {{ gage }} ein">Gage</button>
+                                        <button type="button" draggable="true" data-placeholder="{{ area }}" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ area }}')" title="Fügt {{ area }} ein">Stage / Bereich</button>
+                                        {% endraw %}
+                                        {% for f in fields or [] %}
+                                        {% if is_bp_formula_field(f, include_formula=True) and f.field_key not in ('gage',) %}
+                                        <button type="button" draggable="true" data-placeholder="{{ '{{ ' ~ f.field_key ~ ' }}' }}" class="btn btn-sm btn-outline-secondary mod-pill-btn bp-neutral-btn bp-placeholder-btn" onclick="insertSettingsPlaceholder('{{ '{{ ' ~ f.field_key ~ ' }}' }}')" title="Fügt {{ '{{ ' ~ f.field_key ~ ' }}' }} ein">{{ f.label }}</button>
+                                        {% endif %}
+                                        {% endfor %}
+                                    </div>
                                 </div>
                             </div>
                         </div>
-                    </div>
 
-                    <!-- 3. Schreibgeschützte Zusage-Übersicht -->
-                    <div class="card border mb-3 overflow-hidden">
-                        <div class="card-header bg-transparent border-bottom py-2.5 px-3 d-flex align-items-center gap-2">
-                            <i class="bi bi-shield-check text-primary fs-5"></i>
-                            <h5 class="fw-bold mb-0 text-body">3. Schreibgeschützte Zusage-Übersicht (Confirmation Overview)</h5>
-                        </div>
-                        <div class="card-body p-3">
-                            <p class="text-muted small mb-3">Hinweistext ganz oben auf der finalen Bestätigungsseite für den Künstler.</p>
-                            <div class="row g-3">
-                                <div class="col-md-6">
-                                    <label class="form-label small fw-semibold">Hinweistext (Deutsch)</label>
-                                    <textarea name="overview_intro_text" class="form-control rounded-3 p-3 bp-track-focus" rows="3" placeholder="Hallo {{ '{{ act_name }}' }}, dies ist deine offizielle Auftritts- und Buchungsübersicht für {{ current_event.name }}...">{{ current_event.overview_intro_text or '' }}</textarea>
+                        <!-- Rechte Spalte: Aktiver Formular-Text-Editor mit DE/EN Toggle oben rechts -->
+                        <div class="col-lg-8 bp-email-editor-col">
+                            <div class="tab-content flex-grow-1 d-flex flex-column">
+                                <!-- 1. Bewerbungsformular (Apply) -->
+                                <div class="tab-pane fade show active" id="bpDesignPaneApply" role="tabpanel">
+                                    <div class="card border overflow-hidden bp-email-editor-card">
+                                        <div class="card-header bg-transparent border-bottom py-2.5 px-3 d-flex align-items-center justify-content-between flex-wrap gap-2">
+                                            <div class="d-flex align-items-center">
+                                                <h5 class="fw-semibold mb-0 text-body">Öffentliches Bewerbungsformular (Apply)</h5>
+                                                {{ bp_info('Wird oben im offenen Bewerbungsformular für interessierte Künstler angezeigt.') }}
+                                            </div>
+                                            <div class="sp-seg" role="tablist">
+                                                <button type="button" class="active" data-bs-toggle="pill" data-bs-target="#designApplyDe" role="tab">Deutsch</button>
+                                                <button type="button" data-bs-toggle="pill" data-bs-target="#designApplyEn" role="tab">English</button>
+                                            </div>
+                                        </div>
+                                        <div class="card-body p-3">
+                                            <div class="tab-content">
+                                                <div class="tab-pane fade show active" id="designApplyDe" role="tabpanel">
+                                                    <div class="bp-quill-field">
+                                                        <label class="form-label small fw-semibold">Einleitungstext (Deutsch)</label>
+                                                        <textarea name="apply_intro_text" class="form-control rounded-3 p-3 flex-grow-1 bp-track-focus bp-design-autosave" rows="10">{{ current_event.apply_intro_text or ('Bewirb dich jetzt für einen Auftritt bei ' ~ current_event.name ~ '.') }}</textarea>
+                                                    </div>
+                                                </div>
+                                                <div class="tab-pane fade" id="designApplyEn" role="tabpanel">
+                                                    <div class="bp-quill-field">
+                                                        <label class="form-label small fw-semibold">Intro Text (English)</label>
+                                                        <textarea name="apply_intro_text_en" class="form-control rounded-3 p-3 flex-grow-1 bp-track-focus bp-design-autosave" rows="10">{{ current_event.apply_intro_text_en or ('Apply now to perform at ' ~ current_event.name ~ '.') }}</textarea>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
                                 </div>
-                                <div class="col-md-6">
-                                    <label class="form-label small fw-semibold">Hinweistext (Englisch)</label>
-                                    <textarea name="overview_intro_text_en" class="form-control rounded-3 p-3 bp-track-focus" rows="3" placeholder="Hello {{ '{{ act_name }}' }}, this is your official artist and booking summary for {{ current_event.name }}...">{{ current_event.overview_intro_text_en or '' }}</textarea>
+
+                                <!-- 2. Künstler-Fragebogen (Form) -->
+                                <div class="tab-pane fade" id="bpDesignPaneForm" role="tabpanel">
+                                    <div class="card border overflow-hidden bp-email-editor-card">
+                                        <div class="card-header bg-transparent border-bottom py-2.5 px-3 d-flex align-items-center justify-content-between flex-wrap gap-2">
+                                            <div class="d-flex align-items-center">
+                                                <h5 class="fw-semibold mb-0 text-body">Externer Künstler-Fragebogen (Hospitality &amp; Daten)</h5>
+                                                {{ bp_info('Begrüßungstext für den Fragebogen, den Künstler nach Bestätigung oder Anfrage ausfüllen.') }}
+                                            </div>
+                                            <div class="sp-seg" role="tablist">
+                                                <button type="button" class="active" data-bs-toggle="pill" data-bs-target="#designFormDe" role="tab">Deutsch</button>
+                                                <button type="button" data-bs-toggle="pill" data-bs-target="#designFormEn" role="tab">English</button>
+                                            </div>
+                                        </div>
+                                        <div class="card-body p-3">
+                                            <div class="tab-content">
+                                                <div class="tab-pane fade show active" id="designFormDe" role="tabpanel">
+                                                    <div class="bp-quill-field">
+                                                        <label class="form-label small fw-semibold">Einleitungstext (Deutsch)</label>
+                                                        <textarea name="form_intro_text" class="form-control rounded-3 p-3 flex-grow-1 bp-track-focus bp-design-autosave" rows="10">{{ current_event.form_intro_text or 'Hallo {{ contact_name }}, bitte vervollständige die nachfolgenden Angaben für Hospitality, Technik und Logistik.' }}</textarea>
+                                                    </div>
+                                                </div>
+                                                <div class="tab-pane fade" id="designFormEn" role="tabpanel">
+                                                    <div class="bp-quill-field">
+                                                        <label class="form-label small fw-semibold">Intro Text (English)</label>
+                                                        <textarea name="form_intro_text_en" class="form-control rounded-3 p-3 flex-grow-1 bp-track-focus bp-design-autosave" rows="10">{{ current_event.form_intro_text_en or 'Hello {{ contact_name }}, please provide your details for hospitality, rider, and travel.' }}</textarea>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+
+                                <!-- 3. Schreibgeschützte Zusage-Übersicht -->
+                                <div class="tab-pane fade" id="bpDesignPaneOverview" role="tabpanel">
+                                    <div class="card border overflow-hidden bp-email-editor-card">
+                                        <div class="card-header bg-transparent border-bottom py-2.5 px-3 d-flex align-items-center justify-content-between flex-wrap gap-2">
+                                            <div class="d-flex align-items-center">
+                                                <h5 class="fw-semibold mb-0 text-body">Schreibgeschützte Zusage-Übersicht (Confirmation Overview)</h5>
+                                                {{ bp_info('Hinweistext ganz oben auf der finalen Bestätigungsseite für den Künstler.') }}
+                                            </div>
+                                            <div class="sp-seg" role="tablist">
+                                                <button type="button" class="active" data-bs-toggle="pill" data-bs-target="#designOverviewDe" role="tab">Deutsch</button>
+                                                <button type="button" data-bs-toggle="pill" data-bs-target="#designOverviewEn" role="tab">English</button>
+                                            </div>
+                                        </div>
+                                        <div class="card-body p-3">
+                                            <div class="tab-content">
+                                                <div class="tab-pane fade show active" id="designOverviewDe" role="tabpanel">
+                                                    <div class="bp-quill-field">
+                                                        <label class="form-label small fw-semibold">Hinweistext (Deutsch)</label>
+                                                        <textarea name="overview_intro_text" class="form-control rounded-3 p-3 flex-grow-1 bp-track-focus bp-design-autosave" rows="10">{{ current_event.overview_intro_text or ('Hallo {{ act_name }}, dies ist deine offizielle Auftritts- und Buchungsübersicht für ' ~ current_event.name ~ '.') }}</textarea>
+                                                    </div>
+                                                </div>
+                                                <div class="tab-pane fade" id="designOverviewEn" role="tabpanel">
+                                                    <div class="bp-quill-field">
+                                                        <label class="form-label small fw-semibold">Info Text (English)</label>
+                                                        <textarea name="overview_intro_text_en" class="form-control rounded-3 p-3 flex-grow-1 bp-track-focus bp-design-autosave" rows="10">{{ current_event.overview_intro_text_en or ('Hello {{ act_name }}, this is your official artist and booking summary for ' ~ current_event.name ~ '.') }}</textarea>
+                                                    </div>
+                                                </div>
+                                            </div>
+                                        </div>
+                                    </div>
                                 </div>
                             </div>
                         </div>
-                    </div>
-
-                    <div class="text-end">
-                        <button type="submit" class="btn mod-pill-btn mod-pill-btn--accent px-4 py-2">
-                            <i class="bi bi-check-lg me-1"></i>Texte & Bild speichern
-                        </button>
                     </div>
                 </form>
             </div>
@@ -593,8 +753,8 @@
                                     <div class="d-flex align-items-center gap-2 mb-2">
                                         <i class="bi bi-link-45deg text-primary fs-5"></i>
                                         <div class="fw-semibold">Öffentlicher Bewerbungs-Link</div>
+                                        {{ bp_info('Künstler können sich über diesen Link selbstständig bewerben.') }}
                                     </div>
-                                    <p class="text-muted small mb-2">Künstler können sich über diesen Link selbstständig bewerben:</p>
                                     {% set apply_url = url_for('booking_personal.public_apply', token=current_event.get_apply_token(), _external=True) %}
                                     <div class="input-group">
                                         <input type="text" class="form-control form-control-sm rounded-start-pill bg-body" value="{{ apply_url }}" readonly>
@@ -609,8 +769,8 @@
                                     <div class="d-flex align-items-center gap-2 mb-2">
                                         <i class="bi bi-calendar2-range text-primary fs-5"></i>
                                         <div class="fw-semibold">Verknüpfte Termine (Events)</div>
+                                        {{ bp_info('Automatische Synchronisation mit dem Kalender / Termine-Modul.') }}
                                     </div>
-                                    <p class="text-muted small mb-2">Automatische Synchronisation mit dem Kalender / Termine-Modul:</p>
                                     <div class="text-muted small">Aktuell direkt mit dieser Veranstaltung gekoppelt.</div>
                                 </div>
                             </div>
@@ -618,22 +778,33 @@
                     </div>
                 </div>
 
-                <!-- Danger Zone -->
-                <div class="card border mb-3 overflow-hidden">
-                    <div class="card-header bg-transparent border-bottom py-2.5 px-3 d-flex align-items-center gap-2">
-                        <i class="bi bi-exclamation-triangle text-primary fs-5"></i>
-                        <h5 class="fw-bold mb-0 text-body">Gefahrenzone: Veranstaltung löschen</h5>
+                <!-- Archiv & Gefahrenzone -->
+                <div class="card border border-danger-subtle mb-3 overflow-hidden">
+                    <div class="card-header bg-danger-subtle bg-opacity-25 border-bottom border-danger-subtle py-2.5 px-3 d-flex align-items-center gap-2">
+                        <i class="bi bi-exclamation-triangle-fill text-danger fs-5"></i>
+                        <h5 class="fw-bold mb-0 text-danger">Archiv &amp; Gefahrenzone</h5>
+                        {{ bp_info('Archivierte Veranstaltungen bleiben mit allen Acts, Gagen und Daten im Archiv erhalten. Beim Löschen werden alle Daten unwiderruflich entfernt.') }}
                     </div>
-                    <div class="card-body p-3">
-                        <p class="small text-muted mb-3">
-                            Beim Löschen dieser Veranstaltung werden alle hinterlegten Acts, Antworten, Spalten und Berechnungen unwiderruflich entfernt.
-                        </p>
-                        <div>
-                            <button type="button" class="btn btn-outline-danger mod-pill-btn px-4 py-2"
-                                onclick="confirmDeleteCurrentEvent('{{ current_event.name }}')">
-                                <i class="bi bi-trash me-1.5"></i>Veranstaltung „{{ current_event.name }}“ löschen
+                    <div class="card-body p-3 d-flex flex-wrap align-items-center gap-2">
+                        {% if current_event.is_active %}
+                        <form action="{{ url_for('booking_personal.archive_event', event_id=current_event.id) }}" method="POST" class="d-inline">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="btn mod-pill-btn mod-pill-btn--outline px-4 py-2">
+                                <i class="bi bi-archive me-1.5"></i>Veranstaltung archivieren
                             </button>
-                        </div>
+                        </form>
+                        {% else %}
+                        <form action="{{ url_for('booking_personal.unarchive_event', event_id=current_event.id) }}" method="POST" class="d-inline">
+                            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                            <button type="submit" class="btn mod-pill-btn mod-pill-btn--accent px-4 py-2">
+                                <i class="bi bi-arrow-counterclockwise me-1.5"></i>Aus Archiv wiederherstellen
+                            </button>
+                        </form>
+                        {% endif %}
+                        <button type="button" class="btn mod-pill-btn mod-pill-btn--danger px-4 py-2"
+                            onclick="confirmDeleteCurrentEvent('{{ current_event.name }}')">
+                            <i class="bi bi-trash me-1.5"></i>Veranstaltung „{{ current_event.name }}“ löschen
+                        </button>
                     </div>
                 </div>
             </div>
@@ -659,6 +830,7 @@
                         <button type="button" class="btn btn-xs mod-pill-btn mod-pill-btn--outline-muted" onclick="applyColPreset('gage')"><i class="bi bi-cash text-primary me-1"></i>Gage (€)</button>
                         <button type="button" class="btn btn-xs mod-pill-btn mod-pill-btn--outline-muted" onclick="applyColPreset('steuersatz')"><i class="bi bi-percent text-primary me-1"></i>Steuersatz (%)</button>
                         <button type="button" class="btn btn-xs mod-pill-btn mod-pill-btn--outline-muted" onclick="applyColPreset('techrider')"><i class="bi bi-file-earmark-pdf text-primary me-1"></i>Techrider</button>
+                        <button type="button" class="btn btn-xs mod-pill-btn mod-pill-btn--outline-muted" onclick="applyColPreset('artist_image')"><i class="bi bi-person-bounding-box text-primary me-1"></i>Künstlerbild</button>
                         <button type="button" class="btn btn-xs mod-pill-btn mod-pill-btn--outline-muted" onclick="applyColPreset('promo_images')"><i class="bi bi-images text-primary me-1"></i>Promo-Bilder</button>
                         <button type="button" class="btn btn-xs mod-pill-btn mod-pill-btn--outline-muted" onclick="applyColPreset('pronoun')"><i class="bi bi-person-badge text-primary me-1"></i>Pronomen</button>
                         <button type="button" class="btn btn-xs mod-pill-btn mod-pill-btn--outline-muted" onclick="applyColPreset('drinks')"><i class="bi bi-cup-straw text-primary me-1"></i>Getränke</button>
@@ -777,20 +949,246 @@
     </div>
 </div>
 
+<script src="{{ url_for('static', filename='vendor/quill/quill.min.js') }}"></script>
 <script>
-// Platzhalter an Cursor-Position im zuletzt fokussierten Textfeld einfügen
+// Platzhalter an Cursor-Position im zuletzt fokussierten Textfeld oder Quill-Editor einfügen
 let lastActiveSettingsInput = null;
+let lastActiveQuill = null;
+const bpQuillInstances = new Map();
 
 document.addEventListener('DOMContentLoaded', function () {
     // Fokus-Tracker für alle Eingabefelder auf der Einstellungsseite
     document.querySelectorAll('.bp-track-focus').forEach(function (el) {
         el.addEventListener('focus', function () {
             lastActiveSettingsInput = this;
+            lastActiveQuill = null;
         });
     });
+
+    // Auto-Save für E-Mail & Postfach (mit Portal-Save-Toast oben in der Mitte)
+    const emailForm = document.getElementById('bpEmailsSettingsForm');
+    let emailSaveTimer = null;
+    async function triggerEmailAutoSave() {
+        if (!emailForm) return;
+        bpQuillInstances.forEach(function (q, taId) {
+            const ta = document.getElementById(taId);
+            if (ta) ta.value = q.root.innerHTML;
+        });
+        try {
+            const resp = await fetch(emailForm.action, {
+                method: 'POST',
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                body: new FormData(emailForm)
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (resp.ok && data.success) {
+                if (typeof window.showPortalSaveToast === 'function') {
+                    window.showPortalSaveToast(data.message || 'Gespeichert');
+                } else if (typeof showToast === 'function') {
+                    showToast(data.message || 'Gespeichert', 'save');
+                }
+            }
+        } catch (err) {
+            console.error(err);
+        }
+    }
+    function scheduleEmailAutoSave() {
+        clearTimeout(emailSaveTimer);
+        emailSaveTimer = setTimeout(triggerEmailAutoSave, 700);
+    }
+
+    if (emailForm) {
+        emailForm.querySelectorAll('.bp-email-autosave').forEach(function (el) {
+            el.addEventListener('change', scheduleEmailAutoSave);
+            if (el.tagName === 'INPUT') {
+                el.addEventListener('input', scheduleEmailAutoSave);
+            }
+        });
+    }
+
+    // Quill Rich-Text-Editoren (analog Mail-Modul)
+    if (window.Quill) {
+        const toolbarOptions = [
+            [{ header: [1, 2, 3, false] }],
+            ['bold', 'italic', 'underline', 'strike'],
+            [{ list: 'ordered' }, { list: 'bullet' }],
+            [{ align: [] }],
+            ['link', 'blockquote'],
+            ['clean']
+        ];
+        const htmlTagRe = /<(?:p|div|br|strong|b|em|i|u|s|ul|ol|li|a|h[1-6]|blockquote)\b/i;
+
+        document.querySelectorAll('.bp-quill-editor[data-target-textarea]').forEach(function (editorEl) {
+            const taId = editorEl.dataset.targetTextarea;
+            const ta = document.getElementById(taId);
+            if (!ta) return;
+
+            const quill = new Quill(editorEl, {
+                theme: 'snow',
+                modules: { toolbar: toolbarOptions }
+            });
+            bpQuillInstances.set(taId, quill);
+
+            const initialVal = ta.value || '';
+            if (initialVal.trim()) {
+                if (htmlTagRe.test(initialVal)) {
+                    quill.clipboard.dangerouslyPasteHTML(initialVal);
+                } else {
+                    quill.setText(initialVal);
+                }
+            }
+
+            quill.on('selection-change', function (range) {
+                if (range) {
+                    lastActiveQuill = quill;
+                    lastActiveSettingsInput = null;
+                }
+            });
+
+            quill.on('text-change', function (delta, oldDelta, source) {
+                ta.value = quill.root.innerHTML;
+                if (source === 'user') {
+                    scheduleEmailAutoSave();
+                }
+            });
+
+            // Drag & Drop für Platzhalter direkt in Quill
+            quill.root.addEventListener('dragover', function (e) {
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'copy';
+            });
+            quill.root.addEventListener('drop', function (e) {
+                const ph = e.dataTransfer.getData('text/plain');
+                if (!ph) return;
+                e.preventDefault();
+                quill.focus();
+                const sel = quill.getSelection(true);
+                const idx = sel ? sel.index : Math.max(0, quill.getLength() - 1);
+                quill.insertText(idx, ph, 'user');
+                quill.setSelection(idx + ph.length, 0, 'silent');
+                lastActiveQuill = quill;
+                scheduleEmailAutoSave();
+            });
+        });
+    }
+
+    // Drag & Drop für Platzhalter in Betreff-Felder & Formular-Textfelder
+    document.querySelectorAll('.bp-placeholder-btn[draggable="true"]').forEach(function (btn) {
+        btn.addEventListener('dragstart', function (e) {
+            const ph = btn.dataset.placeholder || '';
+            e.dataTransfer.setData('text/plain', ph);
+            e.dataTransfer.effectAllowed = 'copy';
+        });
+    });
+
+    document.querySelectorAll('.bp-track-focus').forEach(function (el) {
+        el.addEventListener('dragover', function (e) {
+            e.preventDefault();
+            e.dataTransfer.dropEffect = 'copy';
+        });
+        el.addEventListener('drop', function (e) {
+            const ph = e.dataTransfer.getData('text/plain');
+            if (!ph) return;
+            e.preventDefault();
+            const start = el.selectionStart || el.value.length;
+            const end = el.selectionEnd || el.value.length;
+            el.value = el.value.substring(0, start) + ph + el.value.substring(end);
+            el.selectionStart = el.selectionEnd = start + ph.length;
+            el.focus();
+            lastActiveSettingsInput = el;
+            lastActiveQuill = null;
+            if (el.classList.contains('bp-email-autosave')) {
+                scheduleEmailAutoSave();
+            } else if (el.classList.contains('bp-design-autosave')) {
+                scheduleDesignAutoSave();
+            }
+        });
+    });
+
+    // Auto-Save für Formular-Texte (mit Portal-Save-Toast oben in der Mitte)
+    const designForm = document.getElementById('bpDesignSettingsForm');
+    let designSaveTimer = null;
+    async function triggerDesignAutoSave() {
+        if (!designForm) return;
+        const fd = new FormData(designForm);
+        fd.delete('header_image');
+        try {
+            const resp = await fetch(designForm.action, {
+                method: 'POST',
+                headers: { 'X-Requested-With': 'XMLHttpRequest' },
+                body: fd
+            });
+            const data = await resp.json().catch(() => ({}));
+            if (resp.ok && data.success) {
+                if (typeof window.showPortalSaveToast === 'function') {
+                    window.showPortalSaveToast(data.message || 'Gespeichert');
+                } else if (typeof showToast === 'function') {
+                    showToast(data.message || 'Gespeichert', 'save');
+                }
+            }
+        } catch (err) {
+            console.error(err);
+        }
+    }
+    function scheduleDesignAutoSave() {
+        clearTimeout(designSaveTimer);
+        designSaveTimer = setTimeout(triggerDesignAutoSave, 700);
+    }
+    if (designForm) {
+        designForm.querySelectorAll('.bp-design-autosave').forEach(function (el) {
+            el.addEventListener('input', scheduleDesignAutoSave);
+        });
+    }
+
+    // Spalten-Manager Kategorie- & Suchfilter
+    let activeColCat = 'all';
+    const colSearchEl = document.getElementById('bpColFilterSearch');
+    const colRows = Array.from(document.querySelectorAll('#bpColumnsListBody tr[data-field-id]'));
+    function filterColumnsTable() {
+        const q = (colSearchEl ? colSearchEl.value : '').trim().toLowerCase();
+        colRows.forEach(function (tr) {
+            const matchesCat = activeColCat === 'all' || tr.dataset.category === activeColCat;
+            const matchesSearch = !q || (tr.dataset.search || '').includes(q);
+            tr.style.display = (matchesCat && matchesSearch) ? '' : 'none';
+        });
+    }
+    document.querySelectorAll('.bp-col-cat-btn').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            activeColCat = this.dataset.cat || 'all';
+            document.querySelectorAll('.bp-col-cat-btn').forEach(function (b) {
+                const isActive = b === btn;
+                b.classList.toggle('active', isActive);
+                b.classList.toggle('mod-pill-btn--accent', isActive);
+                b.classList.toggle('mod-pill-btn--outline', !isActive);
+            });
+            filterColumnsTable();
+        });
+    });
+    if (colSearchEl) {
+        colSearchEl.addEventListener('input', filterColumnsTable);
+    }
+
+    // Popover für Mehrfachoptionen & Info-Icons (Hover & Klick)
+    if (window.bootstrap && bootstrap.Popover) {
+        document.querySelectorAll('[data-bs-toggle="popover"]').forEach(function (el) {
+            new bootstrap.Popover(el);
+        });
+    }
 });
 
 window.insertSettingsPlaceholder = function (ph) {
+    // Prüfe zuerst aktiven Quill-Editor in der aktuell sichtbaren Tab-Pane
+    const visiblePane = document.querySelector('#bpEmailsSettingsForm .bp-email-editor-col .tab-pane.active .tab-pane.active .bp-quill-editor');
+    const targetQuill = lastActiveQuill || (visiblePane ? bpQuillInstances.get(visiblePane.dataset.targetTextarea) : null);
+    if (!lastActiveSettingsInput && targetQuill) {
+        targetQuill.focus();
+        const sel = targetQuill.getSelection(true);
+        const idx = sel ? sel.index : Math.max(0, targetQuill.getLength() - 1);
+        targetQuill.insertText(idx, ph, 'user');
+        targetQuill.setSelection(idx + ph.length, 0, 'silent');
+        lastActiveQuill = targetQuill;
+        return;
+    }
     if (lastActiveSettingsInput && (lastActiveSettingsInput.tagName === 'TEXTAREA' || lastActiveSettingsInput.tagName === 'INPUT')) {
         const start = lastActiveSettingsInput.selectionStart || 0;
         const end = lastActiveSettingsInput.selectionEnd || 0;
@@ -798,17 +1196,13 @@ window.insertSettingsPlaceholder = function (ph) {
         lastActiveSettingsInput.value = val.substring(0, start) + ph + val.substring(end);
         lastActiveSettingsInput.selectionStart = lastActiveSettingsInput.selectionEnd = start + ph.length;
         lastActiveSettingsInput.focus();
-        if (typeof showToast === 'function') {
-            showToast('Platzhalter ' + ph + ' eingefügt!', 'info');
-        }
-    } else {
-        if (navigator.clipboard) {
-            navigator.clipboard.writeText(ph).then(function () {
-                if (typeof showToast === 'function') {
-                    showToast('Platzhalter ' + ph + ' in die Zwischenablage kopiert!', 'info');
-                }
-            });
-        }
+        lastActiveSettingsInput.dispatchEvent(new Event('input', { bubbles: true }));
+    } else if (navigator.clipboard) {
+        navigator.clipboard.writeText(ph).then(function () {
+            if (typeof showToast === 'function') {
+                showToast('Platzhalter ' + ph + ' in die Zwischenablage kopiert!', 'info');
+            }
+        });
     }
 };
 

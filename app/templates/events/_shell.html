@@ -1,16 +1,103 @@
-{# Shared macros for Veranstaltungen shell (sidebar, toggle, cards/rows) #}
+{# Shared macros for Veranstaltungen shell (sidebar, toggle, filter, cards/rows) #}
+{% from "partials/mod_filter_menu.html" import mod_filter_menu %}
+
+{% macro events_navbar_search(form_action, search_query='', current_filters=none, current_sort='date_asc') %}
+<form method="GET" action="{{ form_action }}" class="mod-search mod-search--icon" role="search" id="eventsNavbarSearchForm">
+    {% if current_sort %}<input type="hidden" name="sort" value="{{ current_sort }}">{% endif %}
+    {% if current_filters and current_filters.get('mode') %}<input type="hidden" name="mode" value="{{ current_filters.get('mode') }}">{% endif %}
+    {% if current_filters and current_filters.get('location') %}<input type="hidden" name="location" value="{{ current_filters.get('location') }}">{% endif %}
+    <i class="bi bi-search mod-search-icon" aria-hidden="true"></i>
+    <input type="search"
+           name="q"
+           id="eventsSearchInput"
+           value="{{ search_query }}"
+           class="form-control mod-search-input"
+           placeholder="Veranstaltungen durchsuchen..."
+           aria-label="Suchen"
+           autocomplete="off"
+           spellcheck="false"
+           enterkeyhint="search">
+    {% if search_query %}
+    <a href="{{ form_action }}" class="btn mod-search-clear" id="eventsSearchClear" aria-label="Zurücksetzen">
+        <i class="bi bi-x-lg"></i>
+    </a>
+    {% endif %}
+</form>
+{% endmacro %}
+
+{% macro events_filter_dropdown(suffix='', form_action='', show_mode_filter=false, current_filters=none, current_sort='date_asc', search_query='') %}
+{% set filters = current_filters or {} %}
+{% set is_active = (filters.get('mode') or filters.get('location') or (current_sort and current_sort != 'date_asc')) %}
+{% set sort_options = [
+    {'value': 'date_asc', 'label': 'Datum (aufsteigend)', 'selected': current_sort == 'date_asc'},
+    {'value': 'date_desc', 'label': 'Datum (absteigend)', 'selected': current_sort == 'date_desc'},
+    {'value': 'name_asc', 'label': 'Name (A–Z)', 'selected': current_sort == 'name_asc'},
+    {'value': 'name_desc', 'label': 'Name (Z–A)', 'selected': current_sort == 'name_desc'},
+] %}
+{% if show_mode_filter %}
+    {% set sort_options = sort_options + [
+        {'value': 'newest', 'label': 'Neueste zuerst', 'selected': current_sort == 'newest'},
+        {'value': 'oldest', 'label': 'Älteste zuerst', 'selected': current_sort == 'oldest'}
+    ] %}
+{% endif %}
+{% set events_sort_field = {
+    'id': 'eventsSortSelect' ~ suffix,
+    'name': 'sort',
+    'label': 'Sortieren nach',
+    'attrs': 'onchange="this.form.submit()"',
+    'options': sort_options
+} %}
+{% call mod_filter_menu(
+    button_id='eventsFilterDropdownBtn' ~ suffix,
+    title='Filter & Sortierung',
+    button_title='Filter & Sortierung',
+    active_label='Filter aktiv',
+    reset_label='Zurücksetzen',
+    is_active=is_active,
+    reset_url=form_action,
+    form_action=form_action,
+    form_method='GET',
+    form_class='events-filter-form',
+    hidden_fields=[('q', search_query or none)],
+    sort_field=events_sort_field
+) %}
+{% if show_mode_filter %}
+<div class="mod-filter-field">
+    <label class="mod-filter-field__label" for="eventsFilterMode{{ suffix }}">
+        <i class="bi bi-calendar-range" aria-hidden="true"></i>
+        <span>Veranstaltungsart</span>
+    </label>
+    <select id="eventsFilterMode{{ suffix }}" name="mode" class="form-select form-select-sm mod-pill-input" onchange="this.form.submit()" data-mod-pill-select>
+        <option value="" {% if not filters.get('mode') %}selected{% endif %}>Alle</option>
+        <option value="single" {% if filters.get('mode') == 'single' %}selected{% endif %}>Eintägig</option>
+        <option value="multi" {% if filters.get('mode') == 'multi' %}selected{% endif %}>Mehrtägig</option>
+    </select>
+</div>
+{% endif %}
+<div class="mod-filter-field">
+    <label class="mod-filter-field__label" for="eventsFilterLocation{{ suffix }}">
+        <i class="bi bi-geo-alt" aria-hidden="true"></i>
+        <span>Ort</span>
+    </label>
+    <input id="eventsFilterLocation{{ suffix }}" name="location" value="{{ filters.get('location', '') }}" type="text" class="form-control form-control-sm mod-pill-input" placeholder="Ort filtern...">
+</div>
+<div class="pt-1">
+    <button type="submit" class="btn btn-sm btn-accent mod-pill-btn w-100">Anwenden</button>
+</div>
+{% endcall %}
+{% endmacro %}
 
 {% macro events_nav_links(active_nav, dismiss_offcanvas=false) %}
 <nav class="mod-sidebar-nav nav flex-column gap-1">
     <a class="nav-link mod-nav-link {% if active_nav == 'standard' %}active{% endif %}"
        href="{{ url_for('events.index') }}"
        {% if dismiss_offcanvas %}data-events-dismiss-offcanvas="1"{% endif %}>
-        <i class="bi bi-calendar3 me-2"></i>Standardübersicht
+        <i class="bi bi-calendar2-week me-2"></i>Standardübersicht
     </a>
-    <a class="nav-link mod-nav-link {% if active_nav == 'overview' %}active{% endif %}"
-       href="{{ url_for('events.overview') }}"
+    <a class="nav-link mod-nav-link {% if active_nav == 'days' %}active{% endif %}"
+       href="{{ url_for('events.days_view') }}"
        {% if dismiss_offcanvas %}data-events-dismiss-offcanvas="1"{% endif %}>
-        <i class="bi bi-calendar2-week me-2"></i>Veranstaltungsübersicht
+        <i class="bi bi-calendar3 me-2"></i>Tagesansicht
     </a>
     <a class="nav-link mod-nav-link {% if active_nav == 'people' %}active{% endif %}"
        href="{{ url_for('events.people_overview') }}"
@@ -42,7 +129,7 @@
 </div>
 {% endmacro %}
 
-{% macro events_shell_open(active_nav, page_title, page_icon='bi-calendar2-week', show_toggle=true, minimal_sidebar=false) %}
+{% macro events_shell_open(active_nav, page_title, page_icon='bi-calendar2-week', show_toggle=true, minimal_sidebar=false, filter_action='', show_mode_filter=false, current_filters=none, current_sort='date_asc', search_query='') %}
 {% set _active = active_nav|default('standard') %}
 {% set pdf_url = url_for('events.overview_pdf', view=_active) %}
 <div class="events-shell mod-shell--nav">
@@ -91,15 +178,27 @@
             {% endif %}
         </div>
         {% if show_toggle %}
-        <div class="mod-mobile-view-toggle mt-2">
+        <div class="mod-mobile-view-toggle mt-2 d-flex align-items-center justify-content-end gap-2">
+            {% if filter_action %}
+            {{ events_filter_dropdown('Mobile', filter_action, show_mode_filter, current_filters, current_sort, search_query) }}
+            {% endif %}
             {{ events_view_toggle('Mobile') }}
         </div>
         {% endif %}
     </div>
 
     {% if show_toggle %}
-    <div class="d-none d-lg-flex justify-content-end mb-3 page-toolbar-row">
-        {{ events_view_toggle('') }}
+    <div class="d-none d-lg-flex justify-content-between align-items-center mb-3 page-toolbar-row">
+        <h2 class="mod-view-heading mb-0">
+            <i class="bi {{ page_icon }}" aria-hidden="true"></i>
+            <span>{{ page_title }}</span>
+        </h2>
+        <div class="d-flex align-items-center gap-2">
+            {% if filter_action %}
+            {{ events_filter_dropdown('', filter_action, show_mode_filter, current_filters, current_sort, search_query) }}
+            {% endif %}
+            {{ events_view_toggle('') }}
+        </div>
     </div>
     {% endif %}
 {% endmacro %}
@@ -218,30 +317,38 @@ document.querySelectorAll('#eventsMobileNav a[data-events-dismiss-offcanvas]').f
 
 {% macro render_event_card(event) %}
 <div class="col-12 col-md-6 col-xl-4">
-    <div class="card h-100">
-        <div class="card-body d-flex flex-column">
-            <div class="text-center mb-3">
-                <i class="bi bi-calendar2-week text-primary events-card-icon"></i>
-            </div>
-            <h5 class="card-title text-truncate" title="{{ event.name }}">{{ event.name }}</h5>
-            <p class="card-text text-muted small mb-2">{{ event.description or 'Keine Beschreibung' }}</p>
-            <p class="events-appointment-meta mb-1">
-                <i class="bi bi-geo-alt"></i> {{ event.default_location or '-' }}
-            </p>
-            <p class="events-appointment-meta mb-3">
-                <i class="bi bi-calendar-event"></i> {{ event.appointments|length }} Termine
-                · <i class="bi bi-people"></i> {{ event.assignments|length }} Personen
-            </p>
-            <div class="d-flex gap-2 mt-auto">
-                <a href="{{ url_for('events.view_event', event_id=event.id) }}" class="btn btn-sm btn-outline-primary mod-pill-btn flex-grow-1">
-                    <i class="bi bi-eye"></i> Öffnen
-                </a>
-                <a href="{{ url_for('events.edit_event', event_id=event.id) }}" class="btn btn-sm btn-outline-secondary mod-pill-btn" title="Bearbeiten">
-                    <i class="bi bi-pencil"></i>
-                </a>
+    <a href="{{ url_for('events.view_event', event_id=event.id) }}" class="text-decoration-none text-reset">
+        <div class="card h-100 event-appointment-card">
+            <div class="card-body d-flex flex-column">
+                <div class="text-center mb-3">
+                    <i class="bi bi-calendar2-week text-primary events-card-icon"></i>
+                </div>
+                <div class="d-flex align-items-center justify-content-between gap-2 mb-1">
+                    <h5 class="card-title text-truncate mb-0" title="{{ event.name }}">{{ event.name }}</h5>
+                    {% if event.is_multiday %}
+                    <span class="badge rounded-pill bg-body-secondary text-body border flex-shrink-0">Mehrtägig</span>
+                    {% endif %}
+                </div>
+                <p class="card-text events-appointment-meta mb-1">
+                    <i class="bi bi-calendar3"></i>
+                    {% if event.start_date and event.end_date and event.start_date != event.end_date %}
+                        {{ event.start_date.strftime('%d.%m.%Y') }} – {{ event.end_date.strftime('%d.%m.%Y') }}
+                    {% elif event.start_date %}
+                        {{ event.start_date.strftime('%d.%m.%Y') }}
+                    {% else %}
+                        Kein Datum
+                    {% endif %}
+                </p>
+                <p class="card-text events-appointment-meta mb-1 text-truncate">
+                    <i class="bi bi-geo-alt"></i> {{ event.default_location or '-' }}
+                </p>
+                <p class="card-text events-appointment-meta mb-0 mt-auto">
+                    <i class="bi bi-calendar-event"></i> {{ event.days|length or event.appointments|length }} {{ 'Tage' if event.days else 'Termine' }}
+                    · <i class="bi bi-people"></i> {{ event.assignments|length }} Personen
+                </p>
             </div>
         </div>
-    </div>
+    </a>
 </div>
 {% endmacro %}
 

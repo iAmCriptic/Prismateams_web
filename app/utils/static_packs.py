@@ -20,6 +20,7 @@ CORE_CSS_FILES = (
     'css/context-menu.css',
     'css/cookie-consent.css',
     'css/notification-center.css',
+    'css/ai-assistant.css',
 )
 
 _lock = threading.Lock()

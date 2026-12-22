@@ -8,7 +8,7 @@ from flask_login import current_user
 from sqlalchemy.orm import joinedload
 
 from app import db
-from app.models.file import File, Folder, ResourceACL, FolderFavorite
+from app.models.file import File, Folder, ResourceACL, FolderFavorite, UserFolderAccess
 from app.models.settings import SystemSettings
 from app.models.team import Team, TeamMember
 from app.models.user import User
@@ -110,6 +110,8 @@ def parse_team_id(raw):
 
 def normalize_view(view, private_enabled=None, team_enabled=None, public_enabled=None, user=None):
     """Normalize ?view= for the files browser."""
+    if is_user_folder_restricted(user):
+        return None
     if private_enabled is None:
         private_enabled = is_private_folders_enabled()
     if team_enabled is None:
@@ -519,17 +521,148 @@ def folder_is_under_personal_root(folder, personal_root_id):
     return False
 
 
+def is_user_folder_restricted(user):
+    """True when a portal user is limited to explicitly assigned folders instead of the full Files module."""
+    if not user or getattr(user, 'is_guest', False):
+        return False
+    if getattr(user, 'has_full_access', False):
+        return False
+    return bool(getattr(user, 'files_folder_restricted', False))
+
+
+def _user_folder_access_map(user_id):
+    if not user_id:
+        return {}
+    rows = UserFolderAccess.query.filter_by(user_id=user_id).all()
+    return {row.folder_id: (row.permission or 'view') for row in rows}
+
+
+def get_user_assigned_folders(user):
+    """Return (non_deleted_assigned_folders, perm_by_id) for a portal user."""
+    if not user or not getattr(user, 'id', None):
+        return [], {}
+    perm_by_id = _user_folder_access_map(user.id)
+    if not perm_by_id:
+        return [], {}
+    folders = (
+        _alive_folder_query()
+        .filter(
+            Folder.id.in_(list(perm_by_id.keys())),
+            Folder.is_personal_root.is_(False),
+        )
+        .all()
+    )
+    return folders, perm_by_id
+
+
+def user_has_any_assigned_folders(user):
+    """True if the user has at least one non-deleted assigned folder."""
+    folders, _ = get_user_assigned_folders(user)
+    return bool(folders)
+
+
+def _has_restricted_folder_access(folder, user, *, need_edit=False):
+    if not folder or not user or not getattr(user, 'id', None):
+        return False
+    if getattr(folder, 'is_personal_root', False):
+        return False
+    perm_by_id = _user_folder_access_map(user.id)
+    if not perm_by_id:
+        return False
+    node = folder
+    seen = set()
+    while node is not None and node.id not in seen:
+        seen.add(node.id)
+        if node.deleted_at is not None:
+            return False
+        if node.id in perm_by_id:
+            if not need_edit:
+                return True
+            return perm_by_id[node.id] == 'edit'
+        node = node.parent
+    return False
+
+
+def get_user_accessible_folder_ids(user, need_edit=False):
+    """Return all accessible folder IDs (assigned folders and their non-deleted descendants)."""
+    folders, perm_by_id = get_user_assigned_folders(user)
+    accessible_ids = set()
+    for folder in folders:
+        if need_edit and perm_by_id.get(folder.id) != 'edit':
+            continue
+        accessible_ids |= _collect_descendant_folder_ids(folder.id)
+    return accessible_ids
+
+
+def list_restricted_user_contents(folder_id, user, *, offset=0, limit=None, window_meta=None):
+    """Browse contents for a folder-restricted portal user (assigned folders only)."""
+    if folder_id is None:
+        assigned_folders, _ = get_user_assigned_folders(user)
+        assigned_ids = {f.id for f in assigned_folders}
+        root_folders = []
+        for folder in assigned_folders:
+            ancestor = folder.parent
+            has_assigned_ancestor = False
+            seen = {folder.id}
+            while ancestor is not None and ancestor.id not in seen:
+                seen.add(ancestor.id)
+                if ancestor.id in assigned_ids:
+                    has_assigned_ancestor = True
+                    break
+                ancestor = ancestor.parent
+            if not has_assigned_ancestor:
+                root_folders.append(folder)
+        root_folders.sort(key=natural_name_key)
+        subfolders, files = _apply_browse_window(
+            root_folders, [], offset, limit, window_meta,
+        )
+        return None, subfolders, files, None
+
+    current_folder = Folder.query.get_or_404(folder_id)
+    if current_folder.deleted_at is not None or not can_view_folder(current_folder, user):
+        return 'forbidden', [], [], None
+
+    folder_q = (
+        _alive_folder_query()
+        .filter(
+            Folder.parent_id == folder_id,
+            Folder.is_personal_root.is_(False),
+            Folder.is_team_root.is_(False),
+        )
+        .order_by(Folder.name)
+    )
+    file_q = (
+        _alive_file_query()
+        .filter(File.folder_id == folder_id)
+        .order_by(File.name)
+    )
+    if limit is not None:
+        subfolders, files, has_more, total = window_folders_then_files(
+            folder_q, file_q, offset, limit, natural_sort=True,
+        )
+        if window_meta is not None:
+            window_meta['has_more'] = has_more
+            window_meta['total'] = total
+        return current_folder, subfolders, files, None
+
+    subfolders = sorted(folder_q.all(), key=natural_name_key)
+    files = sorted(file_q.all(), key=natural_name_key)
+    return current_folder, subfolders, files, None
+
+
 def can_view_folder(folder, user, private_enabled=None, team_enabled=None):
     if not folder:
         return False
     if getattr(user, 'is_guest', False):
         return False
+    if folder.deleted_at is not None:
+        return False
+    if is_user_folder_restricted(user):
+        return _has_restricted_folder_access(folder, user, need_edit=False)
     if private_enabled is None:
         private_enabled = is_private_folders_enabled()
     if team_enabled is None:
         team_enabled = is_team_folders_enabled()
-    if folder.deleted_at is not None:
-        return False
 
     if getattr(folder, 'storage_backend', 'local') == 'nextcloud' and (getattr(folder, 'space', '') == 'public'):
         from app.utils.nextcloud_settings import can_access_nextcloud_public
@@ -596,12 +729,17 @@ def can_view_file(file_obj, user, private_enabled=None, team_enabled=None):
         return False
     if getattr(user, 'is_guest', False):
         return False
+    if file_obj.deleted_at is not None:
+        return False
+    if is_user_folder_restricted(user):
+        if not file_obj.folder_id:
+            return False
+        folder = getattr(file_obj, 'folder', None) or Folder.query.get(file_obj.folder_id)
+        return bool(folder and can_view_folder(folder, user))
     if private_enabled is None:
         private_enabled = is_private_folders_enabled()
     if team_enabled is None:
         team_enabled = is_team_folders_enabled()
-    if file_obj.deleted_at is not None:
-        return False
 
     if getattr(file_obj, 'storage_backend', 'local') == 'nextcloud' and (getattr(file_obj, 'space', '') == 'public'):
         from app.utils.nextcloud_settings import can_access_nextcloud_public
@@ -665,6 +803,8 @@ def can_edit_folder(folder, user, private_enabled=None, team_enabled=None):
         return False
     if folder.deleted_at is not None:
         return False
+    if is_user_folder_restricted(user):
+        return _has_restricted_folder_access(folder, user, need_edit=True)
 
     if getattr(folder, 'storage_backend', 'local') == 'nextcloud' and (getattr(folder, 'space', '') == 'public'):
         from app.utils.nextcloud_settings import can_access_nextcloud_public
@@ -728,6 +868,11 @@ def can_edit_file(file_obj, user, private_enabled=None, team_enabled=None):
         return False
     if file_obj.deleted_at is not None:
         return False
+    if is_user_folder_restricted(user):
+        if not file_obj.folder_id:
+            return False
+        folder = getattr(file_obj, 'folder', None) or Folder.query.get(file_obj.folder_id)
+        return bool(folder and can_edit_folder(folder, user))
 
     if getattr(file_obj, 'storage_backend', 'local') == 'nextcloud' and (getattr(file_obj, 'space', '') == 'public'):
         from app.utils.nextcloud_settings import can_access_nextcloud_public
@@ -785,6 +930,8 @@ def can_edit_file(file_obj, user, private_enabled=None, team_enabled=None):
 def can_manage_acl(resource, resource_type, user):
     """Who may change internal ACL: owner or team member of a team space."""
     if not resource or not user:
+        return False
+    if is_user_folder_restricted(user):
         return False
     if resource_type == 'file':
         if _file_owned_by(resource, user.id):
@@ -981,6 +1128,38 @@ def list_move_destinations(user, exclude_folder_id=None):
     """
     exclude_ids = _collect_descendant_folder_ids(exclude_folder_id) if exclude_folder_id else set()
     spaces = []
+
+    if is_user_folder_restricted(user):
+        editable_ids = get_user_accessible_folder_ids(user, need_edit=True)
+        if not editable_ids:
+            return []
+        editable_folders = (
+            _alive_folder_query()
+            .filter(Folder.id.in_(list(editable_ids)))
+            .all()
+        )
+        by_parent = _build_folder_children_map(editable_folders)
+        root_folders = [f for f in editable_folders if not f.parent_id or f.parent_id not in editable_ids]
+        root_folders.sort(key=natural_name_key)
+        tree = []
+        for f in root_folders:
+            if f.id in exclude_ids:
+                continue
+            tree.append({
+                'id': f.id,
+                'name': f.name,
+                'children': _build_move_folder_tree(by_parent, f.id, exclude_ids),
+            })
+        if tree:
+            spaces.append({
+                'key': 'restricted',
+                'view': 'restricted',
+                'team_id': None,
+                'root_folder_id': None,
+                'label': 'public',
+                'folders': tree,
+            })
+        return spaces
 
     from app.utils.nextcloud_settings import (
         can_access_nextcloud_public,

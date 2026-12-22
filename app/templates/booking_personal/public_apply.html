@@ -141,6 +141,7 @@
 
             <div class="bp-public-content">
         <form action="{{ url_for('booking_personal.public_apply_submit', token=event.apply_token) }}{% if lang == 'en' %}?lang=en{% endif %}" method="POST" enctype="multipart/form-data">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             {% if fields_by_category and apply_fields %}
                 <!-- Dynamisch strukturierte Sektionen nach Kategorien -->
                 {% for category_name, cat_fields in fields_by_category.items() %}

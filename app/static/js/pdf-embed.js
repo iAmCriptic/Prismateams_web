@@ -554,17 +554,18 @@
 
         function computePageScale(page) {
             var isDesktop = (global.innerWidth || 0) >= 768;
-            var padX = isDesktop ? 32 : 16;
+            var padX = 32;
+            var padY = 32;
             var maxW = isDesktop ? 900 : 1040;
-            var rawW = Math.floor((root.clientWidth || root.offsetWidth || 320) - padX);
-            var cssW = Math.min(maxW, Math.max(260, rawW));
+            var availW = Math.floor((root.clientWidth || root.offsetWidth || 320) - padX);
+            var cssW = Math.min(maxW, Math.max(120, availW));
             var baseViewport = page.getViewport({ scale: 1 });
             var pageScale = cssW / baseViewport.width;
 
             if (isDesktop && pdfDoc && pdfDoc.numPages === 1) {
                 var rootH = root.clientHeight || root.offsetHeight || 0;
                 if (rootH > 240) {
-                    var fitH = (rootH - 32) / baseViewport.height;
+                    var fitH = (rootH - padY) / baseViewport.height;
                     pageScale = Math.min(pageScale, fitH);
                 }
             }
@@ -597,10 +598,10 @@
                     outputScale = Math.max(1, outputScale * Math.sqrt(MAX_CANVAS_PIXELS / (pxW * pxH)));
                 }
 
-                canvas.width = Math.floor(viewport.width * outputScale);
-                canvas.height = Math.floor(viewport.height * outputScale);
-                canvas.style.width = Math.floor(viewport.width) + 'px';
-                canvas.style.height = Math.floor(viewport.height) + 'px';
+                canvas.width = Math.max(1, Math.floor(viewport.width * outputScale));
+                canvas.height = Math.max(1, Math.floor(viewport.height * outputScale));
+                canvas.style.width = '100%';
+                canvas.style.height = 'auto';
                 pageEl.style.width = Math.floor(viewport.width) + 'px';
 
                 var transform = outputScale !== 1
@@ -670,10 +671,27 @@
         }
 
         var resizeTimer = null;
+        var lastRootW = root.clientWidth || 0;
+        var lastRootH = root.clientHeight || 0;
         function onResize() {
             if (!pdfDoc) return;
+            lastRootW = root.clientWidth || 0;
+            lastRootH = root.clientHeight || 0;
             clearTimeout(resizeTimer);
             resizeTimer = setTimeout(rebuildPages, 180);
+        }
+
+        var resizeObserver = null;
+        if ('ResizeObserver' in window) {
+            resizeObserver = new ResizeObserver(function () {
+                if (!pdfDoc) return;
+                var w = root.clientWidth || 0;
+                var h = root.clientHeight || 0;
+                if (w > 0 && (Math.abs(w - lastRootW) > 2 || Math.abs(h - lastRootH) > 2)) {
+                    onResize();
+                }
+            });
+            resizeObserver.observe(root);
         }
 
         var mountToken = (root._pdfEmbedMountToken || 0) + 1;
@@ -682,6 +700,10 @@
             clearTimeout(resizeTimer);
             window.removeEventListener('resize', onResize);
             window.removeEventListener('orientationchange', onResize);
+            if (resizeObserver) {
+                resizeObserver.disconnect();
+                resizeObserver = null;
+            }
             if (root._pdfEmbedObserver) {
                 root._pdfEmbedObserver.disconnect();
                 root._pdfEmbedObserver = null;
@@ -832,10 +854,10 @@
 
                 var canvas = document.createElement('canvas');
                 canvas.className = 'pdf-thumb-canvas';
-                canvas.width = Math.floor(viewport.width * outputScale);
-                canvas.height = Math.floor(viewport.height * outputScale);
-                canvas.style.width = Math.floor(viewport.width) + 'px';
-                canvas.style.height = Math.floor(viewport.height) + 'px';
+                canvas.width = Math.max(1, Math.floor(viewport.width * outputScale));
+                canvas.height = Math.max(1, Math.floor(viewport.height * outputScale));
+                canvas.style.width = '100%';
+                canvas.style.height = 'auto';
 
                 var context = canvas.getContext('2d', { alpha: false });
                 var transform = outputScale !== 1

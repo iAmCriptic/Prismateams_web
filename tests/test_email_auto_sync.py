@@ -191,3 +191,108 @@ def test_email_sync_scheduler_retries_shortly_when_lock_busy(app_instance, db_ct
     assert wait_calls == [30, email_scheduler_mod.LOCK_BUSY_RETRY_SECONDS, 1800]
     assert mock_sync.call_count == 1
     assert mock_cleanup.call_count == 1
+
+
+def test_email_sync_scheduler_resets_state_and_releases_leader_on_exit(app_instance, db_ctx):
+    """If scheduler loop exits, _sync_started is cleared and leader lock is released."""
+    released = []
+
+    class FakeLeader:
+        def release(self):
+            released.append(True)
+
+    class StopLoop(BaseException):
+        pass
+
+    class AbortWaitEvent:
+        def wait(self, timeout=None):
+            raise StopLoop()
+
+        def clear(self):
+            pass
+
+        def set(self):
+            pass
+
+    email_scheduler_mod._sync_started = True
+    email_scheduler_mod._email_sync_leader = FakeLeader()
+    email_scheduler_mod._leader_heartbeat_stop.clear()
+
+    with patch.object(email_scheduler_mod, '_sync_wakeup_event', AbortWaitEvent()):
+        with pytest.raises(StopLoop):
+            email_scheduler_mod.email_sync_scheduler(app_instance)
+
+    assert email_scheduler_mod._sync_started is False
+    assert email_scheduler_mod._email_sync_leader is None
+    assert email_scheduler_mod._leader_heartbeat_stop.is_set()
+    assert released == [True]
+
+
+def test_background_jobs_standby_takeover_starts_email_sync(app_instance, tmp_path):
+    """Standby worker polls until leader lock is free, then acquires leadership and starts email sync."""
+    from app.factory import startup as startup_mod
+
+    app_instance.instance_path = str(tmp_path)
+    attempts = []
+
+    class FakeLeader:
+        def heartbeat(self):
+            pass
+
+        def release(self):
+            pass
+
+    def fake_try_leader(lock_dir=None):
+        attempts.append(lock_dir)
+        # First call (at boot) busy; second call (from standby loop) succeeds
+        return FakeLeader() if len(attempts) >= 2 else None
+
+    class ImmediateStandbyEvent:
+        def wait(self, timeout=None):
+            return False
+
+        def clear(self):
+            pass
+
+        def set(self):
+            pass
+
+    started_threads = []
+
+    class SyncThread:
+        def __init__(self, target=None, args=(), daemon=None, name=None):
+            self._target = target
+            self._args = args
+            self.name = name
+
+        def start(self):
+            started_threads.append(self.name)
+            if self.name == 'background-jobs-standby' and self._target:
+                self._target(*self._args)
+
+    prev_leader = startup_mod._background_jobs_leader
+    prev_standby = startup_mod._standby_started
+    try:
+        startup_mod._background_jobs_leader = None
+        startup_mod._standby_started = False
+
+        with (
+            patch('app.utils.lock_manager.try_acquire_background_jobs_leader', side_effect=fake_try_leader),
+            patch('app.utils.common.is_module_enabled', side_effect=lambda k: k == 'module_email'),
+            patch.object(startup_mod, 'start_email_sync') as mock_email_sync,
+            patch('app.tasks.notification_scheduler.start_notification_scheduler'),
+            patch('app.tasks.access_log_cleanup.start_access_log_cleanup'),
+            patch.object(startup_mod, '_standby_stop', ImmediateStandbyEvent()),
+            patch.object(startup_mod.threading, 'Thread', SyncThread),
+        ):
+            acquired_initial = startup_mod._start_background_jobs(app_instance)
+
+        assert acquired_initial is False
+        assert len(attempts) == 2
+        assert 'background-jobs-standby' in started_threads
+        assert 'background-jobs-leader-hb' in started_threads
+        mock_email_sync.assert_called_once_with(app_instance)
+    finally:
+        startup_mod._background_jobs_leader = prev_leader
+        startup_mod._standby_started = prev_standby
+

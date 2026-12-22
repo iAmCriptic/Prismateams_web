@@ -14,7 +14,7 @@ from .booking import (
 from .user import User
 from .user_session import UserSession
 from .chat import Chat, ChatMessage, ChatMember, ChatPin, ChatMessageMention
-from .file import File, FileVersion, Folder, ResourceACL, FolderFavorite, FileEditLock, FileStorageException
+from .file import File, FileVersion, Folder, ResourceACL, FolderFavorite, FileEditLock, FileStorageException, UserFolderAccess
 from .calendar import Calendar, CalendarEvent, EventParticipant, PublicCalendarFeed, CalendarSyncSource
 from .email import (
     EmailMessage,
@@ -156,7 +156,7 @@ from .key_management import KeyFolder, KeyPerson, KeyItem, KeyHandover, KeyHando
 __all__ = [
     'User', 'UserSession',
     'Chat', 'ChatMessage', 'ChatMember', 'ChatPin', 'ChatMessageMention',
-    'File', 'FileVersion', 'Folder', 'ResourceACL', 'FolderFavorite', 'FileEditLock', 'FileStorageException',
+    'File', 'FileVersion', 'Folder', 'ResourceACL', 'FolderFavorite', 'FileEditLock', 'FileStorageException', 'UserFolderAccess',
     'Calendar', 'CalendarEvent', 'EventParticipant', 'PublicCalendarFeed', 'CalendarSyncSource',
     'EmailMessage', 'EmailPermission', 'EmailAttachment', 'EmailFolder', 'Mailbox', 'MailboxMembership', 'MailboxUserPref',
     'MailboxAutoReply', 'MailboxAutoReplyLog',

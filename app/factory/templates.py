@@ -15,10 +15,12 @@ def register_template_helpers(app):
         is_pdf_letterhead_enabled,
         letterhead_setting_key,
     )
+    from app.utils.portal_links import is_portal_url
     app.jinja_env.globals.update(
         is_letterhead_configured=is_letterhead_configured,
         is_pdf_letterhead_enabled=is_pdf_letterhead_enabled,
         letterhead_setting_key=letterhead_setting_key,
+        is_portal_url=is_portal_url,
     )
 
     def _asset_version():
@@ -182,6 +184,29 @@ def register_template_helpers(app):
         except Exception:
             pass
 
+        ai_assistant_active = False
+        ai_assistant_notice = ''
+        ai_assistant_feedback_available = False
+        ai_assistant_name = ''
+        ai_assistant_avatar_url = ''
+        if current_user.is_authenticated and session.get('user_scope') != 'assessment':
+            try:
+                if is_module_enabled('module_ai_assistant') and has_module_access(current_user, 'module_ai_assistant'):
+                    from app.utils.ai_providers import get_ai_config
+                    _ai_cfg = get_ai_config(include_secrets=False)
+                    if _ai_cfg.get('configured'):
+                        ai_assistant_active = True
+                        ai_assistant_notice = _ai_cfg.get('notice_text') or ''
+                        ai_assistant_name = _ai_cfg.get('assistant_name') or ''
+                        if _ai_cfg.get('assistant_avatar'):
+                            ai_assistant_avatar_url = flask_url_for('ai_assistant.avatar', filename=_ai_cfg['assistant_avatar'])
+                        ai_assistant_feedback_available = bool(
+                            (_ai_cfg.get('allowed_scopes') or {}).get('feedback')
+                            and _ai_cfg.get('feedback_email')
+                        )
+            except Exception:
+                ai_assistant_active = False
+
         return {
             'app_name': app_name,
             'app_logo': app_logo,
@@ -208,6 +233,11 @@ def register_template_helpers(app):
             'robots_meta': robots_meta,
             'passkeys_supported': passkeys_supported,
             'passkeys_localhost_url': passkeys_localhost_url,
+            'ai_assistant_active': ai_assistant_active,
+            'ai_assistant_notice': ai_assistant_notice,
+            'ai_assistant_feedback_available': ai_assistant_feedback_available,
+            'ai_assistant_name': ai_assistant_name,
+            'ai_assistant_avatar_url': ai_assistant_avatar_url,
         }
     
     @app.template_filter('decode_email_header')

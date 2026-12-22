@@ -51,7 +51,7 @@ def set_trash_retention_days(days: int) -> None:
 
 def _delete_shares_and_acls(resource_type: str, resource_id: int) -> None:
     from app.models.public_share import PublicShare
-    from app.models.file import ResourceACL
+    from app.models.file import ResourceACL, UserFolderAccess
 
     PublicShare.query.filter_by(resource_type=resource_type, resource_id=resource_id).delete(
         synchronize_session=False
@@ -59,6 +59,10 @@ def _delete_shares_and_acls(resource_type: str, resource_id: int) -> None:
     ResourceACL.query.filter_by(resource_type=resource_type, resource_id=resource_id).delete(
         synchronize_session=False
     )
+    if resource_type == 'folder':
+        UserFolderAccess.query.filter_by(folder_id=resource_id).delete(
+            synchronize_session=False
+        )
 
 
 def _cleanup_folder_tree_refs(folder) -> None:

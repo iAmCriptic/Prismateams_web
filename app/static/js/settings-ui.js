@@ -39,7 +39,15 @@
     state = state || 'success';
     // Autosave: only show confirmation check / errors — no „Speichern…“ toast
     if (state === 'saving') return;
+    if (state === 'success' && typeof window.showPortalSaveToast === 'function') {
+      hideToast();
+      window.showPortalSaveToast(message || t('saved', 'Gespeichert'));
+      return;
+    }
     var host = ensureToastHost();
+    if (!toastEl) {
+      toastEl = host.querySelector('.sp-toast');
+    }
     if (!toastEl) {
       toastEl = document.createElement('div');
       toastEl.className = 'sp-toast';

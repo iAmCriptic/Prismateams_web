@@ -1706,7 +1706,8 @@
           "restart_btn": "Restart container",
           "restart_ok": "HyCanvas container restarted.",
           "restart_failed": "Container restart failed: {error}"
-        }
+        },
+        "module_ai_assistant": "AI Assistant"
       },
       "users": {
         "page_title": "User Management - Administration",
@@ -1816,7 +1817,14 @@
         "limited_admin_help": "Grants this user targeted access to individual admin settings cards (e.g. helper management) without full admin rights.",
         "limited_admin_full_hint": "This user is a full admin and automatically has access to all admin settings.",
         "select_all": "Select all",
-        "select_none": "None"
+        "select_none": "None",
+        "files_folder_access_title": "Files: Limited folder access",
+        "files_folder_access_help": "Restricts the Files module to selected folders instead of the entire module (including subfolders).",
+        "files_folder_restricted_toggle": "Only grant access to selected folders (not the full Files module)",
+        "files_folder_search_placeholder": "Search folders…",
+        "files_folder_empty": "No folders available.",
+        "files_folder_perm_view": "Read",
+        "files_folder_perm_edit": "Edit"
       },
       "create_user": {
         "page_title": "Create user - Administration",
@@ -3269,7 +3277,11 @@
       "nextcloud_testing": "Testing connection…",
       "nextcloud_test_missing": "Please enter server URL, username, and password.",
       "nextcloud_test_ok": "Connection established successfully.",
-      "nextcloud_test_failed": "Connection failed"
+      "nextcloud_test_failed": "Connection failed",
+      "soundcloud_title": "SoundCloud",
+      "soundcloud_help": "Optional: Client ID and Client Secret for SoundCloud integrations. Public artist SoundCloud links can also be played directly in the portal.",
+      "soundcloud_client_id": "Client ID",
+      "soundcloud_client_secret": "Client Secret"
     },
     "cloud_import": {
       "page_title": "Cloud import",
@@ -9303,6 +9315,9 @@
     "timetable_pdf_all_internal": "All Stages – Internal with Notes (PDF)",
     "timetable_add_slot": "Slot",
     "timetable_add_day": "Add day",
+    "timetable_edit_day": "Edit day",
+    "timetable_day_delete_confirm": "Delete this day and all its slots?",
+    "timetable_day_min_one": "At least one day must remain.",
     "timetable_day": "Day",
     "timetable_day_label": "Label",
     "timetable_day_date": "Date (optional)",
@@ -9334,7 +9349,17 @@
     "timetable_public_notes_placeholder": "Visible in public timetable...",
     "timetable_internal_notes": "Internal notes",
     "timetable_internal_notes_placeholder": "Only visible internally & in internal PDF...",
-    "timetable_slot_is_public": "Show in public timetable"
+    "timetable_slot_is_public": "Show in public timetable",
+    "event_manage": "Manage Event",
+    "view_list": "List view",
+    "view_grid": "Grid view",
+    "soundcloud_listen": "Listen",
+    "soundcloud_player_title": "SoundCloud Preview",
+    "soundcloud_open_external": "Open on SoundCloud",
+    "archive_nav": "Archive",
+    "archive_lead": "Archived events keep all their data and can be restored at any time.",
+    "archive_empty": "No archived events",
+    "archive_empty_hint": "You can archive events under Manage Event."
   },
   "keys": {
     "nav": {
@@ -9561,5 +9586,151 @@
       "credential_folder": "Credential Folder",
       "credential": "Credential"
     }
+  },
+  "portal_links": {
+    "kanban_board": "Kanban Board",
+    "kanban_card": "Kanban Card",
+    "wiki_page": "Wiki Page"
+  },
+  "ai_assistant": {
+    "title": "AI Assistant",
+    "input_placeholder": "Enter a question or task…",
+    "send": "Send",
+    "thinking": "Thinking…",
+    "new_chat": "New chat",
+    "report_btn": "Report issue",
+    "report_starter": "Something is not working here. Please help me submit a problem report.",
+    "empty_state": "Ask a question, search the portal, or prepare an action.",
+    "open_item": "Open",
+    "action_cancelled": "Action cancelled.",
+    "confirm_prompt": "Please confirm the staged action.",
+    "providers": {
+      "groq": "Groq",
+      "gemini": "Google Gemini",
+      "mistral": "Mistral",
+      "openai": "OpenAI",
+      "claude": "Anthropic Claude",
+      "custom": "Custom model (OpenAI-compatible)"
+    },
+    "modules": {
+      "kanban": "Kanban",
+      "calendar": "Calendar",
+      "files": "Files",
+      "todos": "To-Dos",
+      "search": "Global Search",
+      "feedback": "Problem Report"
+    },
+    "actions": {
+      "create_board": "Create board",
+      "create_list": "Create list",
+      "create_card": "Create card",
+      "create_event": "Create event",
+      "create_file": "Create file",
+      "create_todo": "Create to-do",
+      "send_report": "Send report email",
+      "send_chat": "Send message"
+    },
+    "risk": {
+      "file_exists": "Warning: A file with this name already exists.",
+      "send_email": "Sends an email with your issue description and user context to {email}.",
+      "main_chat_send": "Sends a message visible to all members in “{chat}”."
+    },
+    "executed": {
+      "board_created": "Board “{title}” created.",
+      "list_created": "List “{title}” created.",
+      "card_created": "Card “{title}” created.",
+      "event_created": "Event “{title}” created.",
+      "file_created": "File “{name}” created.",
+      "todo_created": "To-Do “{title}” created.",
+      "report_sent": "Problem report sent to {email}.",
+      "chat_sent": "Message sent to “{chat}”."
+    },
+    "errors": {
+      "not_configured": "The AI assistant is not configured yet.",
+      "empty_message": "Please enter a message.",
+      "max_rounds": "Maximum tool steps reached.",
+      "provider_error": "AI provider error",
+      "request_failed": "Request failed.",
+      "action_expired": "This action has expired. Please request it again.",
+      "action_invalid": "Invalid action.",
+      "action_forbidden": "This action is not permitted.",
+      "no_feedback_email": "No support email address configured.",
+      "report_send_failed": "Could not send problem report."
+    },
+    "settings": {
+      "title": "AI Assistant",
+      "short": "Providers, API keys, access limits & privacy notice",
+      "lead": "Configure AI providers, API keys, access limits, and the assistant notice.",
+      "provider_heading": "Provider & Model",
+      "provider_help": "Fast, token-efficient models are preconfigured by default.",
+      "provider_label": "Active AI provider",
+      "model_label": "Model",
+      "model_hint": "Leave empty to use the provider’s efficient default model.",
+      "custom_url_label": "OpenAI-compatible Base URL",
+      "keys_heading": "API keys (stored encrypted)",
+      "key_saved": "Saved",
+      "key_unset": "Not set",
+      "key_placeholder": "Enter new API key…",
+      "key_clear": "Remove stored key",
+      "limits_heading": "Access limits (Admin control)",
+      "limits_help": "Control which modules and write permissions the AI assistant may use.",
+      "access_mode_label": "Access mode",
+      "access_modes": {
+        "read_write": "Read & suggest actions (with user confirmation)",
+        "read_only": "Read & search only (no write actions)",
+        "feedback_only": "Chat & problem report only (no module access)"
+      },
+      "scopes_label": "Allowed modules for AI",
+      "notice_heading": "Notice text & Problem report",
+      "notice_label": "Custom notice in AI window (e.g. GDPR)",
+      "notice_placeholder": "Using AI may conflict with GDPR rules. Do not enter sensitive data.",
+      "notice_help": "Displayed at the top of the AI window. Leave empty to hide.",
+      "feedback_email_label": "Email address for problem reports",
+      "feedback_email_help": "Confirmed issue reports are sent to this address.",
+      "btn_test": "Test connection",
+      "flash_saved": "AI settings saved.",
+      "test_ok": "Connection successful ({detail}).",
+      "test_failed": "Connection test failed: {error}",
+      "btn_fetch_models": "Fetch models",
+      "usage_heading": "Usage & rate-limit tracking",
+      "usage_help": "Select the metric matching your provider quota (TPD, RPD, TPM, RPM, or monthly).",
+      "monthly_limit_label": "Monthly token limit (0 = unlimited)",
+      "monthly_limit_help": "Optional monthly budget for cost control.",
+      "usage_month_label": "Usage ({month})",
+      "usage_breakdown": "Input: {prompt} · Output: {completion} · Requests: {requests}",
+      "btn_reset_usage": "Reset counter",
+      "usage_reset_ok": "Usage counter reset.",
+      "assistant_name_label": "Assistant name",
+      "assistant_avatar_label": "Assistant profile image",
+      "assistant_avatar_clear": "Remove profile image",
+      "limit_metric_label": "Tracking metric",
+      "limit_value_label": "Limit (0 = off)",
+      "usage_windows": "Today: {day_tokens} tokens · {day_requests} requests · Month: {month_tokens} tokens",
+      "limit_metrics": {
+        "tpd": "TPD (Tokens per day)",
+        "rpd": "RPD (Requests per day)",
+        "tpm": "TPM (Tokens per minute)",
+        "rpm": "RPM (Requests per minute)",
+        "monthly_tokens": "Month (Tokens per month)"
+      },
+      "fallback_heading": "AI priority order & models",
+      "fallback_help": "The first enabled provider is used primarily; subsequent enabled providers act as fallbacks in order.",
+      "no_configured_providers": "Please configure at least one API key (or custom base URL) first.",
+      "primary_badge": "Primary"
+    },
+    "confirm_all": "Confirm all",
+    "suggestions": {
+      "module": "Ask about a module",
+      "module_prefill": "How does this module work: ",
+      "task": "Create task or event",
+      "task_prefill": "Create for me ",
+      "search": "Search portal",
+      "search_prefill": "Search the portal for "
+    },
+    "report_ask_page": "Is this issue related to the current page?",
+    "report_yes_page": "Yes, current page (+ browser log)",
+    "report_no_page": "No, another module",
+    "report_with_page": "Issue on the current page ({page}).",
+    "report_other_page": "Issue in another area of the portal."
   }
 }

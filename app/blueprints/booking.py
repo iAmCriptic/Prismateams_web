@@ -1,4 +1,4 @@
-from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, send_from_directory, current_app, session
+from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, send_from_directory, current_app, session, abort
 from flask_login import login_required, current_user
 from app import db, limiter
 from app.models.booking import (
@@ -12,7 +12,7 @@ from app.models.calendar import CalendarEvent, EventParticipant
 from app.models.file import Folder
 from app.models.user import User
 from app.utils.email_sender import send_booking_confirmation_email, send_booking_accepted_email, send_booking_rejected_email
-from app.utils.access_control import check_module_access
+from app.utils.access_control import check_module_access, has_module_access
 from app.utils.i18n import translate
 from app.utils.common import is_module_enabled
 from app.tasks.booking_archiver import archive_old_booking_requests
@@ -217,7 +217,7 @@ def _form_dashboard_stats(form_id=None, room_id=None):
 
 def allowed_image_file(filename):
     """Prüft ob die Datei ein erlaubtes Bildformat hat."""
-    ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif', 'webp', 'svg'}
+    ALLOWED_EXTENSIONS = {'png', 'jpg', 'jpeg', 'gif', 'webp'}
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in ALLOWED_EXTENSIONS
 
 
@@ -370,14 +370,14 @@ def public_form(form_id):
             except ValueError:
                 pass
         
-        # Raum ermitteln (nur erlaubte Räume des Formulars zulassen)
+        # Raum ermitteln (nur erlaubte und aktive Räume zulassen)
         chosen_room_id = None
         if form.allow_room_selection:
             raw_r = request.form.get('room_id')
             if raw_r and raw_r.isdigit():
                 candidate_room_id = int(raw_r)
                 allowed_room_ids = {r.id for r in allowed_rooms}
-                if not allowed_room_ids or candidate_room_id in allowed_room_ids:
+                if (not allowed_room_ids or candidate_room_id in allowed_room_ids) and BookingRoom.query.filter_by(id=candidate_room_id, is_active=True).first():
                     chosen_room_id = candidate_room_id
         if not chosen_room_id:
             chosen_room_id = form.room_id
@@ -530,6 +530,49 @@ def public_view(token):
                          token=token,
                          portal_logo_filename=portal_logo_filename,
                          messages=thread_messages)
+
+
+@booking_bp.route('/request/<int:request_id>/file/<int:field_id>')
+def download_file(request_id, field_id):
+    """Lädt eine hochgeladene Buchungsdatei zugriffsgeschützt herunter (Token oder Team-Login)."""
+    booking_request = BookingRequest.query.get_or_404(request_id)
+    token = (request.args.get('token') or '').strip()
+    token_valid = bool(
+        token
+        and booking_request.token
+        and secrets.compare_digest(token, booking_request.token)
+    )
+    team_valid = bool(
+        getattr(current_user, 'is_authenticated', False)
+        and has_module_access(current_user, 'module_booking')
+    )
+    if not token_valid and not team_valid:
+        abort(403)
+
+    req_field = BookingRequestField.query.filter_by(
+        request_id=booking_request.id,
+        field_id=field_id,
+    ).first_or_404()
+    if not req_field.file_path:
+        abort(404)
+
+    upload_root = current_app.config.get('UPLOAD_FOLDER') or 'uploads'
+    if not os.path.isabs(upload_root):
+        project_root = os.path.dirname(current_app.root_path)
+        upload_root = os.path.join(project_root, upload_root)
+
+    expected_dir = os.path.abspath(os.path.join(upload_root, 'bookings', str(booking_request.id)))
+    raw_path = req_field.file_path
+    full_path = os.path.abspath(
+        raw_path if os.path.isabs(raw_path) else os.path.join(expected_dir, os.path.basename(raw_path))
+    )
+    if os.path.commonpath([expected_dir, full_path]) != expected_dir or not os.path.isfile(full_path):
+        abort(404)
+
+    from flask import send_file
+    resp = send_file(full_path, as_attachment=True, download_name=os.path.basename(full_path))
+    resp.headers['X-Content-Type-Options'] = 'nosniff'
+    return resp
 
 
 @booking_bp.route('/mailbox/<token>', methods=['GET', 'POST'])
@@ -1072,6 +1115,19 @@ def request_send_email(request_id):
     return redirect(url_for('booking.request_detail', request_id=request_id))
 
 
+def _authorize_booking_role_action(booking_request, role, *, allow_admin=False):
+    """Prüft ob die Rolle zum Formular der Buchung gehört und der Benutzer ihr zugewiesen ist."""
+    target_form = booking_request.form or (booking_request.room.default_form if booking_request.room else None)
+    if not target_form or role.form_id != target_form.id:
+        abort(404)
+
+    role_user = BookingFormRoleUser.query.filter_by(role_id=role.id, user_id=current_user.id).first()
+    if not role_user and not (allow_admin and current_user.is_admin):
+        flash(translate('booking.flash.not_assigned_to_role'), 'danger')
+        return False
+    return True
+
+
 @booking_bp.route('/request/<int:request_id>/approve/<int:role_id>', methods=['POST'])
 @login_required
 @check_module_access('module_booking')
@@ -1079,11 +1135,8 @@ def request_approve(request_id, role_id):
     """Zustimmung für eine Rolle geben."""
     booking_request = BookingRequest.query.get_or_404(request_id)
     role = BookingFormRole.query.get_or_404(role_id)
-    
-    # Prüfe ob Benutzer dieser Rolle zugewiesen ist
-    role_user = BookingFormRoleUser.query.filter_by(role_id=role_id, user_id=current_user.id).first()
-    if not role_user:
-        flash(translate('booking.flash.not_assigned_to_role'), 'danger')
+
+    if not _authorize_booking_role_action(booking_request, role):
         return redirect(url_for('booking.request_detail', request_id=request_id))
     
     # Finde oder erstelle Approval
@@ -1105,8 +1158,9 @@ def request_approve(request_id, role_id):
     db.session.commit()
     
     # Prüfe ob alle erforderlichen Rollen zugestimmt haben
+    target_form = booking_request.form or (booking_request.room.default_form if booking_request.room else None)
     all_required_approved = True
-    for r in booking_request.form.roles:
+    for r in (target_form.roles if target_form else []):
         if r.is_required:
             appr = BookingRequestApproval.query.filter_by(request_id=request_id, role_id=r.id).first()
             if not appr or appr.status != 'approved':
@@ -1135,11 +1189,8 @@ def request_reject_role(request_id, role_id):
     """Ablehnung für eine Rolle geben."""
     booking_request = BookingRequest.query.get_or_404(request_id)
     role = BookingFormRole.query.get_or_404(role_id)
-    
-    # Prüfe ob Benutzer dieser Rolle zugewiesen ist
-    role_user = BookingFormRoleUser.query.filter_by(role_id=role_id, user_id=current_user.id).first()
-    if not role_user:
-        flash(translate('booking.flash.not_assigned_to_role'), 'danger')
+
+    if not _authorize_booking_role_action(booking_request, role):
         return redirect(url_for('booking.request_detail', request_id=request_id))
     
     # Finde oder erstelle Approval
@@ -1368,9 +1419,7 @@ def request_acknowledge(request_id, role_id):
     booking_request = BookingRequest.query.get_or_404(request_id)
     role = BookingFormRole.query.get_or_404(role_id)
 
-    role_user = BookingFormRoleUser.query.filter_by(role_id=role_id, user_id=current_user.id).first()
-    if not role_user and not current_user.is_admin:
-        flash(translate('booking.flash.not_assigned_to_role'), 'danger')
+    if not _authorize_booking_role_action(booking_request, role, allow_admin=True):
         return redirect(url_for('booking.request_detail', request_id=request_id))
 
     approval = BookingRequestApproval.query.filter_by(request_id=request_id, role_id=role_id).first()
@@ -1399,9 +1448,7 @@ def request_report_issue(request_id, role_id):
     booking_request = BookingRequest.query.get_or_404(request_id)
     role = BookingFormRole.query.get_or_404(role_id)
 
-    role_user = BookingFormRoleUser.query.filter_by(role_id=role_id, user_id=current_user.id).first()
-    if not role_user and not current_user.is_admin:
-        flash(translate('booking.flash.not_assigned_to_role'), 'danger')
+    if not _authorize_booking_role_action(booking_request, role, allow_admin=True):
         return redirect(url_for('booking.request_detail', request_id=request_id))
 
     issue_comment = request.form.get('issue_comment', '').strip()

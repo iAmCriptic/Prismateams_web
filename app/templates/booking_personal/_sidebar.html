@@ -4,81 +4,110 @@
     {{ _('booking_personal.events_heading') }}
 </div>
 
-<!-- Liste aller aktiven Veranstaltungen -->
+<!-- Liste aller aktiven Veranstaltungen (auf- und zuklappbar) -->
 <nav class="mod-sidebar-nav nav flex-column gap-1 flex-grow-1 overflow-y-auto">
     {% for ev in events %}
     {% set is_current_ev = current_event and current_event.id == ev.id %}
-    <a class="nav-link mod-nav-link rounded-pill d-flex align-items-center justify-content-between {% if is_current_ev and active_nav == 'index' and not current_stage %}active{% endif %}"
-        href="{{ url_for('booking_personal.index', event_id=ev.id) }}"
-        {% if dismiss_offcanvas %}data-bp-dismiss-offcanvas="1"{% endif %}>
-        <span class="d-flex align-items-center text-truncate">
-            <i class="bi bi-calendar2-event me-2 flex-shrink-0"></i>
-            <span class="text-truncate">{{ ev.name }}</span>
-        </span>
-        {% if ev.entries %}
-        <span class="badge rounded-pill bg-body-secondary text-body border ms-1 flex-shrink-0">{{ ev.entries|length }}</span>
-        {% endif %}
-    </a>
-
-    {% if is_current_ev and active_nav != 'templates' %}
-    {% set ev_stages = stages if stages is not none else ev.stages %}
-    <div class="bp-sidebar-subnav d-flex flex-column gap-1 ps-3 ms-2 my-1 border-start">
-        <a class="nav-link mod-nav-link bp-subnav-link rounded-pill d-flex align-items-center justify-content-between py-1 px-2 {% if active_nav == 'index' and not current_stage %}active{% endif %}"
-           href="{{ url_for('booking_personal.index', event_id=ev.id) }}"
-           {% if dismiss_offcanvas %}data-bp-dismiss-offcanvas="1"{% endif %}>
-            <span class="d-flex align-items-center text-truncate small">
-                <i class="bi bi-grid me-2 flex-shrink-0"></i>
-                <span class="text-truncate">{{ _('booking_personal.nav_overview') }}</span>
-            </span>
-        </a>
-
-        {% for st in ev_stages %}
-        <a class="nav-link mod-nav-link bp-subnav-link rounded-pill d-flex align-items-center justify-content-between py-1 px-2 {% if active_nav == 'index' and current_stage and current_stage.id == st.id %}active{% endif %}"
-           href="{{ url_for('booking_personal.index', event_id=ev.id, stage_id=st.id) }}"
-           data-sidebar-stage-id="{{ st.id }}"
-           {% if dismiss_offcanvas %}data-bp-dismiss-offcanvas="1"{% endif %}>
-            <span class="d-flex align-items-center text-truncate small">
-                {% if st.color and st.color.startswith('#') %}
-                <span class="bp-stage-dot me-2 flex-shrink-0" style="background-color: {{ st.color }};" aria-hidden="true"></span>
-                {% else %}
-                <span class="bp-stage-dot bg-{{ st.color or 'primary' }} me-2 flex-shrink-0" aria-hidden="true"></span>
+    {% set ev_stages = stages if (is_current_ev and stages is not none) else ev.stages %}
+    {% set collapse_id = 'bpSidebarEv_' ~ ev.id ~ ('_mob' if dismiss_offcanvas else '') %}
+    <div class="bp-sidebar-event-group">
+        <div class="d-flex align-items-center gap-1">
+            <a class="nav-link mod-nav-link rounded-pill d-flex align-items-center justify-content-between flex-grow-1 min-width-0 {% if is_current_ev and active_nav == 'index' and not current_stage %}active{% endif %}"
+                href="{{ url_for('booking_personal.index', event_id=ev.id) }}"
+                {% if dismiss_offcanvas %}data-bp-dismiss-offcanvas="1"{% endif %}>
+                <span class="d-flex align-items-center text-truncate">
+                    <i class="bi bi-calendar2-event me-2 flex-shrink-0"></i>
+                    <span class="text-truncate">{{ ev.name }}</span>
+                </span>
+                {% if ev.entries %}
+                <span class="badge rounded-pill bg-body-secondary text-body border ms-1 flex-shrink-0">{{ ev.entries|length }}</span>
                 {% endif %}
-                <span class="text-truncate">{{ st.name }}</span>
-            </span>
-            {% if st.budget is not none %}
-            <span class="badge rounded-pill bg-body-secondary text-muted border ms-1 flex-shrink-0" style="font-size: 0.68rem;">
-                €{{ '%.0f'|format(st.budget) }}
-            </span>
-            {% endif %}
-        </a>
-        {% endfor %}
+            </a>
+            <button type="button"
+                    class="btn btn-link btn-sm text-muted p-1 flex-shrink-0 bp-sidebar-ev-toggle"
+                    data-bs-toggle="collapse"
+                    data-bs-target="#{{ collapse_id }}"
+                    aria-expanded="{{ 'true' if (is_current_ev and active_nav not in ('templates', 'archive')) else 'false' }}"
+                    aria-controls="{{ collapse_id }}"
+                    title="Menü auf-/zuklappen">
+                <i class="bi bi-chevron-down" aria-hidden="true"></i>
+            </button>
+        </div>
 
-        <a class="nav-link mod-nav-link bp-subnav-link rounded-pill d-flex align-items-center py-1 px-2 {% if active_nav == 'stages' %}active{% endif %}"
-           href="{{ url_for('booking_personal.stages_view', event_id=ev.id) }}"
-           {% if dismiss_offcanvas %}data-bp-dismiss-offcanvas="1"{% endif %}>
-            <span class="d-flex align-items-center text-truncate small">
-                <i class="bi bi-sliders2 me-2 flex-shrink-0"></i>
-                <span class="text-truncate">{{ _('booking_personal.stages_manage') }}</span>
-            </span>
-        </a>
+        <div class="collapse {% if is_current_ev and active_nav not in ('templates', 'archive') %}show{% endif %}" id="{{ collapse_id }}">
+            <div class="bp-sidebar-subnav d-flex flex-column gap-1 ps-3 ms-2 my-1 border-start">
+                <a class="nav-link mod-nav-link bp-subnav-link rounded-pill d-flex align-items-center justify-content-between py-1 px-2 {% if is_current_ev and active_nav == 'index' and not current_stage %}active{% endif %}"
+                   href="{{ url_for('booking_personal.index', event_id=ev.id) }}"
+                   {% if dismiss_offcanvas %}data-bp-dismiss-offcanvas="1"{% endif %}>
+                    <span class="d-flex align-items-center text-truncate small">
+                        <i class="bi bi-grid me-2 flex-shrink-0"></i>
+                        <span class="text-truncate">{{ _('booking_personal.nav_overview') }}</span>
+                    </span>
+                </a>
 
-        <a class="nav-link mod-nav-link bp-subnav-link rounded-pill d-flex align-items-center justify-content-between py-1 px-2 {% if active_nav == 'timetable' %}active{% endif %}"
-           href="{{ url_for('booking_personal.timetable_view', event_id=ev.id) }}"
-           {% if dismiss_offcanvas %}data-bp-dismiss-offcanvas="1"{% endif %}>
-            <span class="d-flex align-items-center text-truncate small">
-                <i class="bi bi-calendar3-week me-2 flex-shrink-0"></i>
-                <span class="text-truncate">{{ _('booking_personal.nav_timetable') }}</span>
-            </span>
-        </a>
+                {% for st in ev_stages %}
+                <a class="nav-link mod-nav-link bp-subnav-link rounded-pill d-flex align-items-center justify-content-between py-1 px-2 {% if is_current_ev and active_nav == 'index' and current_stage and current_stage.id == st.id %}active{% endif %}"
+                   href="{{ url_for('booking_personal.index', event_id=ev.id, stage_id=st.id) }}"
+                   data-sidebar-stage-id="{{ st.id }}"
+                   {% if dismiss_offcanvas %}data-bp-dismiss-offcanvas="1"{% endif %}>
+                    <span class="d-flex align-items-center text-truncate small">
+                        {% if st.color and st.color.startswith('#') %}
+                        <span class="bp-stage-dot me-2 flex-shrink-0" style="background-color: {{ st.color }};" aria-hidden="true"></span>
+                        {% else %}
+                        <span class="bp-stage-dot bg-{{ st.color or 'primary' }} me-2 flex-shrink-0" aria-hidden="true"></span>
+                        {% endif %}
+                        <span class="text-truncate">{{ st.name }}</span>
+                    </span>
+                    {% set st_count = bp_stage_entry_count(ev, st) %}
+                    {% if st_count > 0 %}
+                    <span class="badge rounded-pill bg-body-secondary text-muted border ms-1 flex-shrink-0" style="font-size: 0.68rem;">
+                        {{ st_count }}
+                    </span>
+                    {% endif %}
+                </a>
+                {% endfor %}
+
+                <a class="nav-link mod-nav-link bp-subnav-link rounded-pill d-flex align-items-center justify-content-between py-1 px-2 {% if is_current_ev and active_nav == 'timetable' %}active{% endif %}"
+                   href="{{ url_for('booking_personal.timetable_view', event_id=ev.id) }}"
+                   {% if dismiss_offcanvas %}data-bp-dismiss-offcanvas="1"{% endif %}>
+                    <span class="d-flex align-items-center text-truncate small">
+                        <i class="bi bi-calendar3-week me-2 flex-shrink-0"></i>
+                        <span class="text-truncate">{{ _('booking_personal.nav_timetable') }}</span>
+                    </span>
+                </a>
+
+                <a class="nav-link mod-nav-link bp-subnav-link rounded-pill d-flex align-items-center py-1 px-2 {% if is_current_ev and active_nav == 'stages' %}active{% endif %}"
+                   href="{{ url_for('booking_personal.stages_view', event_id=ev.id) }}"
+                   {% if dismiss_offcanvas %}data-bp-dismiss-offcanvas="1"{% endif %}>
+                    <span class="d-flex align-items-center text-truncate small">
+                        <i class="bi bi-sliders2 me-2 flex-shrink-0"></i>
+                        <span class="text-truncate">{{ _('booking_personal.stages_manage') }}</span>
+                    </span>
+                </a>
+
+                <a class="nav-link mod-nav-link bp-subnav-link rounded-pill d-flex align-items-center py-1 px-2 {% if is_current_ev and active_nav == 'settings' %}active{% endif %}"
+                   href="{{ url_for('booking_personal.event_settings', event_id=ev.id) }}"
+                   {% if dismiss_offcanvas %}data-bp-dismiss-offcanvas="1"{% endif %}>
+                    <span class="d-flex align-items-center text-truncate small">
+                        <i class="bi bi-gear me-2 flex-shrink-0"></i>
+                        <span class="text-truncate">{{ _('booking_personal.event_manage') }}</span>
+                    </span>
+                </a>
+            </div>
+        </div>
     </div>
-    {% endif %}
     {% else %}
     <div class="text-muted small px-3 py-3">{{ _('booking_personal.no_events') }}</div>
     {% endfor %}
 </nav>
 
-<!-- Sidebar Footer mit Vorlagenverwaltung -->
-<div class="mod-sidebar-footer files-sidebar-bottom mt-auto pt-3 border-top">
+<!-- Sidebar Footer mit Archiv (über Vorlagen verwalten) und Vorlagenverwaltung -->
+<div class="mod-sidebar-footer files-sidebar-bottom mt-auto pt-3 border-top d-flex flex-column gap-1.5">
+    <a href="{{ url_for('booking_personal.archive_view') }}" class="btn files-webdav-connect-btn w-100 text-start text-decoration-none {% if active_nav == 'archive' %}active{% endif %}"
+       {% if dismiss_offcanvas %}data-bp-dismiss-offcanvas="1"{% endif %}>
+        <i class="bi bi-archive" aria-hidden="true"></i>
+        <span>{{ _('booking_personal.archive_nav') }}</span>
+    </a>
     <a href="{{ url_for('booking_personal.templates_view') }}" class="btn files-webdav-connect-btn w-100 text-start text-decoration-none {% if active_nav == 'templates' %}active{% endif %}"
        {% if dismiss_offcanvas %}data-bp-dismiss-offcanvas="1"{% endif %}>
         <i class="bi bi-layout-three-columns" aria-hidden="true"></i>

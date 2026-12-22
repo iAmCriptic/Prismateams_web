@@ -1,0 +1,26 @@
+{% extends "emails/_base_email.html" %}
+{% block title %}{{ report_title }} - {{ app_name or 'Prismateams' }}{% endblock %}
+{% block content %}
+<h2>{{ report_title }}</h2>
+
+<div class="email-details">
+    <p style="margin-top: 0;"><strong>Gemeldet von:</strong> {{ reporter }}</p>
+    <p><strong>Modul:</strong> {{ module or '-' }}</p>
+    <p style="margin-bottom: 0;"><strong>Seite:</strong> {{ page_url or '-' }}</p>
+</div>
+
+<h3>Beschreibung</h3>
+<p style="white-space: pre-wrap;">{{ description }}</p>
+
+{% if steps_to_reproduce %}
+<h3>Schritte zur Reproduktion</h3>
+<p style="white-space: pre-wrap;">{{ steps_to_reproduce }}</p>
+{% endif %}
+
+{% if browser_log %}
+<h3>Browser-Log</h3>
+<pre style="white-space: pre-wrap; font-size: 12px;">{{ browser_log }}</pre>
+{% endif %}
+
+<p style="margin-bottom: 0;">Gesendet über den KI-Assistenten von <strong>{{ app_name or 'Prismateams' }}</strong>.</p>
+{% endblock %}

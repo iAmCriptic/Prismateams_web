@@ -26,6 +26,11 @@ MICROSOFT_KEYS = {
     'tenant': 'microsoft_tenant',
 }
 
+SOUNDCLOUD_KEYS = {
+    'client_id': 'soundcloud_client_id',
+    'client_secret': 'soundcloud_client_secret',
+}
+
 
 def get_system_setting(key: str, default: Optional[str] = None) -> Optional[str]:
     row = SystemSettings.query.filter_by(key=key).first()
@@ -76,6 +81,18 @@ def microsoft_oauth_configured() -> bool:
     return bool(creds['client_id'] and creds['client_secret'])
 
 
+def get_soundcloud_credentials() -> dict:
+    return {
+        'client_id': get_system_setting(SOUNDCLOUD_KEYS['client_id'], '') or '',
+        'client_secret': get_system_setting(SOUNDCLOUD_KEYS['client_secret'], '') or '',
+    }
+
+
+def soundcloud_configured() -> bool:
+    creds = get_soundcloud_credentials()
+    return bool(creds['client_id'])
+
+
 def save_integrations_from_form(form) -> None:
     """Speichert Verknüpfungen und spiegelt Google-Werte in YouTube-MusicSettings."""
     mapping = [
@@ -85,6 +102,8 @@ def save_integrations_from_form(form) -> None:
         ('microsoft_client_id', 'Microsoft Azure Application (client) ID'),
         ('microsoft_client_secret', 'Microsoft Azure Client Secret'),
         ('microsoft_tenant', 'Microsoft Azure Tenant (common/organizations/id)'),
+        ('soundcloud_client_id', 'SoundCloud Client ID'),
+        ('soundcloud_client_secret', 'SoundCloud Client Secret'),
     ]
     for key, desc in mapping:
         set_system_setting(key, (form.get(key) or '').strip(), desc)

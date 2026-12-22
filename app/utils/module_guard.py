@@ -38,6 +38,7 @@ BLUEPRINT_MODULE_MAP: dict[str, str] = {
     'helpers': 'module_helpers',
     'todos': 'module_todos',
     'keys': 'module_keys',
+    'ai_assistant': 'module_ai_assistant',
 }
 
 SSE_ENDPOINT_MODULE_MAP: dict[str, str] = {
@@ -62,6 +63,7 @@ PUBLIC_LINK_ENDPOINTS: frozenset[str] = frozenset({
     'booking.public_booking',
     'booking.public_form',
     'booking.public_view',
+    'booking.download_file',
     'booking.mailbox_upload',
     'booking_personal.public_form',
     'booking_personal.public_form_submit',

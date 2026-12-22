@@ -89,57 +89,69 @@ def _email_sync_interval_seconds():
 
 def email_sync_scheduler(app):
     """Background thread: IMAP-Sync im Admin-Intervall (Default 30 Min)."""
+    global _sync_started, _email_sync_leader
     logger.info("E-Mail-Sync-Scheduler Thread gestartet, warte 30 Sekunden vor erster Synchronisation...")
-    _sync_wakeup_event.wait(timeout=30)
-    _sync_wakeup_event.clear()
-
-    while True:
-        lock_acquired = False
-        module_disabled = False
-        wait_seconds = DEFAULT_EMAIL_SYNC_INTERVAL_MINUTES * 60
-        try:
-            with app.app_context():
-                from app.utils.common import is_module_enabled
-
-                wait_seconds = _email_sync_interval_seconds()
-
-                # PERF-01: Admin hat Modul abgeschaltet → keine IMAP-Arbeit
-                if not is_module_enabled('module_email'):
-                    module_disabled = True
-                    logger.debug("module_email deaktiviert — Auto-Sync idle")
-                else:
-                    # Kurz warten falls manueller Sync gerade läuft, statt ganzes Intervall zu überspringen
-                    with acquire_email_sync_lock(timeout=LOCK_WAIT_SECONDS) as acquired:
-                        lock_acquired = acquired
-                        if acquired:
-                            try:
-                                success, message = sync_all_configured_mailboxes()
-                                if success:
-                                    logger.debug("Auto-sync: %s", message)
-                                else:
-                                    logger.error("Auto-sync failed: %s", message)
-                            except Exception as sync_error:
-                                logger.error(f"Fehler während der Synchronisation: {sync_error}", exc_info=True)
-                            try:
-                                deleted_count = cleanup_old_emails()
-                                if deleted_count > 0:
-                                    logger.info("E-Mail-Bereinigung: %s E-Mails gelöscht", deleted_count)
-                            except Exception as cleanup_error:
-                                logger.error(f"Fehler bei E-Mail-Bereinigung: {cleanup_error}", exc_info=True)
-                        else:
-                            logger.debug("E-Mail-Synchronisation läuft bereits in anderem Worker, erneuter Versuch in %ss...", LOCK_BUSY_RETRY_SECONDS)
-        except Exception as e:
-            logger.error(f"E-Mail-Sync-Scheduler Fehler: {e}", exc_info=True)
-        finally:
-            if lock_acquired:
-                logger.debug(
-                    "E-Mail-Synchronisation abgeschlossen, warte %s Minuten bis zur nächsten...",
-                    max(1, int(wait_seconds // 60)),
-                )
-
-        sleep_seconds = wait_seconds if (lock_acquired or module_disabled) else LOCK_BUSY_RETRY_SECONDS
-        _sync_wakeup_event.wait(timeout=sleep_seconds)
+    try:
+        _sync_wakeup_event.wait(timeout=30)
         _sync_wakeup_event.clear()
+
+        while True:
+            lock_acquired = False
+            module_disabled = False
+            wait_seconds = DEFAULT_EMAIL_SYNC_INTERVAL_MINUTES * 60
+            try:
+                with app.app_context():
+                    from app.utils.common import is_module_enabled
+
+                    wait_seconds = _email_sync_interval_seconds()
+
+                    # PERF-01: Admin hat Modul abgeschaltet → keine IMAP-Arbeit
+                    if not is_module_enabled('module_email'):
+                        module_disabled = True
+                        logger.debug("module_email deaktiviert — Auto-Sync idle")
+                    else:
+                        # Kurz warten falls manueller Sync gerade läuft, statt ganzes Intervall zu überspringen
+                        with acquire_email_sync_lock(timeout=LOCK_WAIT_SECONDS) as acquired:
+                            lock_acquired = acquired
+                            if acquired:
+                                try:
+                                    success, message = sync_all_configured_mailboxes()
+                                    if success:
+                                        logger.info("Auto-sync: %s", message)
+                                    else:
+                                        logger.error("Auto-sync failed: %s", message)
+                                except Exception as sync_error:
+                                    logger.error(f"Fehler während der Synchronisation: {sync_error}", exc_info=True)
+                                try:
+                                    deleted_count = cleanup_old_emails()
+                                    if deleted_count > 0:
+                                        logger.info("E-Mail-Bereinigung: %s E-Mails gelöscht", deleted_count)
+                                except Exception as cleanup_error:
+                                    logger.error(f"Fehler bei E-Mail-Bereinigung: {cleanup_error}", exc_info=True)
+                            else:
+                                logger.debug("E-Mail-Synchronisation läuft bereits in anderem Worker, erneuter Versuch in %ss...", LOCK_BUSY_RETRY_SECONDS)
+            except Exception as e:
+                logger.error(f"E-Mail-Sync-Scheduler Fehler: {e}", exc_info=True)
+            finally:
+                if lock_acquired:
+                    logger.debug(
+                        "E-Mail-Synchronisation abgeschlossen, warte %s Minuten bis zur nächsten...",
+                        max(1, int(wait_seconds // 60)),
+                    )
+
+            sleep_seconds = wait_seconds if (lock_acquired or module_disabled) else LOCK_BUSY_RETRY_SECONDS
+            _sync_wakeup_event.wait(timeout=sleep_seconds)
+            _sync_wakeup_event.clear()
+    finally:
+        _sync_started = False
+        _leader_heartbeat_stop.set()
+        held = _email_sync_leader
+        _email_sync_leader = None
+        if held is not None:
+            try:
+                held.release()
+            except Exception:
+                pass
 
 
 def _leader_heartbeat_loop():

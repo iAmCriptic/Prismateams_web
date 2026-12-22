@@ -574,3 +574,42 @@ def test_checklist_item_multiple_assignees_and_todos(app, client):
     item_data4 = r4.get_json()['card']['checklists'][0]['items'][0]
     assert item_data4['assignee_ids'] == []
     assert item_data4['assignee_id'] is None
+
+
+def test_kanban_portal_folder_search_and_attachment(client, app):
+    from app.models.file import Folder
+
+    alice = _make_user('alice_folder@example.com', 'Alice', 'Admin')
+    board = KanbanBoard(title='Folder Board', created_by=alice.id, visibility='private')
+    db.session.add(board)
+    db.session.flush()
+    db.session.add(KanbanBoardMember(board_id=board.id, user_id=alice.id, role='owner'))
+    lst = KanbanList(board_id=board.id, title='To Do', position=0)
+    db.session.add(lst)
+    db.session.flush()
+    card = KanbanCard(list_id=lst.id, title='Ordner verknüpfen', position=0, created_by=alice.id)
+    db.session.add(card)
+    folder = Folder(name='Kinderschutzkonzept_JuKu', created_by=alice.id, space='public')
+    db.session.add(folder)
+    db.session.commit()
+
+    _login(client, 'alice_folder@example.com')
+
+    search_resp = client.get('/kanban/api/portal-files?q=Kinderschutz')
+    assert search_resp.status_code == 200
+    payload = search_resp.get_json()
+    assert payload['success'] is True
+    assert any(f['id'] == folder.id and f['name'] == 'Kinderschutzkonzept_JuKu' for f in payload['folders'])
+
+    attach_resp = client.post(
+        f'/kanban/api/cards/{card.id}/attachments',
+        json={'portal_folder_id': folder.id},
+    )
+    assert attach_resp.status_code == 201
+    att = attach_resp.get_json()['attachment']
+    assert att['is_portal_file'] is True
+    assert att['is_portal_folder'] is True
+    assert att['portal_folder_id'] == folder.id
+    assert att['portal_file_access'] is True
+    assert att['filename'] == 'Kinderschutzkonzept_JuKu'
+    assert f'/files/folder/{folder.id}' in att['url']

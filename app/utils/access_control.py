@@ -180,6 +180,13 @@ def has_module_access(user, module_key):
         if not mirotalk_configured():
             return False
 
+    # Portalbenutzer mit limitiertem Ordnerzugriff erhalten Zugang zum Dateien-Modul,
+    # wenn mindestens ein nicht-gelöschter Ordner zugewiesen wurde (unabhängig von Public/Team/Private).
+    if module_key == 'module_files' and not getattr(user, 'is_guest', False):
+        from app.utils.private_files import is_user_folder_restricted, user_has_any_assigned_folders
+        if is_user_folder_restricted(user):
+            return user_has_any_assigned_folders(user)
+
     # Wenn der Benutzer in keinem Bereich (Public, Team, Private) dieses Moduls Zugriff hat,
     # wird das Modul komplett ausgeblendet / verwehrt.
     from app.utils.user_content_access import user_has_any_content_scope
@@ -291,6 +298,11 @@ def get_accessible_modules(user):
     for module_key in all_modules:
         if is_module_enabled(module_key) and roles.get(module_key):
             accessible_modules.append(module_key)
+
+    if not is_guest and 'module_files' not in accessible_modules and is_module_enabled('module_files'):
+        from app.utils.private_files import is_user_folder_restricted, user_has_any_assigned_folders
+        if is_user_folder_restricted(user) and user_has_any_assigned_folders(user):
+            accessible_modules.append('module_files')
 
     return _filter_runtime_modules(accessible_modules)
 

@@ -612,7 +612,8 @@ def _get_safe_folder_url(folder_id, accessible_folder_ids=None, view=None):
 
 def _files_view_kwargs(view=None, folder=None, team_id=None):
     """Preserve ?view= (and team_id) for redirects after file/folder mutations."""
-    if _is_guest_user():
+    from app.utils.private_files import is_user_folder_restricted
+    if _is_guest_user() or is_user_folder_restricted(current_user):
         return {}
     private_enabled = is_private_folders_enabled()
     team_enabled = is_team_folders_enabled()

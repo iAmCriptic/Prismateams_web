@@ -37,7 +37,7 @@
   box-shadow: 0 0.75rem 2rem rgba(0, 0, 0, 0.22) !important;
   min-width: 14rem !important;
   z-index: 99999 !important;
-  background-color: var(--bs-dropdown-bg, var(--sp-surface-elevated, #fff)) !important;
+  background-color: var(--bs-dropdown-bg, var(--sp-surface-elevated, var(--bs-body-bg))) !important;
 }
 
 .sau-dropdown-menu .dropdown-item {
@@ -102,7 +102,7 @@
 
 .settings-admin-roles-modal .sp-group {
   margin-bottom: 0.85rem !important;
-  background: var(--sp-surface-elevated, #fff) !important;
+  background: var(--sp-surface-elevated, var(--bs-body-bg)) !important;
   border: 1px solid var(--sp-border, var(--bs-border-color)) !important;
   border-radius: var(--sp-radius, 1rem) !important;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.03) !important;
@@ -148,7 +148,7 @@
   gap: 1rem !important;
   align-items: center !important;
   padding: 0.85rem 1.15rem !important;
-  border-bottom: 1px solid color-mix(in srgb, var(--sp-border) 70%, transparent) !important;
+  border-bottom: 1px solid color-mix(in srgb, var(--sp-border, var(--bs-border-color)) 70%, transparent) !important;
   transition: background 0.15s ease !important;
 }
 
@@ -172,6 +172,44 @@
   line-height: 1.35 !important;
   cursor: pointer !important;
   color: var(--bs-body-color) !important;
+}
+
+.settings-admin-folder-picker {
+  max-height: 14rem;
+  overflow-y: auto;
+  border: 1px solid var(--sp-border, var(--bs-border-color));
+  border-radius: 0.85rem;
+  background: var(--sp-surface-elevated, var(--bs-body-bg));
+}
+
+.settings-admin-folder-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.75rem;
+  align-items: center;
+  padding: 0.55rem 0.85rem;
+  border-bottom: 1px solid color-mix(in srgb, var(--sp-border, var(--bs-border-color)) 65%, transparent);
+}
+
+.settings-admin-folder-row:last-child {
+  border-bottom: 0;
+}
+
+.settings-admin-folder-label {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+  cursor: pointer;
+}
+
+.settings-admin-folder-path {
+  font-size: 0.86rem;
+  color: var(--bs-body-color);
+}
+
+.settings-admin-folder-perm {
+  min-width: 7.25rem;
 }
 
 .settings-admin-roles-modal .sp-row-control {
@@ -221,7 +259,7 @@
   font-weight: 550;
   border-radius: var(--mod-radius-pill, 1.5rem);
   border: 1px solid var(--sp-border, var(--bs-border-color));
-  background: var(--sp-surface, #f8f9fa);
+  background: var(--sp-surface, var(--bs-tertiary-bg));
   color: var(--bs-body-color);
   cursor: pointer;
   user-select: none;
@@ -1097,6 +1135,36 @@
                         <div class="settings-admin-roles-chips pt-1" id="moduleCheckboxes" role="group" aria-label="{{ _('settings.admin.users.module_roles_title') }}"></div>
                     </div>
 
+                    <hr class="modal-roles-divider" id="filesFolderAccessDivider">
+
+                    <!-- Limitierter Ordnerzugriff (Dateien) -->
+                    <div id="filesFolderAccessSection" class="modal-roles-section" aria-labelledby="roles-modal-files-folders-heading">
+                        <div class="modal-roles-head">
+                            <h6 id="roles-modal-files-folders-heading" class="modal-roles-title mb-0">
+                                <i class="bi bi-folder-lock" aria-hidden="true"></i>
+                                {{ _('settings.admin.users.files_folder_access_title') }}
+                            </h6>
+                            <button type="button" class="sp-info" data-bs-toggle="tooltip" title="{{ _('settings.admin.users.files_folder_access_help') }}" aria-label="{{ _('settings.admin.users.files_folder_access_help') }}">
+                                <i class="bi bi-info-circle" aria-hidden="true"></i>
+                            </button>
+                        </div>
+                        <div class="modal-roles-row">
+                            <label class="modal-roles-row-label" for="modalFilesFolderRestricted">{{ _('settings.admin.users.files_folder_restricted_toggle') }}</label>
+                            <div class="form-check form-switch mb-0">
+                                <input class="form-check-input" type="checkbox" id="modalFilesFolderRestricted" name="files_folder_restricted">
+                            </div>
+                        </div>
+                        <div id="filesFolderPickerWrap" class="pt-2" hidden>
+                            <input type="text"
+                                   class="form-control form-control-sm mod-pill-input mb-2"
+                                   id="filesFolderSearchInput"
+                                   placeholder="{{ _('settings.admin.users.files_folder_search_placeholder') }}"
+                                   autocomplete="off">
+                            <div id="filesFolderPickerList" class="settings-admin-folder-picker"></div>
+                            <p id="filesFolderPickerEmpty" class="settings-admin-roles-empty mb-0 pt-2" hidden>{{ _('settings.admin.users.files_folder_empty') }}</p>
+                        </div>
+                    </div>
+
                     <hr class="modal-roles-divider">
 
                     <!-- E-Mail-Berechtigungen -->
@@ -1540,6 +1608,12 @@ function loadUserRoles(userId) {
             });
             loadBookingRoles(data.booking_roles || []);
             loadAdminCardRoles(data.admin_cards || [], !!data.is_admin, !!data.is_guest);
+            loadFilesFolderAccess(
+                !!data.files_folder_restricted,
+                data.folder_access || [],
+                data.available_folders || [],
+                !!data.is_guest
+            );
             toggleModuleRoles();
         })
         .catch(error => {
@@ -1630,6 +1704,113 @@ function loadAdminCardRoles(adminCards, isTargetAdmin, isTargetGuest) {
     });
 }
 
+function loadFilesFolderAccess(isRestricted, folderAccess, availableFolders, isTargetGuest) {
+    const section = document.getElementById('filesFolderAccessSection');
+    const divider = document.getElementById('filesFolderAccessDivider');
+    const toggle = document.getElementById('modalFilesFolderRestricted');
+    const wrap = document.getElementById('filesFolderPickerWrap');
+    const list = document.getElementById('filesFolderPickerList');
+    const emptyEl = document.getElementById('filesFolderPickerEmpty');
+    const searchInput = document.getElementById('filesFolderSearchInput');
+    if (!section || !toggle || !list) return;
+
+    if (isTargetGuest) {
+        section.hidden = true;
+        if (divider) divider.hidden = true;
+        toggle.checked = false;
+        return;
+    }
+    section.hidden = false;
+    if (divider) divider.hidden = false;
+    toggle.checked = !!isRestricted;
+    if (searchInput) searchInput.value = '';
+
+    const permMap = {};
+    (folderAccess || []).forEach(entry => {
+        if (entry && entry.folder_id !== undefined && entry.folder_id !== null) {
+            permMap[String(entry.folder_id)] = entry.permission === 'edit' ? 'edit' : 'view';
+        }
+    });
+
+    list.innerHTML = '';
+    const folders = Array.isArray(availableFolders) ? availableFolders : [];
+    if (folders.length === 0) {
+        list.hidden = true;
+        if (emptyEl) emptyEl.hidden = false;
+    } else {
+        list.hidden = false;
+        if (emptyEl) emptyEl.hidden = true;
+        folders.forEach(folder => {
+            const fid = String(folder.id);
+            const row = document.createElement('div');
+            row.className = 'settings-admin-folder-row';
+            const pathText = folder.path || folder.name || '';
+            const spaceLabel = folder.team_name ? folder.team_name : (folder.space || 'public');
+            row.setAttribute('data-folder-search', (pathText + ' ' + spaceLabel).toLowerCase());
+
+            const label = document.createElement('label');
+            label.className = 'settings-admin-folder-label';
+            label.htmlFor = `folder_access_cb_${fid}`;
+
+            const cb = document.createElement('input');
+            cb.type = 'checkbox';
+            cb.className = 'form-check-input flex-shrink-0 mt-0 folder-access-checkbox';
+            cb.id = `folder_access_cb_${fid}`;
+            cb.value = fid;
+            cb.checked = Object.prototype.hasOwnProperty.call(permMap, fid);
+
+            const textWrap = document.createElement('span');
+            textWrap.className = 'text-truncate settings-admin-folder-path';
+            textWrap.title = pathText;
+            textWrap.textContent = pathText;
+
+            const badge = document.createElement('span');
+            badge.className = 'badge rounded-pill text-bg-secondary flex-shrink-0';
+            badge.textContent = spaceLabel;
+
+            label.appendChild(cb);
+            label.appendChild(textWrap);
+            label.appendChild(badge);
+
+            const select = document.createElement('select');
+            select.className = 'form-select form-select-sm mod-pill-input settings-admin-folder-perm';
+            select.id = `folder_access_perm_${fid}`;
+            select.disabled = !cb.checked;
+
+            const optView = document.createElement('option');
+            optView.value = 'view';
+            optView.textContent = {{ _('settings.admin.users.files_folder_perm_view')|tojson }};
+            const optEdit = document.createElement('option');
+            optEdit.value = 'edit';
+            optEdit.textContent = {{ _('settings.admin.users.files_folder_perm_edit')|tojson }};
+            select.appendChild(optView);
+            select.appendChild(optEdit);
+            select.value = permMap[fid] || 'view';
+
+            cb.addEventListener('change', function () {
+                select.disabled = !cb.checked;
+            });
+
+            row.appendChild(label);
+            row.appendChild(select);
+            list.appendChild(row);
+        });
+    }
+    if (wrap) wrap.hidden = !toggle.checked;
+}
+
+document.getElementById('modalFilesFolderRestricted')?.addEventListener('change', function () {
+    toggleModuleRoles();
+});
+
+document.getElementById('filesFolderSearchInput')?.addEventListener('input', function () {
+    const q = (this.value || '').trim().toLowerCase();
+    document.querySelectorAll('#filesFolderPickerList .settings-admin-folder-row').forEach(row => {
+        const hay = row.getAttribute('data-folder-search') || '';
+        row.hidden = !!(q && !hay.includes(q));
+    });
+});
+
 function toggleModuleRoles() {
     const fullAccess = document.getElementById('modalHasFullAccess').checked;
     const chips = document.getElementById('moduleCheckboxes');
@@ -1640,6 +1821,21 @@ function toggleModuleRoles() {
     if (chips) chips.hidden = fullAccess;
     if (quickActions) quickActions.hidden = fullAccess;
     moduleCheckboxes.forEach(cb => { cb.disabled = fullAccess; });
+
+    const folderToggle = document.getElementById('modalFilesFolderRestricted');
+    const folderWrap = document.getElementById('filesFolderPickerWrap');
+    const filesModuleCb = document.getElementById('modal_module_files');
+    const folderRestricted = !!(folderToggle && folderToggle.checked && !fullAccess);
+    if (folderToggle) folderToggle.disabled = fullAccess;
+    if (folderWrap) folderWrap.hidden = !folderRestricted;
+    if (filesModuleCb) {
+        if (folderRestricted) {
+            filesModuleCb.checked = false;
+            filesModuleCb.disabled = true;
+        } else {
+            filesModuleCb.disabled = fullAccess;
+        }
+    }
 }
 
 // Benutzersuche
@@ -1672,7 +1868,17 @@ function saveRoles() {
     const userId = document.getElementById('modalUserId').value;
     const formData = new FormData();
     const fullAccess = document.getElementById('modalHasFullAccess').checked;
+    const folderRestricted = !fullAccess && !!document.getElementById('modalFilesFolderRestricted')?.checked;
     formData.append('has_full_access', fullAccess ? 'on' : '');
+    formData.append('files_folder_restricted', folderRestricted ? 'on' : '');
+    if (folderRestricted) {
+        document.querySelectorAll('#filesFolderPickerList .folder-access-checkbox:checked').forEach(cb => {
+            const fid = cb.value;
+            formData.append('folder_access_id', fid);
+            const permSel = document.getElementById(`folder_access_perm_${fid}`);
+            formData.append(`folder_access_perm_${fid}`, permSel ? permSel.value : 'view');
+        });
+    }
     formData.append('can_access_public', document.getElementById('modalCanAccessPublic').checked ? 'on' : '');
     formData.append('can_access_team', document.getElementById('modalCanAccessTeam').checked ? 'on' : '');
     formData.append('can_access_private', document.getElementById('modalCanAccessPrivate').checked ? 'on' : '');

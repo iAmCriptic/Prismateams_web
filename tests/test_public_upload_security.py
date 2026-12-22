@@ -756,3 +756,103 @@ def test_m3_booking_room_whitelist_and_music_url_sanitization(app, client):
     assert wish is not None
     assert wish.track_url == ''
     assert wish.image_url == ''
+
+
+def test_booking_public_form_rejects_inactive_room_and_admin_rejects_svg_logo(app, client):
+    import io
+    from app.models.booking import BookingRoom
+
+    admin = _make_user(email='svg_admin@example.com')
+    admin.is_admin = True
+    room_inactive = BookingRoom(name='Gesperrter Raum', is_active=False)
+    db.session.add(room_inactive)
+    db.session.flush()
+
+    form = BookingForm(
+        title='Offene Raumwahl',
+        is_active=True,
+        allow_room_selection=True,
+        room_id=None,
+        created_by=admin.id,
+    )
+    db.session.add(form)
+    db.session.commit()
+
+    # Inactive room_id must be ignored even when allowed_rooms is empty
+    resp = client.post(
+        f'/booking/form/{form.id}',
+        data={
+            'applicant_name': 'Tester',
+            'event_name': 'Probe Inaktiv',
+            'email': 't2@example.com',
+            'room_id': str(room_inactive.id),
+        },
+    )
+    assert resp.status_code == 302
+    req = BookingRequest.query.filter_by(event_name='Probe Inaktiv').first()
+    assert req is not None
+    assert req.room_id is None
+
+    # Admin secondary logo upload must reject SVG
+    _login_client(client, email=admin.email)
+    svg_resp = client.post(
+        f'/settings/admin/booking-forms/{form.id}/secondary-logo/upload',
+        data={'logo': (io.BytesIO(b'<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>'), 'xss.svg')},
+        content_type='multipart/form-data',
+        follow_redirects=False,
+    )
+    assert svg_resp.status_code == 302
+    db.session.refresh(form)
+    assert form.secondary_logo_path is None
+
+
+def test_booking_download_file_enforces_token_or_module_access(app, client, tmp_path):
+    import os
+    from app.models.booking import BookingFormField, BookingRequestField
+
+    app.config['UPLOAD_FOLDER'] = str(tmp_path)
+    user = _make_user(email='dl_user@example.com')
+    form = BookingForm(title='Download Form', is_active=True, created_by=user.id)
+    db.session.add(form)
+    db.session.flush()
+
+    field = BookingFormField(form_id=form.id, field_type='file', field_name='rider', field_label='Rider', field_order=1)
+    db.session.add(field)
+    db.session.flush()
+
+    req = BookingRequest(
+        form_id=form.id,
+        event_name='Download Event',
+        applicant_name='Alice',
+        email='alice@example.com',
+        token='valid-dl-token-123',
+        status='pending',
+    )
+    db.session.add(req)
+    db.session.flush()
+
+    booking_dir = tmp_path / 'bookings' / str(req.id)
+    booking_dir.mkdir(parents=True)
+    file_path = booking_dir / 'rider.pdf'
+    file_path.write_bytes(b'%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF')
+
+    db.session.add(BookingRequestField(request_id=req.id, field_id=field.id, file_path=str(file_path)))
+    db.session.commit()
+
+    url = f'/booking/request/{req.id}/file/{field.id}'
+    # Unauthenticated without token or with wrong token -> 403
+    assert client.get(url).status_code == 403
+    assert client.get(f'{url}?token=wrong-token').status_code == 403
+
+    # Valid token -> 200 attachment with nosniff
+    ok_token = client.get(f'{url}?token=valid-dl-token-123')
+    assert ok_token.status_code == 200
+    assert ok_token.headers.get('X-Content-Type-Options') == 'nosniff'
+    assert 'attachment' in (ok_token.headers.get('Content-Disposition') or '')
+    ok_token.close()
+
+    # Authenticated module_booking user without token -> 200
+    _login_client(client, email=user.email)
+    ok_team = client.get(url)
+    assert ok_team.status_code == 200
+    ok_team.close()

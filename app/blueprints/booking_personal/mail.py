@@ -95,12 +95,18 @@ def _linkify_escaped_text(escaped_text):
     return _URL_PATTERN.sub(_replace, escaped_text)
 
 
-def plain_text_to_email_html(body_text):
-    """Formatiert Klartext-Nachricht als HTML-Absätze mit anklickbaren Links."""
-    normalized = (body_text or '').replace('\r\n', '\n').replace('\r', '\n').strip()
-    if not normalized:
-        return ''
+_HTML_TAG_RE = re.compile(r'<(?:p|div|br|strong|b|em|i|u|s|ul|ol|li|a|h[1-6]|blockquote)\b', re.IGNORECASE)
 
+
+def plain_text_to_email_html(body_text):
+    """Formatiert Klartext-Nachricht als HTML-Absätze mit anklickbaren Links (oder gibt vorhandenes HTML zurück)."""
+    raw = (body_text or '').strip()
+    if not raw:
+        return ''
+    if _HTML_TAG_RE.search(raw):
+        return raw
+
+    normalized = raw.replace('\r\n', '\n').replace('\r', '\n')
     paragraphs = re.split(r'\n{2,}', normalized)
     html_parts = []
     for para in paragraphs:
@@ -166,6 +172,8 @@ def send_booking_personal_mail(event, entry, recipient_email, subject, body_text
     logo_cid = ('event_logo' if is_event_logo else 'portal_logo') if (logo_data and logo_mime_type) else None
 
     body_html = plain_text_to_email_html(body_text)
+    plain_body = re.sub(r'<[^>]+>', ' ', body_text or '')
+    plain_body = re.sub(r'\s+', ' ', html.unescape(plain_body)).strip() if _HTML_TAG_RE.search(body_text or '') else (body_text or '')
     html_content, _ = render_portal_email(
         'emails/custom_mail.html',
         body_html=body_html,
@@ -204,7 +212,7 @@ def send_booking_personal_mail(event, entry, recipient_email, subject, body_text
         subject=subject,
         sender=sender,
         recipients=[recipient_email],
-        body=body_text,
+        body=plain_body,
         html=html_content,
     )
 

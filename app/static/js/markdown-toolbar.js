@@ -366,7 +366,22 @@
         chip.querySelector('[data-md-caret-open]').addEventListener('click', function (e) {
             e.preventDefault();
             const url = chip.getAttribute('data-url');
-            if (url) window.open(url, '_blank', 'noopener');
+            if (!url) return;
+            const trimmed = url.trim();
+            let isInternal = trimmed.startsWith('/') && !trimmed.startsWith('//');
+            if (!isInternal) {
+                try {
+                    const parsed = new URL(trimmed, window.location.origin);
+                    isInternal = (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.origin === window.location.origin;
+                } catch (_) {
+                    isInternal = false;
+                }
+            }
+            if (isInternal) {
+                window.location.assign(url);
+            } else {
+                window.open(url, '_blank', 'noopener');
+            }
         });
         chip.querySelector('[data-md-caret-edit]').addEventListener('click', function (e) {
             e.preventDefault();

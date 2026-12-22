@@ -36,6 +36,7 @@ AVAILABLE_MODULES = [
     'module_helpers',
     'module_todos',
     'module_keys',
+    'module_ai_assistant',
 ]
 
 DEFAULT_TIMEZONE = 'Europe/Berlin'

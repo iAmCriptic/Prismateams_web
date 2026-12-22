@@ -4,7 +4,8 @@
    ========================================================================== */
 
 .settings-shell.mod-shell--nav,
-.settings-embed-shell {
+.settings-embed-shell,
+.settings-admin-roles-modal {
   --sp-radius: 1rem;
   --sp-radius-sm: 0.75rem;
   --sp-gap: 1rem;
@@ -22,7 +23,9 @@
 [data-bs-theme="dark"] .settings-shell.mod-shell--nav,
 [data-oled-mode="true"] .settings-shell.mod-shell--nav,
 [data-bs-theme="dark"] .settings-embed-shell,
-[data-oled-mode="true"] .settings-embed-shell {
+[data-oled-mode="true"] .settings-embed-shell,
+[data-bs-theme="dark"] .settings-admin-roles-modal,
+[data-oled-mode="true"] .settings-admin-roles-modal {
   --sp-surface: color-mix(in srgb, var(--bs-body-bg, #121212) 92%, var(--accent-color, var(--bs-primary)) 6%);
   --sp-surface-elevated: color-mix(in srgb, var(--bs-body-bg, #121212) 96%, #fff 4%);
   --sp-shadow: 0 0.45rem 1.4rem rgba(0, 0, 0, 0.35);
@@ -1053,50 +1056,7 @@
 
 /* Ã¢ÂÂÃ¢ÂÂ Toast (GitHub-style) Ã¢ÂÂÃ¢ÂÂ */
 
-.sp-toast-host {
-  position: fixed;
-  z-index: 1090;
-  top: max(1rem, env(safe-area-inset-top, 0px));
-  left: 50%;
-  transform: translateX(-50%);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 0.5rem;
-  pointer-events: none;
-  width: max-content;
-  max-width: calc(100vw - 1.5rem);
-}
-
-.sp-toast {
-  pointer-events: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 0.55rem;
-  color: inherit;
-  font-size: 0.88rem;
-  transform: translateY(-0.65rem) scale(0.92);
-  opacity: 0;
-  transition: transform 0.32s var(--sp-ease), opacity 0.28s var(--sp-ease);
-}
-
-.sp-toast.is-visible {
-  transform: translateY(0) scale(1);
-  opacity: 1;
-}
-
-.sp-toast--success {
-  width: 3.15rem;
-  height: 3.15rem;
-  border-radius: 50%;
-  background: color-mix(in srgb, #22c55e 18%, var(--sp-surface-elevated, #1a1d21));
-  border: 1px solid color-mix(in srgb, #22c55e 42%, transparent);
-  box-shadow:
-    0 0.45rem 1.35rem rgba(0, 0, 0, 0.22),
-    0 0 0 1px color-mix(in srgb, #22c55e 12%, transparent);
-}
-
+/* Save toast base & success styles live in portal-msg.css; settings-only error pill below */
 .sp-toast--error {
   pointer-events: auto;
   min-width: min(18rem, 100%);
@@ -1106,56 +1066,6 @@
   border: 1px solid color-mix(in srgb, #dc3545 35%, var(--sp-border));
   background: var(--sp-surface-elevated);
   box-shadow: 0 0.45rem 1.35rem rgba(0, 0, 0, 0.18);
-}
-
-.sp-toast-check {
-  display: none;
-  width: 1.85rem;
-  height: 1.85rem;
-}
-
-.sp-toast--success .sp-toast-check {
-  display: block;
-}
-
-.sp-toast--success .sp-toast-icon,
-.sp-toast--success .sp-toast-msg {
-  display: none;
-}
-
-.sp-toast-check-svg {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-
-.sp-toast-check-circle {
-  stroke: #22c55e;
-  stroke-width: 2.5;
-  stroke-dasharray: 151;
-  stroke-dashoffset: 151;
-}
-
-.sp-toast-check-mark {
-  stroke: #22c55e;
-  stroke-width: 3.2;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-  stroke-dasharray: 48;
-  stroke-dashoffset: 48;
-}
-
-.sp-toast.is-animating .sp-toast-check-circle {
-  animation: sp-check-circle 0.45s ease-out forwards;
-}
-
-.sp-toast.is-animating .sp-toast-check-mark {
-  animation: sp-check-mark 0.35s 0.28s ease-out forwards;
-}
-
-.sp-toast.is-visible:not(.is-animating) .sp-toast-check-circle,
-.sp-toast.is-visible:not(.is-animating) .sp-toast-check-mark {
-  stroke-dashoffset: 0;
 }
 
 .sp-toast-icon {
@@ -1179,22 +1089,6 @@
   flex: 1 1 auto;
   min-width: 0;
   line-height: 1.35;
-}
-
-.sp-toast--success .sp-toast-msg {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip: rect(0, 0, 0, 0);
-}
-
-@keyframes sp-check-circle {
-  to { stroke-dashoffset: 0; }
-}
-
-@keyframes sp-check-mark {
-  to { stroke-dashoffset: 0; }
 }
 
 @keyframes sp-spin {
@@ -1667,7 +1561,7 @@
 }
 
 .settings-admin-roles-card {
-  background: var(--sp-surface-elevated, #fff);
+  background: var(--sp-surface-elevated, var(--bs-body-bg));
   border: 1px solid var(--sp-border, var(--bs-border-color));
   border-radius: var(--sp-radius, 1rem);
   padding: 1.1rem 1.25rem;
@@ -1729,7 +1623,7 @@
   margin: 0;
   padding: 0.55rem 0.85rem;
   border-radius: 0.75rem;
-  background: color-mix(in srgb, var(--accent-color, var(--bs-primary)) 3%, var(--sp-surface-elevated, #fff));
+  background: color-mix(in srgb, var(--accent-color, var(--bs-primary)) 3%, var(--sp-surface-elevated, var(--bs-body-bg)));
   border: 1px solid var(--sp-border, var(--bs-border-color));
   transition: border-color 0.15s ease, background 0.15s ease;
 }
@@ -1772,7 +1666,7 @@
   font-weight: 550;
   border-radius: var(--mod-radius-pill, 1.5rem);
   border: 1px solid var(--sp-border, var(--bs-border-color));
-  background: var(--sp-surface, #f8f9fa);
+  background: var(--sp-surface, var(--bs-tertiary-bg));
   color: var(--bs-body-color);
   cursor: pointer;
   user-select: none;
@@ -2989,7 +2883,7 @@ a.sp-dir-card:hover {
   box-shadow: 0 0.75rem 2rem rgba(0, 0, 0, 0.22) !important;
   min-width: 14rem;
   z-index: 99999 !important;
-  background-color: var(--bs-dropdown-bg, var(--sp-surface-elevated, #fff)) !important;
+  background-color: var(--bs-dropdown-bg, var(--sp-surface-elevated, var(--bs-body-bg))) !important;
 }
 
 .mod-list-row:has(.dropdown.show),

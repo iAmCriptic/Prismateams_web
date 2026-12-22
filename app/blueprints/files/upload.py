@@ -11,6 +11,7 @@ from app.utils.private_files import (
     can_edit_folder,
     is_private_folders_enabled,
     is_team_folders_enabled,
+    is_user_folder_restricted,
     normalize_view,
     sanitize_files_item_name,
 )
@@ -83,6 +84,10 @@ def upload_file():
         return finish_upload(_safe_referrer_or(url_for("files.index")))
 
     is_guest = bool(getattr(current_user, "is_guest", False))
+    if not is_guest and is_user_folder_restricted(current_user):
+        if not upload_parent or not can_edit_folder(upload_parent, current_user):
+            flash("Keine Berechtigung für diesen Ordner.", "danger")
+            return finish_upload(_safe_referrer_or(url_for("files.index")))
     private_enabled = is_private_folders_enabled()
     team_enabled = is_team_folders_enabled()
     if (
@@ -151,10 +156,12 @@ def upload_conflicts():
         if not target:
             return jsonify({"success": False, "error": "Ordner nicht gefunden."}), 404
         if (
-            (is_private_folders_enabled() or is_team_folders_enabled())
+            (is_user_folder_restricted(current_user) or is_private_folders_enabled() or is_team_folders_enabled())
             and not can_edit_folder(target, current_user)
         ):
             return jsonify({"success": False, "error": "Keine Berechtigung."}), 403
+    elif is_user_folder_restricted(current_user):
+        return jsonify({"success": False, "error": "Keine Berechtigung."}), 403
 
     candidate_names = []
     for raw_name in raw_names:

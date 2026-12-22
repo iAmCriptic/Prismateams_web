@@ -888,5 +888,306 @@ def test_multiday_event_room_bookings_create_and_edit(client, auth_user):
     assert reqs_after[0].event_end_time == time(21, 0)
 
 
+def test_events_default_view_and_days_view_with_search_filter_sort(client, auth_user):
+    _login(client)
+
+    ev1 = Event(
+        name='Alpha Festival',
+        is_multiday=True,
+        start_date=date(2027, 10, 10),
+        end_date=date(2027, 10, 11),
+        default_location='Berlin',
+        owner_id=auth_user.id,
+        created_by=auth_user.id,
+    )
+    ev2 = Event(
+        name='Beta Konzert',
+        is_multiday=False,
+        start_date=date(2027, 11, 5),
+        end_date=date(2027, 11, 5),
+        default_location='Hamburg',
+        owner_id=auth_user.id,
+        created_by=auth_user.id,
+    )
+    db.session.add_all([ev1, ev2])
+    db.session.flush()
+    d1 = EventDay(event_id=ev1.id, day_number=1, date=date(2027, 10, 10), label='Tag 1')
+    d2 = EventDay(event_id=ev1.id, day_number=2, date=date(2027, 10, 11), label='Tag 2')
+    db.session.add_all([d1, d2])
+    db.session.flush()
+    db.session.add_all([
+        EventAppointment(event_id=ev1.id, day_id=d1.id, label='Alpha Tag 1', start_time=datetime(2027, 10, 10, 12, 0), end_time=datetime(2027, 10, 10, 20, 0)),
+        EventAppointment(event_id=ev1.id, day_id=d2.id, label='Alpha Tag 2', start_time=datetime(2027, 10, 11, 12, 0), end_time=datetime(2027, 10, 11, 20, 0)),
+        EventAppointment(event_id=ev2.id, label='Beta Abend', start_time=datetime(2027, 11, 5, 19, 0), end_time=datetime(2027, 11, 5, 23, 0)),
+    ])
+    db.session.commit()
+
+    # Standardansicht zeigt Veranstaltungen (nicht nur Einzeltage)
+    res_index = client.get('/events/')
+    assert res_index.status_code == 200
+    html = res_index.get_data(as_text=True)
+    assert 'Alpha Festival' in html
+    assert 'Beta Konzert' in html
+    assert 'Tagesansicht' in html
+
+    # Suche + Filter
+    res_filter = client.get('/events/?q=Beta&mode=single&sort=name_asc')
+    assert res_filter.status_code == 200
+    html_filter = res_filter.get_data(as_text=True)
+    assert 'Beta Konzert' in html_filter
+    assert 'Alpha Festival' not in html_filter
+
+    # Tagesansicht zeigt einzelne Tage/Termine
+    res_days = client.get('/events/days?q=Alpha')
+    assert res_days.status_code == 200
+    html_days = res_days.get_data(as_text=True)
+    assert 'Alpha Tag 1' in html_days
+    assert 'Alpha Tag 2' in html_days
+    assert 'Beta Abend' not in html_days
+
+
+def test_multi_kanban_create_link_and_todo_sync(client, auth_user):
+    _login(client)
+
+    ev = Event(
+        name='Sync Festival',
+        is_multiday=False,
+        start_date=date(2026, 12, 1),
+        end_date=date(2026, 12, 1),
+        owner_id=auth_user.id,
+        created_by=auth_user.id,
+    )
+    board1 = KanbanBoard(title='Technik Board', created_by=auth_user.id)
+    db.session.add_all([ev, board1])
+    db.session.flush()
+    klist = KanbanList(board_id=board1.id, title='Offen', position=0)
+    db.session.add(klist)
+    db.session.flush()
+    card1 = KanbanCard(list_id=klist.id, title='PA aufbauen', position=0, created_by=auth_user.id)
+    db.session.add(card1)
+    db.session.commit()
+
+    # 1. Bestehendes Board verknüpfen
+    res1 = client.post(f'/events/{ev.id}/link/kanban', data={
+        'kanban_board_id': str(board1.id),
+    }, follow_redirects=True)
+    assert res1.status_code == 200
+
+    # 2. Zweites Board direkt neu erstellen & verknüpfen
+    res2 = client.post(f'/events/{ev.id}/link/kanban', data={
+        'create_new_board': '1',
+        'new_board_title': 'Marketing Board',
+    }, follow_redirects=True)
+    assert res2.status_code == 200
+
+    db.session.expire_all()
+    ev = db.session.get(Event, ev.id)
+    assert len(ev.kanban_links) == 2
+
+    # Sync hat ToDo-Listen für beide Boards angelegt und card1 übernommen
+    synced_list = EventTodoList.query.filter_by(event_id=ev.id, kanban_board_id=board1.id).first()
+    assert synced_list is not None
+    assert len(synced_list.items) == 1
+    todo_item = synced_list.items[0]
+    assert todo_item.title == 'PA aufbauen'
+    assert todo_item.kanban_card_id == card1.id
+    assert todo_item.is_completed is False
+
+    # ToDo abhaken -> KanbanCard.completed_at wird gesetzt
+    res_toggle = client.post(f'/events/todos/item/{todo_item.id}/toggle')
+    assert res_toggle.status_code == 200
+    db.session.expire_all()
+    card1_refreshed = db.session.get(KanbanCard, card1.id)
+    assert card1_refreshed.completed_at is not None
+
+
+def test_import_booking_timetable_and_manual_timeline_item(client, auth_user):
+    from app.models.booking_personal import (
+        BookingPersonalStage,
+        BookingPersonalTimetableDay,
+        BookingPersonalTimetableSlot,
+    )
+    _login(client)
+
+    ev = Event(
+        name='Timetable Event',
+        is_multiday=False,
+        start_date=date(2026, 12, 15),
+        end_date=date(2026, 12, 15),
+        owner_id=auth_user.id,
+        created_by=auth_user.id,
+    )
+    bp = BookingPersonalEvent(name='Booking Lineup', is_active=True, created_by=auth_user.id)
+    db.session.add_all([ev, bp])
+    db.session.flush()
+
+    ev_day = EventDay(event_id=ev.id, day_number=1, date=date(2026, 12, 15), label='Haupttag')
+    stage = BookingPersonalStage(event_id=bp.id, name='Mainstage', order_index=0)
+    tt_day = BookingPersonalTimetableDay(event_id=bp.id, label='Tag 1', day_date=date(2026, 12, 15), order_index=0)
+    db.session.add_all([ev_day, stage, tt_day])
+    db.session.flush()
+
+    slot = BookingPersonalTimetableSlot(
+        event_id=bp.id,
+        day_id=tt_day.id,
+        stage_id=stage.id,
+        title='Headliner Act',
+        start_minute=20 * 60,
+        end_minute=21 * 60 + 30,
+    )
+    db.session.add(slot)
+    db.session.add(EventBookingPersonalLink(event_id=ev.id, booking_personal_event_id=bp.id))
+    db.session.commit()
+
+    # Timetable importieren
+    res_imp = client.post(f'/events/{ev.id}/days/import-booking-timetable', follow_redirects=True)
+    assert res_imp.status_code == 200
+    html_imp = res_imp.get_data(as_text=True)
+    assert 'Headliner Act' in html_imp
+    assert 'Mainstage' in html_imp
+
+    # Manuelle Ergänzung hinzufügen
+    res_add = client.post(f'/events/{ev.id}/days/{ev_day.id}/timeline/add', data={
+        'title': 'Einlass & Kasse',
+        'start_time': '18:00',
+        'end_time': '19:30',
+        'stage_name': 'Eingang',
+    }, follow_redirects=True)
+    assert res_add.status_code == 200
+    assert 'Einlass &amp; Kasse' in res_add.get_data(as_text=True) or 'Einlass & Kasse' in res_add.get_data(as_text=True)
+
+
+def test_material_categories_and_own_external_items(client, auth_user):
+    from app.models.event import EventMaterialCategory, EventMaterialItem
+    _login(client)
+
+    ev = Event(
+        name='Material Event',
+        is_multiday=False,
+        start_date=date(2026, 12, 20),
+        end_date=date(2026, 12, 20),
+        owner_id=auth_user.id,
+        created_by=auth_user.id,
+    )
+    db.session.add(ev)
+    db.session.commit()
+
+    # Kategorie anlegen
+    res_cat = client.post(f'/events/{ev.id}/materials/category/create', data={
+        'name': 'Tontechnik',
+    }, follow_redirects=True)
+    assert res_cat.status_code == 200
+    cat = EventMaterialCategory.query.filter_by(event_id=ev.id, name='Tontechnik').first()
+    assert cat is not None
+
+    # Eigenmaterial + Fremdmaterial anlegen
+    res_own = client.post(f'/events/{ev.id}/materials/item/create', data={
+        'ownership_type': 'own',
+        'name': 'XLR Kabel 10m',
+        'category_id': str(cat.id),
+        'quantity': '8',
+        'unit': 'Stk.',
+    }, follow_redirects=True)
+    assert res_own.status_code == 200
+
+    res_ext = client.post(f'/events/{ev.id}/materials/item/create', data={
+        'ownership_type': 'external',
+        'name': 'Line-Array PA',
+        'category_id': str(cat.id),
+        'quantity': '2',
+        'unit': 'Set',
+        'supplier': 'SoundVerleih GmbH',
+    }, follow_redirects=True)
+    assert res_ext.status_code == 200
+
+    items = EventMaterialItem.query.filter_by(event_id=ev.id).all()
+    assert len(items) == 2
+    assert {i.ownership_type for i in items} == {'own', 'external'}
+    ext_item = next(i for i in items if i.ownership_type == 'external')
+    assert ext_item.supplier == 'SoundVerleih GmbH'
+
+
+def test_material_supplier_save_inventory_search_and_templates(client, auth_user):
+    from app.models.event import (
+        EventMaterialCategory,
+        EventMaterialItem,
+        EventMaterialSupplier,
+        EventMaterialTemplate,
+    )
+    from app.models.inventory import Product
+    _login(client)
+
+    prod = Product(name='Midas M32R', category='Mischpult', status='available', created_by=auth_user.id)
+    ev1 = Event(name='Template Source Event', is_multiday=False, start_date=date(2026, 12, 21), end_date=date(2026, 12, 21), owner_id=auth_user.id, created_by=auth_user.id)
+    ev2 = Event(name='Template Target Event', is_multiday=False, start_date=date(2026, 12, 22), end_date=date(2026, 12, 22), owner_id=auth_user.id, created_by=auth_user.id)
+    db.session.add_all([prod, ev1, ev2])
+    db.session.commit()
+
+    # Inventar-Suche
+    res_search = client.get('/events/materials/products?q=Midas')
+    assert res_search.status_code == 200
+    data_search = res_search.get_json()
+    assert len(data_search) == 1
+    assert data_search[0]['name'] == 'Midas M32R'
+
+    # Kategorie anlegen & Fremdmaterial mit Standardverleiher-Speicherung hinzufügen
+    client.post(f'/events/{ev1.id}/materials/category/create', data={'name': 'FOH'}, follow_redirects=True)
+    cat = EventMaterialCategory.query.filter_by(event_id=ev1.id, name='FOH').first()
+    client.post(f'/events/{ev1.id}/materials/item/create', data={
+        'ownership_type': 'external',
+        'name': 'Funkstrecke',
+        'category_id': str(cat.id),
+        'quantity': '4',
+        'unit': 'Stk.',
+        'supplier_select': '__custom__',
+        'supplier': 'AudioRent AG',
+        'save_supplier': '1',
+    }, follow_redirects=True)
+    assert EventMaterialSupplier.query.filter_by(name='AudioRent AG').first() is not None
+
+    # Kategorie als Vorlage speichern
+    res_save_tpl = client.post(f'/events/{ev1.id}/materials/category/{cat.id}/save-template', follow_redirects=True)
+    assert res_save_tpl.status_code == 200
+    tpl = EventMaterialTemplate.query.filter_by(name='FOH').first()
+    assert tpl is not None
+    assert len(tpl.items) == 1
+
+    # Vorlage auf ev2 anwenden
+    res_apply = client.post(f'/events/{ev2.id}/materials/template/apply', data={'template_id': str(tpl.id)}, follow_redirects=True)
+    assert res_apply.status_code == 200
+    ev2_items = EventMaterialItem.query.filter_by(event_id=ev2.id).all()
+    assert len(ev2_items) == 1
+    assert ev2_items[0].name == 'Funkstrecke'
+    assert ev2_items[0].supplier == 'AudioRent AG'
+
+
+def test_overview_inline_autosave_general_and_notes(client, auth_user):
+    _login(client)
+    ev = Event(name='Inline Overview Event', owner_id=auth_user.id, created_by=auth_user.id)
+    db.session.add(ev)
+    db.session.commit()
+
+    res = client.post(
+        f'/events/{ev.id}/custom-fields/save',
+        data={
+            'custom_fields_form': '1',
+            'default_location': 'Kulturhalle',
+            'description': 'Kurzbeschreibung Test',
+            'event_notes': 'Wichtige Besonderheit: Lärmschutz ab 22 Uhr',
+            'owner_id': str(auth_user.id),
+        },
+        headers={'X-Requested-With': 'XMLHttpRequest'},
+    )
+    assert res.status_code == 200
+    assert res.get_json()['success'] is True
+
+    db.session.expire_all()
+    ev_refreshed = db.session.get(Event, ev.id)
+    assert ev_refreshed.default_location == 'Kulturhalle'
+    assert ev_refreshed.description == 'Kurzbeschreibung Test'
+    assert ev_refreshed.notes == 'Wichtige Besonderheit: Lärmschutz ab 22 Uhr'
+
+
+
 
 

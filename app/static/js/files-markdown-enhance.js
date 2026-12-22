@@ -131,6 +131,18 @@
     let hideTimer = null;
     let activeAnchor = null;
 
+    function isPortalHref(url) {
+        const val = String(url == null ? '' : url).trim();
+        if (!val || val === '#') return false;
+        if (val.startsWith('/') && !val.startsWith('//')) return true;
+        try {
+            const parsed = new URL(val, window.location.origin);
+            return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.origin === window.location.origin;
+        } catch (e) {
+            return false;
+        }
+    }
+
     function previewI18n(path, fallback) {
         const pack = (window.MARKDOWN_EDITOR_I18N && window.MARKDOWN_EDITOR_I18N.preview) || {};
         return pack[path] || fallback;
@@ -147,7 +159,7 @@
             '<div class="md-link-hover-head">' +
                 '<span class="md-link-hover-url"></span>' +
                 '<span class="md-link-hover-actions">' +
-                    '<a class="md-link-hover-btn" data-md-hover-open target="_blank" rel="noopener">' +
+                    '<a class="md-link-hover-btn" data-md-hover-open>' +
                         '<i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>' +
                     '</a>' +
                 '</span>' +
@@ -189,6 +201,14 @@
         if (openEl) {
             openEl.href = href;
             openEl.title = previewI18n('open', 'Öffnen');
+            const isInternal = (data && data.kind === 'internal') || isPortalHref(href);
+            if (isInternal) {
+                openEl.target = '_self';
+                openEl.removeAttribute('rel');
+            } else {
+                openEl.target = '_blank';
+                openEl.rel = 'noopener';
+            }
         }
         if (titleEl) {
             titleEl.textContent = (data && data.title) || previewI18n('unavailable_title', 'Keine Vorschau');

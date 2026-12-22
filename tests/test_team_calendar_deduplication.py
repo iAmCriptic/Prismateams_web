@@ -150,7 +150,7 @@ def test_can_delete_calendar_row_prevents_team_calendar_deletion(app):
 
 def test_migration_3_4_13_handles_duplicate_teams_and_calendars(app):
     """Test that migration 3.4.13 merges duplicate teams and deduplicates calendars."""
-    from migrations.migrate_to_3_4_13 import run as run_migration
+    from migrations.migrate_to_3_5_4 import run_3_4_13_deduplication as run_migration
 
     user = User(email='test_mig@example.com', first_name='Mig', last_name='User')
     user.set_password('password123')

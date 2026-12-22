@@ -43,6 +43,7 @@ def register_blueprints(app):
     from app.blueprints.share_target import share_target_bp
     from app.blueprints.keys import keys_bp
     from app.blueprints.ownership import ownership_bp
+    from app.blueprints.ai_assistant import ai_assistant_bp
     
     app.register_blueprint(setup_bp)
     app.register_blueprint(auth_bp)
@@ -87,6 +88,7 @@ def register_blueprints(app):
     app.register_blueprint(share_target_bp)
     app.register_blueprint(keys_bp)
     app.register_blueprint(ownership_bp, url_prefix='/ownership')
+    app.register_blueprint(ai_assistant_bp)
 
     # Server-to-server callbacks ohne Browser-CSRF-Token.
     # Euro-Office: CSRF-Exempt nötig; kompensierendes Control ist JWT

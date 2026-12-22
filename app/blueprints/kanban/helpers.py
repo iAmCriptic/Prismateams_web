@@ -739,9 +739,17 @@ def _serialize_attachment(att: KanbanAttachment, share_token: str | None = None)
     favicon_url = None
     google_access = None
     is_portal_file = False
+    is_portal_folder = False
     portal_file_access = None
     portal_file_id_val = None
+    portal_folder_id_val = None
     portal_download_url = None
+    is_portal_link = False
+    portal_link_access = None
+    portal_icon = None
+    portal_module = None
+    portal_module_label = None
+    portal_subtitle = None
     if is_link:
         raw_att_url = (att.url or '').strip()
         is_safe_link = raw_att_url.lower().startswith(('http://', 'https://')) or (
@@ -749,8 +757,19 @@ def _serialize_attachment(att: KanbanAttachment, share_token: str | None = None)
         )
         file_url = raw_att_url if is_safe_link else '#'
         preview_url = raw_att_url if (is_image and is_safe_link) else None
-        portal_match = re.match(r'^portal-file://(\d+)$', raw_att_url)
-        if not portal_match:
+        portal_folder_match = re.match(r'^portal-folder://(\d+)$', raw_att_url)
+        if not portal_folder_match:
+            try:
+                from urllib.parse import urlparse
+                p_url = urlparse(raw_att_url)
+                portal_folder_match = re.match(
+                    r'^/files/folder/(\d+)(?:[/?#]|$)',
+                    p_url.path or '',
+                )
+            except Exception:
+                portal_folder_match = None
+        portal_match = None if portal_folder_match else re.match(r'^portal-file://(\d+)$', raw_att_url)
+        if not portal_folder_match and not portal_match:
             try:
                 from urllib.parse import urlparse
                 p_url = urlparse(raw_att_url)
@@ -761,7 +780,32 @@ def _serialize_attachment(att: KanbanAttachment, share_token: str | None = None)
             except Exception:
                 portal_match = None
 
-        if portal_match:
+        if portal_folder_match:
+            is_portal_file = True
+            is_portal_folder = True
+            portal_folder_id = int(portal_folder_match.group(1))
+            has_access = False
+            folder_obj = None
+            if not share_token and current_user and getattr(current_user, 'is_authenticated', False):
+                from app.models.file import Folder
+                from app.utils.private_files import can_view_folder
+                folder_obj = Folder.query.filter_by(id=portal_folder_id, deleted_at=None).first()
+                if folder_obj and can_view_folder(folder_obj, current_user):
+                    has_access = True
+            if has_access and folder_obj:
+                portal_file_access = True
+                portal_folder_id_val = folder_obj.id
+                name = folder_obj.name or name
+                is_image = False
+                preview_url = None
+                file_url = url_for('files.browse_folder', folder_id=folder_obj.id)
+            else:
+                portal_file_access = False
+                is_image = False
+                preview_url = None
+                name = translate('kanban.card.google_access_required')
+                file_url = '#'
+        elif portal_match:
             is_portal_file = True
             portal_file_id = int(portal_match.group(1))
             has_access = False
@@ -800,41 +844,80 @@ def _serialize_attachment(att: KanbanAttachment, share_token: str | None = None)
                 name = translate('kanban.card.google_access_required')
                 file_url = '#'
         else:
+            portal_info = None
             try:
-                from urllib.parse import urlparse
-                p_fav = urlparse(raw_att_url)
-                fav_host = (p_fav.hostname or '').strip().lower().rstrip('.')
-                if fav_host and fav_host not in {'localhost', '127.0.0.1', '::1'} and not fav_host.endswith('.local'):
-                    favicon_url = f'https://www.google.com/s2/favicons?domain={fav_host}&sz=64'
+                from app.utils.portal_links import resolve_portal_link
+                portal_user = (
+                    current_user
+                    if not share_token and current_user and getattr(current_user, 'is_authenticated', False)
+                    else None
+                )
+                portal_info = resolve_portal_link(raw_att_url, user=portal_user)
             except Exception:
-                favicon_url = None
-            sheet_match = re.match(
-                r'^https?://docs\.google\.com/spreadsheets/d/([a-zA-Z0-9_-]+)',
-                raw_att_url,
-            )
-            if sheet_match:
-                if share_token:
-                    google_access = False
-                    name = translate('kanban.card.google_access_required')
+                portal_info = None
+
+            if portal_info is not None:
+                is_portal_link = True
+                portal_link_access = bool(portal_info.get('access'))
+                portal_icon = portal_info.get('icon') or 'bi-link-45deg'
+                portal_module = portal_info.get('module') or ''
+                portal_module_label = portal_info.get('module_label') or ''
+                portal_subtitle = portal_info.get('subtitle') or portal_module_label
+                if portal_link_access:
+                    file_url = portal_info.get('url') or file_url
+                    resolved_title = (portal_info.get('title') or '').strip()
+                    if resolved_title:
+                        looks_like_fallback = (
+                            not att.original_filename
+                            or name == raw_att_url
+                            or name.startswith(('http://', 'https://', '/'))
+                            or (raw_att_url and f'({urlparse(raw_att_url).netloc})' in name)
+                        )
+                        if looks_like_fallback or name == resolved_title:
+                            name = resolved_title
+                        elif resolved_title not in portal_subtitle:
+                            portal_subtitle = f'{portal_subtitle} · {resolved_title}'
                 else:
-                    has_access, sheet_title = _resolve_google_spreadsheet_info(sheet_match.group(1))
-                    google_access = has_access
-                    if has_access and sheet_title:
-                        name = sheet_title
-                    else:
-                        name = translate('kanban.card.google_access_required')
-            elif name.startswith(('http://', 'https://')):
+                    is_image = False
+                    preview_url = None
+                    name = translate('kanban.card.google_access_required')
+                    file_url = '#'
+            else:
                 try:
-                    from urllib.parse import urlparse, unquote
-                    p = urlparse(name)
-                    segments = [s for s in p.path.strip('/').split('/') if s]
-                    if segments:
-                        clean_seg = unquote(segments[-1]).replace('_', ' ').replace('-', ' ').strip()
-                        name = f"{clean_seg} ({p.netloc})" if clean_seg else p.netloc
-                    else:
-                        name = p.netloc or name
+                    from urllib.parse import urlparse
+                    p_fav = urlparse(raw_att_url)
+                    fav_host = (p_fav.hostname or '').strip().lower().rstrip('.')
+                    if fav_host and fav_host not in {'localhost', '127.0.0.1', '::1'} and not fav_host.endswith('.local'):
+                        favicon_url = f'https://www.google.com/s2/favicons?domain={fav_host}&sz=64'
                 except Exception:
-                    pass
+                    favicon_url = None
+                sheet_match = re.match(
+                    r'^https?://docs\.google\.com/spreadsheets/d/([a-zA-Z0-9_-]+)',
+                    raw_att_url,
+                )
+                if sheet_match:
+                    if share_token:
+                        google_access = False
+                        name = translate('kanban.card.google_access_required')
+                    else:
+                        has_access, sheet_title = _resolve_google_spreadsheet_info(sheet_match.group(1))
+                        google_access = has_access
+                        if has_access and sheet_title:
+                            name = sheet_title
+                        else:
+                            name = translate('kanban.card.google_access_required')
+                elif name.startswith(('http://', 'https://')):
+                    try:
+                        from urllib.parse import urlparse, unquote
+                        p = urlparse(name)
+                        segments = [s for s in p.path.strip('/').split('/') if s]
+                        if segments:
+                            clean_seg = unquote(segments[-1]).replace('_', ' ').replace('-', ' ').strip()
+                            name = f"{clean_seg} ({p.netloc})" if clean_seg else p.netloc
+                        else:
+                            name = p.netloc or name
+                    except Exception:
+                        pass
     elif share_token:
         file_url = url_for('kanban.share_download_attachment', token=share_token, attachment_id=att.id)
         preview_url = url_for('kanban.share_preview_attachment', token=share_token, attachment_id=att.id)
@@ -853,9 +936,17 @@ def _serialize_attachment(att: KanbanAttachment, share_token: str | None = None)
         'favicon_url': favicon_url,
         'google_access': google_access,
         'is_portal_file': is_portal_file,
+        'is_portal_folder': is_portal_folder,
         'portal_file_access': portal_file_access,
         'portal_file_id': portal_file_id_val,
+        'portal_folder_id': portal_folder_id_val,
         'download_url': portal_download_url,
+        'is_portal_link': is_portal_link,
+        'portal_link_access': portal_link_access,
+        'portal_icon': portal_icon,
+        'portal_module': portal_module,
+        'portal_module_label': portal_module_label,
+        'portal_subtitle': portal_subtitle,
         'is_image': is_image and (not is_link or bool(preview_url)),
         'is_pdf': (not is_link) and (mime == 'application/pdf' or ext == 'pdf'),
         'is_office': (not is_link) and (is_onlyoffice_file_type(ext) if ext else False),

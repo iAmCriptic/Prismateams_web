@@ -6,6 +6,7 @@ from app.models.user import User
 from app.models.booking_personal import (
     BookingPersonalEvent,
     BookingPersonalEntry,
+    BookingPersonalField,
     BookingPersonalStage,
     BookingPersonalTimetableDay,
     BookingPersonalTimetableSlot,
@@ -249,6 +250,102 @@ def test_timetable_slots_dnd_custom_fields_and_pdf_export(client, app):
     assert res.mimetype == 'application/pdf'
     assert res.data.startswith(b'%PDF-')
 
+    # PDF Export: Per stage pages (internal)
+    res = client.get(f'/booking-personal/event/{event_id}/timetable/export/pdf?mode=internal&scope=per_stage')
+    assert res.status_code == 200
+    assert res.mimetype == 'application/pdf'
+    assert res.data.startswith(b'%PDF-')
+
+
+def test_timetable_day_rename_edit_delete_and_long_matrix_pdf(client, app):
+    with app.app_context():
+        _login_admin(client)
+        event = BookingPersonalEvent(name='Day Edit Fest')
+        db.session.add(event)
+        db.session.flush()
+        apply_template_to_event(event, FESTIVAL_STANDARD_FIELDS, db.session)
+        db.session.commit()
+        event_id = event.id
+
+    # Seed default day & stages via timetable page
+    res = client.get(f'/booking-personal/event/{event_id}/timetable')
+    assert res.status_code == 200
+
+    with app.app_context():
+        days = BookingPersonalTimetableDay.query.filter_by(event_id=event_id).all()
+        stages = BookingPersonalStage.query.filter_by(event_id=event_id).all()
+        assert len(days) == 1
+        day1_id = days[0].id
+        stage1_id = stages[0].id
+
+    # Cannot delete the last remaining day
+    res = client.post(f'/booking-personal/api/event/{event_id}/timetable/day/{day1_id}/delete')
+    assert res.status_code == 400
+    assert res.get_json()['success'] is False
+
+    # Create a second day
+    res = client.post(
+        f'/booking-personal/api/event/{event_id}/timetable/days',
+        data=json.dumps({'label': 'Samstag', 'day_date': '2026-08-01', 'start_hour': 10, 'end_hour': 24}),
+        content_type='application/json',
+    )
+    assert res.status_code == 200
+    day2 = res.get_json()['day']
+    assert day2['label'] == 'Samstag'
+    day2_id = day2['id']
+
+    # Rename & update day 1
+    res = client.post(
+        f'/booking-personal/api/event/{event_id}/timetable/day/{day1_id}/update',
+        data=json.dumps({'label': 'Freitag Warmup', 'day_date': '2026-07-31', 'start_hour': 12, 'end_hour': 23}),
+        content_type='application/json',
+    )
+    assert res.status_code == 200
+    updated_day1 = res.get_json()['day']
+    assert updated_day1['label'] == 'Freitag Warmup'
+    assert updated_day1['day_date'] == '2026-07-31'
+    assert updated_day1['start_hour'] == 12
+    assert updated_day1['end_hour'] == 23
+
+    # Empty label rejected
+    res = client.post(
+        f'/booking-personal/api/event/{event_id}/timetable/day/{day1_id}/update',
+        data=json.dumps({'label': '   '}),
+        content_type='application/json',
+    )
+    assert res.status_code == 400
+
+    # Add slots spanning > 11 hours to verify matrix PDF chunking
+    for title, st, et in [('Doors', '10:00', '10:30'), ('Opener', '14:00', '15:30'), ('Late Night', '22:00', '23:30')]:
+        res = client.post(
+            f'/booking-personal/api/event/{event_id}/timetable/slots',
+            data=json.dumps({
+                'day_id': day2_id,
+                'stage_id': stage1_id,
+                'slot_type': 'artist',
+                'title': title,
+                'start_time': st,
+                'end_time': et,
+                'is_public': True,
+            }),
+            content_type='application/json',
+        )
+        assert res.status_code == 200
+
+    res = client.get(f'/booking-personal/event/{event_id}/timetable/export/pdf?mode=internal')
+    assert res.status_code == 200
+    assert res.data.startswith(b'%PDF-')
+
+    # Delete day 2
+    res = client.post(f'/booking-personal/api/event/{event_id}/timetable/day/{day2_id}/delete')
+    assert res.status_code == 200
+    assert res.get_json()['success'] is True
+
+    with app.app_context():
+        remaining = BookingPersonalTimetableDay.query.filter_by(event_id=event_id).all()
+        assert len(remaining) == 1
+        assert remaining[0].label == 'Freitag Warmup'
+
     # PDF Export: Per-stage combined PDF (public & internal)
     res = client.get(f'/booking-personal/event/{event_id}/timetable/export/pdf?mode=public&scope=per_stage')
     assert res.status_code == 200
@@ -259,3 +356,68 @@ def test_timetable_slots_dnd_custom_fields_and_pdf_export(client, app):
     assert res.status_code == 200
     assert res.mimetype == 'application/pdf'
     assert res.data.startswith(b'%PDF-')
+
+
+def test_bereich_stage_badge_colors_and_sync(client, app):
+    with app.app_context():
+        _login_admin(client)
+        event = BookingPersonalEvent(name='Badge Color Fest')
+        db.session.add(event)
+        db.session.flush()
+        apply_template_to_event(event, FESTIVAL_STANDARD_FIELDS, db.session)
+        db.session.commit()
+        event_id = event.id
+
+    # Seed stages and update Main Stage to a custom hex color
+    res = client.get(f'/booking-personal/event/{event_id}/stages')
+    assert res.status_code == 200
+
+    with app.app_context():
+        main_stage = BookingPersonalStage.query.filter_by(event_id=event_id, name='Main Stage').first()
+        assert main_stage is not None
+        main_stage_id = main_stage.id
+
+    res = client.post(
+        f'/booking-personal/api/event/{event_id}/stage/{main_stage_id}/update',
+        data=json.dumps({'color': '#0dcaf0'}),
+        content_type='application/json',
+    )
+    assert res.status_code == 200
+
+    # Add entries for Main Stage (hex color) and Workshop (named color 'warning')
+    for artist, bereich in [('Act Cyan', 'Main Stage'), ('Act Yellow', 'Workshop')]:
+        res = client.post(
+            f'/booking-personal/api/event/{event_id}/entry',
+            data=json.dumps({'name': artist, 'stage_name': bereich}),
+            content_type='application/json',
+        )
+        assert res.status_code == 200
+
+    res = client.get(f'/booking-personal/event/{event_id}')
+    assert res.status_code == 200
+    html = res.get_data(as_text=True)
+    assert 'bp-badge-custom' in html
+    assert '--bp-badge-color: #0dcaf0;' in html
+    assert 'bp-badge-warning' in html
+
+    # Updating area field options via field API also syncs stage colors
+    with app.app_context():
+        area_field = BookingPersonalField.query.filter_by(event_id=event_id, field_key='bereich').first()
+        assert area_field is not None
+        area_field_id = area_field.id
+
+    res = client.post(
+        f'/booking-personal/api/field/{area_field_id}/update',
+        data=json.dumps({
+            'options': [
+                {'value': 'Main Stage', 'color': '#22c55e'},
+                {'value': 'Workshop', 'color': 'warning'},
+            ]
+        }),
+        content_type='application/json',
+    )
+    assert res.status_code == 200
+
+    with app.app_context():
+        refreshed = BookingPersonalStage.query.get(main_stage_id)
+        assert refreshed.color == '#22c55e'

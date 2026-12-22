@@ -779,6 +779,7 @@ class BookingPersonalStage(db.Model):
     color = db.Column(db.String(32), default='primary', nullable=False)
     budget = db.Column(db.Float, nullable=True)
     notes = db.Column(db.Text, nullable=True)
+    schedule_hours_json = db.Column(db.Text, nullable=True)
     order_index = db.Column(db.Integer, default=0, nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
@@ -791,6 +792,74 @@ class BookingPersonalStage(db.Model):
         order_by='BookingPersonalTimetableSlot.start_minute, BookingPersonalTimetableSlot.id',
     )
 
+    def get_schedule_hours(self):
+        if self.schedule_hours_json:
+            try:
+                parsed = json.loads(self.schedule_hours_json)
+                return parsed if isinstance(parsed, dict) else {}
+            except Exception:
+                return {}
+        return {}
+
+    def set_schedule_hours(self, mapping):
+        def _parse_hhmm(val, default_min):
+            if not val or not isinstance(val, str) or ':' not in val:
+                return default_min
+            try:
+                hh, mm = val.strip().split(':', 1)
+                h_i = max(0, min(23, int(hh)))
+                m_i = max(0, min(59, int(mm)))
+                return h_i * 60 + m_i
+            except (ValueError, TypeError):
+                return default_min
+
+        clean = {}
+        for k, v in (mapping or {}).items():
+            if not isinstance(v, dict):
+                continue
+            try:
+                if v.get('active') is False or (
+                    'start_time' in v and 'end_time' in v
+                    and not str(v.get('start_time') or '').strip()
+                    and not str(v.get('end_time') or '').strip()
+                ):
+                    clean[str(k)] = {
+                        'active': False,
+                        'start_hour': 0,
+                        'end_hour': 0,
+                        'start_time': '',
+                        'end_time': '',
+                    }
+                    continue
+                if 'start_time' in v or 'end_time' in v:
+                    raw_st = str(v.get('start_time') or '').strip()
+                    raw_et = str(v.get('end_time') or '').strip()
+                    if not raw_st and not raw_et:
+                        clean[str(k)] = {'active': False, 'start_hour': 0, 'end_hour': 0, 'start_time': '', 'end_time': ''}
+                        continue
+                    s_min = _parse_hhmm(raw_st or '00:00', 0)
+                    e_min = _parse_hhmm(raw_et or '23:59', 23 * 60 + 59)
+                    sh = s_min // 60
+                    eh = 24 if (e_min >= 23 * 60 + 55 or e_min <= s_min) else ((e_min + 59) // 60)
+                    st_str = f'{s_min // 60:02d}:{s_min % 60:02d}'
+                    et_str = f'{e_min // 60:02d}:{e_min % 60:02d}'
+                else:
+                    sh = max(0, min(23, int(v.get('start_hour', 0))))
+                    eh_raw = int(v.get('end_hour', 24))
+                    eh = 24 if eh_raw == 0 else max(sh + 1, min(24, eh_raw))
+                    st_str = f'{sh:02d}:00'
+                    et_str = '23:59' if eh >= 24 else f'{eh:02d}:00'
+                clean[str(k)] = {
+                    'active': True,
+                    'start_hour': sh,
+                    'end_hour': eh,
+                    'start_time': st_str,
+                    'end_time': et_str,
+                }
+            except (ValueError, TypeError):
+                continue
+        self.schedule_hours_json = json.dumps(clean, ensure_ascii=False)
+
     def to_dict(self):
         return {
             'id': self.id,
@@ -799,6 +868,7 @@ class BookingPersonalStage(db.Model):
             'color': self.color or 'primary',
             'budget': self.budget,
             'notes': self.notes or '',
+            'schedule_hours': self.get_schedule_hours(),
             'order_index': self.order_index,
         }
 

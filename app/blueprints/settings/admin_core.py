@@ -2191,6 +2191,7 @@ def admin_integrations():
         get_google_credentials,
         get_microsoft_credentials,
         get_nextcloud_credentials,
+        get_soundcloud_credentials,
         save_integrations_from_form,
         save_nextcloud_from_form,
         migrate_youtube_keys_to_system,
@@ -2222,6 +2223,7 @@ def admin_integrations():
     google = get_google_credentials()
     microsoft = get_microsoft_credentials()
     nextcloud = get_nextcloud_credentials(include_password=False)
+    soundcloud = get_soundcloud_credentials()
     from app.utils.integrations import google_oauth_redirect_uri
     from app.models.music import MusicSettings
 
@@ -2233,6 +2235,7 @@ def admin_integrations():
         google=google,
         microsoft=microsoft,
         nextcloud=nextcloud,
+        soundcloud=soundcloud,
         google_redirect=google_oauth_redirect_uri(),
         microsoft_redirect=url_for('settings.mailbox_oauth_callback', provider='microsoft', _external=True),
         spotify_client_id=spotify_client_id.value if spotify_client_id else '',

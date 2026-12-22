@@ -208,6 +208,29 @@ def build_link_preview(url):
                 internal['description'] = translate('markdown.editor.preview.not_found_body')
         return internal
 
+    from app.utils.portal_links import resolve_portal_link
+    portal_info = resolve_portal_link(raw, user=current_user if getattr(current_user, 'is_authenticated', False) else None)
+    if portal_info is not None:
+        if not portal_info.get('access'):
+            err = portal_info.get('error')
+            return {
+                'ok': False,
+                'kind': 'internal',
+                'url': raw,
+                'title': translate('markdown.editor.preview.forbidden_title') if err == 'forbidden' else translate('markdown.editor.preview.not_found_title'),
+                'description': translate('markdown.editor.preview.forbidden_body') if err == 'forbidden' else translate('markdown.editor.preview.not_found_body'),
+                'error': err or 'forbidden',
+            }
+        return {
+            'ok': True,
+            'kind': 'internal',
+            'url': raw,
+            'title': portal_info.get('title') or portal_info.get('module_label') or raw,
+            'description': portal_info.get('subtitle') or portal_info.get('module_label') or '',
+            'icon': portal_info.get('icon') or 'bi-link-45deg',
+            'module': portal_info.get('module') or '',
+        }
+
     parsed = urlparse(raw)
     if parsed.scheme not in ('http', 'https'):
         return {

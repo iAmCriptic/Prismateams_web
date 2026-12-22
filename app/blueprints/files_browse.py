@@ -9,13 +9,17 @@ from app.models.user import User
 from app.utils.access_control import check_module_access
 from app.utils.file_storage_limits import get_global_max_file_size, resolve_limits_for_user
 from app.utils.private_files import (
+    can_edit_folder,
     ensure_personal_root,
     ensure_team_root,
     folder_is_under_personal_root,
+    get_user_accessible_folder_ids,
     is_private_folders_enabled,
     is_team_folders_enabled,
     is_public_folders_enabled,
+    is_user_folder_restricted,
     list_folder_favorites,
+    list_restricted_user_contents,
     list_view_contents,
     natural_name_key,
     normalize_view,
@@ -39,6 +43,7 @@ def register_browse_routes(files_bp):
 
         accessible_folder_ids = set()
         is_guest = _is_guest_user()
+        is_folder_restricted = (not is_guest) and is_user_folder_restricted(current_user)
         from app.utils.nextcloud_settings import (
             can_access_nextcloud_public,
             get_files_storage_mode,
@@ -50,15 +55,15 @@ def register_browse_routes(files_bp):
         )
         storage_mode = get_files_storage_mode()
         portal_storage_active = is_portal_storage_active()
-        nc_active = is_nextcloud_active() and not is_guest
+        nc_active = is_nextcloud_active() and not is_guest and not is_folder_restricted
 
-        private_enabled = is_private_folders_enabled() and not is_guest
-        team_enabled = is_team_folders_enabled() and not is_guest
-        public_enabled = is_public_folders_enabled()
+        private_enabled = is_private_folders_enabled() and not is_guest and not is_folder_restricted
+        team_enabled = is_team_folders_enabled() and not is_guest and not is_folder_restricted
+        public_enabled = is_public_folders_enabled() and not is_folder_restricted
         spaces_enabled = (private_enabled or team_enabled or nc_active)
-        files_team_id = parse_team_id(request.args.get('team_id')) if not is_guest else None
-        # Gäste behalten die alte Root-Ansicht ohne Sidebar-Nav
-        if is_guest:
+        files_team_id = parse_team_id(request.args.get('team_id')) if (not is_guest and not is_folder_restricted) else None
+        # Gäste und ordnerbeschränkte Portalbenutzer behalten die Root-Ansicht ohne Sidebar-Nav
+        if is_guest or is_folder_restricted:
             files_view = None
         else:
             files_view = normalize_view(
@@ -70,7 +75,7 @@ def register_browse_routes(files_bp):
             )
 
         # Öffentliche / Team-Ordner landen ohne ?view= default in Ablage → kein Zugriff.
-        if not is_guest and not request.args.get('view') and folder_id:
+        if not is_guest and not is_folder_restricted and not request.args.get('view') and folder_id:
             target = Folder.query.get(folder_id)
             if target and target.deleted_at is None:
                 if getattr(target, 'storage_backend', 'local') == 'nextcloud':
@@ -99,7 +104,7 @@ def register_browse_routes(files_bp):
                 fallback = 'ablage' if (private_enabled and portal_storage_active) else ('nc_ablage' if (nc_active and is_nextcloud_private_enabled()) else 'public')
                 return redirect(url_for('files.index', view=fallback))
 
-        if not is_guest and files_view:
+        if not is_guest and not is_folder_restricted and files_view:
             session['files_last_view'] = files_view
             session['files_last_folder_id'] = folder_id
             if files_view in ('team', 'nc_team') and files_team_id:
@@ -161,6 +166,22 @@ def register_browse_routes(files_bp):
             subfolders, files, files_has_more, files_total_count = _paginate_browse_items(
                 subfolders, files, offset=browse_offset, limit=FILES_BROWSE_PAGE_SIZE,
             )
+            browse_windowed = True
+        elif is_folder_restricted:
+            accessible_folder_ids = get_user_accessible_folder_ids(current_user)
+            window_meta = {}
+            current_folder, subfolders, files, _view_key = list_restricted_user_contents(
+                folder_id,
+                current_user,
+                offset=browse_offset,
+                limit=FILES_BROWSE_PAGE_SIZE,
+                window_meta=window_meta,
+            )
+            if current_folder == 'forbidden':
+                flash('Sie haben keinen Zugriff auf diesen Ordner.', 'danger')
+                return redirect(url_for('files.index'))
+            files_has_more = bool(window_meta.get('has_more'))
+            files_total_count = int(window_meta.get('total') or 0)
             browse_windowed = True
         elif spaces_enabled:
             if files_view == 'ablage':
@@ -281,7 +302,7 @@ def register_browse_routes(files_bp):
                 ancestors.append(node)
                 node = node.parent
             ancestors.reverse()
-            if _is_guest_user():
+            if _is_guest_user() or is_folder_restricted:
                 ancestors = [folder for folder in ancestors if folder.id in accessible_folder_ids]
             breadcrumb_folders = [
                 {
@@ -318,7 +339,7 @@ def register_browse_routes(files_bp):
 
         folder_favorites = []
         favorite_folder_ids = set()
-        if not is_guest:
+        if not is_guest and not is_folder_restricted:
             folder_favorites = list_folder_favorites(current_user, url_for)
             favorite_folder_ids = {f['id'] for f in folder_favorites}
 
@@ -345,8 +366,18 @@ def register_browse_routes(files_bp):
         from app.utils.files_trash_retention import get_trash_retention_days
         files_trash_retention_days = get_trash_retention_days()
 
+        files_can_create_in_current = True
+        if is_folder_restricted:
+            files_can_create_in_current = bool(
+                current_folder
+                and current_folder != 'forbidden'
+                and can_edit_folder(current_folder, current_user)
+            )
+
         return render_template(
             'files/index.html',
+            files_folder_restricted=is_folder_restricted,
+            files_can_create_in_current=files_can_create_in_current,
             current_folder=current_folder if current_folder != 'forbidden' else None,
             subfolders=subfolders,
             files=files,
