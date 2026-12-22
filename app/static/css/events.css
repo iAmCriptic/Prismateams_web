@@ -495,9 +495,35 @@
 }
 
 [data-bs-theme="dark"] .events-form {
-    --events-form-surface: color-mix(in srgb, var(--bs-body-bg, #212529) 88%, #fff);
-    --events-form-elevated: var(--bs-body-bg, #212529);
-    --events-form-border: rgba(255, 255, 255, 0.12);
+    --events-form-elevated: color-mix(in srgb, var(--bs-body-bg, #212529) 95%, var(--bs-emphasis-color, #fff));
+    --events-form-surface: color-mix(in srgb, var(--bs-body-bg, #212529) 91%, var(--bs-emphasis-color, #fff));
+    --events-form-border: color-mix(in srgb, var(--bs-emphasis-color, #fff) 12%, transparent);
+    --bs-secondary-bg: color-mix(in srgb, var(--bs-body-bg, #212529) 91%, var(--bs-emphasis-color, #fff));
+    --bs-secondary-bg-rgb: 42, 42, 42;
+    --bs-tertiary-bg: color-mix(in srgb, var(--bs-body-bg, #212529) 93%, var(--bs-emphasis-color, #fff));
+    --bs-tertiary-bg-rgb: 36, 36, 36;
+    --bs-border-color: color-mix(in srgb, var(--bs-emphasis-color, #fff) 12%, transparent);
+    --bs-border-color-translucent: color-mix(in srgb, var(--bs-emphasis-color, #fff) 12%, transparent);
+}
+
+[data-oled-mode="true"] .events-form {
+    --events-form-elevated: var(--bs-body-bg);
+    --events-form-surface: color-mix(in srgb, var(--bs-body-bg) 94%, var(--bs-emphasis-color, #fff));
+    --events-form-border: color-mix(in srgb, var(--bs-emphasis-color, #fff) 14%, transparent);
+    --bs-secondary-bg: color-mix(in srgb, var(--bs-body-bg) 94%, var(--bs-emphasis-color, #fff));
+    --bs-secondary-bg-rgb: 16, 16, 16;
+    --bs-tertiary-bg: color-mix(in srgb, var(--bs-body-bg) 96%, var(--bs-emphasis-color, #fff));
+    --bs-tertiary-bg-rgb: 11, 11, 11;
+    --bs-border-color: color-mix(in srgb, var(--bs-emphasis-color, #fff) 14%, transparent);
+    --bs-border-color-translucent: color-mix(in srgb, var(--bs-emphasis-color, #fff) 14%, transparent);
+}
+
+[data-bs-theme="dark"] .events-event-view a:not(.btn):not(.badge):not(.events-room-chip):not(.mod-back-link) {
+    color: color-mix(in srgb, var(--accent-color, var(--bs-link-color)) 45%, var(--bs-emphasis-color, #fff));
+}
+
+[data-bs-theme="dark"] .events-event-view a:not(.btn):not(.badge):not(.events-room-chip):not(.mod-back-link):hover {
+    color: color-mix(in srgb, var(--accent-color, var(--bs-link-color)) 68%, var(--bs-emphasis-color, #fff));
 }
 
 /* --- Events Central Hub & Mode Toggle --- */

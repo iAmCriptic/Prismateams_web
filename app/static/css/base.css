@@ -49,6 +49,7 @@ body {
 
 [data-bs-theme="dark"] {
     --bs-body-bg: #1a1a1a;
+    --bs-body-bg-rgb: 26, 26, 26;
     --portal-bg: #1a1a1a;
 }
 
@@ -63,6 +64,11 @@ body {
 /* OLED Mode - echtes Schwarz für OLED-Displays */
 [data-oled-mode="true"] {
     --bs-body-bg: #000000;
+    --bs-body-bg-rgb: 0, 0, 0;
+    --bs-tertiary-bg: #111111;
+    --bs-tertiary-bg-rgb: 17, 17, 17;
+    --bs-secondary-bg: #161616;
+    --bs-secondary-bg-rgb: 22, 22, 22;
     --portal-bg: #000000;
 }
 

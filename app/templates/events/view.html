@@ -101,7 +101,7 @@
         <input type="hidden" name="todo_list_id" value="{{ tl.id }}">
         <div class="input-group input-group-sm">
             <input type="text" name="title" class="form-control mod-pill-input" placeholder="+ Neue Aufgabe hinzufügen..." required autocomplete="off">
-            <button class="btn btn-outline-secondary mod-pill-btn" type="submit">Hinzufügen</button>
+            <button class="btn mod-pill-btn" type="submit">Hinzufügen</button>
         </div>
     </form>
 </section>
@@ -120,7 +120,7 @@
                 <span>{{ _('layout.nav.back') }}</span>
             </a>
             <div class="events-form-actions events-form-actions--header">
-                <a class="btn btn-outline-secondary mod-pill-btn btn-sm" href="{{ url_for('events.event_pdf', event_id=event.id) }}">
+                <a class="btn mod-pill-btn btn-sm" href="{{ url_for('events.event_pdf', event_id=event.id) }}">
                     <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> PDF
                 </a>
                 <a class="btn btn-accent mod-pill-btn mod-pill-btn--accent btn-sm" href="{{ url_for('events.edit_event', event_id=event.id) }}">
@@ -306,7 +306,7 @@
                                             <span>Personal &amp; Gewerke</span>
                                         </h3>
                                         <div class="d-flex align-items-center gap-2">
-                                            <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn py-0 px-2" onclick="document.getElementById('tab-people-btn').click();" style="font-size: 0.78rem;">
+                                            <button type="button" class="btn btn-sm mod-pill-btn py-0 px-2" onclick="document.getElementById('tab-people-btn').click();" style="font-size: 0.78rem;">
                                                 Verwalten <i class="bi bi-arrow-right ms-1"></i>
                                             </button>
                                             <span class="badge rounded-pill bg-body-secondary text-body border small fw-normal">{{ (1 if event.owner else 0) + event.assignments|length + cat_personal|length }}</span>
@@ -416,7 +416,7 @@
                                             <i class="bi bi-calendar3 text-secondary"></i>
                                             <span>Termine &amp; Tagesablauf</span>
                                         </h2>
-                                        <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn py-0 px-2" onclick="document.getElementById('tab-days-btn').click();" style="font-size: 0.8rem;">
+                                        <button type="button" class="btn btn-sm mod-pill-btn py-0 px-2" onclick="document.getElementById('tab-days-btn').click();" style="font-size: 0.8rem;">
                                             Alle Tage <i class="bi bi-arrow-right ms-1"></i>
                                         </button>
                                     </div>
@@ -435,7 +435,7 @@
                                                         {% endif %}
                                                     </div>
                                                 </div>
-                                                <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn py-0 px-2" data-bs-toggle="modal" data-bs-target="#dayDetailsModal_{{ day.id }}" style="font-size: 0.78rem;">
+                                                <button type="button" class="btn btn-sm mod-pill-btn py-0 px-2" data-bs-toggle="modal" data-bs-target="#dayDetailsModal_{{ day.id }}" style="font-size: 0.78rem;">
                                                     Details
                                                 </button>
                                             </div>
@@ -447,7 +447,7 @@
                                                     <div class="fw-bold small">{{ a.label }}</div>
                                                     <div class="small text-muted" style="font-size: 0.78rem;"><i class="bi bi-clock me-1"></i>{{ a.start_time.strftime('%d.%m.%Y %H:%M') }} – {{ a.end_time.strftime('%H:%M') }}</div>
                                                 </div>
-                                                <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn py-0 px-2" data-bs-toggle="modal" data-bs-target="#appointmentDetailsModal_{{ a.id }}" style="font-size: 0.78rem;">
+                                                <button type="button" class="btn btn-sm mod-pill-btn py-0 px-2" data-bs-toggle="modal" data-bs-target="#appointmentDetailsModal_{{ a.id }}" style="font-size: 0.78rem;">
                                                     Details
                                                 </button>
                                             </div>
@@ -472,11 +472,11 @@
                                         <span>Dateien</span>
                                     </h2>
                                     {% if event.folder %}
-                                    <a href="{{ url_for('files.browse_folder', folder_id=event.folder.id) }}" class="btn btn-sm btn-outline-secondary mod-pill-btn py-0 px-2" style="font-size: 0.8rem;">
+                                    <a href="{{ url_for('files.browse_folder', folder_id=event.folder.id) }}" class="btn btn-sm mod-pill-btn py-0 px-2" style="font-size: 0.8rem;">
                                         <i class="bi bi-box-arrow-up-right me-1"></i> Öffnen
                                     </a>
                                     {% else %}
-                                    <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn py-0 px-2" data-bs-toggle="modal" data-bs-target="#linkFolderModal" style="font-size: 0.8rem;">
+                                    <button type="button" class="btn btn-sm mod-pill-btn py-0 px-2" data-bs-toggle="modal" data-bs-target="#linkFolderModal" style="font-size: 0.8rem;">
                                         <i class="bi bi-plus-circle me-1"></i> Ordner
                                     </button>
                                     {% endif %}
@@ -520,7 +520,7 @@
                                         <i class="bi bi-folder-x fs-4 d-block mb-1 text-secondary"></i>
                                         Keine Dateien im Ordner.
                                         <div class="mt-2">
-                                            <a href="{{ url_for('files.browse_folder', folder_id=event.folder.id) }}" class="btn btn-sm btn-outline-secondary mod-pill-btn py-0 px-2" style="font-size: 0.8rem;">
+                                            <a href="{{ url_for('files.browse_folder', folder_id=event.folder.id) }}" class="btn btn-sm mod-pill-btn py-0 px-2" style="font-size: 0.8rem;">
                                                 <i class="bi bi-upload me-1"></i> Hochladen
                                             </a>
                                         </div>
@@ -531,7 +531,7 @@
                                     <i class="bi bi-folder-plus fs-4 d-block mb-1 text-secondary"></i>
                                     Kein Dateiordner verknüpft.
                                     <div class="mt-2">
-                                        <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn py-0 px-2" data-bs-toggle="modal" data-bs-target="#linkFolderModal" style="font-size: 0.8rem;">
+                                        <button type="button" class="btn btn-sm mod-pill-btn py-0 px-2" data-bs-toggle="modal" data-bs-target="#linkFolderModal" style="font-size: 0.8rem;">
                                             <i class="bi bi-folder-plus me-1"></i> Ordner verknüpfen
                                         </button>
                                     </div>
@@ -548,7 +548,7 @@
                                         <i class="bi bi-link-45deg text-secondary"></i>
                                         <span>Links</span>
                                     </h2>
-                                    <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn py-0 px-2" data-bs-toggle="modal" data-bs-target="#addLinkModal" style="font-size: 0.8rem;">
+                                    <button type="button" class="btn btn-sm mod-pill-btn py-0 px-2" data-bs-toggle="modal" data-bs-target="#addLinkModal" style="font-size: 0.8rem;">
                                         <i class="bi bi-plus-circle me-1"></i> Link
                                     </button>
                                 </div>
@@ -580,7 +580,7 @@
                                     <i class="bi bi-link fs-4 d-block mb-1 text-secondary"></i>
                                     Keine externen Links hinterlegt.
                                     <div class="mt-2">
-                                        <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn py-0 px-2" data-bs-toggle="modal" data-bs-target="#addLinkModal" style="font-size: 0.8rem;">
+                                        <button type="button" class="btn btn-sm mod-pill-btn py-0 px-2" data-bs-toggle="modal" data-bs-target="#addLinkModal" style="font-size: 0.8rem;">
                                             <i class="bi bi-plus-lg me-1"></i> Link hinzufügen
                                         </button>
                                     </div>
@@ -624,7 +624,7 @@
                                     </form>
                                 </div>
                                 {% else %}
-                                <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn w-100 text-start" data-bs-toggle="modal" data-bs-target="#linkFolderModal">
+                                <button type="button" class="btn btn-sm mod-pill-btn w-100 text-start" data-bs-toggle="modal" data-bs-target="#linkFolderModal">
                                     <i class="bi bi-plus-circle me-1"></i> Ordner verknüpfen
                                 </button>
                                 {% endif %}
@@ -663,7 +663,7 @@
                                     {% endfor %}
                                 </div>
                                 {% else %}
-                                <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn w-100 text-start" data-bs-toggle="modal" data-bs-target="#linkBookingModal">
+                                <button type="button" class="btn btn-sm mod-pill-btn w-100 text-start" data-bs-toggle="modal" data-bs-target="#linkBookingModal">
                                     <i class="bi bi-plus-circle me-1"></i> Booking verknüpfen
                                 </button>
                                 {% endif %}
@@ -703,7 +703,7 @@
                                     {% endfor %}
                                 </div>
                                 {% else %}
-                                <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn w-100 text-start" data-bs-toggle="modal" data-bs-target="#linkHelpersModal">
+                                <button type="button" class="btn btn-sm mod-pill-btn w-100 text-start" data-bs-toggle="modal" data-bs-target="#linkHelpersModal">
                                     <i class="bi bi-plus-circle me-1"></i> Helferverwaltung verknüpfen
                                 </button>
                                 {% endif %}
@@ -780,7 +780,7 @@
                                     </form>
                                 </div>
                                 {% else %}
-                                <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn w-100 text-start" data-bs-toggle="modal" data-bs-target="#linkKanbanModal">
+                                <button type="button" class="btn btn-sm mod-pill-btn w-100 text-start" data-bs-toggle="modal" data-bs-target="#linkKanbanModal">
                                     <i class="bi bi-plus-circle me-1"></i> Board verknüpfen / anlegen
                                 </button>
                                 {% endif %}
@@ -796,7 +796,7 @@
                                 <i class="bi bi-people" aria-hidden="true"></i>
                                 Leitung & Team
                             </h2>
-                            <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn" onclick="document.getElementById('tab-people-btn').click();">
+                            <button type="button" class="btn btn-sm mod-pill-btn" onclick="document.getElementById('tab-people-btn').click();">
                                 Details
                             </button>
                         </div>
@@ -848,7 +848,7 @@
                                 <i class="bi bi-check2-circle" aria-hidden="true"></i>
                                 ToDo-Status
                             </h2>
-                            <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn" onclick="document.getElementById('tab-todos-btn').click();">
+                            <button type="button" class="btn btn-sm mod-pill-btn" onclick="document.getElementById('tab-todos-btn').click();">
                                 ToDos
                             </button>
                         </div>
@@ -894,7 +894,7 @@
                 <h3 class="h5 mb-0 fw-bold">Tage, Termine &amp; Timetable</h3>
                 {% if active_modules.booking_personal and event.booking_personal_links %}
                 <form method="POST" action="{{ url_for('events.import_booking_timetable', event_id=event.id) }}" class="d-inline">
-                    <button type="submit" class="btn btn-sm btn-outline-secondary mod-pill-btn">
+                    <button type="submit" class="btn btn-sm mod-pill-btn">
                         <i class="bi bi-cloud-download me-1"></i> Timetable aus Booking übernehmen
                     </button>
                 </form>
@@ -913,14 +913,14 @@
                                 </h2>
                                 <div class="d-flex align-items-center gap-2 flex-wrap">
                                     <button type="button"
-                                            class="btn btn-sm btn-outline-secondary mod-pill-btn add-day-timeline-btn"
+                                            class="btn btn-sm mod-pill-btn add-day-timeline-btn"
                                             data-bs-toggle="modal"
                                             data-bs-target="#addDayTimelineModal"
                                             data-day-id="{{ day.id }}"
                                             data-day-label="{{ day.label or ('Tag ' ~ day.day_number) }} ({{ day.date.strftime('%d.%m.%Y') }})">
                                         <i class="bi bi-plus-lg me-1"></i> Ergänzung
                                     </button>
-                                    <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn" data-bs-toggle="modal" data-bs-target="#dayDetailsModal_{{ day.id }}">
+                                    <button type="button" class="btn btn-sm mod-pill-btn" data-bs-toggle="modal" data-bs-target="#dayDetailsModal_{{ day.id }}">
                                         <i class="bi bi-eye me-1"></i> Details zum Tag
                                     </button>
                                     <span class="badge rounded-pill bg-body-secondary text-muted border">Tag {{ day.day_number }} von {{ event.days|length }}</span>
@@ -974,11 +974,11 @@
                                         </div>
 
                                         <div class="d-flex align-items-center gap-2 flex-shrink-0">
-                                            <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn" data-bs-toggle="modal" data-bs-target="#appointmentDetailsModal_{{ a.id }}">
+                                            <button type="button" class="btn btn-sm mod-pill-btn" data-bs-toggle="modal" data-bs-target="#appointmentDetailsModal_{{ a.id }}">
                                                 <i class="bi bi-info-circle me-1"></i> Details
                                             </button>
                                             {% if active_modules.inventory %}
-                                            <a class="btn btn-sm btn-outline-secondary mod-pill-btn" href="{{ url_for('events.appointment_scanner', appointment_id=a.id) }}">
+                                            <a class="btn btn-sm mod-pill-btn" href="{{ url_for('events.appointment_scanner', appointment_id=a.id) }}">
                                                 <i class="bi bi-qr-code-scan" aria-hidden="true"></i> Ausleihe
                                             </a>
                                             {% endif %}
@@ -1067,12 +1067,12 @@
                 <div class="d-flex align-items-center gap-2 flex-wrap">
                     {% if active_modules.kanban and (event.kanban_links or event.kanban_board) %}
                     <form method="POST" action="{{ url_for('events.sync_kanban_todos', event_id=event.id) }}" class="d-inline">
-                        <button type="submit" class="btn btn-sm btn-outline-secondary mod-pill-btn">
+                        <button type="submit" class="btn btn-sm mod-pill-btn">
                             <i class="bi bi-arrow-repeat me-1"></i> Mit Kanban synchronisieren
                         </button>
                     </form>
                     {% endif %}
-                    <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn" data-bs-toggle="modal" data-bs-target="#createTodoListModal">
+                    <button type="button" class="btn btn-sm mod-pill-btn" data-bs-toggle="modal" data-bs-target="#createTodoListModal">
                         <i class="bi bi-plus-lg me-1"></i> Neue ToDo-Liste anlegen
                     </button>
                 </div>
@@ -1156,7 +1156,7 @@
                                 <i class="bi bi-shield-check" aria-hidden="true"></i>
                                 Verantwortliche Person
                             </h2>
-                            <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn" data-bs-toggle="modal" data-bs-target="#changeOwnerModal">
+                            <button type="button" class="btn btn-sm mod-pill-btn" data-bs-toggle="modal" data-bs-target="#changeOwnerModal">
                                 <i class="bi bi-pencil me-1"></i> Ändern
                             </button>
                         </div>
@@ -1175,7 +1175,7 @@
                                 <i class="bi bi-people" aria-hidden="true"></i>
                                 Zugeordnetes Personal ({{ event.assignments|length }})
                             </h2>
-                            <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn" data-bs-toggle="modal" data-bs-target="#addAssignmentModal">
+                            <button type="button" class="btn btn-sm mod-pill-btn" data-bs-toggle="modal" data-bs-target="#addAssignmentModal">
                                 <i class="bi bi-plus-lg me-1"></i> Person zuordnen
                             </button>
                         </div>
@@ -1212,7 +1212,7 @@
                                 <i class="bi bi-person-lines-fill" aria-hidden="true"></i>
                                 Ansprechpartner ({{ event.contacts|length }})
                             </h2>
-                            <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn" data-bs-toggle="modal" data-bs-target="#addContactModal">
+                            <button type="button" class="btn btn-sm mod-pill-btn" data-bs-toggle="modal" data-bs-target="#addContactModal">
                                 <i class="bi bi-plus-lg me-1"></i> Hinzufügen
                             </button>
                         </div>
@@ -1307,11 +1307,11 @@
                 <h3 class="h5 mb-0 fw-bold">Materialbedarf &amp; Ausleihe</h3>
                 <div class="d-flex align-items-center gap-2 flex-wrap">
                     {% if material_templates %}
-                    <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn" data-bs-toggle="modal" data-bs-target="#loadMaterialTemplateModal">
+                    <button type="button" class="btn btn-sm mod-pill-btn" data-bs-toggle="modal" data-bs-target="#loadMaterialTemplateModal">
                         <i class="bi bi-bookmark-check me-1"></i> Vorlage laden
                     </button>
                     {% endif %}
-                    <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn" data-bs-toggle="modal" data-bs-target="#createMaterialCategoryModal">
+                    <button type="button" class="btn btn-sm mod-pill-btn" data-bs-toggle="modal" data-bs-target="#createMaterialCategoryModal">
                         <i class="bi bi-folder-plus me-1"></i> Kategorie anlegen
                     </button>
                     <button type="button" class="btn btn-sm btn-accent mod-pill-btn mod-pill-btn--accent add-material-btn" data-bs-toggle="modal" data-bs-target="#addMaterialItemModal" data-category-id="">
@@ -1385,14 +1385,14 @@
                     </div>
                     <div class="d-flex align-items-center gap-2 flex-wrap">
                         <button type="button"
-                                class="btn btn-sm btn-outline-secondary mod-pill-btn add-material-btn"
+                                class="btn btn-sm mod-pill-btn add-material-btn"
                                 data-bs-toggle="modal"
                                 data-bs-target="#addMaterialItemModal"
                                 data-category-id="{{ cat.id }}">
                             <i class="bi bi-plus-lg me-1"></i> Material
                         </button>
                         <form method="POST" action="{{ url_for('events.save_material_category_template', event_id=event.id, cat_id=cat.id) }}" class="d-inline">
-                            <button type="submit" class="btn btn-sm btn-outline-secondary mod-pill-btn" title="Kategorie inkl. Materialliste als Vorlage für zukünftige Events speichern">
+                            <button type="submit" class="btn btn-sm mod-pill-btn" title="Kategorie inkl. Materialliste als Vorlage für zukünftige Events speichern">
                                 <i class="bi bi-bookmark-plus me-1"></i> Als Vorlage speichern
                             </button>
                         </form>
@@ -1429,7 +1429,7 @@
                 <i class="bi bi-box-seam display-6 d-block mb-2 text-muted opacity-50"></i>
                 <p class="text-muted small mb-3">Noch kein Materialbedarf hinterlegt. Lege Kategorien an oder füge Eigen- und Fremdmaterial hinzu.</p>
                 <div class="d-flex justify-content-center gap-2 flex-wrap">
-                    <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn" data-bs-toggle="modal" data-bs-target="#createMaterialCategoryModal">
+                    <button type="button" class="btn btn-sm mod-pill-btn" data-bs-toggle="modal" data-bs-target="#createMaterialCategoryModal">
                         <i class="bi bi-folder-plus me-1"></i> Kategorie anlegen
                     </button>
                     <button type="button" class="btn btn-sm btn-accent mod-pill-btn mod-pill-btn--accent" data-bs-toggle="modal" data-bs-target="#addMaterialItemModal">
@@ -1467,7 +1467,7 @@
                                     <td class="fw-semibold">{{ need.product.name if need.product else ('Produkt #' ~ need.product_id) }}</td>
                                     <td><span class="badge rounded-pill bg-body-secondary text-body border">{{ need.quantity }} Stk.</span></td>
                                     <td>
-                                        <a href="{{ url_for('events.appointment_scanner', appointment_id=a.id) }}" class="btn btn-sm btn-outline-secondary mod-pill-btn">
+                                        <a href="{{ url_for('events.appointment_scanner', appointment_id=a.id) }}" class="btn btn-sm mod-pill-btn">
                                             <i class="bi bi-qr-code-scan"></i> Ausleihe starten
                                         </a>
                                     </td>
@@ -1506,7 +1506,7 @@
                 <div class="form-text mt-2">Dateien in diesem Ordner stehen allen am Event beteiligten Personen zur Verfügung.</div>
             </div>
             <div class="modal-footer border-top">
-                <button type="button" class="btn btn-outline-secondary mod-pill-btn" data-bs-dismiss="modal">Abbrechen</button>
+                <button type="button" class="btn mod-pill-btn" data-bs-dismiss="modal">Abbrechen</button>
                 <button type="submit" class="btn btn-accent mod-pill-btn mod-pill-btn--accent">Speichern</button>
             </div>
         </form>
@@ -1535,7 +1535,7 @@
                 <div class="form-text mt-2">Du kannst mehrere Booking-Listen (z. B. Bands, DJs, Helfer) mit dieser Veranstaltung verknüpfen.</div>
             </div>
             <div class="modal-footer border-top">
-                <button type="button" class="btn btn-outline-secondary mod-pill-btn" data-bs-dismiss="modal">Abbrechen</button>
+                <button type="button" class="btn mod-pill-btn" data-bs-dismiss="modal">Abbrechen</button>
                 <button type="submit" class="btn btn-accent mod-pill-btn mod-pill-btn--accent">Verknüpfen</button>
             </div>
         </form>
@@ -1564,7 +1564,7 @@
                 </select>
             </div>
             <div class="modal-footer border-top">
-                <button type="button" class="btn btn-outline-secondary mod-pill-btn" data-bs-dismiss="modal">Abbrechen</button>
+                <button type="button" class="btn mod-pill-btn" data-bs-dismiss="modal">Abbrechen</button>
                 <button type="submit" class="btn btn-accent mod-pill-btn mod-pill-btn--accent">Verknüpfen</button>
             </div>
         </form>
@@ -1610,7 +1610,7 @@
                                 <div class="form-text">Aufgaben aus verknüpften Boards werden automatisch mit den ToDo-Listen synchronisiert.</div>
                             </div>
                             <div class="d-flex justify-content-end gap-2 pt-2 border-top">
-                                <button type="button" class="btn btn-outline-secondary mod-pill-btn" data-bs-dismiss="modal">Abbrechen</button>
+                                <button type="button" class="btn mod-pill-btn" data-bs-dismiss="modal">Abbrechen</button>
                                 <button type="submit" class="btn btn-accent mod-pill-btn mod-pill-btn--accent">Verknüpfen</button>
                             </div>
                         </form>
@@ -1624,7 +1624,7 @@
                                 <div class="form-text">Erstellt ein neues Board mit den Listen „Offen“, „In Arbeit“ und „Erledigt“ und verknüpft es direkt.</div>
                             </div>
                             <div class="d-flex justify-content-end gap-2 pt-2 border-top">
-                                <button type="button" class="btn btn-outline-secondary mod-pill-btn" data-bs-dismiss="modal">Abbrechen</button>
+                                <button type="button" class="btn mod-pill-btn" data-bs-dismiss="modal">Abbrechen</button>
                                 <button type="submit" class="btn btn-accent mod-pill-btn mod-pill-btn--accent">Erstellen &amp; verknüpfen</button>
                             </div>
                         </form>
@@ -1669,7 +1669,7 @@
                 </div>
             </div>
             <div class="modal-footer border-top">
-                <button type="button" class="btn btn-outline-secondary mod-pill-btn" data-bs-dismiss="modal">Abbrechen</button>
+                <button type="button" class="btn mod-pill-btn" data-bs-dismiss="modal">Abbrechen</button>
                 <button type="submit" class="btn btn-accent mod-pill-btn mod-pill-btn--accent">Hinzufügen</button>
             </div>
         </form>
@@ -1689,7 +1689,7 @@
                 <input type="text" class="form-control mod-pill-input" id="materialCategoryName" name="name" required placeholder="z. B. Ton, Licht, Bühne, Strom">
             </div>
             <div class="modal-footer border-top">
-                <button type="button" class="btn btn-outline-secondary mod-pill-btn btn-sm" data-bs-dismiss="modal">Abbrechen</button>
+                <button type="button" class="btn mod-pill-btn btn-sm" data-bs-dismiss="modal">Abbrechen</button>
                 <button type="submit" class="btn btn-accent mod-pill-btn mod-pill-btn--accent btn-sm">Anlegen</button>
             </div>
         </form>
@@ -1783,7 +1783,7 @@
                 </div>
             </div>
             <div class="modal-footer border-top">
-                <button type="button" class="btn btn-outline-secondary mod-pill-btn" data-bs-dismiss="modal">Abbrechen</button>
+                <button type="button" class="btn mod-pill-btn" data-bs-dismiss="modal">Abbrechen</button>
                 <button type="submit" class="btn btn-accent mod-pill-btn mod-pill-btn--accent">Hinzufügen</button>
             </div>
         </form>
@@ -1853,7 +1853,7 @@
                 </div>
             </div>
             <div class="modal-footer border-top">
-                <button type="button" class="btn btn-outline-secondary mod-pill-btn" data-bs-dismiss="modal">Abbrechen</button>
+                <button type="button" class="btn mod-pill-btn" data-bs-dismiss="modal">Abbrechen</button>
                 <button type="submit" class="btn btn-accent mod-pill-btn mod-pill-btn--accent">Liste erstellen</button>
             </div>
         </form>
@@ -1933,7 +1933,7 @@
                 <div class="form-text mt-2">Die verantwortliche Person ist der Hauptansprechpartner für diese Veranstaltung.</div>
             </div>
             <div class="modal-footer border-top">
-                <button type="button" class="btn btn-outline-secondary mod-pill-btn" data-bs-dismiss="modal">Abbrechen</button>
+                <button type="button" class="btn mod-pill-btn" data-bs-dismiss="modal">Abbrechen</button>
                 <button type="submit" class="btn btn-accent mod-pill-btn mod-pill-btn--accent">Übernehmen</button>
             </div>
         </form>
@@ -1968,7 +1968,7 @@
                 </div>
             </div>
             <div class="modal-footer border-top">
-                <button type="button" class="btn btn-outline-secondary mod-pill-btn" data-bs-dismiss="modal">Abbrechen</button>
+                <button type="button" class="btn mod-pill-btn" data-bs-dismiss="modal">Abbrechen</button>
                 <button type="submit" class="btn btn-accent mod-pill-btn mod-pill-btn--accent">Zuordnen</button>
             </div>
         </form>
@@ -2002,7 +2002,7 @@
                 </div>
             </div>
             <div class="modal-footer border-top">
-                <button type="button" class="btn btn-outline-secondary mod-pill-btn" data-bs-dismiss="modal">Abbrechen</button>
+                <button type="button" class="btn mod-pill-btn" data-bs-dismiss="modal">Abbrechen</button>
                 <button type="submit" class="btn btn-accent mod-pill-btn mod-pill-btn--accent">Speichern</button>
             </div>
         </form>
@@ -2028,7 +2028,7 @@
                 </div>
             </div>
             <div class="modal-footer border-top">
-                <button type="button" class="btn btn-outline-secondary mod-pill-btn" data-bs-dismiss="modal">Abbrechen</button>
+                <button type="button" class="btn mod-pill-btn" data-bs-dismiss="modal">Abbrechen</button>
                 <button type="submit" class="btn btn-accent mod-pill-btn mod-pill-btn--accent">Link speichern</button>
             </div>
         </form>
@@ -2101,7 +2101,7 @@
                                     <i class="bi bi-geo-alt me-1"></i>{{ a.location or day.location or event.default_location or '—' }}
                                 </div>
                             </div>
-                            <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn" data-bs-dismiss="modal" data-bs-toggle="modal" data-bs-target="#appointmentDetailsModal_{{ a.id }}">
+                            <button type="button" class="btn btn-sm mod-pill-btn" data-bs-dismiss="modal" data-bs-toggle="modal" data-bs-target="#appointmentDetailsModal_{{ a.id }}">
                                 Termin öffnen <i class="bi bi-arrow-right ms-1"></i>
                             </button>
                         </div>
@@ -2133,7 +2133,7 @@
                 {% endif %}
             </div>
             <div class="modal-footer border-top">
-                <button type="button" class="btn btn-outline-secondary mod-pill-btn" data-bs-dismiss="modal">Schließen</button>
+                <button type="button" class="btn mod-pill-btn" data-bs-dismiss="modal">Schließen</button>
             </div>
         </div>
     </div>
@@ -2244,12 +2244,12 @@
             <div class="modal-footer border-top d-flex justify-content-between">
                 <div>
                     {% if active_modules.inventory %}
-                    <a href="{{ url_for('events.appointment_scanner', appointment_id=a.id) }}" class="btn btn-sm btn-outline-secondary mod-pill-btn">
+                    <a href="{{ url_for('events.appointment_scanner', appointment_id=a.id) }}" class="btn btn-sm mod-pill-btn">
                         <i class="bi bi-qr-code-scan me-1"></i> Material-Scanner
                     </a>
                     {% endif %}
                 </div>
-                <button type="button" class="btn btn-outline-secondary mod-pill-btn" data-bs-dismiss="modal">Schließen</button>
+                <button type="button" class="btn mod-pill-btn" data-bs-dismiss="modal">Schließen</button>
             </div>
         </div>
     </div>

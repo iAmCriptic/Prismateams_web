@@ -134,6 +134,22 @@ def _extract_option_values(field):
     return values
 
 
+def _build_option_color_map(field):
+    """Erstellt ein Mapping von Optionswert zu Farbname oder Hexcode."""
+    color_map = {}
+    if not field:
+        return color_map
+    for opt in field.get_options():
+        if isinstance(opt, dict):
+            val = opt.get('value')
+            col = opt.get('color')
+            if val is not None and col:
+                key = str(val).strip()
+                if key:
+                    color_map[key] = str(col).strip()
+    return color_map
+
+
 def _normalize_area_values(raw_val, area_field=None):
     """Normalisiert Bereich/Stage-Werte (Einzelwert oder Multi-Select-Liste) zu einer String-Liste."""
     if not raw_val:
@@ -315,6 +331,10 @@ def _build_index_filter_metadata(fields, entries):
 
     status_options = _extract_option_values(status_field)
     area_options = _extract_option_values(area_field)
+    status_color_map = _build_option_color_map(status_field)
+    area_color_map = _build_option_color_map(area_field)
+    status_default_color = 'secondary'
+    area_default_color = 'primary' if (area_field and area_field.field_type == 'multi_select') else 'secondary'
     entry_filter_meta = {}
 
     for entry in entries:
@@ -349,9 +369,21 @@ def _build_index_filter_metadata(fields, entries):
 
         soundcloud_url = _extract_soundcloud_url(fields, custom)
 
+        status_color = (
+            status_color_map.get(row_status, status_default_color)
+            if row_status and row_status != '-'
+            else status_default_color
+        )
+        area_badges = [
+            {'name': area_val, 'color': area_color_map.get(area_val, area_default_color)}
+            for area_val in row_areas
+        ]
+
         entry_filter_meta[entry.id] = {
             'status': row_status,
+            'status_color': status_color,
             'areas': row_areas,
+            'area_badges': area_badges,
             'name': row_name,
             'artist_image': artist_img,
             'soundcloud_url': soundcloud_url,

@@ -715,10 +715,20 @@
                             </div>
                             <div class="d-flex flex-wrap align-items-center gap-1.5">
                                 {% if row_meta.get('status') and row_meta.get('status') != '-' %}
-                                <span class="badge rounded-pill bg-body-secondary text-body border small">{{ row_meta.get('status') }}</span>
+                                {% set status_color = row_meta.get('status_color', 'secondary') %}
+                                {% if status_color and status_color.startswith('#') %}
+                                <span class="bp-badge bp-badge-custom" style="--bp-badge-color: {{ status_color }};">{{ row_meta.get('status') }}</span>
+                                {% else %}
+                                <span class="bp-badge bp-badge-{{ status_color }}">{{ row_meta.get('status') }}</span>
                                 {% endif %}
-                                {% for area_name in row_meta.get('areas', []) %}
-                                <span class="badge rounded-pill bg-body-secondary text-secondary border small">{{ area_name }}</span>
+                                {% endif %}
+                                {% for area_badge in row_meta.get('area_badges', []) %}
+                                {% set area_color = area_badge.get('color', 'primary') %}
+                                {% if area_color and area_color.startswith('#') %}
+                                <span class="bp-badge bp-badge-custom" style="--bp-badge-color: {{ area_color }};">{{ area_badge.get('name') }}</span>
+                                {% else %}
+                                <span class="bp-badge bp-badge-{{ area_color }}">{{ area_badge.get('name') }}</span>
+                                {% endif %}
                                 {% endfor %}
                             </div>
                             {% if sc_url %}
