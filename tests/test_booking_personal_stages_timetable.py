@@ -121,6 +121,17 @@ def test_stages_crud_budgets_and_overview_filtering(client, app):
     assert 'Other Act' in html_all
     assert '€4000.50' in html_all
 
+    # 7. Reorder stages (put Waldbühne first)
+    res = client.post(
+        f'/booking-personal/api/event/{event_id}/stages/reorder',
+        data=json.dumps({'stage_ids': [wald_id, first_stage['id'], second_stage['id']]}),
+        content_type='application/json',
+    )
+    assert res.status_code == 200
+    reordered = res.get_json()['stages']
+    assert reordered[0]['id'] == wald_id
+    assert reordered[1]['id'] == first_stage['id']
+
 
 def test_timetable_slots_dnd_custom_fields_and_pdf_export(client, app):
     with app.app_context():

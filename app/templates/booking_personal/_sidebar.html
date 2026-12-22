@@ -35,6 +35,7 @@
         {% for st in ev_stages %}
         <a class="nav-link mod-nav-link bp-subnav-link rounded-pill d-flex align-items-center justify-content-between py-1 px-2 {% if active_nav == 'index' and current_stage and current_stage.id == st.id %}active{% endif %}"
            href="{{ url_for('booking_personal.index', event_id=ev.id, stage_id=st.id) }}"
+           data-sidebar-stage-id="{{ st.id }}"
            {% if dismiss_offcanvas %}data-bp-dismiss-offcanvas="1"{% endif %}>
             <span class="d-flex align-items-center text-truncate small">
                 {% if st.color and st.color.startswith('#') %}
@@ -89,8 +90,13 @@
 {% macro booking_personal_sidebar(events, current_event=none, active_nav='index', stages=none, current_stage=none) %}
 <aside class="mod-sidebar d-none d-lg-flex flex-column">
     <div class="mod-sidebar-brand">
+        {% if current_event and current_event.header_image_path %}
+        <img src="{{ current_event.header_image_path }}" alt="{{ current_event.name }}" class="bp-brand-event-logo flex-shrink-0">
+        <span class="text-truncate">{{ current_event.name }}</span>
+        {% else %}
         <i class="bi bi-person-badge text-primary" aria-hidden="true"></i>
         <span>Booking</span>
+        {% endif %}
     </div>
 
     <!-- Neuer Event Button -->
@@ -109,8 +115,13 @@
 <div class="offcanvas offcanvas-start mod-offcanvas bp-mobile-offcanvas" tabindex="-1" id="bpMobileNav" aria-labelledby="bpMobileNavLabel">
     <div class="offcanvas-header">
         <h5 class="offcanvas-title d-flex align-items-center gap-2" id="bpMobileNavLabel">
+            {% if current_event and current_event.header_image_path %}
+            <img src="{{ current_event.header_image_path }}" alt="{{ current_event.name }}" class="bp-brand-event-logo flex-shrink-0">
+            <span class="text-truncate">{{ current_event.name }}</span>
+            {% else %}
             <i class="bi bi-person-badge text-primary" aria-hidden="true"></i>
             <span>Booking</span>
+            {% endif %}
         </h5>
         <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="{{ _('common.close') }}"></button>
     </div>

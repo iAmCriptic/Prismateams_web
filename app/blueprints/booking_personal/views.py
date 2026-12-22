@@ -1793,6 +1793,42 @@ def api_delete_stage(event_id, stage_id):
     })
 
 
+@booking_personal_bp.route('/api/event/<int:event_id>/stages/reorder', methods=['POST'])
+def api_reorder_stages(event_id):
+    """Speichert die neue Reihenfolge der Stages eines Events."""
+    event = BookingPersonalEvent.query.get_or_404(event_id)
+    data = request.get_json() or {}
+    stage_ids = data.get('stage_ids') or []
+    if not isinstance(stage_ids, list):
+        return jsonify({'success': False, 'error': 'Ungültige Reihenfolge.'}), 400
+
+    stage_map = {s.id: s for s in event.stages}
+    order = 0
+    seen = set()
+    for raw_id in stage_ids:
+        try:
+            sid = int(raw_id)
+        except (TypeError, ValueError):
+            continue
+        if sid in stage_map and sid not in seen:
+            stage_map[sid].order_index = order
+            seen.add(sid)
+            order += 1
+
+    for s in event.stages:
+        if s.id not in seen:
+            s.order_index = order
+            order += 1
+
+    db.session.flush()
+    _sync_stages_to_area_field(event)
+    db.session.commit()
+    return jsonify({
+        'success': True,
+        'stages': [s.to_dict() for s in sorted(event.stages, key=lambda x: (x.order_index, x.id))],
+    })
+
+
 # =========================================================================
 # TIMETABLE (ÖFFENTLICH & INTERN + DRAG & DROP + FREIFELDER + PDF)
 # =========================================================================
