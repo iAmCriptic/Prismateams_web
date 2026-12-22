@@ -678,7 +678,7 @@
                             {% else %}
                             <i class="bi bi-person-badge fs-1 text-muted opacity-50" aria-hidden="true"></i>
                             {% endif %}
-                            <div class="mod-grid-hover-actions">
+                            <div class="mod-grid-hover-actions position-relative z-2">
                                 <a href="{{ url_for('booking_personal.act_detail', event_id=current_event.id, entry_id=entry.id) }}"
                                    class="btn btn-sm mod-pill-btn mod-pill-btn--outline"
                                    title="Artist-Dossier öffnen">
@@ -709,7 +709,7 @@
                         <div class="card-body p-3 d-flex flex-column gap-2">
                             <div class="d-flex align-items-start justify-content-between gap-2">
                                 <a href="{{ url_for('booking_personal.act_detail', event_id=current_event.id, entry_id=entry.id) }}"
-                                   class="mod-item-name fw-semibold text-body text-decoration-none stretched-link-title">
+                                   class="mod-item-name fw-semibold text-body text-decoration-none stretched-link">
                                     {{ act_title }}
                                 </a>
                             </div>
@@ -722,7 +722,7 @@
                                 {% endfor %}
                             </div>
                             {% if sc_url %}
-                            <div class="mt-auto pt-1">
+                            <div class="mt-auto pt-1 position-relative z-2">
                                 <button type="button"
                                         class="btn btn-sm mod-pill-btn mod-pill-btn--outline w-100"
                                         onclick="openSoundCloudPlayer('{{ sc_url|e }}', '{{ act_title|e }}')">

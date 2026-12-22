@@ -1,11 +1,15 @@
 {% extends "base.html" %}
-{% from "events/_shell.html" import events_shell_open, events_shell_close, appointments_grid_list, events_view_mode_js %}
+{% from "events/_shell.html" import events_shell_open, events_shell_close, events_navbar_search, events_grid_list, events_view_mode_js %}
 
 {% block title %}Standardübersicht – Veranstaltungen{% endblock %}
 
+{% block navbar_search %}
+{{ events_navbar_search(url_for('events.index'), search_query|default(''), current_filters|default({}), current_sort|default('date_asc')) }}
+{% endblock %}
+
 {% block content %}
-{{ events_shell_open(active_nav|default('standard'), 'Standardübersicht', 'bi-calendar3', true) }}
-{{ appointments_grid_list(appointments, 'Noch keine Termine vorhanden.') }}
+{{ events_shell_open(active_nav|default('standard'), 'Standardübersicht', 'bi-calendar2-week', true, false, url_for('events.index'), true, current_filters|default({}), current_sort|default('date_asc'), search_query|default('')) }}
+{{ events_grid_list(events, 'Noch keine Veranstaltungen vorhanden.') }}
 {{ events_shell_close(active_nav|default('standard')) }}
 {% endblock %}
 

@@ -27,6 +27,12 @@ from app.models.event import (
     EventCustomField,
     EventCustomFieldValue,
     EventLink,
+    EventKanbanLink,
+    EventMaterialCategory,
+    EventMaterialItem,
+    EventMaterialSupplier,
+    EventMaterialTemplate,
+    EventMaterialTemplateItem,
 )
 from app.models.file import Folder, File
 from app.utils.private_files import can_view_folder
@@ -284,7 +290,53 @@ def _serialize_conflicts(event_obj):
     }
 
 
-def _query_appointments(archived=False, assigned_user_id=None, order_desc=False):
+def _query_events(archived=False, q='', mode='', location='', sort='date_asc', assigned_user_id=None):
+    query = Event.query.filter(Event.is_archived.is_(archived))
+    if assigned_user_id is not None:
+        assigned_event_ids = (
+            db.session.query(EventAssignment.event_id)
+            .filter(EventAssignment.user_id == assigned_user_id)
+            .distinct()
+        )
+        query = query.filter(
+            or_(
+                Event.id.in_(assigned_event_ids),
+                Event.owner_id == assigned_user_id,
+                Event.created_by == assigned_user_id,
+            )
+        )
+    if q:
+        like_q = f'%{q}%'
+        query = query.filter(
+            or_(
+                Event.name.ilike(like_q),
+                Event.description.ilike(like_q),
+                Event.default_location.ilike(like_q),
+            )
+        )
+    if mode == 'multi':
+        query = query.filter(Event.is_multiday.is_(True))
+    elif mode == 'single':
+        query = query.filter(Event.is_multiday.is_(False))
+    if location:
+        query = query.filter(Event.default_location.ilike(f'%{location}%'))
+
+    if sort == 'date_desc':
+        query = query.order_by(Event.start_date.desc(), Event.created_at.desc())
+    elif sort == 'name_asc':
+        query = query.order_by(Event.name.asc())
+    elif sort == 'name_desc':
+        query = query.order_by(Event.name.desc())
+    elif sort == 'oldest':
+        query = query.order_by(Event.created_at.asc())
+    elif sort == 'newest':
+        query = query.order_by(Event.created_at.desc())
+    else:
+        query = query.order_by(Event.start_date.asc(), Event.created_at.desc())
+    return query.all()
+
+
+def _query_appointments(archived=False, assigned_user_id=None, order_desc=False, q='', location='', sort=''):
     query = (
         EventAppointment.query.options(joinedload(EventAppointment.event))
         .join(Event)
@@ -303,8 +355,32 @@ def _query_appointments(archived=False, assigned_user_id=None, order_desc=False)
                 Event.created_by == assigned_user_id,
             )
         )
-    if order_desc:
+    if q:
+        like_q = f'%{q}%'
+        query = query.filter(
+            or_(
+                EventAppointment.label.ilike(like_q),
+                EventAppointment.location.ilike(like_q),
+                Event.name.ilike(like_q),
+                Event.default_location.ilike(like_q),
+            )
+        )
+    if location:
+        like_loc = f'%{location}%'
+        query = query.filter(
+            or_(
+                EventAppointment.location.ilike(like_loc),
+                Event.default_location.ilike(like_loc),
+            )
+        )
+
+    effective_sort = sort or ('date_desc' if order_desc else 'date_asc')
+    if effective_sort == 'date_desc':
         query = query.order_by(EventAppointment.start_time.desc())
+    elif effective_sort == 'name_asc':
+        query = query.order_by(EventAppointment.label.asc(), EventAppointment.start_time.asc())
+    elif effective_sort == 'name_desc':
+        query = query.order_by(EventAppointment.label.desc(), EventAppointment.start_time.asc())
     else:
         query = query.order_by(EventAppointment.start_time.asc())
     return query.all()
@@ -315,11 +391,37 @@ def _query_appointments(archived=False, assigned_user_id=None, order_desc=False)
 @check_module_access('module_events')
 def index():
     _refresh_archive_state()
-    appointments = _query_appointments(archived=False, order_desc=False)
+    q = (request.args.get('q') or '').strip()
+    mode = (request.args.get('mode') or '').strip()
+    location = (request.args.get('location') or '').strip()
+    sort = (request.args.get('sort') or 'date_asc').strip()
+    events = _query_events(archived=False, q=q, mode=mode, location=location, sort=sort)
     return render_template(
         'events/index.html',
-        appointments=appointments,
+        events=events,
         active_nav='standard',
+        search_query=q,
+        current_filters={'mode': mode, 'location': location},
+        current_sort=sort,
+    )
+
+
+@events_bp.route('/days')
+@login_required
+@check_module_access('module_events')
+def days_view():
+    _refresh_archive_state()
+    q = (request.args.get('q') or '').strip()
+    location = (request.args.get('location') or '').strip()
+    sort = (request.args.get('sort') or 'date_asc').strip()
+    appointments = _query_appointments(archived=False, q=q, location=location, sort=sort)
+    return render_template(
+        'events/days.html',
+        appointments=appointments,
+        active_nav='days',
+        search_query=q,
+        current_filters={'location': location},
+        current_sort=sort,
     )
 
 
@@ -327,13 +429,7 @@ def index():
 @login_required
 @check_module_access('module_events')
 def overview():
-    _refresh_archive_state()
-    events = Event.query.filter_by(is_archived=False).order_by(Event.created_at.desc()).all()
-    return render_template(
-        'events/overview.html',
-        events=events,
-        active_nav='overview',
-    )
+    return redirect(url_for('events.index', **request.args))
 
 
 @events_bp.route('/mine')
@@ -341,15 +437,23 @@ def overview():
 @check_module_access('module_events')
 def my_events():
     _refresh_archive_state()
+    q = (request.args.get('q') or '').strip()
+    location = (request.args.get('location') or '').strip()
+    sort = (request.args.get('sort') or 'date_asc').strip()
     appointments = _query_appointments(
         archived=False,
         assigned_user_id=current_user.id,
-        order_desc=False,
+        q=q,
+        location=location,
+        sort=sort,
     )
     return render_template(
         'events/my_events.html',
         appointments=appointments,
         active_nav='mine',
+        search_query=q,
+        current_filters={'location': location},
+        current_sort=sort,
     )
 
 
@@ -358,11 +462,17 @@ def my_events():
 @check_module_access('module_events')
 def archive():
     _refresh_archive_state()
-    appointments = _query_appointments(archived=True, order_desc=True)
+    q = (request.args.get('q') or '').strip()
+    location = (request.args.get('location') or '').strip()
+    sort = (request.args.get('sort') or 'date_desc').strip()
+    appointments = _query_appointments(archived=True, q=q, location=location, sort=sort)
     return render_template(
         'events/archive.html',
         appointments=appointments,
         active_nav='archive',
+        search_query=q,
+        current_filters={'location': location},
+        current_sort=sort,
     )
 
 
@@ -883,6 +993,121 @@ def _store_form_data(event_obj, req):
         ))
 
 
+def _get_linked_kanban_boards(event_obj):
+    """Gibt alle verknüpften KanbanBoards (inkl. Legacy-Felder) als deduplizierte Liste zurück."""
+    from app.models.kanban import KanbanBoard
+    seen_ids = set()
+    boards = []
+    for link in (event_obj.kanban_links or []):
+        b = link.kanban_board
+        if not b and link.kanban_card and link.kanban_card.list:
+            b = link.kanban_card.list.board
+        if b and b.id not in seen_ids:
+            seen_ids.add(b.id)
+            boards.append(b)
+    if event_obj.kanban_board_id and event_obj.kanban_board_id not in seen_ids:
+        b = KanbanBoard.query.get(event_obj.kanban_board_id)
+        if b:
+            seen_ids.add(b.id)
+            boards.append(b)
+    return boards
+
+
+def _sync_event_kanban_todos(event_obj, user_id=None):
+    """Synchronisiert verknüpfte Kanban-Boards mit den ToDo-Listen des Events."""
+    if not (is_module_enabled('module_kanban')):
+        return 0
+    from app.models.kanban import KanbanCard, KanbanList
+
+    boards = _get_linked_kanban_boards(event_obj)
+    if not boards:
+        return 0
+
+    done_list_names = {'erledigt', 'done', 'fertig', 'abgeschlossen'}
+    synced_count = 0
+    fallback_creator_id = user_id or event_obj.owner_id or event_obj.created_by
+
+    for board in boards:
+        todo_list = EventTodoList.query.filter_by(
+            event_id=event_obj.id,
+            kanban_board_id=board.id,
+        ).first()
+        expected_title = f'Kanban: {board.title}'
+        if not todo_list:
+            todo_list = EventTodoList(
+                event_id=event_obj.id,
+                kanban_board_id=board.id,
+                title=expected_title[:200],
+                created_by=fallback_creator_id,
+            )
+            db.session.add(todo_list)
+            db.session.flush()
+        elif todo_list.title != expected_title[:200]:
+            todo_list.title = expected_title[:200]
+
+        active_cards = (
+            KanbanCard.query.join(KanbanList)
+            .filter(
+                KanbanList.board_id == board.id,
+                KanbanList.archived_at.is_(None),
+                KanbanCard.archived_at.is_(None),
+                KanbanCard.is_template.is_(False),
+            )
+            .order_by(KanbanList.position, KanbanCard.position, KanbanCard.id)
+            .all()
+        )
+        active_card_ids = {c.id for c in active_cards}
+
+        existing_by_card = {
+            item.kanban_card_id: item
+            for item in todo_list.items
+            if item.kanban_card_id is not None
+        }
+
+        for pos_idx, card in enumerate(active_cards, start=1):
+            list_title = (card.list.title or '').strip().lower() if card.list else ''
+            is_done = bool(card.completed_at) or (list_title in done_list_names)
+            due_d = card.due_date.date() if card.due_date else None
+            due_t = card.due_date.time() if (card.due_date and (card.due_date.hour or card.due_date.minute)) else None
+            assignee_id = card.assignees[0].user_id if card.assignees else None
+
+            item = existing_by_card.get(card.id)
+            if not item:
+                item = EventTodoItem(
+                    todo_list_id=todo_list.id,
+                    kanban_card_id=card.id,
+                    title=(card.title or '')[:300],
+                    is_completed=is_done,
+                    completed_at=card.completed_at or (datetime.utcnow() if is_done else None),
+                    assigned_to_user_id=assignee_id,
+                    due_date=due_d,
+                    due_time=due_t,
+                    position=pos_idx,
+                )
+                db.session.add(item)
+            else:
+                item.title = (card.title or '')[:300]
+                item.is_completed = is_done
+                if is_done and not item.completed_at:
+                    item.completed_at = card.completed_at or datetime.utcnow()
+                elif not is_done:
+                    item.completed_at = None
+                    item.completed_by_id = None
+                item.assigned_to_user_id = assignee_id
+                item.due_date = due_d
+                item.due_time = due_t
+                item.position = pos_idx
+            synced_count += 1
+
+        # Archivierte/gelöschte Kanban-Karten aus der synchronisierten Liste entfernen
+        for item in list(todo_list.items):
+            if item.kanban_card_id is not None and item.kanban_card_id not in active_card_ids:
+                db.session.delete(item)
+
+    db.session.commit()
+    return synced_count
+
+
 @events_bp.route('/<int:event_id>')
 @login_required
 @check_module_access('module_events')
@@ -891,6 +1116,12 @@ def view_event(event_id):
     event_obj = Event.query.get_or_404(event_id)
     if event_obj.folder:
         Folder.prefetch_paths([event_obj.folder])
+    if is_module_enabled('module_kanban') and has_module_access(current_user, 'module_kanban'):
+        try:
+            _sync_event_kanban_todos(event_obj, user_id=current_user.id)
+        except Exception as exc:
+            current_app.logger.warning(f"Kanban-ToDo-Sync fehlgeschlagen für Event {event_id}: {exc}")
+            db.session.rollback()
     conflicts = _serialize_conflicts(event_obj)
 
     active_modules = {
@@ -986,6 +1217,13 @@ def view_event(event_id):
             else:
                 file_open_urls[f.id] = url_for('files.download_file', file_id=f.id)
 
+    inventory_products = []
+    if active_modules['inventory']:
+        inventory_products = Product.query.order_by(Product.name.asc()).all()
+
+    material_suppliers = EventMaterialSupplier.query.order_by(EventMaterialSupplier.name.asc()).all()
+    material_templates = EventMaterialTemplate.query.order_by(EventMaterialTemplate.name.asc()).all()
+
     active_tab = request.args.get('tab', 'overview')
 
     return render_template(
@@ -999,6 +1237,9 @@ def view_event(event_id):
         available_booking_events=available_booking_events,
         available_helper_events=available_helper_events,
         available_boards=available_boards,
+        inventory_products=inventory_products,
+        material_suppliers=material_suppliers,
+        material_templates=material_templates,
         users=users,
         users_by_id=users_by_id,
         event_todos=event_todos,
@@ -1029,6 +1270,19 @@ def save_custom_fields(event_id):
     data = request.get_json(silent=True) or {} if is_json else request.form
 
     existing_vals = {v.field_id: v for v in event_obj.custom_values}
+
+    if 'default_location' in data:
+        event_obj.default_location = (str(data.get('default_location') or '').strip() or None)
+    if 'description' in data:
+        event_obj.description = (str(data.get('description') or '').strip() or None)
+    if 'event_notes' in data:
+        event_obj.notes = (str(data.get('event_notes') or '').strip() or None)
+    if 'owner_id' in data:
+        owner_raw = str(data.get('owner_id') or '').strip()
+        if owner_raw.isdigit():
+            u = User.query.get(int(owner_raw))
+            if u and u.is_active:
+                event_obj.owner_id = u.id
 
     for field in custom_fields:
         key = f'field_{field.id}'
@@ -1230,26 +1484,84 @@ def link_kanban(event_id):
         flash('Kanban-Modul ist nicht aktiv.', 'warning')
         return redirect(url_for('events.view_event', event_id=event_id))
 
-    from app.models.kanban import KanbanBoard, KanbanCard
+    from app.models.kanban import KanbanBoard, KanbanBoardMember, KanbanCard, KanbanList
     event_obj = Event.query.get_or_404(event_id)
+    action = request.form.get('action', 'add')
     board_id = request.form.get('kanban_board_id')
     card_id = request.form.get('kanban_card_id')
+    link_id = request.form.get('link_id')
     clear = request.form.get('clear') == '1'
+    create_new = request.form.get('create_new_board') == '1'
 
     if clear:
+        EventKanbanLink.query.filter_by(event_id=event_obj.id).delete()
+        event_obj.kanban_board_id = None
+        event_obj.kanban_card_id = None
+        db.session.commit()
+        flash('Kanban-Verknüpfungen entfernt.', 'info')
+        return redirect(url_for('events.view_event', event_id=event_obj.id))
+
+    if action == 'remove':
+        if link_id and str(link_id).isdigit():
+            link = EventKanbanLink.query.filter_by(id=int(link_id), event_id=event_obj.id).first()
+            if link:
+                removed_board_id = link.kanban_board_id
+                db.session.delete(link)
+                if removed_board_id and event_obj.kanban_board_id == removed_board_id:
+                    event_obj.kanban_board_id = None
+                    event_obj.kanban_card_id = None
+                db.session.commit()
+                flash('Kanban-Verknüpfung entfernt.', 'info')
+                return redirect(url_for('events.view_event', event_id=event_obj.id))
         event_obj.kanban_board_id = None
         event_obj.kanban_card_id = None
         db.session.commit()
         flash('Kanban-Verknüpfung entfernt.', 'info')
         return redirect(url_for('events.view_event', event_id=event_obj.id))
 
+    if create_new:
+        new_title = (request.form.get('new_board_title') or '').strip()
+        if not new_title:
+            flash('Bitte einen Titel für das neue Kanban-Board angeben.', 'danger')
+            return redirect(url_for('events.view_event', event_id=event_obj.id))
+        board = KanbanBoard(
+            title=new_title[:200],
+            created_by=current_user.id,
+        )
+        db.session.add(board)
+        db.session.flush()
+        db.session.add(KanbanBoardMember(board_id=board.id, user_id=current_user.id, role='admin'))
+        for idx, list_title in enumerate(('Offen', 'In Arbeit', 'Erledigt')):
+            db.session.add(KanbanList(board_id=board.id, title=list_title, position=idx))
+        link = EventKanbanLink(event_id=event_obj.id, kanban_board_id=board.id)
+        db.session.add(link)
+        if not event_obj.kanban_board_id:
+            event_obj.kanban_board_id = board.id
+        db.session.commit()
+        _sync_event_kanban_todos(event_obj, user_id=current_user.id)
+        flash(f'Kanban-Board „{board.title}“ erstellt und verknüpft.', 'success')
+        return redirect(url_for('events.view_event', event_id=event_obj.id))
+
     if card_id and card_id.strip():
         try:
             card = KanbanCard.query.get(int(card_id))
             if card:
+                b_id = card.list.board_id if card.list else None
+                existing = EventKanbanLink.query.filter_by(
+                    event_id=event_obj.id,
+                    kanban_board_id=b_id,
+                    kanban_card_id=card.id,
+                ).first()
+                if not existing:
+                    db.session.add(EventKanbanLink(
+                        event_id=event_obj.id,
+                        kanban_board_id=b_id,
+                        kanban_card_id=card.id,
+                    ))
                 event_obj.kanban_card_id = card.id
-                event_obj.kanban_board_id = card.list.board_id if card.list else None
+                event_obj.kanban_board_id = b_id
                 db.session.commit()
+                _sync_event_kanban_todos(event_obj, user_id=current_user.id)
                 flash(f'Kanban-Karte „{card.title}“ verknüpft.', 'success')
                 return redirect(url_for('events.view_event', event_id=event_obj.id))
         except (ValueError, TypeError):
@@ -1259,9 +1571,20 @@ def link_kanban(event_id):
         try:
             board = KanbanBoard.query.get(int(board_id))
             if board:
+                existing = EventKanbanLink.query.filter_by(
+                    event_id=event_obj.id,
+                    kanban_board_id=board.id,
+                    kanban_card_id=None,
+                ).first()
+                if not existing:
+                    db.session.add(EventKanbanLink(
+                        event_id=event_obj.id,
+                        kanban_board_id=board.id,
+                    ))
                 event_obj.kanban_board_id = board.id
                 event_obj.kanban_card_id = None
                 db.session.commit()
+                _sync_event_kanban_todos(event_obj, user_id=current_user.id)
                 flash(f'Kanban-Board „{board.title}“ verknüpft.', 'success')
                 return redirect(url_for('events.view_event', event_id=event_obj.id))
         except (ValueError, TypeError):
@@ -1272,6 +1595,19 @@ def link_kanban(event_id):
     db.session.commit()
     flash('Kanban-Verknüpfung aktualisiert.', 'info')
     return redirect(url_for('events.view_event', event_id=event_obj.id))
+
+
+@events_bp.route('/<int:event_id>/todos/sync-kanban', methods=['POST'])
+@login_required
+@check_module_access('module_events')
+def sync_kanban_todos(event_id):
+    event_obj = Event.query.get_or_404(event_id)
+    if not (is_module_enabled('module_kanban') and has_module_access(current_user, 'module_kanban')):
+        flash('Kanban-Modul ist nicht aktiv.', 'warning')
+        return redirect(url_for('events.view_event', event_id=event_obj.id, tab='todos'))
+    count = _sync_event_kanban_todos(event_obj, user_id=current_user.id)
+    flash(f'Kanban-Synchronisation abgeschlossen ({count} Aufgaben geprüft).', 'success')
+    return redirect(url_for('events.view_event', event_id=event_obj.id, tab='todos'))
 
 
 @events_bp.route('/kanban/board/<int:board_id>/cards')
@@ -1356,8 +1692,32 @@ def create_todo_item(event_id):
     due_time_raw = request.form.get('due_time', '').strip()
     due_time = _parse_time(due_time_raw) if due_time_raw else None
 
+    kanban_card_id = None
+    if todo_list.kanban_board_id and is_module_enabled('module_kanban'):
+        from app.models.kanban import KanbanCard, KanbanList
+        first_list = (
+            KanbanList.query
+            .filter_by(board_id=todo_list.kanban_board_id)
+            .filter(KanbanList.archived_at.is_(None))
+            .order_by(KanbanList.position.asc(), KanbanList.id.asc())
+            .first()
+        )
+        if first_list:
+            due_dt = datetime.combine(due_date, due_time or time(0, 0)) if due_date else None
+            card = KanbanCard(
+                list_id=first_list.id,
+                title=title[:300],
+                due_date=due_dt,
+                position=len(first_list.cards) + 1,
+                created_by=current_user.id,
+            )
+            db.session.add(card)
+            db.session.flush()
+            kanban_card_id = card.id
+
     item = EventTodoItem(
         todo_list_id=todo_list.id,
+        kanban_card_id=kanban_card_id,
         title=title,
         assigned_to_user_id=assigned_id,
         due_date=due_date,
@@ -1396,6 +1756,13 @@ def toggle_todo_item(item_id):
     else:
         item.completed_at = None
         item.completed_by_id = None
+
+    if item.kanban_card_id and is_module_enabled('module_kanban'):
+        from app.models.kanban import KanbanCard
+        card = KanbanCard.query.get(item.kanban_card_id)
+        if card:
+            card.completed_at = item.completed_at
+
     db.session.commit()
 
     todo_list = item.todo_list
@@ -1712,10 +2079,10 @@ def overview_pdf():
     from app.utils.common import portal_now_naive
     now = portal_now_naive()
 
-    if view == 'standard':
+    if view == 'days':
         appointments = _query_appointments(archived=False, order_desc=False)
-        pdf_buffer = generate_appointments_overview_pdf(appointments, title='Standardübersicht')
-        download_name = 'Veranstaltungen_Standarduebersicht.pdf'
+        pdf_buffer = generate_appointments_overview_pdf(appointments, title='Tagesansicht')
+        download_name = 'Veranstaltungen_Tagesansicht.pdf'
     elif view == 'mine':
         appointments = _query_appointments(
             archived=False,
@@ -1835,3 +2202,397 @@ def appointment_scanner(appointment_id):
         event_id=event_obj.id,
         event_appointment_id=appointment.id,
     ))
+
+
+# ── Booking Timetable Import & Tagesplan-Ergänzungen ──────────────────────────
+
+@events_bp.route('/<int:event_id>/days/import-booking-timetable', methods=['POST'])
+@login_required
+@check_module_access('module_events')
+def import_booking_timetable(event_id):
+    event_obj = Event.query.get_or_404(event_id)
+    if not (is_module_enabled('module_booking_personal') and has_module_access(current_user, 'module_booking_personal')):
+        flash('Booking-Modul ist nicht aktiv.', 'warning')
+        return redirect(url_for('events.view_event', event_id=event_obj.id, tab='days'))
+
+    if not event_obj.booking_personal_links:
+        flash('Keine Booking-Liste verknüpft.', 'warning')
+        return redirect(url_for('events.view_event', event_id=event_obj.id, tab='days'))
+
+    if not event_obj.days:
+        flash('Keine Veranstaltungstage vorhanden.', 'warning')
+        return redirect(url_for('events.view_event', event_id=event_obj.id, tab='days'))
+
+    bp_event_id_raw = request.form.get('booking_personal_event_id')
+    target_day_id_raw = request.form.get('day_id')
+    target_day = None
+    if target_day_id_raw and str(target_day_id_raw).isdigit():
+        target_day = EventDay.query.filter_by(id=int(target_day_id_raw), event_id=event_obj.id).first()
+
+    links = list(event_obj.booking_personal_links)
+    if bp_event_id_raw and str(bp_event_id_raw).isdigit():
+        links = [l for l in links if l.booking_personal_event_id == int(bp_event_id_raw)]
+
+    days_by_date = {d.date: d for d in event_obj.days if d.date}
+    sorted_days = sorted(event_obj.days, key=lambda d: (d.day_number, d.date or datetime.utcnow().date()))
+
+    imported = 0
+    updated = 0
+    for link in links:
+        bp_event = link.booking_personal_event
+        if not bp_event:
+            continue
+        for idx, tt_day in enumerate(sorted(bp_event.timetable_days or [], key=lambda d: (d.order_index, d.id))):
+            matched_day = target_day
+            if not matched_day and tt_day.day_date:
+                matched_day = days_by_date.get(tt_day.day_date)
+            if not matched_day and idx < len(sorted_days):
+                matched_day = sorted_days[idx]
+            if not matched_day and sorted_days:
+                matched_day = sorted_days[0]
+            if not matched_day:
+                continue
+
+            for slot in sorted(tt_day.slots or [], key=lambda s: (s.start_minute, s.id)):
+                slot_dict = slot.to_dict()
+                title = (slot_dict.get('entry_name') or slot_dict.get('title') or slot.slot_type or 'Slot').strip()
+                stage_name = slot.stage.name if slot.stage else None
+                desc_parts = []
+                if slot.public_notes:
+                    desc_parts.append(slot.public_notes.strip())
+                if slot.internal_notes:
+                    desc_parts.append(slot.internal_notes.strip())
+                description = ' · '.join(desc_parts) if desc_parts else None
+
+                base_dt = datetime.combine(matched_day.date, time(0, 0))
+                starts_at = base_dt + timedelta(minutes=int(slot.start_minute or 0))
+                ends_at = base_dt + timedelta(minutes=int(slot.end_minute or 0))
+
+                existing_item = EventTimelineItem.query.filter_by(
+                    event_id=event_obj.id,
+                    day_id=matched_day.id,
+                    booking_slot_id=slot.id,
+                ).first()
+                if existing_item:
+                    existing_item.title = title[:200]
+                    existing_item.stage_name = stage_name[:120] if stage_name else None
+                    existing_item.description = description
+                    existing_item.starts_at = starts_at
+                    existing_item.ends_at = ends_at
+                    existing_item.source_type = 'booking_timetable'
+                    updated += 1
+                else:
+                    item = EventTimelineItem(
+                        event_id=event_obj.id,
+                        day_id=matched_day.id,
+                        position=len(matched_day.timeline_items) + imported + 1,
+                        title=title[:200],
+                        stage_name=stage_name[:120] if stage_name else None,
+                        description=description,
+                        source_type='booking_timetable',
+                        booking_slot_id=slot.id,
+                        starts_at=starts_at,
+                        ends_at=ends_at,
+                    )
+                    db.session.add(item)
+                    imported += 1
+
+    db.session.commit()
+    if imported or updated:
+        flash(f'Booking-Timetable übernommen ({imported} neu, {updated} aktualisiert).', 'success')
+    else:
+        flash('Keine Timetable-Einträge in den verknüpften Booking-Listen gefunden.', 'info')
+    return redirect(url_for('events.view_event', event_id=event_obj.id, tab='days'))
+
+
+@events_bp.route('/<int:event_id>/days/<int:day_id>/timeline/add', methods=['POST'])
+@login_required
+@check_module_access('module_events')
+def add_day_timeline_item(event_id, day_id):
+    event_obj = Event.query.get_or_404(event_id)
+    day = EventDay.query.filter_by(id=day_id, event_id=event_obj.id).first_or_404()
+
+    title = (request.form.get('title') or '').strip()
+    if not title:
+        flash('Bitte einen Titel für die Ergänzung angeben.', 'danger')
+        return redirect(url_for('events.view_event', event_id=event_obj.id, tab='days'))
+
+    stage_name = (request.form.get('stage_name') or '').strip() or None
+    description = (request.form.get('description') or '').strip() or None
+    start_raw = (request.form.get('start_time') or '').strip()
+    end_raw = (request.form.get('end_time') or '').strip()
+
+    start_t = _parse_time(start_raw)
+    end_t = _parse_time(end_raw)
+    starts_at = datetime.combine(day.date, start_t) if start_t and day.date else None
+    ends_at = datetime.combine(day.date, end_t) if end_t and day.date else None
+    if starts_at and ends_at and ends_at < starts_at:
+        ends_at += timedelta(days=1)
+
+    item = EventTimelineItem(
+        event_id=event_obj.id,
+        day_id=day.id,
+        position=len(day.timeline_items) + 1,
+        title=title[:200],
+        stage_name=stage_name[:120] if stage_name else None,
+        description=description,
+        source_type='manual',
+        starts_at=starts_at,
+        ends_at=ends_at,
+    )
+    db.session.add(item)
+    db.session.commit()
+    flash('Ergänzung zum Tagesplan hinzugefügt.', 'success')
+    return redirect(url_for('events.view_event', event_id=event_obj.id, tab='days'))
+
+
+@events_bp.route('/<int:event_id>/days/timeline/<int:item_id>/delete', methods=['POST'])
+@login_required
+@check_module_access('module_events')
+def delete_day_timeline_item(event_id, item_id):
+    event_obj = Event.query.get_or_404(event_id)
+    item = EventTimelineItem.query.filter_by(id=item_id, event_id=event_obj.id).first_or_404()
+    db.session.delete(item)
+    db.session.commit()
+    flash('Tagesplan-Eintrag entfernt.', 'info')
+    return redirect(url_for('events.view_event', event_id=event_obj.id, tab='days'))
+
+
+# ── Materialbedarf: Kategorien + Eigen- & Fremdmaterial ───────────────────────
+
+@events_bp.route('/<int:event_id>/materials/category/create', methods=['POST'])
+@login_required
+@check_module_access('module_events')
+def create_material_category(event_id):
+    event_obj = Event.query.get_or_404(event_id)
+    name = (request.form.get('name') or '').strip()
+    if not name:
+        flash('Bitte einen Kategorienamen angeben.', 'danger')
+        return redirect(url_for('events.view_event', event_id=event_obj.id, tab='inventory'))
+
+    cat = EventMaterialCategory(
+        event_id=event_obj.id,
+        name=name[:120],
+        position=len(event_obj.material_categories) + 1,
+    )
+    db.session.add(cat)
+    db.session.commit()
+    flash(f'Kategorie „{cat.name}“ angelegt.', 'success')
+    return redirect(url_for('events.view_event', event_id=event_obj.id, tab='inventory'))
+
+
+@events_bp.route('/<int:event_id>/materials/category/<int:cat_id>/delete', methods=['POST'])
+@login_required
+@check_module_access('module_events')
+def delete_material_category(event_id, cat_id):
+    event_obj = Event.query.get_or_404(event_id)
+    cat = EventMaterialCategory.query.filter_by(id=cat_id, event_id=event_obj.id).first_or_404()
+    for item in list(cat.items):
+        item.category_id = None
+    db.session.delete(cat)
+    db.session.commit()
+    flash('Kategorie gelöscht.', 'info')
+    return redirect(url_for('events.view_event', event_id=event_obj.id, tab='inventory'))
+
+
+@events_bp.route('/<int:event_id>/materials/item/create', methods=['POST'])
+@login_required
+@check_module_access('module_events')
+def create_material_item(event_id):
+    event_obj = Event.query.get_or_404(event_id)
+    ownership_type = (request.form.get('ownership_type') or 'own').strip().lower()
+    if ownership_type not in ('own', 'external'):
+        ownership_type = 'own'
+
+    product_id_raw = (request.form.get('product_id') or '').strip()
+    product = None
+    if ownership_type == 'own' and product_id_raw.isdigit():
+        product = Product.query.get(int(product_id_raw))
+
+    name = (request.form.get('name') or '').strip()
+    if not name and product:
+        name = product.name
+    if not name:
+        flash('Bitte einen Materialnamen oder ein Produkt auswählen.', 'danger')
+        return redirect(url_for('events.view_event', event_id=event_obj.id, tab='inventory'))
+
+    cat_id_raw = (request.form.get('category_id') or '').strip()
+    category_id = None
+    if cat_id_raw.isdigit():
+        cat = EventMaterialCategory.query.filter_by(id=int(cat_id_raw), event_id=event_obj.id).first()
+        if cat:
+            category_id = cat.id
+
+    qty_raw = (request.form.get('quantity') or '1').strip()
+    quantity = int(qty_raw) if qty_raw.isdigit() and int(qty_raw) > 0 else 1
+    unit = (request.form.get('unit') or '').strip() or 'Stk.'
+    supplier_select = (request.form.get('supplier_select') or '').strip()
+    supplier_custom = (request.form.get('supplier') or '').strip()
+    if supplier_select and supplier_select != '__custom__':
+        supplier = supplier_select
+    else:
+        supplier = supplier_custom or None
+
+    if ownership_type == 'external' and supplier and request.form.get('save_supplier') == '1':
+        existing_sup = EventMaterialSupplier.query.filter(
+            db.func.lower(EventMaterialSupplier.name) == supplier.lower()
+        ).first()
+        if not existing_sup:
+            db.session.add(EventMaterialSupplier(name=supplier[:200], created_by=current_user.id))
+
+    notes = (request.form.get('notes') or '').strip() or None
+
+    appt_id_raw = (request.form.get('appointment_id') or '').strip()
+    appointment_id = None
+    if appt_id_raw.isdigit():
+        appt = EventAppointment.query.filter_by(id=int(appt_id_raw), event_id=event_obj.id).first()
+        if appt:
+            appointment_id = appt.id
+
+    item = EventMaterialItem(
+        event_id=event_obj.id,
+        category_id=category_id,
+        ownership_type=ownership_type,
+        product_id=product.id if product else None,
+        name=name[:200],
+        quantity=quantity,
+        unit=unit[:30],
+        supplier=supplier[:200] if supplier else None,
+        notes=notes,
+        appointment_id=appointment_id,
+    )
+    db.session.add(item)
+    db.session.commit()
+    flash(f'Material „{item.name}“ hinzugefügt.', 'success')
+    return redirect(url_for('events.view_event', event_id=event_obj.id, tab='inventory'))
+
+
+@events_bp.route('/<int:event_id>/materials/item/<int:item_id>/delete', methods=['POST'])
+@login_required
+@check_module_access('module_events')
+def delete_material_item(event_id, item_id):
+    event_obj = Event.query.get_or_404(event_id)
+    item = EventMaterialItem.query.filter_by(id=item_id, event_id=event_obj.id).first_or_404()
+    db.session.delete(item)
+    db.session.commit()
+    flash('Materialeintrag gelöscht.', 'info')
+    return redirect(url_for('events.view_event', event_id=event_obj.id, tab='inventory'))
+
+
+@events_bp.route('/<int:event_id>/materials/item/<int:item_id>/status', methods=['POST'])
+@login_required
+@check_module_access('module_events')
+def update_material_item_status(event_id, item_id):
+    event_obj = Event.query.get_or_404(event_id)
+    item = EventMaterialItem.query.filter_by(id=item_id, event_id=event_obj.id).first_or_404()
+    new_status = (request.form.get('status') or '').strip()
+    if new_status in ('needed', 'packed', 'returned'):
+        item.status = new_status
+        db.session.commit()
+    return redirect(url_for('events.view_event', event_id=event_obj.id, tab='inventory'))
+
+
+@events_bp.route('/materials/products')
+@login_required
+@check_module_access('module_events')
+def search_inventory_materials():
+    if not (is_module_enabled('module_inventory') and has_module_access(current_user, 'module_inventory')):
+        return jsonify([])
+    q = (request.args.get('q') or '').strip()
+    query = Product.query
+    if q:
+        like_q = f'%{q}%'
+        query = query.filter(
+            or_(
+                Product.name.ilike(like_q),
+                Product.category.ilike(like_q),
+                Product.serial_number.ilike(like_q),
+            )
+        )
+    products = query.order_by(Product.name.asc()).limit(25).all()
+    return jsonify([
+        {
+            'id': p.id,
+            'name': p.name,
+            'category': p.category or '',
+            'serial_number': p.serial_number or '',
+            'status': p.status or '',
+        }
+        for p in products
+    ])
+
+
+@events_bp.route('/<int:event_id>/materials/category/<int:cat_id>/save-template', methods=['POST'])
+@login_required
+@check_module_access('module_events')
+def save_material_category_template(event_id, cat_id):
+    event_obj = Event.query.get_or_404(event_id)
+    cat = EventMaterialCategory.query.filter_by(id=cat_id, event_id=event_obj.id).first_or_404()
+    tpl_name = (request.form.get('template_name') or cat.name).strip() or cat.name
+
+    tpl = EventMaterialTemplate(name=tpl_name[:120], created_by=current_user.id)
+    db.session.add(tpl)
+    db.session.flush()
+
+    for item in cat.items:
+        db.session.add(EventMaterialTemplateItem(
+            template_id=tpl.id,
+            ownership_type=item.ownership_type,
+            product_id=item.product_id,
+            name=item.name,
+            quantity=item.quantity,
+            unit=item.unit,
+            supplier=item.supplier,
+            notes=item.notes,
+        ))
+    db.session.commit()
+    flash(f'Kategorie „{cat.name}“ als Vorlage „{tpl.name}“ gespeichert.', 'success')
+    return redirect(url_for('events.view_event', event_id=event_obj.id, tab='inventory'))
+
+
+@events_bp.route('/<int:event_id>/materials/template/apply', methods=['POST'])
+@login_required
+@check_module_access('module_events')
+def apply_material_template(event_id):
+    event_obj = Event.query.get_or_404(event_id)
+    tpl_id_raw = (request.form.get('template_id') or '').strip()
+    if not tpl_id_raw.isdigit():
+        flash('Bitte eine Vorlage auswählen.', 'danger')
+        return redirect(url_for('events.view_event', event_id=event_obj.id, tab='inventory'))
+
+    tpl = EventMaterialTemplate.query.get_or_404(int(tpl_id_raw))
+    cat = EventMaterialCategory(
+        event_id=event_obj.id,
+        name=tpl.name[:120],
+        position=len(event_obj.material_categories) + 1,
+    )
+    db.session.add(cat)
+    db.session.flush()
+
+    for t_item in tpl.items:
+        db.session.add(EventMaterialItem(
+            event_id=event_obj.id,
+            category_id=cat.id,
+            ownership_type=t_item.ownership_type,
+            product_id=t_item.product_id,
+            name=t_item.name,
+            quantity=t_item.quantity,
+            unit=t_item.unit,
+            supplier=t_item.supplier,
+            notes=t_item.notes,
+        ))
+    db.session.commit()
+    flash(f'Vorlage „{tpl.name}“ mit {len(tpl.items)} Einträgen übernommen.', 'success')
+    return redirect(url_for('events.view_event', event_id=event_obj.id, tab='inventory'))
+
+
+@events_bp.route('/<int:event_id>/materials/template/<int:tpl_id>/delete', methods=['POST'])
+@login_required
+@check_module_access('module_events')
+def delete_material_template(event_id, tpl_id):
+    event_obj = Event.query.get_or_404(event_id)
+    tpl = EventMaterialTemplate.query.get_or_404(tpl_id)
+    db.session.delete(tpl)
+    db.session.commit()
+    flash('Materialvorlage gelöscht.', 'info')
+    return redirect(url_for('events.view_event', event_id=event_obj.id, tab='inventory'))

@@ -118,6 +118,8 @@ _TOOL_META: dict[str, tuple[str, Optional[str], bool]] = {
     'files_create_text_file': ('files', 'module_files', True),
     'todo_list': ('todos', 'module_todos', False),
     'todo_create': ('todos', 'module_todos', True),
+    'duty_roster_get_shifts': ('duty_roster', 'module_duty_roster', False),
+    'events_list': ('events', 'module_events', False),
     'module_search_items': ('search', None, False),
     'portal_search': ('search', None, False),
     'submit_problem_report': ('feedback', None, True),
@@ -285,6 +287,29 @@ def _tool_schemas() -> list[dict[str, Any]]:
                     'due_date': {'type': 'string', 'description': 'Optional YYYY-MM-DD'},
                 },
                 'required': ['title'],
+            },
+        },
+        {
+            'name': 'duty_roster_get_shifts',
+            'description': 'Get the current user duty roster shifts for a date range (YYYY-MM-DD).',
+            'parameters': {
+                'type': 'object',
+                'properties': {
+                    'date_from': {'type': 'string', 'description': 'Start date YYYY-MM-DD'},
+                    'date_to': {'type': 'string', 'description': 'Optional end date YYYY-MM-DD'},
+                },
+                'required': ['date_from'],
+            },
+        },
+        {
+            'name': 'events_list',
+            'description': 'List planned/active events (Veranstaltungen), optionally filtered by keyword.',
+            'parameters': {
+                'type': 'object',
+                'properties': {
+                    'query': {'type': 'string', 'description': 'Optional search keyword'},
+                },
+                'required': [],
             },
         },
         {
@@ -497,6 +522,85 @@ def _exec_read_tool(user, tool_name: str, args: dict[str, Any], config: dict[str
                     'url': url_for('todos.index'),
                 }
                 for t in items
+            ]
+        }
+
+    if tool_name == 'duty_roster_get_shifts':
+        from datetime import date as _date
+        from app.models.duty_roster import (
+            DutyRoster,
+            DutyRosterColumn,
+            DutyRosterDay,
+            DutyRosterEntry,
+        )
+        from app.models.team import TeamMember
+
+        try:
+            d_from = _date.fromisoformat((args.get('date_from') or '').strip()[:10])
+        except ValueError:
+            return {'error': 'Invalid date_from (expected YYYY-MM-DD)'}
+        try:
+            d_to_raw = (args.get('date_to') or '').strip()[:10]
+            d_to = _date.fromisoformat(d_to_raw) if d_to_raw else d_from
+        except ValueError:
+            d_to = d_from
+        if d_to < d_from:
+            d_to = d_from
+
+        team_ids = [row.team_id for row in TeamMember.query.filter_by(user_id=user.id).all()]
+        if not team_ids and not getattr(user, 'is_admin', False):
+            return {'shifts': []}
+
+        q = (
+            db.session.query(DutyRosterEntry, DutyRosterDay, DutyRoster)
+            .join(DutyRosterColumn, DutyRosterEntry.column_id == DutyRosterColumn.id)
+            .join(DutyRosterDay, DutyRosterEntry.day_id == DutyRosterDay.id)
+            .join(DutyRoster, DutyRosterDay.roster_id == DutyRoster.id)
+            .filter(
+                DutyRosterColumn.user_id == user.id,
+                DutyRosterDay.date >= d_from,
+                DutyRosterDay.date <= d_to,
+            )
+            .order_by(DutyRosterDay.date.asc())
+        )
+        if team_ids and not getattr(user, 'is_admin', False):
+            q = q.filter(DutyRoster.team_id.in_(team_ids))
+
+        shifts = []
+        for entry, day, roster in q.limit(31).all():
+            time_str = ''
+            if entry.start_time and entry.end_time:
+                time_str = f"{entry.start_time.strftime('%H:%M')} - {entry.end_time.strftime('%H:%M')}"
+            shifts.append({
+                'date': day.date.isoformat(),
+                'team': roster.team.name if roster.team else '',
+                'entry_type': entry.entry_type,
+                'time': time_str,
+                'label': entry.label or '',
+                'published': bool(roster.is_published),
+                'url': url_for('duty_roster.team_view', roster_id=roster.id),
+            })
+        return {'shifts': shifts}
+
+    if tool_name == 'events_list':
+        from app.models.event import Event
+
+        q = (args.get('query') or '').strip()
+        query_obj = Event.query.filter(Event.is_archived.is_(False))
+        if q:
+            query_obj = query_obj.filter(Event.name.ilike(f'%{q}%'))
+        rows = query_obj.order_by(Event.start_date.asc().nullslast(), Event.id.desc()).limit(15).all()
+        return {
+            'events': [
+                {
+                    'id': ev.id,
+                    'name': ev.name,
+                    'start_date': ev.start_date.isoformat() if ev.start_date else None,
+                    'end_date': ev.end_date.isoformat() if ev.end_date else None,
+                    'location': ev.default_location or '',
+                    'url': url_for('events.view_event', event_id=ev.id),
+                }
+                for ev in rows
             ]
         }
 

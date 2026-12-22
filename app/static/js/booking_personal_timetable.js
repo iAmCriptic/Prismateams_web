@@ -305,8 +305,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 const clampedEnd = Math.min(stStartMin, gridEndMin);
                 const hPx = ((clampedEnd - startMin) / 60) * pxPerHour;
                 if (hPx > 2) {
-                    const showLbl = hPx >= 32;
-                    offHoursHtml += `<div class="bp-tt-offhours-zone border-bottom" style="top:0px; height:${hPx}px;">${showLbl ? '<span class="bp-tt-offhours-label">Nicht geplant</span>' : ''}</div>`;
+                    offHoursHtml += `<div class="bp-tt-offhours-zone border-bottom" style="top:0px; height:${hPx}px;"></div>`;
                 }
             }
             if (stEndMin < gridEndMin) {
@@ -314,8 +313,7 @@ document.addEventListener('DOMContentLoaded', function () {
                 const topPx = ((clampedStart - startMin) / 60) * pxPerHour;
                 const hPx = ((gridEndMin - clampedStart) / 60) * pxPerHour;
                 if (hPx > 2) {
-                    const showLbl = hPx >= 32;
-                    offHoursHtml += `<div class="bp-tt-offhours-zone border-top" style="top:${topPx}px; height:${hPx}px;">${showLbl ? '<span class="bp-tt-offhours-label">Nicht geplant</span>' : ''}</div>`;
+                    offHoursHtml += `<div class="bp-tt-offhours-zone border-top" style="top:${topPx}px; height:${hPx}px;"></div>`;
                 }
             }
 
@@ -454,6 +452,163 @@ document.addEventListener('DOMContentLoaded', function () {
                     await moveSlot(dragPayload.slotId, day.id, stageId, snappedStart, isPubSubcol);
                 }
             });
+            bodyEl.addEventListener('click', e => {
+                if (e.target.closest('.bp-tt-slot')) return;
+                const rect = bodyEl.getBoundingClientRect();
+                const offsetY = Math.max(0, e.clientY - rect.top);
+                const rawMin = startMin + (offsetY / pxPerHour) * 60;
+                const snappedStart = Math.max(0, Math.min(23 * 60 + 45, Math.floor(rawMin / 15) * 15));
+                const snappedEnd = Math.min(24 * 60, snappedStart + 60);
+                openQuickSlotPopover({
+                    clientX: e.clientX,
+                    clientY: e.clientY,
+                    dayId: day.id,
+                    stageId,
+                    isPublic: isPubSubcol,
+                    startTime: minutesToHHMM(snappedStart),
+                    endTime: snappedEnd >= 24 * 60 ? '23:59' : minutesToHHMM(snappedEnd),
+                });
+            });
+        });
+    }
+
+    function minutesToHHMM(totalMin) {
+        const m = Math.max(0, Math.min(23 * 60 + 59, Math.round(totalMin)));
+        const hh = String(Math.floor(m / 60)).padStart(2, '0');
+        const mm = String(m % 60).padStart(2, '0');
+        return `${hh}:${mm}`;
+    }
+
+    const quickPop = document.getElementById('bpTtQuickPopover');
+    let quickCtx = null;
+    let quickType = 'artist';
+
+    function closeQuickSlotPopover() {
+        if (quickPop) quickPop.hidden = true;
+        quickCtx = null;
+    }
+
+    function setQuickType(nextType) {
+        quickType = nextType || 'artist';
+        if (!quickPop) return;
+        quickPop.querySelectorAll('[data-quick-type]').forEach(btn => {
+            btn.classList.toggle('active', btn.dataset.quickType === quickType);
+        });
+        const entryWrap = document.getElementById('bpTtQuickEntryWrap');
+        if (entryWrap) entryWrap.hidden = (quickType !== 'artist');
+        const titleEl = document.getElementById('bpTtQuickTitle');
+        if (titleEl) {
+            titleEl.placeholder = quickType === 'artist'
+                ? 'Platzhalter-Name (optional, z. B. Headliner)'
+                : (quickType === 'custom' ? 'Freitext-Titel...' : 'Bezeichnung (optional)');
+        }
+    }
+
+    function openQuickSlotPopover(ctx) {
+        if (!quickPop) {
+            openSlotModal({ stageId: ctx.stageId, isPublic: ctx.isPublic });
+            return;
+        }
+        quickCtx = ctx;
+        const st = state.stages.find(s => s.id === ctx.stageId);
+        const day = state.days.find(d => d.id === ctx.dayId);
+        const dotEl = document.getElementById('bpTtQuickStageDot');
+        if (dotEl && st) {
+            dotEl.className = 'bp-stage-dot flex-shrink-0';
+            if (st.color && st.color.startsWith('#')) {
+                dotEl.style.backgroundColor = st.color;
+            } else {
+                dotEl.style.backgroundColor = '';
+                dotEl.classList.add(`bg-${st.color || 'primary'}`);
+            }
+        }
+        const titleEl = document.getElementById('bpTtQuickHeaderTitle');
+        if (titleEl) {
+            titleEl.textContent = `${st ? st.name : 'Stage'}${day ? ' · ' + day.label : ''}`;
+        }
+        document.getElementById('bpTtQuickStart').value = ctx.startTime || '14:00';
+        document.getElementById('bpTtQuickEnd').value = ctx.endTime || '15:00';
+        document.getElementById('bpTtQuickEntry').value = '';
+        document.getElementById('bpTtQuickTitle').value = '';
+        setQuickType(ctx.isPublic === false ? 'changeover' : 'artist');
+
+        quickPop.hidden = false;
+        const popRect = quickPop.getBoundingClientRect();
+        const pad = 12;
+        const left = Math.max(pad, Math.min(window.innerWidth - popRect.width - pad, ctx.clientX + 10));
+        const top = Math.max(pad, Math.min(window.innerHeight - popRect.height - pad, ctx.clientY - 24));
+        quickPop.style.left = `${left}px`;
+        quickPop.style.top = `${top}px`;
+
+        const inp = document.getElementById('bpTtQuickTitle');
+        if (inp) setTimeout(() => inp.focus(), 10);
+    }
+
+    if (quickPop) {
+        quickPop.querySelectorAll('[data-quick-type]').forEach(btn => {
+            btn.addEventListener('click', () => setQuickType(btn.dataset.quickType));
+        });
+        document.getElementById('bpTtQuickCloseBtn')?.addEventListener('click', closeQuickSlotPopover);
+        document.getElementById('bpTtQuickCancelBtn')?.addEventListener('click', closeQuickSlotPopover);
+        document.getElementById('bpTtQuickMoreBtn')?.addEventListener('click', () => {
+            if (!quickCtx) return;
+            const ctx = { ...quickCtx };
+            const sTime = document.getElementById('bpTtQuickStart').value;
+            const eTime = document.getElementById('bpTtQuickEnd').value;
+            const eId = document.getElementById('bpTtQuickEntry').value;
+            const tVal = document.getElementById('bpTtQuickTitle').value.trim();
+            const qType = quickType;
+            closeQuickSlotPopover();
+            openSlotModal({ stageId: ctx.stageId, isPublic: ctx.isPublic, slotType: qType });
+            setPillDateTimeValue('bpTtSlotStart', sTime);
+            setPillDateTimeValue('bpTtSlotEnd', eTime);
+            if (qType === 'artist' && eId) setPillSelectValue('bpTtSlotEntry', eId);
+            if (tVal) document.getElementById('bpTtSlotTitle').value = tVal;
+        });
+
+        async function saveQuickSlot() {
+            if (!quickCtx) return;
+            const entryVal = quickType === 'artist' ? document.getElementById('bpTtQuickEntry').value : '';
+            const titleVal = document.getElementById('bpTtQuickTitle').value.trim();
+            const payload = {
+                stage_id: quickCtx.stageId,
+                day_id: quickCtx.dayId,
+                start_time: document.getElementById('bpTtQuickStart').value || '14:00',
+                end_time: document.getElementById('bpTtQuickEnd').value || '15:00',
+                slot_type: quickType,
+                entry_id: entryVal ? Number(entryVal) : null,
+                title: titleVal,
+                is_public: quickCtx.isPublic !== false && quickType !== 'changeover',
+            };
+            const resp = await fetch(`/booking-personal/api/event/${eventId}/timetable/slots`, {
+                method: 'POST',
+                headers: getHeaders(),
+                body: JSON.stringify(payload),
+            });
+            const data = await resp.json();
+            if (data.success && data.slot) {
+                state.slots.push(data.slot);
+                closeQuickSlotPopover();
+                renderGrid();
+                renderList();
+                setStatus(appEl.dataset.i18nSaved || 'Gespeichert');
+            }
+        }
+
+        document.getElementById('bpTtQuickSaveBtn')?.addEventListener('click', saveQuickSlot);
+        quickPop.addEventListener('keydown', e => {
+            if (e.key === 'Enter' && e.target.tagName !== 'BUTTON') {
+                e.preventDefault();
+                saveQuickSlot();
+            } else if (e.key === 'Escape') {
+                closeQuickSlotPopover();
+            }
+        });
+        document.addEventListener('mousedown', e => {
+            if (quickPop.hidden) return;
+            if (quickPop.contains(e.target)) return;
+            if (e.target.closest('.bp-tt-col-body')) return;
+            closeQuickSlotPopover();
         });
     }
 

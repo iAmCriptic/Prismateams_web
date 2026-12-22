@@ -535,6 +535,79 @@ def test_module_search_items_events_and_contacts(app):
         assert ct_res['items'][0]['name'] == 'Max Mustermann'
 
 
+def test_duty_roster_get_shifts_tool(app):
+    from datetime import date, time
+    from app.models.duty_roster import (
+        DutyRoster,
+        DutyRosterColumn,
+        DutyRosterDay,
+        DutyRosterEntry,
+    )
+    from app.models.team import Team, TeamMember
+    from app.utils.ai_tools import dispatch_tool_call
+
+    user = _create_user(username='rosteruser', email='roster@example.org', is_admin=False)
+    db.session.add(SystemSettings(key='module_duty_roster', value='True'))
+    team = Team(name='Testteam')
+    db.session.add(team)
+    db.session.flush()
+    db.session.add(TeamMember(team_id=team.id, user_id=user.id))
+    roster = DutyRoster(team_id=team.id, year=2026, month=12, is_published=False)
+    db.session.add(roster)
+    db.session.flush()
+    day = DutyRosterDay(roster_id=roster.id, date=date(2026, 12, 1))
+    col = DutyRosterColumn(roster_id=roster.id, user_id=user.id, sort_order=0)
+    db.session.add_all([day, col])
+    db.session.flush()
+    db.session.add(DutyRosterEntry(
+        day_id=day.id,
+        column_id=col.id,
+        start_time=time(7, 0),
+        end_time=time(16, 0),
+        entry_type='shift',
+    ))
+    db.session.commit()
+    invalidate_system_settings_cache()
+
+    cfg = {'access_mode': 'read_only', 'allowed_scopes': {'duty_roster': True}}
+    with app.test_request_context():
+        res, _ = dispatch_tool_call(
+            user,
+            'duty_roster_get_shifts',
+            {'date_from': '2026-12-01', 'date_to': '2026-12-02'},
+            cfg,
+        )
+    assert len(res['shifts']) == 1
+    assert res['shifts'][0]['date'] == '2026-12-01'
+    assert res['shifts'][0]['time'] == '07:00 - 16:00'
+    assert res['shifts'][0]['team'] == 'Testteam'
+
+
+def test_events_list_tool(app):
+    from datetime import date
+    from app.models.event import Event
+    from app.utils.ai_tools import dispatch_tool_call
+
+    user = _create_user(username='evuser', email='evuser@example.org', is_admin=True)
+    db.session.add(SystemSettings(key='module_events', value='True'))
+    db.session.add(Event(
+        name='fcxdcds',
+        start_date=date(2026, 12, 22),
+        end_date=date(2026, 12, 23),
+        owner_id=user.id,
+        created_by=user.id,
+    ))
+    db.session.commit()
+    invalidate_system_settings_cache()
+
+    cfg = {'access_mode': 'read_only', 'allowed_scopes': {'events': True}}
+    with app.test_request_context():
+        res, _ = dispatch_tool_call(user, 'events_list', {}, cfg)
+    assert len(res['events']) == 1
+    assert res['events'][0]['name'] == 'fcxdcds'
+    assert res['events'][0]['start_date'] == '2026-12-22'
+
+
 def test_signed_assistant_history_tool_delimiter_and_prod_secret_guard(app, client, monkeypatch):
     import pytest
     from app.utils.ai_providers import (

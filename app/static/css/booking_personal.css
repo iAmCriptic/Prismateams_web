@@ -2839,3 +2839,32 @@ a.bp-file-count-badge:hover {
     color: var(--bs-body-color) !important;
     border-color: var(--accent-color, var(--bs-primary)) !important;
 }
+
+.bp-tt-quick-popover {
+    position: fixed;
+    z-index: 1060;
+    width: min(21.5rem, calc(100vw - 1.5rem));
+    background-color: var(--bs-body-bg);
+    border-color: var(--bs-border-color) !important;
+}
+
+.bp-tt-quick-popover[hidden] {
+    display: none !important;
+}
+
+.bp-tt-quick-types {
+    display: flex;
+    gap: 0.25rem;
+}
+
+.bp-tt-quick-types > .btn {
+    flex: 1 1 0;
+    padding: 0.25rem 0.4rem;
+    font-size: 0.75rem;
+}
+
+.bp-tt-quick-types > .btn.active {
+    background-color: var(--accent-color, var(--bs-primary)) !important;
+    border-color: var(--accent-color, var(--bs-primary)) !important;
+    color: #fff !important;
+}

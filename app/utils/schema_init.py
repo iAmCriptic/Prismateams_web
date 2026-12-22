@@ -662,13 +662,14 @@ def ensure_critical_columns(db) -> None:
 
         if "events" in table_names:
             ev_cols = {col["name"] for col in inspector.get_columns("events")}
-            if "room_id" not in ev_cols:
-                try:
-                    with db.engine.begin() as conn:
-                        conn.execute(text("ALTER TABLE events ADD COLUMN room_id INTEGER NULL"))
-                    logger.info("[OK] events.room_id ergänzt")
-                except Exception as err:
-                    logger.warning("Konnte events.room_id nicht ergänzen: %s", err)
+            for col_name, ddl in [("room_id", "INTEGER NULL"), ("notes", "TEXT NULL")]:
+                if col_name not in ev_cols:
+                    try:
+                        with db.engine.begin() as conn:
+                            conn.execute(text(f"ALTER TABLE events ADD COLUMN {col_name} {ddl}"))
+                        logger.info("[OK] events.%s ergänzt", col_name)
+                    except Exception as err:
+                        logger.warning("Konnte events.%s nicht ergänzen: %s", col_name, err)
 
         if "event_appointments" in table_names:
             ea_cols = {col["name"] for col in inspector.get_columns("event_appointments")}
@@ -684,6 +685,43 @@ def ensure_critical_columns(db) -> None:
                         logger.info("[OK] event_appointments.%s ergänzt", col_name)
                     except Exception as err:
                         logger.warning("Konnte event_appointments.%s nicht ergänzen: %s", col_name, err)
+
+        if "event_timeline_items" in table_names:
+            eti_cols = {col["name"] for col in inspector.get_columns("event_timeline_items")}
+            eti_col_defs = [
+                ("day_id", "INTEGER NULL"),
+                ("stage_name", "VARCHAR(120) NULL"),
+                ("source_type", "VARCHAR(30) NULL"),
+                ("booking_slot_id", "INTEGER NULL"),
+            ]
+            for col_name, ddl in eti_col_defs:
+                if col_name not in eti_cols:
+                    try:
+                        with db.engine.begin() as conn:
+                            conn.execute(text(f"ALTER TABLE event_timeline_items ADD COLUMN {col_name} {ddl}"))
+                        logger.info("[OK] event_timeline_items.%s ergänzt", col_name)
+                    except Exception as err:
+                        logger.warning("Konnte event_timeline_items.%s nicht ergänzen: %s", col_name, err)
+
+        if "event_todo_lists" in table_names:
+            etl_cols = {col["name"] for col in inspector.get_columns("event_todo_lists")}
+            if "kanban_board_id" not in etl_cols:
+                try:
+                    with db.engine.begin() as conn:
+                        conn.execute(text("ALTER TABLE event_todo_lists ADD COLUMN kanban_board_id INTEGER NULL"))
+                    logger.info("[OK] event_todo_lists.kanban_board_id ergänzt")
+                except Exception as err:
+                    logger.warning("Konnte event_todo_lists.kanban_board_id nicht ergänzen: %s", err)
+
+        if "event_todo_items" in table_names:
+            etitem_cols = {col["name"] for col in inspector.get_columns("event_todo_items")}
+            if "kanban_card_id" not in etitem_cols:
+                try:
+                    with db.engine.begin() as conn:
+                        conn.execute(text("ALTER TABLE event_todo_items ADD COLUMN kanban_card_id INTEGER NULL"))
+                    logger.info("[OK] event_todo_items.kanban_card_id ergänzt")
+                except Exception as err:
+                    logger.warning("Konnte event_todo_items.kanban_card_id nicht ergänzen: %s", err)
 
         if "notification_settings" in table_names:
             ns_cols = {col["name"] for col in inspector.get_columns("notification_settings")}

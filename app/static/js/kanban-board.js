@@ -355,6 +355,18 @@
       .replace(/"/g, '&quot;');
   }
 
+  function isPortalHref(u) {
+    const val = String(u == null ? '' : u).trim();
+    if (!val || val === '#') return false;
+    if (val.startsWith('/') && !val.startsWith('//')) return true;
+    try {
+      const parsed = new URL(val, window.location.origin);
+      return (parsed.protocol === 'http:' || parsed.protocol === 'https:') && parsed.origin === window.location.origin;
+    } catch (_) {
+      return false;
+    }
+  }
+
   function safeUrl(u) {
     const val = String(u == null ? '' : u).replace(/[\u0000-\u001f\u007f]/g, '').trim();
     if (!val || val === '#') return '#';
@@ -2650,7 +2662,14 @@
       const showSubUrl = !showPortalSub && a.is_link && !a.is_portal_file && rawUrl && rawUrl !== a.filename;
       const accessBlocked = a.google_access === false || a.portal_file_access === false || a.portal_link_access === false;
       const openDisabled = a.portal_file_access === false || a.portal_link_access === false;
-      const openTarget = useEuroOffice ? '_self' : '_blank';
+      const isPortalAttachmentLink = Boolean(
+        a.is_portal_link ||
+        a.is_portal_file ||
+        a.is_portal_folder ||
+        (a.is_link && isPortalHref(viewUrl))
+      );
+      const openTarget = (useEuroOffice || isPortalAttachmentLink) ? '_self' : '_blank';
+      const targetAttrs = openTarget === '_self' ? ' target="_self"' : ' target="_blank" rel="noopener"';
       const lbIdx = lightboxIndexById.get(Number(a.id));
       const lbAttr = lbIdx != null ? ` data-lightbox-index="${lbIdx}"` : '';
       const useLightboxForAction = lbIdx != null && !useEuroOffice;
@@ -2659,7 +2678,7 @@
         <div class="kanban-attach-row__info">
           ${openDisabled
             ? `<span class="kanban-attach-row__name text-warning"><i class="bi bi-lock-fill me-1"></i>${esc(a.filename)}</span>`
-            : `<a class="kanban-attach-row__name${accessBlocked ? ' text-warning' : ''}" href="${esc(safeUrl(viewUrl))}"${lbIdx != null ? lbAttr : ` target="${openTarget}" rel="noopener"`}>${accessBlocked ? '<i class="bi bi-lock-fill me-1"></i>' : ''}${esc(a.filename)}</a>`}
+            : `<a class="kanban-attach-row__name${accessBlocked ? ' text-warning' : ''}" href="${esc(safeUrl(viewUrl))}"${lbIdx != null ? lbAttr : targetAttrs}>${accessBlocked ? '<i class="bi bi-lock-fill me-1"></i>' : ''}${esc(a.filename)}</a>`}
           ${showPortalSub ? `<div class="kanban-attach-row__url" title="${esc(rawUrl || '')}">${esc(a.portal_subtitle)}</div>` : ''}
           ${showSubUrl ? `<div class="kanban-attach-row__url" title="${esc(rawUrl)}">${esc(rawUrl)}</div>` : ''}
           <div class="kanban-attach-row__meta">
@@ -2668,7 +2687,7 @@
           </div>
         </div>
         <div class="kanban-attach-row__actions">
-          ${openDisabled ? '' : `<a class="btn btn-sm mod-pill-btn mod-pill-btn--icon" href="${esc(safeUrl(viewUrl))}"${useLightboxForAction ? lbAttr : ` target="${openTarget}" rel="noopener"`} title="${esc(useEuroOffice ? (i18n.editEuroOffice || 'In Euro-Office bearbeiten') : (i18n.view || 'Ansehen'))}"><i class="bi ${useEuroOffice ? 'bi-pencil-square' : (useLightboxForAction ? 'bi-arrows-fullscreen' : 'bi-box-arrow-up-right')}"></i></a>`}
+          ${openDisabled ? '' : `<a class="btn btn-sm mod-pill-btn mod-pill-btn--icon" href="${esc(safeUrl(viewUrl))}"${useLightboxForAction ? lbAttr : targetAttrs} title="${esc(useEuroOffice ? (i18n.editEuroOffice || 'In Euro-Office bearbeiten') : (i18n.view || 'Ansehen'))}"><i class="bi ${useEuroOffice ? 'bi-pencil-square' : (useLightboxForAction ? 'bi-arrows-fullscreen' : 'bi-box-arrow-up-right')}"></i></a>`}
           ${!openDisabled && useEuroOffice && downloadUrl ? `<a class="btn btn-sm mod-pill-btn mod-pill-btn--icon" href="${esc(safeUrl(downloadUrl))}" target="_blank" rel="noopener" title="${esc(i18n.download || 'Herunterladen')}"><i class="bi bi-download"></i></a>` : ''}
           ${!openDisabled && !accessBlocked && !a.is_portal_folder ? `<button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--icon" data-share-att="${a.id}" title="${esc(i18n.shareFile || 'Datei teilen')}"><i class="bi bi-share"></i></button>` : ''}
           ${canEdit && a.is_image && !isCover ? `<button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--icon" data-set-cover="${a.id}" title="${esc(i18n.setCover || 'Titelbild')}"><i class="bi bi-image"></i></button>` : ''}
@@ -3180,8 +3199,13 @@
       viewEl.textContent = raw;
     }
     viewEl.querySelectorAll('a[href]').forEach((a) => {
-      a.setAttribute('target', '_blank');
-      a.setAttribute('rel', 'noopener noreferrer');
+      if (isPortalHref(a.getAttribute('href'))) {
+        a.removeAttribute('target');
+        a.removeAttribute('rel');
+      } else {
+        a.setAttribute('target', '_blank');
+        a.setAttribute('rel', 'noopener noreferrer');
+      }
     });
 
     if (toggleBtn) {

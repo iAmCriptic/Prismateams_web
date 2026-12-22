@@ -497,6 +497,58 @@
     </div>
 </div>
 
+<!-- Kompaktes, nicht-blockierendes Quick-Create-Popover direkt an der Klickstelle -->
+<div class="bp-tt-quick-popover rounded-4 border bg-body shadow-lg p-3" id="bpTtQuickPopover" hidden role="dialog" aria-label="Slot schnell anlegen">
+    <div class="d-flex align-items-center justify-content-between gap-2 mb-2">
+        <div class="d-flex align-items-center gap-2 min-width-0">
+            <span class="bp-stage-dot flex-shrink-0" id="bpTtQuickStageDot"></span>
+            <span class="fw-semibold small text-truncate" id="bpTtQuickHeaderTitle">Slot anlegen</span>
+        </div>
+        <div class="d-flex align-items-center gap-1 flex-shrink-0">
+            <button type="button" class="btn btn-xs mod-pill-btn mod-pill-btn--outline px-2" id="bpTtQuickMoreBtn" title="Alle Optionen im großen Dialog öffnen">
+                <i class="bi bi-sliders"></i>
+            </button>
+            <button type="button" class="btn-close btn-close-sm" id="bpTtQuickCloseBtn" aria-label="{{ _('common.close') }}"></button>
+        </div>
+    </div>
+
+    <div class="btn-group w-100 mb-2 bp-tt-quick-types" role="group" aria-label="Slot-Typ">
+        <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--outline active" data-quick-type="artist">Platzhalter</button>
+        <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--outline" data-quick-type="custom">Freitext</button>
+        <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--outline" data-quick-type="changeover">Umbau</button>
+        <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--outline" data-quick-type="break">Pause</button>
+    </div>
+
+    <div class="row g-2 mb-2">
+        <div class="col-6">
+            <label class="form-label small text-muted mb-1" for="bpTtQuickStart">{{ _('booking_personal.timetable_start_time') }}</label>
+            <input type="time" id="bpTtQuickStart" class="form-control form-control-sm mod-pill-input rounded-pill px-2.5" value="14:00">
+        </div>
+        <div class="col-6">
+            <label class="form-label small text-muted mb-1" for="bpTtQuickEnd">{{ _('booking_personal.timetable_end_time') }}</label>
+            <input type="time" id="bpTtQuickEnd" class="form-control form-control-sm mod-pill-input rounded-pill px-2.5" value="15:00">
+        </div>
+    </div>
+
+    <div class="mb-2" id="bpTtQuickEntryWrap">
+        <select id="bpTtQuickEntry" class="form-select form-select-sm mod-pill-input rounded-pill px-2.5">
+            <option value="">— Platzhalter (ohne Act) —</option>
+            {% for pe in pool_entries %}
+            <option value="{{ pe.id }}">{{ pe.name }} ({{ pe.status }})</option>
+            {% endfor %}
+        </select>
+    </div>
+
+    <div class="mb-2">
+        <input type="text" id="bpTtQuickTitle" class="form-control form-control-sm mod-pill-input rounded-pill px-2.5" placeholder="Titel / Platzhalter-Name (optional)">
+    </div>
+
+    <div class="d-flex align-items-center justify-content-end gap-2">
+        <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--outline-muted px-3" id="bpTtQuickCancelBtn">{{ _('common.cancel') }}</button>
+        <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--accent px-3" id="bpTtQuickSaveBtn">{{ _('common.add') }}</button>
+    </div>
+</div>
+
 {% include 'booking_personal/_media_lightbox.html' %}
 
 <script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}"></script>

@@ -15,10 +15,12 @@ def register_template_helpers(app):
         is_pdf_letterhead_enabled,
         letterhead_setting_key,
     )
+    from app.utils.portal_links import is_portal_url
     app.jinja_env.globals.update(
         is_letterhead_configured=is_letterhead_configured,
         is_pdf_letterhead_enabled=is_pdf_letterhead_enabled,
         letterhead_setting_key=letterhead_setting_key,
+        is_portal_url=is_portal_url,
     )
 
     def _asset_version():

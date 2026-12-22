@@ -21,6 +21,11 @@
         <div class="d-flex align-items-center gap-2 min-width-0">
             <i class="bi bi-check2-square text-secondary"></i>
             <span class="fw-semibold text-truncate">{{ tl.title }}</span>
+            {% if tl.kanban_board_id %}
+            <a href="{{ url_for('kanban.board', board_id=tl.kanban_board_id) }}" class="badge rounded-pill bg-body-secondary text-body border text-decoration-none flex-shrink-0" title="Im Kanban-Board öffnen">
+                <i class="bi bi-kanban me-1"></i>Kanban
+            </a>
+            {% endif %}
         </div>
         <div class="d-flex align-items-center gap-2 flex-shrink-0">
             <span class="badge rounded-pill bg-body-secondary text-body border todo-list-badge-{{ tl.id }}">
@@ -105,107 +110,95 @@
 {% block title %}{{ event.name }}{% endblock %}
 
 {% block content %}
-{{ events_shell_open('overview', event.name, 'bi-calendar2-week', false) }}
+{{ events_shell_open('standard', event.name, 'bi-calendar2-week', false) }}
 <div class="events-form events-event-view">
     <!-- Header -->
-    <div class="events-form-header">
-        <a href="{{ url_for('events.overview') }}" class="events-form-back">
-            <i class="bi bi-arrow-left" aria-hidden="true"></i>
-            <span>Zurück</span>
-        </a>
-        <div class="d-flex flex-wrap justify-content-between align-items-start gap-3">
-            <div class="min-width-0">
-                <div class="d-flex flex-wrap align-items-center gap-2 mb-1">
-                    <h1 class="events-form-title mb-0">{{ event.name }}</h1>
-                    <span class="badge rounded-pill bg-body-secondary text-body border">
-                        <i class="bi {{ 'bi-calendar-range' if event.is_multiday else 'bi-calendar-event' }} me-1"></i>
-                        {{ 'Mehrtägig' if event.is_multiday else 'Eintägig' }}
-                    </span>
-                    {% if event.is_archived %}
-                    <span class="badge rounded-pill bg-body-secondary text-muted border">Archiviert</span>
-                    {% endif %}
-                </div>
-
-                <div class="d-flex flex-wrap align-items-center gap-2 mt-2 text-muted small">
-                    {% if event.is_multiday and event.start_date and event.end_date %}
-                    <span class="badge rounded-pill bg-body-secondary text-body border">
-                        <i class="bi bi-calendar3 me-1"></i>
-                        {{ event.start_date.strftime('%d.%m.%Y') }} – {{ event.end_date.strftime('%d.%m.%Y') }} ({{ event.days|length }} Tage)
-                    </span>
-                    {% elif event.start_date %}
-                    <span class="badge rounded-pill bg-body-secondary text-body border">
-                        <i class="bi bi-calendar3 me-1"></i>
-                        {{ event.start_date.strftime('%d.%m.%Y') }}
-                    </span>
-                    {% endif %}
-
-                    {% set event_rooms = event.all_rooms %}
-                    {% if event_rooms %}
-                        {% for r in event_rooms %}
-                        <a href="{{ url_for('booking.room_detail', room_id=r.id) }}" class="badge rounded-pill text-decoration-none border" style="background: color-mix(in srgb, {{ r.color }} 15%, transparent); color: var(--bs-body-color);">
-                            <i class="bi bi-door-open me-1" style="color: {{ r.color }};"></i>
-                            Raum: {{ r.name }}
-                        </a>
-                        {% endfor %}
-                        {% if event.default_location %}
-                        <span class="badge rounded-pill bg-body-secondary text-body border">
-                            <i class="bi bi-geo-alt me-1"></i>
-                            {{ event.default_location }}
-                        </span>
-                        {% endif %}
-                    {% elif event.default_location %}
-                    <span class="badge rounded-pill bg-body-secondary text-body border">
-                        <i class="bi bi-geo-alt me-1"></i>
-                        {{ event.default_location }}
-                    </span>
-                    {% endif %}
-                </div>
-
-                {% if event.description %}
-                <p class="events-form-subtitle mt-2">{{ event.description }}</p>
-                {% endif %}
-            </div>
-
+    <div class="events-form-header events-view-header">
+        <div class="d-flex justify-content-between align-items-center gap-2 mb-2">
+            <a href="{{ url_for('events.index') }}" class="mod-back-link">
+                <i class="bi bi-arrow-left" aria-hidden="true"></i>
+                <span>{{ _('layout.nav.back') }}</span>
+            </a>
             <div class="events-form-actions events-form-actions--header">
-                <a class="btn btn-outline-secondary mod-pill-btn" href="{{ url_for('events.event_pdf', event_id=event.id) }}">
+                <a class="btn btn-outline-secondary mod-pill-btn btn-sm" href="{{ url_for('events.event_pdf', event_id=event.id) }}">
                     <i class="bi bi-file-earmark-pdf" aria-hidden="true"></i> PDF
                 </a>
-                <a class="btn btn-accent mod-pill-btn mod-pill-btn--accent" href="{{ url_for('events.edit_event', event_id=event.id) }}">
+                <a class="btn btn-accent mod-pill-btn mod-pill-btn--accent btn-sm" href="{{ url_for('events.edit_event', event_id=event.id) }}">
                     <i class="bi bi-pencil" aria-hidden="true"></i> Bearbeiten
                 </a>
             </div>
         </div>
+
+        <div class="min-width-0">
+            <div class="d-flex flex-wrap align-items-center gap-2">
+                <h1 class="events-form-title mb-0">{{ event.name }}</h1>
+                {% if event.is_archived %}
+                <span class="badge rounded-pill bg-body-secondary text-muted border">Archiviert</span>
+                {% endif %}
+            </div>
+
+            <div class="events-view-meta-line d-flex flex-wrap align-items-center gap-2 mt-1 text-muted small">
+                <span>
+                    <i class="bi {{ 'bi-calendar-range' if event.is_multiday else 'bi-calendar-event' }} me-1"></i>{{ 'Mehrtägig' if event.is_multiday else 'Eintägig' }}
+                </span>
+                {% if event.is_multiday and event.start_date and event.end_date %}
+                <span>&middot;</span>
+                <span><i class="bi bi-calendar3 me-1"></i>{{ event.start_date.strftime('%d.%m.%Y') }} – {{ event.end_date.strftime('%d.%m.%Y') }} ({{ event.days|length }} Tage)</span>
+                {% elif event.start_date %}
+                <span>&middot;</span>
+                <span><i class="bi bi-calendar3 me-1"></i>{{ event.start_date.strftime('%d.%m.%Y') }}</span>
+                {% endif %}
+                {% if event.default_location %}
+                <span>&middot;</span>
+                <span><i class="bi bi-geo-alt me-1"></i>{{ event.default_location }}</span>
+                {% endif %}
+                {% set event_rooms = event.all_rooms %}
+                {% if event_rooms %}
+                <span>&middot;</span>
+                <span class="d-inline-flex flex-wrap align-items-center gap-1">
+                    <i class="bi bi-door-open me-1"></i>
+                    {% for r in event_rooms %}
+                    <a href="{{ url_for('booking.room_detail', room_id=r.id) }}" class="events-room-chip text-decoration-none">
+                        <span class="events-room-dot" style="background-color: {{ r.color }};"></span>{{ r.name }}
+                    </a>
+                    {% endfor %}
+                </span>
+                {% endif %}
+            </div>
+
+            {% if event.description %}
+            <p class="events-form-subtitle mt-2">{{ event.description }}</p>
+            {% endif %}
+        </div>
     </div>
 
-    <!-- Pill Tabs Navigation -->
-    <ul class="nav nav-pills gap-2 mb-3 mt-1" id="eventViewTabs" role="tablist">
+    <!-- Clean Tabs Navigation -->
+    <ul class="nav events-view-tabs mb-3" id="eventViewTabs" role="tablist">
         <li class="nav-item" role="presentation">
-            <button class="nav-link mod-pill-btn {% if active_tab == 'overview' or not active_tab %}active{% endif %}" id="tab-overview-btn" data-bs-toggle="pill" data-bs-target="#tab-overview" type="button" role="tab">
+            <button class="nav-link events-view-tab {% if active_tab == 'overview' or not active_tab %}active{% endif %}" id="tab-overview-btn" data-bs-toggle="pill" data-bs-target="#tab-overview" type="button" role="tab">
                 <i class="bi bi-grid-fill me-1"></i> Übersicht
             </button>
         </li>
         <li class="nav-item" role="presentation">
-            <button class="nav-link mod-pill-btn {% if active_tab == 'days' %}active{% endif %}" id="tab-days-btn" data-bs-toggle="pill" data-bs-target="#tab-days" type="button" role="tab">
-                <i class="bi bi-calendar2-week me-1"></i> Tage & Termine ({{ event.days|length }})
+            <button class="nav-link events-view-tab {% if active_tab == 'days' %}active{% endif %}" id="tab-days-btn" data-bs-toggle="pill" data-bs-target="#tab-days" type="button" role="tab">
+                <i class="bi bi-calendar2-week me-1"></i> Tage &amp; Termine <span class="events-tab-count">{{ event.days|length }}</span>
             </button>
         </li>
         <li class="nav-item" role="presentation">
-            <button class="nav-link mod-pill-btn {% if active_tab == 'todos' %}active{% endif %}" id="tab-todos-btn" data-bs-toggle="pill" data-bs-target="#tab-todos" type="button" role="tab">
-                <i class="bi bi-check2-square me-1"></i> ToDo-Listen ({{ event.todo_lists|length }})
+            <button class="nav-link events-view-tab {% if active_tab == 'todos' %}active{% endif %}" id="tab-todos-btn" data-bs-toggle="pill" data-bs-target="#tab-todos" type="button" role="tab">
+                <i class="bi bi-check2-square me-1"></i> ToDo-Listen <span class="events-tab-count">{{ event.todo_lists|length }}</span>
             </button>
         </li>
         <li class="nav-item" role="presentation">
-            <button class="nav-link mod-pill-btn {% if active_tab == 'people' %}active{% endif %}" id="tab-people-btn" data-bs-toggle="pill" data-bs-target="#tab-people" type="button" role="tab">
-                <i class="bi bi-people me-1"></i> Personen & Kontakte ({{ (1 if event.owner else 0) + event.assignments|length + event.contacts|length + person_fields|length }})
+            <button class="nav-link events-view-tab {% if active_tab == 'people' %}active{% endif %}" id="tab-people-btn" data-bs-toggle="pill" data-bs-target="#tab-people" type="button" role="tab">
+                <i class="bi bi-people me-1"></i> Personen &amp; Kontakte <span class="events-tab-count">{{ (1 if event.owner else 0) + event.assignments|length + event.contacts|length + person_fields|length }}</span>
             </button>
         </li>
-        {% if active_modules.inventory %}
         <li class="nav-item" role="presentation">
-            <button class="nav-link mod-pill-btn {% if active_tab == 'inventory' %}active{% endif %}" id="tab-inventory-btn" data-bs-toggle="pill" data-bs-target="#tab-inventory" type="button" role="tab">
-                <i class="bi bi-box-seam me-1"></i> Materialbedarf
+            <button class="nav-link events-view-tab {% if active_tab == 'inventory' %}active{% endif %}" id="tab-inventory-btn" data-bs-toggle="pill" data-bs-target="#tab-inventory" type="button" role="tab">
+                <i class="bi bi-box-seam me-1"></i> Materialbedarf <span class="events-tab-count">{{ event.material_items|length }}</span>
             </button>
         </li>
-        {% endif %}
     </ul>
 
     <!-- Tab Contents -->
@@ -244,13 +237,27 @@
                                             <i class="bi bi-shield-check text-secondary"></i>
                                             <span>Allgemein</span>
                                         </h3>
-                                        <span class="badge rounded-pill bg-body-secondary text-body border small fw-normal">{{ cat_allgemein|length }}</span>
+                                        <span class="badge rounded-pill bg-body-secondary text-body border small fw-normal">{{ 2 + cat_allgemein|length }}</span>
                                     </div>
 
                                     <div class="row g-2">
+                                        <div class="col-12 col-sm-6">
+                                            <label class="form-label text-muted text-uppercase mb-1 d-flex align-items-center gap-1" for="event_default_location" style="font-size: 0.72rem; letter-spacing: 0.03em;">
+                                                <i class="bi bi-geo-alt"></i>
+                                                <span class="text-truncate">Ort / Location</span>
+                                            </label>
+                                            <input type="text" class="form-control form-control-sm mod-pill-input" id="event_default_location" name="default_location" value="{{ event.default_location or '' }}" placeholder="Ort eingeben...">
+                                        </div>
+                                        <div class="col-12 col-sm-6">
+                                            <label class="form-label text-muted text-uppercase mb-1 d-flex align-items-center gap-1" for="event_description" style="font-size: 0.72rem; letter-spacing: 0.03em;">
+                                                <i class="bi bi-card-heading"></i>
+                                                <span class="text-truncate">Kurzbeschreibung</span>
+                                            </label>
+                                            <input type="text" class="form-control form-control-sm mod-pill-input" id="event_description" name="description" value="{{ event.description or '' }}" placeholder="Beschreibung eingeben...">
+                                        </div>
                                         {% for f in cat_allgemein %}
                                         {% set val = custom_values_dict.get(f.id, '') %}
-                                        <div class="{% if f.field_type == 'textarea' or cat_allgemein|length <= 2 %}col-12{% else %}col-12 col-sm-6{% endif %}">
+                                        <div class="{% if f.field_type == 'textarea' %}col-12{% else %}col-12 col-sm-6{% endif %}">
                                             {% if f.field_type == 'checkbox' %}
                                             <div class="form-check form-switch d-flex align-items-center justify-content-between p-2 rounded-3 bg-body-tertiary border" style="min-height: 38px;">
                                                 <label class="form-check-label small fw-semibold text-truncate me-2 mb-0 cursor-pointer" for="field_{{ f.id }}">
@@ -298,10 +305,26 @@
                                             <i class="bi bi-people text-secondary"></i>
                                             <span>Personal &amp; Gewerke</span>
                                         </h3>
-                                        <span class="badge rounded-pill bg-body-secondary text-body border small fw-normal">{{ cat_personal|length }}</span>
+                                        <div class="d-flex align-items-center gap-2">
+                                            <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn py-0 px-2" onclick="document.getElementById('tab-people-btn').click();" style="font-size: 0.78rem;">
+                                                Verwalten <i class="bi bi-arrow-right ms-1"></i>
+                                            </button>
+                                            <span class="badge rounded-pill bg-body-secondary text-body border small fw-normal">{{ (1 if event.owner else 0) + event.assignments|length + cat_personal|length }}</span>
+                                        </div>
                                     </div>
 
                                     <div class="row g-2">
+                                        <div class="col-12 col-sm-6">
+                                            <label class="form-label text-muted text-uppercase mb-1 d-flex align-items-center gap-1" for="overview_owner_id" style="font-size: 0.72rem; letter-spacing: 0.03em;">
+                                                <i class="bi bi-shield-check"></i>
+                                                <span class="text-truncate">Hauptverantwortlich</span>
+                                            </label>
+                                            <select class="form-select form-select-sm mod-pill-input" id="overview_owner_id" name="owner_id">
+                                                {% for u in users %}
+                                                <option value="{{ u.id }}" {% if event.owner_id == u.id %}selected{% endif %}>{{ u.full_name }}</option>
+                                                {% endfor %}
+                                            </select>
+                                        </div>
                                         {% for f in cat_personal %}
                                         {% set val = custom_values_dict.get(f.id, '') %}
                                         <div class="col-12 col-sm-6">
@@ -326,6 +349,23 @@
                                             </div>
                                         </div>
                                         {% endfor %}
+
+                                        {% if event.assignments or event.contacts %}
+                                        <div class="col-12 mt-2">
+                                            <div class="d-flex flex-wrap gap-1">
+                                                {% for a in event.assignments %}
+                                                <span class="badge rounded-pill bg-body-secondary text-body border fw-normal">
+                                                    <i class="bi bi-person me-1"></i>{{ a.user.full_name if a.user else a.display_name }}{% if a.role %} ({{ a.role }}){% endif %}
+                                                </span>
+                                                {% endfor %}
+                                                {% for c in event.contacts %}
+                                                <span class="badge rounded-pill bg-body-tertiary text-secondary border fw-normal">
+                                                    <i class="bi bi-person-lines-fill me-1"></i>{{ c.name }}{% if c.role %} ({{ c.role }}){% endif %}
+                                                </span>
+                                                {% endfor %}
+                                            </div>
+                                        </div>
+                                        {% endif %}
                                     </div>
                                 </section>
                             </div>
@@ -341,10 +381,17 @@
                                             <i class="bi bi-card-text text-secondary"></i>
                                             <span>Besonderheiten &amp; Notizen</span>
                                         </h3>
-                                        <span class="badge rounded-pill bg-body-secondary text-body border small fw-normal">{{ cat_notizen|length }}</span>
+                                        <span class="badge rounded-pill bg-body-secondary text-body border small fw-normal">{{ 1 + cat_notizen|length }}</span>
                                     </div>
 
                                     <div class="row g-2">
+                                        <div class="col-12">
+                                            <label class="form-label text-muted text-uppercase mb-1 d-flex align-items-center gap-1" for="event_notes_field" style="font-size: 0.72rem; letter-spacing: 0.03em;">
+                                                <i class="bi bi-journal-text"></i>
+                                                <span class="text-truncate">Allgemeine Notizen &amp; Besonderheiten</span>
+                                            </label>
+                                            <textarea class="form-control form-control-sm rounded-3" rows="3" id="event_notes_field" name="event_notes" placeholder="Besonderheiten, Hinweise oder Notizen direkt hier eintragen...">{{ event.notes or '' }}</textarea>
+                                        </div>
                                         {% for f in cat_notizen %}
                                         {% set val = custom_values_dict.get(f.id, '') %}
                                         <div class="col-12">
@@ -513,7 +560,8 @@
                                         <div class="d-flex align-items-center gap-2 min-width-0">
                                             <i class="bi bi-globe2 text-secondary flex-shrink-0"></i>
                                             <div class="min-width-0">
-                                                <a href="{{ link.url }}" target="_blank" rel="noopener noreferrer" class="text-decoration-none fw-semibold text-truncate d-block small">
+                                                {% set is_portal_event_link = is_portal_url(link.url) %}
+                                                <a href="{{ link.url }}"{% if not is_portal_event_link %} target="_blank" rel="noopener noreferrer"{% endif %} class="text-decoration-none fw-semibold text-truncate d-block small">
                                                     {{ link.title }} <i class="bi bi-box-arrow-up-right ms-1" style="font-size: 0.7rem;"></i>
                                                 </a>
                                                 <div class="small text-muted text-truncate" style="font-size: 0.75rem;">{{ link.url }}</div>
@@ -662,18 +710,45 @@
                             </div>
                             {% endif %}
 
-                            <!-- Kanban-Board / Karte -->
+                            <!-- Kanban-Boards / Karten (Mehrfachverknüpfung) -->
                             {% if active_modules.kanban %}
                             <div>
                                 <div class="text-muted mb-1 d-flex justify-content-between align-items-center">
                                     <span><i class="bi bi-kanban me-1"></i> Kanban</span>
-                                    {% if event.kanban_board or event.kanban_card %}
-                                    <button type="button" class="btn btn-link btn-sm p-0 text-muted" data-bs-toggle="modal" data-bs-target="#linkKanbanModal" title="Kanban-Verknüpfung ändern">
-                                        <i class="bi bi-pencil-square"></i>
+                                    <button type="button" class="btn btn-link btn-sm p-0 text-muted" data-bs-toggle="modal" data-bs-target="#linkKanbanModal" title="Kanban-Board hinzufügen oder erstellen">
+                                        <i class="bi bi-plus-lg"></i>
                                     </button>
-                                    {% endif %}
                                 </div>
-                                {% if event.kanban_card %}
+                                {% set k_links = event.kanban_links or [] %}
+                                {% if k_links %}
+                                <div class="d-flex flex-column gap-2">
+                                    {% for klink in k_links %}
+                                    <div class="d-flex align-items-center justify-content-between p-2 rounded-3 bg-body-secondary border">
+                                        <div class="min-width-0 me-2">
+                                            {% if klink.kanban_card %}
+                                            <div class="text-muted" style="font-size: 0.75rem;">Karte:</div>
+                                            <a href="{{ url_for('kanban.board', board_id=klink.kanban_card.list.board_id) }}" class="text-decoration-none fw-semibold text-truncate d-block">
+                                                {{ klink.kanban_card.title }}
+                                            </a>
+                                            <div class="text-muted" style="font-size: 0.75rem;">Board: {{ klink.kanban_card.list.board.title }}</div>
+                                            {% elif klink.kanban_board %}
+                                            <div class="text-muted" style="font-size: 0.75rem;">Board:</div>
+                                            <a href="{{ url_for('kanban.board', board_id=klink.kanban_board.id) }}" class="text-decoration-none fw-semibold text-truncate d-block">
+                                                {{ klink.kanban_board.title }}
+                                            </a>
+                                            {% endif %}
+                                        </div>
+                                        <form method="POST" action="{{ url_for('events.link_kanban', event_id=event.id) }}" class="d-inline flex-shrink-0">
+                                            <input type="hidden" name="action" value="remove">
+                                            <input type="hidden" name="link_id" value="{{ klink.id }}">
+                                            <button type="submit" class="btn btn-link btn-sm p-0 text-danger" title="Verknüpfung aufheben">
+                                                <i class="bi bi-x-circle"></i>
+                                            </button>
+                                        </form>
+                                    </div>
+                                    {% endfor %}
+                                </div>
+                                {% elif event.kanban_card %}
                                 <div class="d-flex align-items-center justify-content-between p-2 rounded-3 bg-body-secondary border">
                                     <div class="min-width-0 me-2">
                                         <div class="text-muted" style="font-size: 0.75rem;">Karte:</div>
@@ -706,7 +781,7 @@
                                 </div>
                                 {% else %}
                                 <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn w-100 text-start" data-bs-toggle="modal" data-bs-target="#linkKanbanModal">
-                                    <i class="bi bi-plus-circle me-1"></i> Board oder Karte verknüpfen
+                                    <i class="bi bi-plus-circle me-1"></i> Board verknüpfen / anlegen
                                 </button>
                                 {% endif %}
                             </div>
@@ -815,6 +890,16 @@
 
         <!-- REITER 2: TAGE & TERMINE -->
         <div class="tab-pane fade {% if active_tab == 'days' %}show active{% endif %}" id="tab-days" role="tabpanel">
+            <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-3">
+                <h3 class="h5 mb-0 fw-bold">Tage, Termine &amp; Timetable</h3>
+                {% if active_modules.booking_personal and event.booking_personal_links %}
+                <form method="POST" action="{{ url_for('events.import_booking_timetable', event_id=event.id) }}" class="d-inline">
+                    <button type="submit" class="btn btn-sm btn-outline-secondary mod-pill-btn">
+                        <i class="bi bi-cloud-download me-1"></i> Timetable aus Booking übernehmen
+                    </button>
+                </form>
+                {% endif %}
+            </div>
             <div class="events-view-layout">
                 <!-- Hauptspalte: Tage & Termine -->
                 <div class="events-view-main">
@@ -826,7 +911,15 @@
                                     <i class="bi bi-calendar-day" aria-hidden="true"></i>
                                     {{ day.label or ('Tag ' ~ day.day_number) }} &middot; <span class="text-body fw-normal">{{ day.date.strftime('%d.%m.%Y') }}</span>
                                 </h2>
-                                <div class="d-flex align-items-center gap-2">
+                                <div class="d-flex align-items-center gap-2 flex-wrap">
+                                    <button type="button"
+                                            class="btn btn-sm btn-outline-secondary mod-pill-btn add-day-timeline-btn"
+                                            data-bs-toggle="modal"
+                                            data-bs-target="#addDayTimelineModal"
+                                            data-day-id="{{ day.id }}"
+                                            data-day-label="{{ day.label or ('Tag ' ~ day.day_number) }} ({{ day.date.strftime('%d.%m.%Y') }})">
+                                        <i class="bi bi-plus-lg me-1"></i> Ergänzung
+                                    </button>
                                     <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn" data-bs-toggle="modal" data-bs-target="#dayDetailsModal_{{ day.id }}">
                                         <i class="bi bi-eye me-1"></i> Details zum Tag
                                     </button>
@@ -898,6 +991,46 @@
                                 <p class="text-muted small mb-0">Keine spezifischen Termine für diesen Tag hinterlegt.</p>
                                 {% endif %}
                             </div>
+
+                            <!-- Tagesplan / Timetable (aus Booking & Ergänzungen) -->
+                            {% if day.timeline_items %}
+                            <div class="mt-3 pt-3 border-top">
+                                <div class="fw-semibold small text-muted mb-2 d-flex align-items-center gap-1">
+                                    <i class="bi bi-clock-history"></i>
+                                    <span>Timetable &amp; Tagesplan ({{ day.timeline_items|length }})</span>
+                                </div>
+                                <div class="d-flex flex-column gap-2">
+                                    {% for titem in day.timeline_items %}
+                                    <div class="d-flex align-items-center justify-content-between gap-2 p-2 px-3 rounded-3 bg-body-secondary border">
+                                        <div class="min-width-0">
+                                            <div class="d-flex flex-wrap align-items-center gap-2">
+                                                {% if titem.starts_at %}
+                                                <span class="badge rounded-pill bg-body-tertiary text-body border">
+                                                    {{ titem.starts_at.strftime('%H:%M') }}{% if titem.ends_at %} – {{ titem.ends_at.strftime('%H:%M') }}{% endif %}
+                                                </span>
+                                                {% endif %}
+                                                {% if titem.stage_name %}
+                                                <span class="badge rounded-pill bg-body-tertiary text-secondary border">{{ titem.stage_name }}</span>
+                                                {% endif %}
+                                                <span class="fw-semibold small">{{ titem.title }}</span>
+                                                <span class="badge rounded-pill bg-body-tertiary text-muted border" style="font-size: 0.7rem;">
+                                                    {{ 'Booking' if titem.source_type == 'booking_timetable' else 'Ergänzung' }}
+                                                </span>
+                                            </div>
+                                            {% if titem.description %}
+                                            <div class="text-muted small mt-1">{{ titem.description }}</div>
+                                            {% endif %}
+                                        </div>
+                                        <form method="POST" action="{{ url_for('events.delete_day_timeline_item', event_id=event.id, item_id=titem.id) }}" class="d-inline flex-shrink-0">
+                                            <button type="submit" class="btn btn-link btn-sm text-danger p-0" title="Entfernen" onclick="return confirm('Eintrag entfernen?');">
+                                                <i class="bi bi-trash"></i>
+                                            </button>
+                                        </form>
+                                    </div>
+                                    {% endfor %}
+                                </div>
+                            </div>
+                            {% endif %}
                         </section>
                         {% endfor %}
                     {% else %}
@@ -931,9 +1064,18 @@
         <div class="tab-pane fade {% if active_tab == 'todos' %}show active{% endif %}" id="tab-todos" role="tabpanel">
             <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
                 <h3 class="h5 mb-0 fw-bold">ToDo-Listen für diese Veranstaltung</h3>
-                <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn" data-bs-toggle="modal" data-bs-target="#createTodoListModal">
-                    <i class="bi bi-plus-lg me-1"></i> Neue ToDo-Liste anlegen
-                </button>
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    {% if active_modules.kanban and (event.kanban_links or event.kanban_board) %}
+                    <form method="POST" action="{{ url_for('events.sync_kanban_todos', event_id=event.id) }}" class="d-inline">
+                        <button type="submit" class="btn btn-sm btn-outline-secondary mod-pill-btn">
+                            <i class="bi bi-arrow-repeat me-1"></i> Mit Kanban synchronisieren
+                        </button>
+                    </form>
+                    {% endif %}
+                    <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn" data-bs-toggle="modal" data-bs-target="#createTodoListModal">
+                        <i class="bi bi-plus-lg me-1"></i> Neue ToDo-Liste anlegen
+                    </button>
+                </div>
             </div>
 
             {% if has_day_todos %}
@@ -1160,17 +1302,153 @@
         </div>
 
         <!-- REITER 5: MATERIALBEDARF -->
-        {% if active_modules.inventory %}
         <div class="tab-pane fade {% if active_tab == 'inventory' %}show active{% endif %}" id="tab-inventory" role="tabpanel">
+            <div class="d-flex justify-content-between align-items-center mb-3 flex-wrap gap-2">
+                <h3 class="h5 mb-0 fw-bold">Materialbedarf &amp; Ausleihe</h3>
+                <div class="d-flex align-items-center gap-2 flex-wrap">
+                    {% if material_templates %}
+                    <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn" data-bs-toggle="modal" data-bs-target="#loadMaterialTemplateModal">
+                        <i class="bi bi-bookmark-check me-1"></i> Vorlage laden
+                    </button>
+                    {% endif %}
+                    <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn" data-bs-toggle="modal" data-bs-target="#createMaterialCategoryModal">
+                        <i class="bi bi-folder-plus me-1"></i> Kategorie anlegen
+                    </button>
+                    <button type="button" class="btn btn-sm btn-accent mod-pill-btn mod-pill-btn--accent add-material-btn" data-bs-toggle="modal" data-bs-target="#addMaterialItemModal" data-category-id="">
+                        <i class="bi bi-plus-lg me-1"></i> Material hinzufügen
+                    </button>
+                </div>
+            </div>
+
+            {% macro render_material_table(items) %}
+            <div class="mod-list-table-wrap">
+                <table class="table mod-list-table align-middle mb-0">
+                    <thead>
+                        <tr>
+                            <th>Material</th>
+                            <th>Typ</th>
+                            <th>Menge</th>
+                            <th class="d-none d-md-table-cell">Quelle / Hinweis</th>
+                            <th>Status</th>
+                            <th class="text-end">Aktion</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for m in items %}
+                        <tr class="mod-list-row">
+                            <td class="fw-semibold">{{ m.name }}</td>
+                            <td>
+                                {% if m.ownership_type == 'external' %}
+                                <span class="badge rounded-pill bg-warning text-dark">Fremdmaterial</span>
+                                {% else %}
+                                <span class="badge rounded-pill bg-body-secondary text-body border">Eigenmaterial</span>
+                                {% endif %}
+                            </td>
+                            <td>
+                                <span class="badge rounded-pill bg-body-secondary text-body border">{{ m.quantity }} {{ m.unit or 'Stk.' }}</span>
+                            </td>
+                            <td class="d-none d-md-table-cell text-muted small">
+                                {% if m.supplier %}<span class="me-2"><i class="bi bi-building me-1"></i>{{ m.supplier }}</span>{% endif %}
+                                {% if m.notes %}<span>{{ m.notes }}</span>{% endif %}
+                                {% if not m.supplier and not m.notes %}—{% endif %}
+                            </td>
+                            <td>
+                                <form method="POST" action="{{ url_for('events.update_material_item_status', event_id=event.id, item_id=m.id) }}" class="d-inline">
+                                    <select name="status" class="form-select form-select-sm mod-pill-input" onchange="this.form.submit()" style="min-width: 110px;">
+                                        <option value="needed" {% if m.status == 'needed' %}selected{% endif %}>Benötigt</option>
+                                        <option value="packed" {% if m.status == 'packed' %}selected{% endif %}>Gepackt</option>
+                                        <option value="returned" {% if m.status == 'returned' %}selected{% endif %}>Zurück</option>
+                                    </select>
+                                </form>
+                            </td>
+                            <td class="text-end">
+                                <form method="POST" action="{{ url_for('events.delete_material_item', event_id=event.id, item_id=m.id) }}" class="d-inline">
+                                    <button type="submit" class="btn btn-link btn-sm text-danger p-0" title="Löschen" onclick="return confirm('Materialeintrag löschen?');">
+                                        <i class="bi bi-trash"></i>
+                                    </button>
+                                </form>
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+            {% endmacro %}
+
+            {% for cat in event.material_categories %}
+            <section class="events-form-card mb-3">
+                <div class="events-form-card-head d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+                    <div class="d-flex align-items-center gap-2">
+                        <i class="bi bi-tag text-secondary"></i>
+                        <h4 class="events-form-section-title mb-0 fs-6">{{ cat.name }}</h4>
+                        <span class="badge rounded-pill bg-body-secondary text-body border">{{ cat.items|length }}</span>
+                    </div>
+                    <div class="d-flex align-items-center gap-2 flex-wrap">
+                        <button type="button"
+                                class="btn btn-sm btn-outline-secondary mod-pill-btn add-material-btn"
+                                data-bs-toggle="modal"
+                                data-bs-target="#addMaterialItemModal"
+                                data-category-id="{{ cat.id }}">
+                            <i class="bi bi-plus-lg me-1"></i> Material
+                        </button>
+                        <form method="POST" action="{{ url_for('events.save_material_category_template', event_id=event.id, cat_id=cat.id) }}" class="d-inline">
+                            <button type="submit" class="btn btn-sm btn-outline-secondary mod-pill-btn" title="Kategorie inkl. Materialliste als Vorlage für zukünftige Events speichern">
+                                <i class="bi bi-bookmark-plus me-1"></i> Als Vorlage speichern
+                            </button>
+                        </form>
+                        <form method="POST" action="{{ url_for('events.delete_material_category', event_id=event.id, cat_id=cat.id) }}" class="d-inline">
+                            <button type="submit" class="btn btn-link btn-sm text-danger p-0 ms-1" title="Kategorie löschen" onclick="return confirm('Kategorie löschen? Zugeordnete Einträge bleiben ohne Kategorie erhalten.');">
+                                <i class="bi bi-trash"></i>
+                            </button>
+                        </form>
+                    </div>
+                </div>
+                {% if cat.items %}
+                    {{ render_material_table(cat.items) }}
+                {% else %}
+                    <p class="text-muted small mb-0">Noch kein Material in dieser Kategorie.</p>
+                {% endif %}
+            </section>
+            {% endfor %}
+
+            {% set uncategorized_materials = event.material_items|selectattr('category_id', 'none')|list %}
+            {% if uncategorized_materials %}
+            <section class="events-form-card mb-3">
+                <div class="events-form-card-head mb-2">
+                    <h4 class="events-form-section-title mb-0 fs-6">
+                        <i class="bi bi-box-seam text-secondary"></i>
+                        Ohne Kategorie
+                    </h4>
+                </div>
+                {{ render_material_table(uncategorized_materials) }}
+            </section>
+            {% endif %}
+
+            {% if not event.material_categories and not event.material_items %}
+            <section class="events-form-card mb-3 text-center py-4">
+                <i class="bi bi-box-seam display-6 d-block mb-2 text-muted opacity-50"></i>
+                <p class="text-muted small mb-3">Noch kein Materialbedarf hinterlegt. Lege Kategorien an oder füge Eigen- und Fremdmaterial hinzu.</p>
+                <div class="d-flex justify-content-center gap-2 flex-wrap">
+                    <button type="button" class="btn btn-sm btn-outline-secondary mod-pill-btn" data-bs-toggle="modal" data-bs-target="#createMaterialCategoryModal">
+                        <i class="bi bi-folder-plus me-1"></i> Kategorie anlegen
+                    </button>
+                    <button type="button" class="btn btn-sm btn-accent mod-pill-btn mod-pill-btn--accent" data-bs-toggle="modal" data-bs-target="#addMaterialItemModal">
+                        <i class="bi bi-plus-lg me-1"></i> Material hinzufügen
+                    </button>
+                </div>
+            </section>
+            {% endif %}
+
+            {% set ns_inv = namespace(has_inv=false) %}
+            {% for a in event.appointments %}{% if a.inventory_needs %}{% set ns_inv.has_inv = true %}{% endif %}{% endfor %}
+            {% if active_modules.inventory and ns_inv.has_inv %}
             <section class="events-form-card">
                 <div class="events-form-card-head mb-3">
                     <h2 class="events-form-section-title">
-                        <i class="bi bi-box-seam" aria-hidden="true"></i>
-                        Materialbedarf & Ausleihe
+                        <i class="bi bi-qr-code-scan" aria-hidden="true"></i>
+                        Terminbezogene Inventar-Ausleihe
                     </h2>
                 </div>
-
-                {% set ns_inv = namespace(has_inv=false) %}
                 <div class="table-responsive">
                     <table class="table table-hover align-middle">
                         <thead>
@@ -1184,7 +1462,6 @@
                         <tbody>
                             {% for a in event.appointments %}
                                 {% for need in a.inventory_needs %}
-                                {% set ns_inv.has_inv = true %}
                                 <tr>
                                     <td>{{ a.label }}</td>
                                     <td class="fw-semibold">{{ need.product.name if need.product else ('Produkt #' ~ need.product_id) }}</td>
@@ -1200,16 +1477,12 @@
                         </tbody>
                     </table>
                 </div>
-
-                {% if not ns_inv.has_inv %}
-                <p class="text-muted small mb-0">Kein spezifischer Materialbedarf hinterlegt.</p>
-                {% endif %}
             </section>
+            {% endif %}
         </div>
-        {% endif %}
     </div>
 </div>
-{{ events_shell_close('overview') }}
+{{ events_shell_close('standard') }}
 
 <!-- ================= MODALS ================= -->
 
@@ -1299,42 +1572,258 @@
 </div>
 {% endif %}
 
-<!-- Modal: Kanban verknüpfen -->
+<!-- Modal: Kanban verknüpfen oder erstellen -->
 {% if active_modules.kanban %}
 <div class="modal fade" id="linkKanbanModal" tabindex="-1" aria-labelledby="linkKanbanModalLabel" aria-hidden="true">
     <div class="modal-dialog modal-dialog-centered">
-        <form method="POST" action="{{ url_for('events.link_kanban', event_id=event.id) }}" class="modal-content rounded-4 border-0 shadow">
+        <div class="modal-content rounded-4 border-0 shadow">
             <div class="modal-header border-bottom">
-                <h5 class="modal-title fw-bold" id="linkKanbanModalLabel"><i class="bi bi-kanban text-secondary me-2"></i>Kanban-Board oder Karte verknüpfen</h5>
+                <h5 class="modal-title fw-bold" id="linkKanbanModalLabel"><i class="bi bi-kanban text-secondary me-2"></i>Kanban-Board verknüpfen oder anlegen</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schließen"></button>
+            </div>
+            <div class="modal-body">
+                <ul class="nav nav-pills gap-2 mb-3" role="tablist">
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link mod-pill-btn active" data-bs-toggle="pill" data-bs-target="#kanbanLinkExisting" type="button" role="tab">Bestehendes verknüpfen</button>
+                    </li>
+                    <li class="nav-item" role="presentation">
+                        <button class="nav-link mod-pill-btn" data-bs-toggle="pill" data-bs-target="#kanbanCreateNew" type="button" role="tab">Neues Board anlegen</button>
+                    </li>
+                </ul>
+                <div class="tab-content">
+                    <div class="tab-pane fade show active" id="kanbanLinkExisting" role="tabpanel">
+                        <form method="POST" action="{{ url_for('events.link_kanban', event_id=event.id) }}">
+                            <div class="mb-3">
+                                <label class="form-label" for="kanbanBoardSelect">Kanban-Board</label>
+                                <select class="form-select mod-pill-input" id="kanbanBoardSelect" name="kanban_board_id" required>
+                                    <option value="">-- Board auswählen --</option>
+                                    {% for b in available_boards %}
+                                    <option value="{{ b.id }}">{{ b.title }}</option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                            <div class="mb-3">
+                                <label class="form-label" for="kanbanCardSelect">Spezifische Kanban-Karte (optional)</label>
+                                <select class="form-select mod-pill-input" id="kanbanCardSelect" name="kanban_card_id">
+                                    <option value="">-- Ganzes Board verknüpfen (keine Einzelkarte) --</option>
+                                </select>
+                                <div class="form-text">Aufgaben aus verknüpften Boards werden automatisch mit den ToDo-Listen synchronisiert.</div>
+                            </div>
+                            <div class="d-flex justify-content-end gap-2 pt-2 border-top">
+                                <button type="button" class="btn btn-outline-secondary mod-pill-btn" data-bs-dismiss="modal">Abbrechen</button>
+                                <button type="submit" class="btn btn-accent mod-pill-btn mod-pill-btn--accent">Verknüpfen</button>
+                            </div>
+                        </form>
+                    </div>
+                    <div class="tab-pane fade" id="kanbanCreateNew" role="tabpanel">
+                        <form method="POST" action="{{ url_for('events.link_kanban', event_id=event.id) }}">
+                            <input type="hidden" name="create_new_board" value="1">
+                            <div class="mb-3">
+                                <label class="form-label" for="newKanbanBoardTitle">Titel des neuen Boards <span class="text-danger">*</span></label>
+                                <input type="text" class="form-control mod-pill-input" id="newKanbanBoardTitle" name="new_board_title" value="{{ event.name }} – " required>
+                                <div class="form-text">Erstellt ein neues Board mit den Listen „Offen“, „In Arbeit“ und „Erledigt“ und verknüpft es direkt.</div>
+                            </div>
+                            <div class="d-flex justify-content-end gap-2 pt-2 border-top">
+                                <button type="button" class="btn btn-outline-secondary mod-pill-btn" data-bs-dismiss="modal">Abbrechen</button>
+                                <button type="submit" class="btn btn-accent mod-pill-btn mod-pill-btn--accent">Erstellen &amp; verknüpfen</button>
+                            </div>
+                        </form>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
+
+<!-- Modal: Tagesplan-Ergänzung hinzufügen -->
+<div class="modal fade" id="addDayTimelineModal" tabindex="-1" aria-labelledby="addDayTimelineModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form method="POST" action="" id="addDayTimelineForm" class="modal-content rounded-4 border-0 shadow">
+            <div class="modal-header border-bottom">
+                <h5 class="modal-title fw-bold" id="addDayTimelineModalLabel"><i class="bi bi-clock-history text-secondary me-2"></i>Tagesplan-Ergänzung (<span id="addDayTimelineLabel"></span>)</h5>
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schließen"></button>
             </div>
             <div class="modal-body">
                 <div class="mb-3">
-                    <label class="form-label" for="kanbanBoardSelect">Kanban-Board</label>
-                    <select class="form-select mod-pill-input" id="kanbanBoardSelect" name="kanban_board_id">
-                        <option value="">-- Kein Board verknüpfen --</option>
-                        {% for b in available_boards %}
-                        <option value="{{ b.id }}" {% if event.kanban_board_id == b.id %}selected{% endif %}>{{ b.title }}</option>
-                        {% endfor %}
-                    </select>
+                    <label class="form-label" for="timelineItemTitle">Titel / Programmpunkt <span class="text-danger">*</span></label>
+                    <input type="text" class="form-control mod-pill-input" id="timelineItemTitle" name="title" required placeholder="z. B. Soundcheck, Einlass, Aufbau...">
                 </div>
-
+                <div class="row g-2 mb-3">
+                    <div class="col-6">
+                        <label class="form-label" for="timelineItemStart">Beginn</label>
+                        <input type="time" class="form-control mod-pill-input" id="timelineItemStart" name="start_time">
+                    </div>
+                    <div class="col-6">
+                        <label class="form-label" for="timelineItemEnd">Ende</label>
+                        <input type="time" class="form-control mod-pill-input" id="timelineItemEnd" name="end_time">
+                    </div>
+                </div>
                 <div class="mb-3">
-                    <label class="form-label" for="kanbanCardSelect">Spezifische Kanban-Karte (optional)</label>
-                    <select class="form-select mod-pill-input" id="kanbanCardSelect" name="kanban_card_id">
-                        <option value="">-- Ganzes Board verknüpfen (keine Einzelkarte) --</option>
-                        {% if event.kanban_card %}
-                        <option value="{{ event.kanban_card.id }}" selected>{{ event.kanban_card.title }}</option>
-                        {% endif %}
-                    </select>
-                    <div class="form-text">Wenn eine Karte gewählt wird, verlinkt das Event direkt auf diese Aufgabe.</div>
+                    <label class="form-label" for="timelineItemStage">Bühne / Bereich (optional)</label>
+                    <input type="text" class="form-control mod-pill-input" id="timelineItemStage" name="stage_name" placeholder="z. B. Hauptbühne, Halle">
+                </div>
+                <div class="mb-0">
+                    <label class="form-label" for="timelineItemDesc">Notiz (optional)</label>
+                    <textarea class="form-control rounded-3" id="timelineItemDesc" name="description" rows="2"></textarea>
                 </div>
             </div>
             <div class="modal-footer border-top">
                 <button type="button" class="btn btn-outline-secondary mod-pill-btn" data-bs-dismiss="modal">Abbrechen</button>
-                <button type="submit" class="btn btn-accent mod-pill-btn mod-pill-btn--accent">Speichern</button>
+                <button type="submit" class="btn btn-accent mod-pill-btn mod-pill-btn--accent">Hinzufügen</button>
             </div>
         </form>
+    </div>
+</div>
+
+<!-- Modal: Materialkategorie anlegen -->
+<div class="modal fade" id="createMaterialCategoryModal" tabindex="-1" aria-labelledby="createMaterialCategoryModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-sm">
+        <form method="POST" action="{{ url_for('events.create_material_category', event_id=event.id) }}" class="modal-content rounded-4 border-0 shadow">
+            <div class="modal-header border-bottom">
+                <h5 class="modal-title fw-bold fs-6" id="createMaterialCategoryModalLabel"><i class="bi bi-folder-plus text-secondary me-2"></i>Materialkategorie</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schließen"></button>
+            </div>
+            <div class="modal-body">
+                <label class="form-label" for="materialCategoryName">Kategoriename <span class="text-danger">*</span></label>
+                <input type="text" class="form-control mod-pill-input" id="materialCategoryName" name="name" required placeholder="z. B. Ton, Licht, Bühne, Strom">
+            </div>
+            <div class="modal-footer border-top">
+                <button type="button" class="btn btn-outline-secondary mod-pill-btn btn-sm" data-bs-dismiss="modal">Abbrechen</button>
+                <button type="submit" class="btn btn-accent mod-pill-btn mod-pill-btn--accent btn-sm">Anlegen</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal: Material hinzufügen (Eigen- & Fremdmaterial) -->
+<div class="modal fade" id="addMaterialItemModal" tabindex="-1" aria-labelledby="addMaterialItemModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <form method="POST" action="{{ url_for('events.create_material_item', event_id=event.id) }}" class="modal-content rounded-4 border-0 shadow">
+            <input type="hidden" name="product_id" id="matProductIdInput" value="">
+            <div class="modal-header border-bottom">
+                <h5 class="modal-title fw-bold" id="addMaterialItemModalLabel"><i class="bi bi-box-seam text-secondary me-2"></i>Material hinzufügen</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schließen"></button>
+            </div>
+            <div class="modal-body">
+                <div class="mb-3">
+                    <label class="form-label d-block">Materialart</label>
+                    <div class="events-type-toggle" role="group" aria-label="Materialart">
+                        <input type="radio" class="events-type-toggle__input" name="ownership_type" id="matTypeOwn" value="own" checked>
+                        <label class="events-type-toggle__btn" for="matTypeOwn">
+                            <i class="bi bi-house-check me-1"></i>Eigenmaterial
+                        </label>
+                        <input type="radio" class="events-type-toggle__input" name="ownership_type" id="matTypeExternal" value="external">
+                        <label class="events-type-toggle__btn" for="matTypeExternal">
+                            <i class="bi bi-truck me-1"></i>Fremdmaterial
+                        </label>
+                    </div>
+                </div>
+
+                {% if active_modules.inventory %}
+                <div class="mb-3" id="matProductSelectGroup">
+                    <label class="form-label" for="matInventorySearch">Im Inventar suchen (Eigenmaterial)</label>
+                    <div class="input-group input-group-sm mb-2">
+                        <span class="input-group-text"><i class="bi bi-search"></i></span>
+                        <input type="text" class="form-control" id="matInventorySearch" placeholder="Produktname, Kategorie oder Seriennummer..." autocomplete="off">
+                    </div>
+                    <div id="matInventoryResults" class="list-group events-inv-search-results d-none"></div>
+                    <div id="matSelectedProductBadge" class="small text-success mt-1 d-none">
+                        <i class="bi bi-check-circle me-1"></i><span id="matSelectedProductName"></span>
+                        <button type="button" class="btn btn-link btn-sm p-0 ms-2 text-danger" id="matClearProductBtn">Entfernen</button>
+                    </div>
+                </div>
+                {% endif %}
+
+                <div class="mb-3">
+                    <label class="form-label" for="matItemName">Bezeichnung <span class="text-danger">*</span></label>
+                    <input type="text" class="form-control mod-pill-input" id="matItemName" name="name" required placeholder="z. B. Funkmikrofon SM58, Traverse 2m...">
+                </div>
+
+                <div class="row g-2 mb-3">
+                    <div class="col-6">
+                        <label class="form-label" for="matCategorySelect">Kategorie</label>
+                        <select class="form-select mod-pill-input" id="matCategorySelect" name="category_id">
+                            <option value="">-- Ohne Kategorie --</option>
+                            {% for cat in event.material_categories %}
+                            <option value="{{ cat.id }}">{{ cat.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label" for="matItemQty">Menge</label>
+                        <input type="number" min="1" value="1" class="form-control mod-pill-input" id="matItemQty" name="quantity" required>
+                    </div>
+                    <div class="col-3">
+                        <label class="form-label" for="matItemUnit">Einheit</label>
+                        <input type="text" value="Stk." class="form-control mod-pill-input" id="matItemUnit" name="unit" placeholder="Stk.">
+                    </div>
+                </div>
+
+                <div class="mb-3 d-none" id="matSupplierGroup">
+                    <label class="form-label" for="matSupplierSelect">Verleiher</label>
+                    <select class="form-select mod-pill-input mb-2" id="matSupplierSelect" name="supplier_select">
+                        {% for sup in material_suppliers %}
+                        <option value="{{ sup.name }}">{{ sup.name }}</option>
+                        {% endfor %}
+                        <option value="__custom__" {% if not material_suppliers %}selected{% endif %}>-- Anderer Verleiher (Handeingabe) --</option>
+                    </select>
+                    <div id="matSupplierCustomWrap" class="{% if material_suppliers %}d-none{% endif %}">
+                        <input type="text" class="form-control mod-pill-input mb-2" id="matSupplierInput" name="supplier" placeholder="Verleiher / Firma eingeben...">
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" value="1" id="matSaveSupplier" name="save_supplier" checked>
+                            <label class="form-check-label small text-muted" for="matSaveSupplier">Als Standardverleiher für zukünftige Events speichern</label>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="mb-0">
+                    <label class="form-label" for="matNotesInput">Hinweis / Details (optional)</label>
+                    <input type="text" class="form-control mod-pill-input" id="matNotesInput" name="notes" placeholder="z. B. Lieferung Freitag 10:00">
+                </div>
+            </div>
+            <div class="modal-footer border-top">
+                <button type="button" class="btn btn-outline-secondary mod-pill-btn" data-bs-dismiss="modal">Abbrechen</button>
+                <button type="submit" class="btn btn-accent mod-pill-btn mod-pill-btn--accent">Hinzufügen</button>
+            </div>
+        </form>
+    </div>
+</div>
+
+<!-- Modal: Materialvorlage laden -->
+{% if material_templates %}
+<div class="modal fade" id="loadMaterialTemplateModal" tabindex="-1" aria-labelledby="loadMaterialTemplateModalLabel" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+        <div class="modal-content rounded-4 border-0 shadow">
+            <div class="modal-header border-bottom">
+                <h5 class="modal-title fw-bold" id="loadMaterialTemplateModalLabel"><i class="bi bi-bookmark-check text-secondary me-2"></i>Materialvorlage laden</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Schließen"></button>
+            </div>
+            <div class="modal-body">
+                <p class="text-muted small mb-3">Wähle eine gespeicherte Kategorie-Vorlage, um sie inkl. aller Materialien in dieses Event zu übernehmen.</p>
+                <div class="d-flex flex-column gap-2">
+                    {% for tpl in material_templates %}
+                    <div class="d-flex align-items-center justify-content-between gap-2 p-2 px-3 rounded-3 bg-body-secondary border">
+                        <div class="min-width-0">
+                            <div class="fw-semibold text-truncate">{{ tpl.name }}</div>
+                            <div class="text-muted small">{{ tpl.items|length }} Position(en)</div>
+                        </div>
+                        <div class="d-flex align-items-center gap-2 flex-shrink-0">
+                            <form method="POST" action="{{ url_for('events.apply_material_template', event_id=event.id) }}" class="d-inline">
+                                <input type="hidden" name="template_id" value="{{ tpl.id }}">
+                                <button type="submit" class="btn btn-sm btn-accent mod-pill-btn mod-pill-btn--accent">Übernehmen</button>
+                            </form>
+                            <form method="POST" action="{{ url_for('events.delete_material_template', event_id=event.id, tpl_id=tpl.id) }}" class="d-inline">
+                                <button type="submit" class="btn btn-link btn-sm text-danger p-0" title="Vorlage löschen" onclick="return confirm('Vorlage wirklich löschen?');">
+                                    <i class="bi bi-trash"></i>
+                                </button>
+                            </form>
+                        </div>
+                    </div>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
     </div>
 </div>
 {% endif %}
@@ -2205,6 +2694,114 @@ document.addEventListener('DOMContentLoaded', function() {
         customForm.addEventListener('submit', function(e) {
             e.preventDefault();
             doAutosave();
+        });
+    }
+
+    // Tagesplan-Ergänzung Modal befüllen
+    document.querySelectorAll('.add-day-timeline-btn').forEach(btn => {
+        btn.addEventListener('click', function() {
+            const dayId = this.dataset.dayId;
+            const dayLabel = this.dataset.dayLabel || '';
+            const form = document.getElementById('addDayTimelineForm');
+            const labelEl = document.getElementById('addDayTimelineLabel');
+            if (form) {
+                form.action = `/events/{{ event.id }}/days/${dayId}/timeline/add`;
+            }
+            if (labelEl) {
+                labelEl.textContent = dayLabel;
+            }
+        });
+    });
+
+    // Materialbedarf Eigen-/Fremdmaterial Toggle, Kategorie-Vorauswahl, Inventar-Suche & Verleiher-Dropdown
+    const matTypeOwn = document.getElementById('matTypeOwn');
+    const matTypeExt = document.getElementById('matTypeExternal');
+    const matProductGroup = document.getElementById('matProductSelectGroup');
+    const matSupplierGroup = document.getElementById('matSupplierGroup');
+    const matSupplierSelect = document.getElementById('matSupplierSelect');
+    const matSupplierCustomWrap = document.getElementById('matSupplierCustomWrap');
+    const matCategorySelect = document.getElementById('matCategorySelect');
+    const matItemName = document.getElementById('matItemName');
+    const matProductIdInput = document.getElementById('matProductIdInput');
+    const matInventorySearch = document.getElementById('matInventorySearch');
+    const matInventoryResults = document.getElementById('matInventoryResults');
+    const matSelectedProductBadge = document.getElementById('matSelectedProductBadge');
+    const matSelectedProductName = document.getElementById('matSelectedProductName');
+    const matClearProductBtn = document.getElementById('matClearProductBtn');
+
+    function syncMaterialOwnershipUI() {
+        const isExt = matTypeExt && matTypeExt.checked;
+        if (matProductGroup) matProductGroup.classList.toggle('d-none', isExt);
+        if (matSupplierGroup) matSupplierGroup.classList.toggle('d-none', !isExt);
+    }
+    if (matTypeOwn) matTypeOwn.addEventListener('change', syncMaterialOwnershipUI);
+    if (matTypeExt) matTypeExt.addEventListener('change', syncMaterialOwnershipUI);
+
+    if (matSupplierSelect && matSupplierCustomWrap) {
+        const syncSupplierInput = () => {
+            matSupplierCustomWrap.classList.toggle('d-none', matSupplierSelect.value !== '__custom__');
+        };
+        matSupplierSelect.addEventListener('change', syncSupplierInput);
+        syncSupplierInput();
+    }
+
+    document.querySelectorAll('.add-material-btn').forEach(btn => {
+        btn.addEventListener('click', function() {
+            if (matCategorySelect) {
+                matCategorySelect.value = this.dataset.categoryId || '';
+            }
+        });
+    });
+
+    if (matClearProductBtn) {
+        matClearProductBtn.addEventListener('click', function() {
+            if (matProductIdInput) matProductIdInput.value = '';
+            if (matSelectedProductBadge) matSelectedProductBadge.classList.add('d-none');
+        });
+    }
+
+    let invSearchTimer = null;
+    if (matInventorySearch && matInventoryResults) {
+        const runInvSearch = (q) => {
+            fetch(`/events/materials/products?q=${encodeURIComponent(q)}`)
+                .then(r => r.json())
+                .then(items => {
+                    matInventoryResults.innerHTML = '';
+                    if (!items || !items.length) {
+                        matInventoryResults.classList.add('d-none');
+                        return;
+                    }
+                    items.forEach(p => {
+                        const btn = document.createElement('button');
+                        btn.type = 'button';
+                        btn.className = 'list-group-item list-group-item-action d-flex justify-content-between align-items-center py-1 px-2 small';
+                        btn.innerHTML = `<span class="text-truncate fw-semibold">${p.name}</span><span class="text-muted ms-2 flex-shrink-0">${p.category || ''}</span>`;
+                        btn.addEventListener('click', () => {
+                            if (matProductIdInput) matProductIdInput.value = p.id;
+                            if (matItemName) matItemName.value = p.name;
+                            if (matSelectedProductName) matSelectedProductName.textContent = p.name;
+                            if (matSelectedProductBadge) matSelectedProductBadge.classList.remove('d-none');
+                            matInventoryResults.classList.add('d-none');
+                        });
+                        matInventoryResults.appendChild(btn);
+                    });
+                    matInventoryResults.classList.remove('d-none');
+                })
+                .catch(() => {});
+        };
+        matInventorySearch.addEventListener('input', function() {
+            clearTimeout(invSearchTimer);
+            const q = this.value.trim();
+            if (!q) {
+                matInventoryResults.classList.add('d-none');
+                return;
+            }
+            invSearchTimer = setTimeout(() => runInvSearch(q), 200);
+        });
+        matInventorySearch.addEventListener('focus', function() {
+            if (this.value.trim().length >= 1) {
+                runInvSearch(this.value.trim());
+            }
         });
     }
 

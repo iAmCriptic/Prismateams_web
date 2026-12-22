@@ -15,6 +15,7 @@ class Event(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     name = db.Column(db.String(200), nullable=False, index=True)
     description = db.Column(db.Text, nullable=True)
+    notes = db.Column(db.Text, nullable=True)
     default_location = db.Column(db.String(255), nullable=True)
     is_multiday = db.Column(db.Boolean, default=False, nullable=False)
     start_date = db.Column(db.Date, nullable=True, index=True)
@@ -43,6 +44,9 @@ class Event(db.Model):
     todo_lists = db.relationship('EventTodoList', back_populates='event', cascade='all, delete-orphan', order_by='EventTodoList.id')
     booking_personal_links = db.relationship('EventBookingPersonalLink', back_populates='event', cascade='all, delete-orphan')
     helper_links = db.relationship('EventHelperLink', back_populates='event', cascade='all, delete-orphan')
+    kanban_links = db.relationship('EventKanbanLink', back_populates='event', cascade='all, delete-orphan', order_by='EventKanbanLink.id')
+    material_categories = db.relationship('EventMaterialCategory', back_populates='event', cascade='all, delete-orphan', order_by='EventMaterialCategory.position, EventMaterialCategory.id')
+    material_items = db.relationship('EventMaterialItem', back_populates='event', cascade='all, delete-orphan', order_by='EventMaterialItem.id')
     custom_values = db.relationship('EventCustomFieldValue', back_populates='event', cascade='all, delete-orphan')
     links = db.relationship('EventLink', back_populates='event', cascade='all, delete-orphan')
     room = db.relationship('BookingRoom', foreign_keys=[room_id])
@@ -91,6 +95,7 @@ class EventDay(db.Model):
 
     event = db.relationship('Event', back_populates='days')
     appointments = db.relationship('EventAppointment', back_populates='day')
+    timeline_items = db.relationship('EventTimelineItem', back_populates='day', cascade='all, delete-orphan', order_by='EventTimelineItem.starts_at, EventTimelineItem.position, EventTimelineItem.id')
     todo_lists = db.relationship('EventTodoList', back_populates='day', cascade='all, delete-orphan', order_by='EventTodoList.id')
 
     __table_args__ = (
@@ -192,15 +197,20 @@ class EventTimelineItem(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     event_id = db.Column(db.Integer, db.ForeignKey('events.id'), nullable=False, index=True)
+    day_id = db.Column(db.Integer, db.ForeignKey('event_days.id', ondelete='CASCADE'), nullable=True, index=True)
     appointment_id = db.Column(db.Integer, db.ForeignKey('event_appointments.id'), nullable=True, index=True)
     position = db.Column(db.Integer, default=0, nullable=False)
     title = db.Column(db.String(200), nullable=False)
+    stage_name = db.Column(db.String(120), nullable=True)
     description = db.Column(db.Text, nullable=True)
+    source_type = db.Column(db.String(30), nullable=True)
+    booking_slot_id = db.Column(db.Integer, nullable=True, index=True)
     starts_at = db.Column(db.DateTime, nullable=True)
     ends_at = db.Column(db.DateTime, nullable=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 
     event = db.relationship('Event', back_populates='timeline_items')
+    day = db.relationship('EventDay', back_populates='timeline_items')
     appointment = db.relationship('EventAppointment')
 
     def __repr__(self):
@@ -213,12 +223,14 @@ class EventTodoList(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     event_id = db.Column(db.Integer, db.ForeignKey('events.id', ondelete='CASCADE'), nullable=False, index=True)
     day_id = db.Column(db.Integer, db.ForeignKey('event_days.id', ondelete='CASCADE'), nullable=True, index=True)
+    kanban_board_id = db.Column(db.Integer, db.ForeignKey('kanban_boards.id', ondelete='SET NULL'), nullable=True, index=True)
     title = db.Column(db.String(200), nullable=False)
     created_by = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 
     event = db.relationship('Event', back_populates='todo_lists')
     day = db.relationship('EventDay', back_populates='todo_lists')
+    kanban_board = db.relationship('KanbanBoard', foreign_keys=[kanban_board_id])
     creator = db.relationship('User', foreign_keys=[created_by])
     items = db.relationship(
         'EventTodoItem',
@@ -250,6 +262,7 @@ class EventTodoItem(db.Model):
 
     id = db.Column(db.Integer, primary_key=True)
     todo_list_id = db.Column(db.Integer, db.ForeignKey('event_todo_lists.id', ondelete='CASCADE'), nullable=False, index=True)
+    kanban_card_id = db.Column(db.Integer, db.ForeignKey('kanban_cards.id', ondelete='SET NULL'), nullable=True, index=True)
     title = db.Column(db.String(300), nullable=False)
     is_completed = db.Column(db.Boolean, default=False, nullable=False, index=True)
     completed_at = db.Column(db.DateTime, nullable=True)
@@ -261,6 +274,7 @@ class EventTodoItem(db.Model):
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 
     todo_list = db.relationship('EventTodoList', back_populates='items')
+    kanban_card = db.relationship('KanbanCard', foreign_keys=[kanban_card_id])
     completed_by = db.relationship('User', foreign_keys=[completed_by_id])
     assigned_to = db.relationship('User', foreign_keys=[assigned_to_user_id])
 
@@ -379,3 +393,108 @@ class EventLink(db.Model):
 
     def __repr__(self):
         return f'<EventLink {self.id}: {self.title} -> {self.url}>'
+
+
+class EventKanbanLink(db.Model):
+    __tablename__ = 'event_kanban_links'
+
+    id = db.Column(db.Integer, primary_key=True)
+    event_id = db.Column(db.Integer, db.ForeignKey('events.id', ondelete='CASCADE'), nullable=False, index=True)
+    kanban_board_id = db.Column(db.Integer, db.ForeignKey('kanban_boards.id', ondelete='CASCADE'), nullable=True, index=True)
+    kanban_card_id = db.Column(db.Integer, db.ForeignKey('kanban_cards.id', ondelete='CASCADE'), nullable=True, index=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    event = db.relationship('Event', back_populates='kanban_links')
+    kanban_board = db.relationship('KanbanBoard', foreign_keys=[kanban_board_id])
+    kanban_card = db.relationship('KanbanCard', foreign_keys=[kanban_card_id])
+
+    def __repr__(self):
+        return f'<EventKanbanLink event={self.event_id} board={self.kanban_board_id} card={self.kanban_card_id}>'
+
+
+class EventMaterialCategory(db.Model):
+    __tablename__ = 'event_material_categories'
+
+    id = db.Column(db.Integer, primary_key=True)
+    event_id = db.Column(db.Integer, db.ForeignKey('events.id', ondelete='CASCADE'), nullable=False, index=True)
+    name = db.Column(db.String(120), nullable=False)
+    position = db.Column(db.Integer, default=0, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    event = db.relationship('Event', back_populates='material_categories')
+    items = db.relationship('EventMaterialItem', back_populates='category', order_by='EventMaterialItem.id')
+
+    def __repr__(self):
+        return f'<EventMaterialCategory {self.id}: {self.name}>'
+
+
+class EventMaterialItem(db.Model):
+    __tablename__ = 'event_material_items'
+
+    id = db.Column(db.Integer, primary_key=True)
+    event_id = db.Column(db.Integer, db.ForeignKey('events.id', ondelete='CASCADE'), nullable=False, index=True)
+    category_id = db.Column(db.Integer, db.ForeignKey('event_material_categories.id', ondelete='SET NULL'), nullable=True, index=True)
+    ownership_type = db.Column(db.String(20), default='own', nullable=False)  # 'own' | 'external'
+    product_id = db.Column(db.Integer, db.ForeignKey('products.id', ondelete='SET NULL'), nullable=True, index=True)
+    name = db.Column(db.String(200), nullable=False)
+    quantity = db.Column(db.Integer, default=1, nullable=False)
+    unit = db.Column(db.String(30), nullable=True)
+    supplier = db.Column(db.String(200), nullable=True)
+    notes = db.Column(db.Text, nullable=True)
+    status = db.Column(db.String(30), default='needed', nullable=False)  # 'needed' | 'packed' | 'returned'
+    appointment_id = db.Column(db.Integer, db.ForeignKey('event_appointments.id', ondelete='SET NULL'), nullable=True, index=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    event = db.relationship('Event', back_populates='material_items')
+    category = db.relationship('EventMaterialCategory', back_populates='items')
+    product = db.relationship('Product', foreign_keys=[product_id])
+    appointment = db.relationship('EventAppointment', foreign_keys=[appointment_id])
+
+    def __repr__(self):
+        return f'<EventMaterialItem {self.id}: {self.name} ({self.ownership_type})>'
+
+
+class EventMaterialSupplier(db.Model):
+    __tablename__ = 'event_material_suppliers'
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(200), nullable=False, unique=True, index=True)
+    created_by = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    def __repr__(self):
+        return f'<EventMaterialSupplier {self.id}: {self.name}>'
+
+
+class EventMaterialTemplate(db.Model):
+    __tablename__ = 'event_material_templates'
+
+    id = db.Column(db.Integer, primary_key=True)
+    name = db.Column(db.String(120), nullable=False, index=True)
+    created_by = db.Column(db.Integer, db.ForeignKey('users.id', ondelete='SET NULL'), nullable=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+    items = db.relationship('EventMaterialTemplateItem', back_populates='template', cascade='all, delete-orphan', order_by='EventMaterialTemplateItem.id')
+
+    def __repr__(self):
+        return f'<EventMaterialTemplate {self.id}: {self.name}>'
+
+
+class EventMaterialTemplateItem(db.Model):
+    __tablename__ = 'event_material_template_items'
+
+    id = db.Column(db.Integer, primary_key=True)
+    template_id = db.Column(db.Integer, db.ForeignKey('event_material_templates.id', ondelete='CASCADE'), nullable=False, index=True)
+    ownership_type = db.Column(db.String(20), default='own', nullable=False)
+    product_id = db.Column(db.Integer, db.ForeignKey('products.id', ondelete='SET NULL'), nullable=True)
+    name = db.Column(db.String(200), nullable=False)
+    quantity = db.Column(db.Integer, default=1, nullable=False)
+    unit = db.Column(db.String(30), nullable=True)
+    supplier = db.Column(db.String(200), nullable=True)
+    notes = db.Column(db.Text, nullable=True)
+
+    template = db.relationship('EventMaterialTemplate', back_populates='items')
+    product = db.relationship('Product', foreign_keys=[product_id])
+
+    def __repr__(self):
+        return f'<EventMaterialTemplateItem {self.id}: {self.name}>'
