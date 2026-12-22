@@ -57,7 +57,7 @@
         <!-- Titelzeile bei ausgeblendeter Sidebar (über der Toolbar) -->
         <div id="bpTtCollapsedEventTitle" class="d-none align-items-center gap-2 mb-2 py-1">
             {% if current_event.header_image_path %}
-            <img src="{{ current_event.header_image_path }}" alt="{{ current_event.name }}" class="bp-brand-event-logo flex-shrink-0">
+            <img src="{{ current_event.header_image_path }}" alt="{{ current_event.name }}" width="28" height="28" class="bp-brand-event-logo flex-shrink-0">
             <h4 class="fw-bold mb-0 lh-base text-body">{{ current_event.name }}</h4>
             {% else %}
             <i class="bi bi-person-badge text-primary fs-4" aria-hidden="true"></i>

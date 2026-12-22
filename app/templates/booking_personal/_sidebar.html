@@ -91,7 +91,7 @@
 <aside class="mod-sidebar d-none d-lg-flex flex-column">
     <div class="mod-sidebar-brand">
         {% if current_event and current_event.header_image_path %}
-        <img src="{{ current_event.header_image_path }}" alt="{{ current_event.name }}" class="bp-brand-event-logo flex-shrink-0">
+        <img src="{{ current_event.header_image_path }}" alt="{{ current_event.name }}" width="28" height="28" class="bp-brand-event-logo flex-shrink-0">
         <span class="text-truncate">{{ current_event.name }}</span>
         {% else %}
         <i class="bi bi-person-badge text-primary" aria-hidden="true"></i>
@@ -116,7 +116,7 @@
     <div class="offcanvas-header">
         <h5 class="offcanvas-title d-flex align-items-center gap-2" id="bpMobileNavLabel">
             {% if current_event and current_event.header_image_path %}
-            <img src="{{ current_event.header_image_path }}" alt="{{ current_event.name }}" class="bp-brand-event-logo flex-shrink-0">
+            <img src="{{ current_event.header_image_path }}" alt="{{ current_event.name }}" width="28" height="28" class="bp-brand-event-logo flex-shrink-0">
             <span class="text-truncate">{{ current_event.name }}</span>
             {% else %}
             <i class="bi bi-person-badge text-primary" aria-hidden="true"></i>

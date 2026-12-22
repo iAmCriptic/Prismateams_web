@@ -2011,8 +2011,10 @@ a.bp-file-count-badge:hover {
 }
 
 .bp-brand-event-logo {
-    width: 1.75rem;
-    height: 1.75rem;
+    width: 1.75rem !important;
+    height: 1.75rem !important;
+    max-width: 1.75rem !important;
+    max-height: 1.75rem !important;
     object-fit: contain;
     border-radius: 0.45rem;
 }
