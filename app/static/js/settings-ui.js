@@ -44,6 +44,11 @@
       window.showPortalSaveToast(message || t('saved', 'Gespeichert'));
       return;
     }
+    if (state === 'error' && typeof window.showAppBanner === 'function') {
+      hideToast();
+      window.showAppBanner(message || t('save_error', 'Fehler beim Speichern'), 'danger');
+      return;
+    }
     var host = ensureToastHost();
     if (!toastEl) {
       toastEl = host.querySelector('.sp-toast');

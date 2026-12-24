@@ -421,3 +421,47 @@ def test_bereich_stage_badge_colors_and_sync(client, app):
     with app.app_context():
         refreshed = BookingPersonalStage.query.get(main_stage_id)
         assert refreshed.color == '#22c55e'
+
+
+def test_grid_view_renders_status_and_area_tag_colors(client, app):
+    """Stellt sicher, dass Status- und Stage-Tags in der Grid-Ansicht mit ihren Farben gerendert werden."""
+    with app.app_context():
+        _login_admin(client)
+        event = BookingPersonalEvent(name='Grid Tag Color Fest')
+        db.session.add(event)
+        db.session.flush()
+        apply_template_to_event(event, FESTIVAL_STANDARD_FIELDS, db.session)
+        db.session.flush()
+
+        status_field = BookingPersonalField.query.filter_by(event_id=event.id, field_key='status_booking').first()
+        area_field = BookingPersonalField.query.filter_by(event_id=event.id, field_key='bereich').first()
+        assert status_field is not None
+        assert area_field is not None
+
+        status_field.set_options([
+            {'value': 'Angedacht', 'color': 'warning'},
+            {'value': 'Bestätigt', 'color': '#10b981'},
+        ])
+        area_field.set_options([
+            {'value': 'Main Stage', 'color': '#e11d48'},
+            {'value': 'Rookie Stage', 'color': 'purple'},
+        ])
+
+        entry = BookingPersonalEntry(event_id=event.id, name='Sonos Cliq', status='Angedacht')
+        entry.set_custom_data({
+            'auftrittsname_projektname': 'Sonos Cliq',
+            'status_booking': 'Angedacht',
+            'bereich': ['Main Stage', 'Rookie Stage'],
+        })
+        db.session.add(entry)
+        db.session.commit()
+        event_id = event.id
+
+    res = client.get(f'/booking-personal/event/{event_id}')
+    assert res.status_code == 200
+    html = res.get_data(as_text=True)
+
+    grid_section = html.split('id="gridView"', 1)[1].split('id="bpGridNoFilterResults"', 1)[0]
+    assert 'bp-badge bp-badge-warning">Angedacht</span>' in grid_section
+    assert 'bp-badge bp-badge-custom" style="--bp-badge-color: #e11d48;">Main Stage</span>' in grid_section
+    assert 'bp-badge bp-badge-purple">Rookie Stage</span>' in grid_section

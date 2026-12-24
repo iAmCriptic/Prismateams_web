@@ -255,7 +255,7 @@ function updateQueueDisplayDirect(queueData) {
                                 <span class="badge ${countBadgeClass} ms-2">${wishCount}x</span>
                             </div>
                             <div class="music-track-artist text-muted small">${escapeHtml(entry.wish.artist || 'Unbekannter Künstler')}</div>
-                            <span class="badge bg-${providerClass} provider-badge">${entry.wish.provider}</span>
+                            <span class="badge bg-${providerClass} provider-badge">${escapeHtml(entry.wish.provider || '')}</span>
                         </div>
                         <div class="music-track-actions">
                             <button class="btn btn-sm btn-outline-danger" onclick="removeFromQueue(${entry.id})">
@@ -344,7 +344,7 @@ function addWishToDisplayDirect(wish) {
                         <span class="badge ${countBadgeClass} ms-2 wish-count-badge">${wishCount}x</span>
                     </div>
                     <div class="music-track-artist text-muted small">${escapeHtml(wish.artist || 'Unbekannter Künstler')}</div>
-                    <span class="badge bg-${providerClass} provider-badge">${wish.provider}</span>
+                    <span class="badge bg-${providerClass} provider-badge">${escapeHtml(wish.provider || '')}</span>
                 </div>
                 <div class="music-track-actions">
                     <button class="btn btn-sm btn-success" onclick="addToQueue(${wish.id}, 'next')" title="An 1. Stelle einfügen">
@@ -866,7 +866,7 @@ function createWishItem(wish) {
                     <span class="badge ${countBadgeClass} ms-2 wish-count-badge">${wishCount}x</span>
                 </div>
                 <div class="music-track-artist text-muted small">${escapeHtml(wish.artist || 'Unbekannter Künstler')}</div>
-                <span class="badge bg-${providerClass} provider-badge">${wish.provider}</span>
+                <span class="badge bg-${providerClass} provider-badge">${escapeHtml(wish.provider || '')}</span>
             </div>
             <div class="music-track-actions">
                 <button class="btn btn-sm btn-success" onclick="addToQueue(${wish.id}, 'next')" title="An 1. Stelle einfügen">
@@ -942,7 +942,7 @@ function createPlayedItem(wish) {
                     <span class="badge ${countBadgeClass} ms-2">${wishCount}x</span>
                 </div>
                 <div class="music-track-artist text-muted small">${escapeHtml(wish.artist || 'Unbekannter Künstler')}</div>
-                <span class="badge bg-${providerClass} provider-badge">${wish.provider}</span>
+                <span class="badge bg-${providerClass} provider-badge">${escapeHtml(wish.provider || '')}</span>
                 <small class="text-muted d-block mt-1">
                     <i class="bi bi-clock"></i> Gespielt: ${updatedAt}
                 </small>

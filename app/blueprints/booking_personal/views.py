@@ -2810,9 +2810,26 @@ def onlyoffice_callback(file_id):
                 return _bp_oo_cors({'error': 0})
             try:
                 import requests as http_requests
-                resp = http_requests.get(saved_url, timeout=60)
-                resp.raise_for_status()
-                content = resp.content
+                from app.utils.file_storage_limits import get_global_max_file_size
+
+                max_size = get_global_max_file_size() or (100 * 1024 * 1024)
+                with http_requests.get(
+                    saved_url, timeout=60, allow_redirects=False, stream=True
+                ) as resp:
+                    resp.raise_for_status()
+                    content_len = resp.headers.get('Content-Length')
+                    if content_len and content_len.isdigit() and int(content_len) > max_size:
+                        raise ValueError('OnlyOffice saved file exceeds max size')
+                    chunks = []
+                    total = 0
+                    for chunk in resp.iter_content(chunk_size=64 * 1024):
+                        if not chunk:
+                            continue
+                        total += len(chunk)
+                        if total > max_size:
+                            raise ValueError('OnlyOffice saved file exceeds max size')
+                        chunks.append(chunk)
+                    content = b''.join(chunks)
             except Exception as exc:
                 logging.error('BookingPersonal OnlyOffice download failed: %s', exc)
                 return _bp_oo_cors({'error': 0})

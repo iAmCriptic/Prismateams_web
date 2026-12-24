@@ -630,7 +630,7 @@ def check_favorite(page_id):
     return jsonify({'is_favorite': favorite is not None})
 
 
-ALLOWED_WIKI_IMAGE_EXTS = {'.jpg', '.jpeg', '.png', '.gif', '.webp', '.svg', '.bmp'}
+ALLOWED_WIKI_IMAGE_EXTS = {'.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'}
 ALLOWED_WIKI_VIDEO_EXTS = {'.mp4', '.webm', '.ogg', '.mov', '.m4v'}
 ALLOWED_WIKI_AUDIO_EXTS = {'.mp3', '.wav', '.oga', '.m4a', '.aac'}
 
@@ -721,7 +721,21 @@ def serve_media(filename):
     if not os.path.exists(filepath) or not os.path.isfile(filepath):
         abort(404)
 
-    return send_file(filepath, conditional=True)
+    ext = os.path.splitext(clean_name)[1].lower()
+    safe_inline = (
+        ext in ALLOWED_WIKI_IMAGE_EXTS
+        or ext in ALLOWED_WIKI_VIDEO_EXTS
+        or ext in ALLOWED_WIKI_AUDIO_EXTS
+    )
+    if not safe_inline:
+        resp = send_file(filepath, as_attachment=True, download_name=clean_name)
+        resp.headers['Content-Security-Policy'] = 'sandbox'
+        resp.headers['X-Content-Type-Options'] = 'nosniff'
+        return resp
+
+    resp = send_file(filepath, conditional=True)
+    resp.headers['X-Content-Type-Options'] = 'nosniff'
+    return resp
 
 
 @wiki_bp.route('/api/preview', methods=['POST'])

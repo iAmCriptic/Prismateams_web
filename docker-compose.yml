@@ -14,8 +14,8 @@ services:
     environment:
       MYSQL_DATABASE: ${MYSQL_DATABASE:-teamportal}
       MYSQL_USER: ${MYSQL_USER:-teamportal}
-      MYSQL_PASSWORD: ${MYSQL_PASSWORD:-teamportal_db_pass}
-      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:-teamportal_root_pass}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD:?MYSQL_PASSWORD must be set in .env}
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?MYSQL_ROOT_PASSWORD must be set in .env}
     volumes:
       - db_data:/var/lib/mysql
     healthcheck:
@@ -57,15 +57,15 @@ services:
       - .env
     environment:
       FLASK_ENV: production
-      DATABASE_URI: mysql+pymysql://${MYSQL_USER:-teamportal}:${MYSQL_PASSWORD:-teamportal_db_pass}@db:3306/${MYSQL_DATABASE:-teamportal}
+      DATABASE_URI: mysql+pymysql://${MYSQL_USER:-teamportal}:${MYSQL_PASSWORD:?MYSQL_PASSWORD must be set in .env}@db:3306/${MYSQL_DATABASE:-teamportal}
       REDIS_ENABLED: "True"
       REDIS_URL: redis://redis:6379/0
       UPLOAD_FOLDER: uploads
       # Server→Sidecar (Compose-DNS); Browser nutzt Proxy-Pfade aus .env
       MIROTALK_API_URL: ${MIROTALK_API_URL:-http://mirotalk:3010}
       HYCANVAS_API_URL: ${HYCANVAS_API_URL:-http://hycanvas:8005}
-      HYCANVAS_JWT_SECRET: ${HYCANVAS_JWT_SECRET:-changeme-hycanvas-jwt}
-      HYCANVAS_DATABASE_URL: ${HYCANVAS_DATABASE_URL:-postgresql://${HYCANVAS_DB_USER:-hycanvas}:${HYCANVAS_DB_PASSWORD:-changeme-hycanvas-db}@hycanvas-db:5432/${HYCANVAS_DB_NAME:-hycanvas}}
+      HYCANVAS_JWT_SECRET: ${HYCANVAS_JWT_SECRET:-}
+      HYCANVAS_DATABASE_URL: ${HYCANVAS_DATABASE_URL:-}
     volumes:
       - app_uploads:/app/uploads
       - app_instance:/app/instance
@@ -95,7 +95,7 @@ services:
     restart: unless-stopped
     environment:
       JWT_ENABLED: "true"
-      JWT_SECRET: ${ONLYOFFICE_SECRET_KEY:-changeme-onlyoffice-jwt}
+      JWT_SECRET: ${ONLYOFFICE_SECRET_KEY:?ONLYOFFICE_SECRET_KEY must be set in .env}
       JWT_HEADER: Authorization
       ALLOW_PRIVATE_IP_ADDRESS: "true"
     volumes:
@@ -145,9 +145,9 @@ services:
       ALLOWED_EMBED_ORIGINS: ${MIROTALK_EMBED_ORIGINS:-*}
       HOST_PROTECTED: "true"
       HOST_USER_AUTH: "false"
-      HOST_USERS: "${MIROTALK_HOST_USER:-portal}:${MIROTALK_HOST_PASSWORD:-changeme-mirotalk-pass}:Portal:*"
-      API_KEY_SECRET: ${MIROTALK_API_KEY:-changeme-mirotalk-api}
-      JWT_SECRET: ${MIROTALK_JWT_SECRET:-change-me-mirotalk-jwt}
+      HOST_USERS: "${MIROTALK_HOST_USER:-portal}:${MIROTALK_HOST_PASSWORD:?MIROTALK_HOST_PASSWORD must be set in .env}:Portal:*"
+      API_KEY_SECRET: ${MIROTALK_API_KEY:?MIROTALK_API_KEY must be set in .env}
+      JWT_SECRET: ${MIROTALK_JWT_SECRET:?MIROTALK_JWT_SECRET must be set in .env}
       JWT_EXPIRATION: 8h
       RECORDING_ENABLED: "false"
     ports:
@@ -166,7 +166,7 @@ services:
     command: ["postgres", "-c", "shared_buffers=128MB", "-c", "max_connections=100"]
     environment:
       POSTGRES_USER: ${HYCANVAS_DB_USER:-hycanvas}
-      POSTGRES_PASSWORD: ${HYCANVAS_DB_PASSWORD:-changeme-hycanvas-db}
+      POSTGRES_PASSWORD: ${HYCANVAS_DB_PASSWORD:?HYCANVAS_DB_PASSWORD must be set in .env}
       POSTGRES_DB: ${HYCANVAS_DB_NAME:-hycanvas}
     volumes:
       - hycanvas_pgdata:/var/lib/postgresql/data
@@ -196,8 +196,8 @@ services:
     environment:
       NODE_ENV: production
       NODE_OPTIONS: ${HYCANVAS_NODE_OPTIONS:---max-old-space-size=768}
-      DATABASE_URL: postgresql://${HYCANVAS_DB_USER:-hycanvas}:${HYCANVAS_DB_PASSWORD:-changeme-hycanvas-db}@hycanvas-db:5432/${HYCANVAS_DB_NAME:-hycanvas}?schema=public
-      JWT_SECRET: ${HYCANVAS_JWT_SECRET:-changeme-hycanvas-jwt}
+      DATABASE_URL: postgresql://${HYCANVAS_DB_USER:-hycanvas}:${HYCANVAS_DB_PASSWORD:?HYCANVAS_DB_PASSWORD must be set in .env}@hycanvas-db:5432/${HYCANVAS_DB_NAME:-hycanvas}?schema=public
+      JWT_SECRET: ${HYCANVAS_JWT_SECRET:?HYCANVAS_JWT_SECRET must be set in .env}
       COOKIE_SECURE: ${HYCANVAS_COOKIE_SECURE:-false}
       ASSET_QUOTA_BYTES: ${HYCANVAS_ASSET_QUOTA_BYTES:-1099511627776}
       SMTP_HOST: ${HYCANVAS_SMTP_HOST:-${MAIL_SERVER:-}}

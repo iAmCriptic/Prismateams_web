@@ -65,14 +65,42 @@ class NextcloudLockError(ConnectionError):
         self.owner = owner
 
 
+def validate_public_nextcloud_url(server_url: str) -> str:
+    """Validate that a user-supplied Nextcloud URL targets a public HTTP(S) host."""
+    from app.utils.link_preview import is_public_http_url
+
+    cleaned = (server_url or '').strip().rstrip('/')
+    if not cleaned or not is_public_http_url(cleaned):
+        raise ValueError('nextcloud_url_forbidden')
+    return cleaned
+
+
+class _NoRedirectSession(requests.Session):
+    """Requests session that refuses HTTP redirects (prevents SSRF redirect bypasses)."""
+
+    def resolve_redirects(self, resp, req, **kwargs):
+        raise requests.TooManyRedirects('Nextcloud redirects disabled', response=resp)
+
+
 class NextcloudProvider:
-    def __init__(self, server_url: str, username: str, app_password: str):
+    def __init__(
+        self,
+        server_url: str,
+        username: str,
+        app_password: str,
+        *,
+        enforce_public_url: bool = False,
+    ):
         self.server_url = (server_url or '').rstrip('/')
         self.username = (username or '').strip()
         self.app_password = app_password or ''
         if not self.server_url or not self.username or not self.app_password:
             raise ValueError('nextcloud_credentials_incomplete')
-        self._session = requests.Session()
+        if enforce_public_url:
+            self.server_url = validate_public_nextcloud_url(self.server_url)
+            self._session = _NoRedirectSession()
+        else:
+            self._session = requests.Session()
         self._session.auth = (self.username, self.app_password)
         self._session.headers.update({'User-Agent': 'PrismaTeams-CloudImport/1.0'})
         self._dav_root = f'{self.server_url}/remote.php/dav/files/{quote(self.username, safe="")}/'
@@ -473,4 +501,5 @@ def build_nextcloud_provider(creds: dict) -> NextcloudProvider:
         server_url=creds.get('server_url') or '',
         username=creds.get('username') or '',
         app_password=creds.get('app_password') or '',
+        enforce_public_url=True,
     )

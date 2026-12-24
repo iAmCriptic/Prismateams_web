@@ -69,7 +69,11 @@ def nextcloud_sync_now():
             translate('calendar.flash.nextcloud_synced', ok=res.get('ok', 0)),
             'success' if not res.get('fail') else 'warning',
         )
-    return redirect(request.referrer or url_for('calendar.index'))
+    from app.factory._util import is_same_origin
+
+    ref = request.referrer or ''
+    target = ref if ref and is_same_origin(ref, request.host) else url_for('calendar.index')
+    return redirect(target)
 
 
 @calendar_bp.route('/')
