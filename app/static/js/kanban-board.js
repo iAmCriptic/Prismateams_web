@@ -300,17 +300,42 @@
     return cardModal;
   }
 
+  function resetCardMoreMenu() {
+    const moreBtn = document.getElementById('cardMoreMenuBtn');
+    if (!moreBtn) return;
+    if (window.bootstrap && bootstrap.Dropdown) {
+      const dd = bootstrap.Dropdown.getInstance(moreBtn);
+      if (dd) {
+        try { dd.hide(); } catch (_) {}
+        try { dd.dispose(); } catch (_) {}
+      }
+    }
+    moreBtn.classList.remove('show');
+    moreBtn.setAttribute('aria-expanded', 'false');
+    const menu = moreBtn.parentElement?.querySelector('.dropdown-menu');
+    if (menu) {
+      menu.classList.remove('show');
+      menu.removeAttribute('data-popper-placement');
+      menu.style.removeProperty('position');
+      menu.style.removeProperty('inset');
+      menu.style.removeProperty('margin');
+      menu.style.removeProperty('transform');
+    }
+  }
+
   const cardModalEl = document.getElementById('kanbanCardModal');
   if (cardModalEl) {
     cardModalEl.addEventListener('shown.bs.modal', () => {
       syncCardDescriptionCollapse();
     });
     cardModalEl.addEventListener('hide.bs.modal', () => {
+      resetCardMoreMenu();
       if (cardModalEl.contains(document.activeElement)) {
         try { document.activeElement.blur(); } catch (_) {}
       }
     });
     cardModalEl.addEventListener('hidden.bs.modal', async () => {
+      resetCardMoreMenu();
       const closedCardId = currentCardId;
       currentCardId = null;
       currentCardDetail = null;
@@ -1053,6 +1078,7 @@
       card.vote_count || 0,
       card.poll_text || '',
       cover.preview_url || cover.url || '',
+      card.group_id || '',
       labels,
       assignees,
     ].join('\x1f');
@@ -1060,8 +1086,9 @@
 
   function boardRenderSignature(lists) {
     return (lists || []).map((list) => {
+      const groups = (list.groups || []).map((g) => `${g.id}:${g.title || ''}:${g.position || 0}:${g.is_collapsed ? 1 : 0}`).join('\x1e');
       const cards = (list.cards || []).map(cardSignature).join('\x1e');
-      return `${list.id}\x1f${list.title || ''}\x1f${list.new_cards_position || 'bottom'}\x1f${cards}`;
+      return `${list.id}\x1f${list.title || ''}\x1f${list.new_cards_position || 'bottom'}\x1f${groups}\x1f${cards}`;
     }).join('\x1d');
   }
 
@@ -1107,8 +1134,39 @@
     </div>`;
   }
 
+  function groupHtml(group, groupCards) {
+    const cardsHtml = (groupCards || []).map(cardHtml).join('');
+    const isCollapsed = !!group.is_collapsed;
+    const menu = canEdit
+      ? `<div class="dropdown kanban-card-group__menu">
+          <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--ghost kanban-card-group__menu-btn" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-label="${esc(i18n.more || 'Optionen')}">
+            <i class="bi bi-three-dots"></i>
+          </button>
+          <ul class="dropdown-menu dropdown-menu-end shadow-sm">
+            <li><button type="button" class="dropdown-item" data-group-rename="${group.id}"><i class="bi bi-pencil me-2"></i>${esc(i18n.rename || 'Umbenennen')}</button></li>
+            <li><hr class="dropdown-divider"></li>
+            <li><button type="button" class="dropdown-item text-danger" data-group-delete="${group.id}"><i class="bi bi-trash me-2"></i>${esc(i18n.deleteGroup || 'Gruppe auflösen')}</button></li>
+          </ul>
+        </div>`
+      : '';
+    return `<div class="kanban-card-group${isCollapsed ? ' is-collapsed' : ''}" data-group-id="${group.id}">
+      <div class="kanban-card-group__head" data-group-toggle="${group.id}" role="button" tabindex="0" aria-expanded="${!isCollapsed}" title="${esc(isCollapsed ? (i18n.groupExpand || 'Gruppe aufklappen') : (i18n.groupCollapse || 'Gruppe zuklappen'))}">
+        <i class="bi bi-chevron-${isCollapsed ? 'right' : 'down'} kanban-card-group__chevron" aria-hidden="true"></i>
+        <span class="kanban-card-group__title text-truncate">${esc(group.title)}</span>
+        <span class="kanban-card-group__count">${(groupCards || []).length}</span>
+        ${menu}
+      </div>
+      <div class="kanban-card-group__cards" data-group-cards="${group.id}" data-list-id="${group.list_id}">${cardsHtml}</div>
+    </div>`;
+  }
+
   function listHtml(list) {
-    const cards = (list.cards || []).map(cardHtml).join('');
+    const groups = list.groups || [];
+    const groupIds = new Set(groups.map((g) => g.id));
+    const allCards = list.cards || [];
+    const groupsHtml = groups.map((g) => groupHtml(g, allCards.filter((c) => c.group_id === g.id))).join('');
+    const ungroupedCards = allCards.filter((c) => !c.group_id || !groupIds.has(c.group_id));
+    const ungroupedHtml = ungroupedCards.map(cardHtml).join('');
     const isCollapsed = collapsedListIds.has(list.id);
     const cardPosPref = (list.new_cards_position || 'bottom') === 'top' ? 'top' : 'bottom';
     const menu = canEdit
@@ -1121,6 +1179,7 @@
             <li><button type="button" class="dropdown-item" data-list-move-left="${list.id}"><i class="bi bi-arrow-left me-2"></i>${esc(i18n.moveListLeft || 'Nach links verschieben')}</button></li>
             <li><button type="button" class="dropdown-item" data-list-move-right="${list.id}"><i class="bi bi-arrow-right me-2"></i>${esc(i18n.moveListRight || 'Nach rechts verschieben')}</button></li>
             ` : ''}
+            <li><button type="button" class="dropdown-item" data-list-create-group="${list.id}"><i class="bi bi-folder-plus me-2"></i>${esc(i18n.createGroup || 'Gruppe erstellen')}</button></li>
             <li><button type="button" class="dropdown-item" data-list-default-fields="${list.id}"><i class="bi bi-ui-checks-grid me-2"></i>${esc(i18n.listDefaultFields || 'Standard-Felder')}</button></li>
             <li><hr class="dropdown-divider"></li>
             <li><h6 class="dropdown-header">${esc(i18n.newCardsPosHeader || 'Neue Karten einfügen')}</h6></li>
@@ -1176,7 +1235,10 @@
           <span class="kanban-list-col__collapsed-count">${(list.cards || []).length}</span>
         </div>
       </div>
-      <div class="kanban-list-col__cards" data-list-cards="${list.id}">${cards}</div>
+      <div class="kanban-list-col__cards" data-list-cards="${list.id}">
+        <div class="kanban-list-col__groups" data-list-groups="${list.id}">${groupsHtml}</div>
+        <div class="kanban-list-col__ungrouped${groups.length ? ' has-groups' : ''}" data-list-ungrouped="${list.id}" data-list-id="${list.id}">${ungroupedHtml}</div>
+      </div>
       ${footer}
     </div>`;
   }
@@ -1200,6 +1262,7 @@
   function cardSortableOptions() {
     return {
       group: 'kanban-cards',
+      draggable: '.kanban-card',
       animation: 200,
       ghostClass: 'opacity-50',
       delay: 200,
@@ -1207,13 +1270,14 @@
       touchStartThreshold: 5,
       onEnd: async (evt) => {
         const cardId = Number(evt.item.dataset.cardId);
-        const listId = Number(evt.to.dataset.listCards);
+        const listId = Number(evt.to.dataset.listId || evt.to.dataset.listCards || evt.to.dataset.listUngrouped);
+        const groupId = evt.to.dataset.groupCards ? Number(evt.to.dataset.groupCards) : null;
         const position = evt.newIndex;
         ignoreSSE = true;
         try {
           const data = await api(`/kanban/api/boards/${boardId}/cards/move`, {
             method: 'POST',
-            body: { card_id: cardId, list_id: listId, position },
+            body: { card_id: cardId, list_id: listId, group_id: groupId, position },
           });
           if (data.card) upsertCardLocal(data.card);
           lastBoardSig = boardRenderSignature(board.lists);
@@ -1229,9 +1293,11 @@
 
   function ensureCardSortable(container) {
     if (!canEdit || !window.Sortable || !container) return;
-    const listId = Number(container.dataset.listCards);
-    if (!listId || cardSortables.has(listId)) return;
-    cardSortables.set(listId, Sortable.create(container, cardSortableOptions()));
+    const key = container.dataset.groupCards
+      ? `group:${container.dataset.groupCards}`
+      : (container.dataset.listUngrouped ? `list:${container.dataset.listUngrouped}` : '');
+    if (!key || cardSortables.has(key)) return;
+    cardSortables.set(key, Sortable.create(container, cardSortableOptions()));
   }
 
   function ensureListsSortable() {
@@ -1347,15 +1413,18 @@
   });
 
   function pruneCardSortables() {
-    cardSortables.forEach((inst, listId) => {
-      if (listsEl.querySelector(`[data-list-cards="${listId}"]`)) return;
+    cardSortables.forEach((inst, key) => {
+      const selector = key.startsWith('group:')
+        ? `[data-group-cards="${key.slice(6)}"]`
+        : `[data-list-ungrouped="${key.slice(5)}"]`;
+      if (listsEl.querySelector(selector)) return;
       try { inst.destroy(); } catch (_) { }
-      cardSortables.delete(listId);
+      cardSortables.delete(key);
     });
   }
 
   function bindListInteractions() {
-    listsEl.querySelectorAll('[data-list-cards]').forEach((container) => ensureCardSortable(container));
+    listsEl.querySelectorAll('[data-list-ungrouped], [data-group-cards]').forEach((container) => ensureCardSortable(container));
     pruneCardSortables();
     ensureListsSortable();
     syncListMoveButtons();
@@ -1419,8 +1488,46 @@
         icon.className = `bi bi-${isActive ? 'check2' : (btnPos === 'top' ? 'arrow-bar-up' : 'arrow-bar-down')} me-2`;
       }
     });
-    const cardsEl = col.querySelector(`[data-list-cards="${list.id}"]`);
-    if (cardsEl) patchCards(cardsEl, list.cards || []);
+    const groups = list.groups || [];
+    const groupIds = new Set(groups.map((g) => g.id));
+    const allCards = list.cards || [];
+    const groupsWrap = col.querySelector(`[data-list-groups="${list.id}"]`);
+    if (groupsWrap) {
+      const desiredGroupIds = groups.map((g) => String(g.id));
+      groupsWrap.querySelectorAll('.kanban-card-group').forEach((el) => {
+        if (!desiredGroupIds.includes(el.dataset.groupId)) el.remove();
+      });
+      groups.forEach((group, idx) => {
+        const gCards = allCards.filter((c) => c.group_id === group.id);
+        let gEl = groupsWrap.querySelector(`.kanban-card-group[data-group-id="${group.id}"]`);
+        if (!gEl) {
+          gEl = htmlToElement(groupHtml(group, gCards));
+          const ref = groupsWrap.querySelectorAll('.kanban-card-group')[idx] || null;
+          groupsWrap.insertBefore(gEl, ref);
+        } else {
+          gEl.classList.toggle('is-collapsed', !!group.is_collapsed);
+          const headEl = gEl.querySelector('.kanban-card-group__head');
+          if (headEl) headEl.setAttribute('aria-expanded', String(!group.is_collapsed));
+          const chev = gEl.querySelector('.kanban-card-group__chevron');
+          if (chev) chev.className = `bi bi-chevron-${group.is_collapsed ? 'right' : 'down'} kanban-card-group__chevron`;
+          const gTitleEl = gEl.querySelector('.kanban-card-group__title');
+          if (gTitleEl && gTitleEl.textContent !== (group.title || '')) gTitleEl.textContent = group.title || '';
+          const gCountEl = gEl.querySelector('.kanban-card-group__count');
+          if (gCountEl) gCountEl.textContent = String(gCards.length);
+          const gCardsEl = gEl.querySelector(`[data-group-cards="${group.id}"]`);
+          if (gCardsEl) patchCards(gCardsEl, gCards);
+          const existingNodes = groupsWrap.querySelectorAll('.kanban-card-group');
+          if (existingNodes[idx] !== gEl) {
+            groupsWrap.insertBefore(gEl, existingNodes[idx] || null);
+          }
+        }
+      });
+    }
+    const ungroupedEl = col.querySelector(`[data-list-ungrouped="${list.id}"]`);
+    if (ungroupedEl) {
+      ungroupedEl.classList.toggle('has-groups', groups.length > 0);
+      patchCards(ungroupedEl, allCards.filter((c) => !c.group_id || !groupIds.has(c.group_id)));
+    }
   }
 
   function renderSharedCardView() {
@@ -1544,6 +1651,7 @@
       const summary = {
         id: card.id,
         list_id: card.list_id,
+        group_id: card.group_id ?? null,
         title: card.title,
         description: card.description,
         poll_text: card.poll_text,
@@ -1925,6 +2033,128 @@
       } catch (err) {
         notify(err.message || 'Löschen fehlgeschlagen');
       }
+      return;
+    }
+
+    const createGroupBtn = e.target.closest('[data-list-create-group]');
+    if (createGroupBtn) {
+      e.preventDefault();
+      const listId = Number(createGroupBtn.getAttribute('data-list-create-group'));
+      const list = findList(listId);
+      if (!list) return;
+      const name = await askPrompt(i18n.groupName || 'Gruppenname', '', {
+        title: i18n.createGroup || 'Gruppe erstellen',
+      });
+      if (name == null) return;
+      const title = name.trim();
+      if (!title) return;
+      ignoreSSE = true;
+      try {
+        const data = await api(`/kanban/api/lists/${listId}/groups`, {
+          method: 'POST',
+          body: { title },
+        });
+        if (data.group) {
+          list.groups = list.groups || [];
+          list.groups.push(data.group);
+          renderBoard();
+        }
+      } catch (err) {
+        notify(err.message || 'Gruppe konnte nicht erstellt werden');
+      } finally {
+        ignoreSSE = false;
+      }
+      return;
+    }
+
+    const groupToggleEl = e.target.closest('[data-group-toggle]');
+    if (groupToggleEl && !e.target.closest('.kanban-card-group__menu')) {
+      e.preventDefault();
+      const groupId = Number(groupToggleEl.getAttribute('data-group-toggle'));
+      let targetGroup = null;
+      for (const l of board.lists || []) {
+        const found = (l.groups || []).find((g) => g.id === groupId);
+        if (found) {
+          targetGroup = found;
+          break;
+        }
+      }
+      if (!targetGroup) return;
+      const nextCollapsed = !targetGroup.is_collapsed;
+      targetGroup.is_collapsed = nextCollapsed;
+      renderBoard();
+      if (canEdit) {
+        ignoreSSE = true;
+        try {
+          await api(`/kanban/api/groups/${groupId}`, {
+            method: 'PATCH',
+            body: { is_collapsed: nextCollapsed },
+          });
+        } catch (err) {
+          targetGroup.is_collapsed = !nextCollapsed;
+          renderBoard();
+          notify(err.message || 'Fehler');
+        } finally {
+          ignoreSSE = false;
+        }
+      }
+      return;
+    }
+
+    const renameGroupBtn = e.target.closest('[data-group-rename]');
+    if (renameGroupBtn) {
+      e.preventDefault();
+      const groupId = Number(renameGroupBtn.getAttribute('data-group-rename'));
+      let targetGroup = null;
+      for (const l of board.lists || []) {
+        const found = (l.groups || []).find((g) => g.id === groupId);
+        if (found) {
+          targetGroup = found;
+          break;
+        }
+      }
+      if (!targetGroup) return;
+      const name = await askPrompt(i18n.groupName || 'Gruppenname', targetGroup.title || '', {
+        title: i18n.rename || 'Umbenennen',
+      });
+      if (name == null) return;
+      const title = name.trim();
+      if (!title) return;
+      ignoreSSE = true;
+      try {
+        const data = await api(`/kanban/api/groups/${groupId}`, { method: 'PATCH', body: { title } });
+        if (data.group) {
+          targetGroup.title = data.group.title;
+          renderBoard();
+        }
+      } catch (err) {
+        notify(err.message || 'Umbenennen fehlgeschlagen');
+      } finally {
+        ignoreSSE = false;
+      }
+      return;
+    }
+
+    const deleteGroupBtn = e.target.closest('[data-group-delete]');
+    if (deleteGroupBtn) {
+      e.preventDefault();
+      const groupId = Number(deleteGroupBtn.getAttribute('data-group-delete'));
+      if (!(await askConfirm(i18n.deleteGroupConfirm || 'Gruppe auflösen? Die Karten bleiben in der Liste erhalten.'))) return;
+      ignoreSSE = true;
+      try {
+        await api(`/kanban/api/groups/${groupId}`, { method: 'DELETE' });
+        for (const l of board.lists || []) {
+          l.groups = (l.groups || []).filter((g) => g.id !== groupId);
+          (l.cards || []).forEach((c) => {
+            if (c.group_id === groupId) c.group_id = null;
+          });
+        }
+        renderBoard();
+      } catch (err) {
+        notify(err.message || 'Löschen fehlgeschlagen');
+      } finally {
+        ignoreSSE = false;
+      }
     }
   });
 
@@ -1951,6 +2181,12 @@
       if (expandTarget) {
         e.preventDefault();
         expandTarget.click();
+        return;
+      }
+      const groupToggle = e.target.closest('[data-group-toggle]');
+      if (groupToggle && !e.target.closest('.kanban-card-group__menu')) {
+        e.preventDefault();
+        groupToggle.click();
         return;
       }
       const card = e.target.closest('.kanban-card');
@@ -3103,6 +3339,7 @@
   });
 
   document.getElementById('cardDeleteBtn')?.addEventListener('click', async () => {
+    resetCardMoreMenu();
     if (!currentCardId || !(await askConfirm(i18n.deleteCardConfirm || 'Karte löschen?'))) return;
     try {
       await api(`/kanban/api/cards/${currentCardId}`, { method: 'DELETE' });
@@ -3409,6 +3646,9 @@
   (function initPortalFileAttachPicker() {
     const toggleBtn = document.getElementById('cardAttachPortalFileBtn');
     const searchInput = document.getElementById('cardPortalFileSearch');
+    const navEl = document.getElementById('cardPortalFileNav');
+    const backBtn = document.getElementById('cardPortalFileBackBtn');
+    const breadcrumbsEl = document.getElementById('cardPortalFileBreadcrumbs');
     const progressEl = document.getElementById('cardPortalFileProgress');
     const listEl = document.getElementById('cardPortalFileList');
     if (!toggleBtn || !listEl) return;
@@ -3416,6 +3656,7 @@
     let searchTimer = null;
     let activeController = null;
     let requestSeq = 0;
+    let currentFolderId = null;
 
     function setLoading(isLoading) {
       if (progressEl) {
@@ -3423,7 +3664,35 @@
       }
     }
 
-    async function loadPortalFiles(q) {
+    function renderNavigation(res) {
+      if (!navEl || !breadcrumbsEl || !backBtn) return;
+      const isSearch = Boolean(res && res.is_search);
+      const currentFolder = res && res.current_folder;
+      if (isSearch || !currentFolder) {
+        navEl.hidden = true;
+        breadcrumbsEl.innerHTML = '';
+        return;
+      }
+      navEl.hidden = false;
+      const parentId = res.parent_folder_id;
+      backBtn.setAttribute('data-portal-nav-folder', parentId ? String(parentId) : '');
+      const crumbs = Array.isArray(res.breadcrumbs) ? res.breadcrumbs : [];
+      const rootLabel = esc(i18n.portalFileRoot || 'Alle Dateien');
+      const parts = [
+        `<button type="button" class="kanban-portal-crumb-btn" data-portal-nav-folder="">${rootLabel}</button>`,
+      ];
+      crumbs.forEach((crumb, idx) => {
+        parts.push('<i class="bi bi-chevron-right kanban-portal-crumb-sep" aria-hidden="true"></i>');
+        if (idx === crumbs.length - 1) {
+          parts.push(`<span class="kanban-portal-crumb-current text-truncate">${esc(crumb.name)}</span>`);
+        } else {
+          parts.push(`<button type="button" class="kanban-portal-crumb-btn text-truncate" data-portal-nav-folder="${crumb.id}">${esc(crumb.name)}</button>`);
+        }
+      });
+      breadcrumbsEl.innerHTML = parts.join('');
+    }
+
+    async function loadPortalFiles(q, folderId) {
       if (activeController) {
         try { activeController.abort(); } catch (_) {}
       }
@@ -3433,26 +3702,64 @@
       setLoading(true);
       listEl.innerHTML = `<div class="small text-muted px-2 py-2">${esc(i18n.loading || 'Laden...')}</div>`;
       try {
+        const params = new URLSearchParams();
+        params.set('q', q || '');
+        if (!q && folderId) {
+          params.set('folder_id', String(folderId));
+        }
         const res = await api(
-          `/kanban/api/portal-files?q=${encodeURIComponent(q || '')}`,
+          `/kanban/api/portal-files?${params.toString()}`,
           controller ? { signal: controller.signal } : undefined
         );
         if (seq !== requestSeq) return;
+        renderNavigation(res);
         const folders = (res && res.folders) || [];
         const files = (res && res.files) || [];
         if (!folders.length && !files.length) {
           listEl.innerHTML = `<div class="small text-muted px-2 py-2">${esc(i18n.portalFileEmpty || 'Keine Dateien gefunden')}</div>`;
           return;
         }
+        const openLabel = esc(i18n.portalFileOpen || 'Öffnen');
+        const attachLabel = esc(i18n.portalFileAttach || 'Anhängen');
         const folderHtml = folders.map((fld) => `
-          <button type="button" class="dropdown-item rounded d-flex align-items-center justify-content-between gap-2 text-truncate" data-portal-folder-id="${fld.id}">
-            <span class="text-truncate"><i class="bi bi-folder-fill me-2 text-warning"></i>${esc(fld.name)}</span>
-            ${fld.parent_name ? `<small class="text-muted flex-shrink-0">${esc(fld.parent_name)}</small>` : ''}
-          </button>`).join('');
+          <div class="kanban-portal-folder-row d-flex align-items-center justify-content-between gap-2">
+            <button type="button"
+                    class="kanban-portal-folder-open-trigger"
+                    data-portal-folder-open="${fld.id}"
+                    title="${esc(fld.name)}">
+              <i class="bi bi-folder-fill text-warning flex-shrink-0"></i>
+              <span class="text-truncate fw-medium">${esc(fld.name)}</span>
+              ${fld.parent_name ? `<small class="text-muted flex-shrink-0 text-truncate kanban-portal-item-meta">${esc(fld.parent_name)}</small>` : ''}
+            </button>
+            <div class="d-flex align-items-center gap-1 flex-shrink-0">
+              <button type="button"
+                      class="btn btn-sm mod-pill-btn mod-pill-btn--outline kanban-portal-action-btn"
+                      data-portal-folder-open="${fld.id}"
+                      title="${openLabel}">
+                <i class="bi bi-folder2-open"></i>
+                <span>${openLabel}</span>
+              </button>
+              <button type="button"
+                      class="btn btn-sm mod-pill-btn mod-pill-btn--accent kanban-portal-action-btn"
+                      data-portal-folder-attach="${fld.id}"
+                      title="${attachLabel}">
+                <i class="bi bi-paperclip"></i>
+                <span>${attachLabel}</span>
+              </button>
+            </div>
+          </div>`).join('');
         const fileHtml = files.map((f) => `
-          <button type="button" class="dropdown-item rounded d-flex align-items-center justify-content-between gap-2 text-truncate" data-portal-file-id="${f.id}">
-            <span class="text-truncate"><i class="bi bi-file-earmark-text me-2"></i>${esc(f.name)}</span>
-            ${f.folder_name ? `<small class="text-muted flex-shrink-0">${esc(f.folder_name)}</small>` : ''}
+          <button type="button"
+                  class="dropdown-item rounded d-flex align-items-center justify-content-between gap-2 text-truncate kanban-portal-file-row"
+                  data-portal-file-id="${f.id}">
+            <span class="text-truncate d-flex align-items-center gap-2 min-w-0">
+              <i class="bi bi-file-earmark-text flex-shrink-0"></i>
+              <span class="text-truncate">${esc(f.name)}</span>
+            </span>
+            <span class="d-flex align-items-center gap-2 flex-shrink-0">
+              ${f.folder_name ? `<small class="text-muted text-truncate kanban-portal-item-meta">${esc(f.folder_name)}</small>` : ''}
+              <i class="bi bi-paperclip text-muted" aria-hidden="true"></i>
+            </span>
           </button>`).join('');
         listEl.innerHTML = folderHtml + fileHtml;
       } catch (err) {
@@ -3471,8 +3778,10 @@
 
     toggleBtn.addEventListener('show.bs.dropdown', () => {
       clearTimeout(searchTimer);
+      currentFolderId = null;
       if (searchInput) searchInput.value = '';
-      loadPortalFiles('');
+      if (navEl) navEl.hidden = true;
+      loadPortalFiles('', null);
     });
 
     toggleBtn.addEventListener('shown.bs.dropdown', () => {
@@ -3483,21 +3792,48 @@
 
     searchInput?.addEventListener('input', () => {
       clearTimeout(searchTimer);
-      searchTimer = setTimeout(() => loadPortalFiles(searchInput.value.trim()), 180);
+      searchTimer = setTimeout(() => {
+        const q = searchInput.value.trim();
+        loadPortalFiles(q, q ? null : currentFolderId);
+      }, 180);
     });
 
     searchInput?.addEventListener('search', () => {
       clearTimeout(searchTimer);
-      loadPortalFiles(searchInput.value.trim());
+      const q = searchInput.value.trim();
+      loadPortalFiles(q, q ? null : currentFolderId);
+    });
+
+    navEl?.addEventListener('click', (ev) => {
+      const navBtn = ev.target.closest('[data-portal-nav-folder]');
+      if (!navBtn) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      const rawId = navBtn.getAttribute('data-portal-nav-folder');
+      currentFolderId = rawId ? Number(rawId) : null;
+      if (searchInput) searchInput.value = '';
+      loadPortalFiles('', currentFolderId);
     });
 
     listEl.addEventListener('click', async (ev) => {
-      const folderBtn = ev.target.closest('[data-portal-folder-id]');
+      const openBtn = ev.target.closest('[data-portal-folder-open]');
+      if (openBtn) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        const nextFolderId = Number(openBtn.getAttribute('data-portal-folder-open'));
+        if (!nextFolderId) return;
+        currentFolderId = nextFolderId;
+        if (searchInput) searchInput.value = '';
+        loadPortalFiles('', currentFolderId);
+        return;
+      }
+
+      const folderAttachBtn = ev.target.closest('[data-portal-folder-attach]');
       const fileBtn = ev.target.closest('[data-portal-file-id]');
-      const btn = folderBtn || fileBtn;
+      const btn = folderAttachBtn || fileBtn;
       if (!btn || !currentCardId) return;
-      const body = folderBtn
-        ? { portal_folder_id: Number(folderBtn.getAttribute('data-portal-folder-id')) }
+      const body = folderAttachBtn
+        ? { portal_folder_id: Number(folderAttachBtn.getAttribute('data-portal-folder-attach')) }
         : { portal_file_id: Number(fileBtn.getAttribute('data-portal-file-id')) };
       if (!(body.portal_folder_id || body.portal_file_id)) return;
       btn.disabled = true;
@@ -4699,6 +5035,7 @@
     const active = countActiveFilters() > 0;
     if (!active) {
       listsEl.querySelectorAll('.kanban-card').forEach((el) => el.classList.remove('is-filtered-out'));
+      listsEl.querySelectorAll('.kanban-card-group').forEach((el) => el.classList.remove('is-filtered-out'));
       listsEl.querySelectorAll('.kanban-list-col').forEach((el) => el.classList.remove('is-collapsed-by-filter'));
       const emptyHint = document.getElementById('kanbanBoardSearchEmpty');
       if (emptyHint) emptyHint.classList.add('d-none');
@@ -4730,6 +5067,14 @@
         const isMatch = ids.has(Number(el.dataset.cardId));
         el.classList.toggle('is-filtered-out', !isMatch);
         if (isMatch) totalVisibleCards++;
+      });
+      const qLower = (filterState.q || '').trim().toLowerCase();
+      listsEl.querySelectorAll('.kanban-card-group').forEach((grpEl) => {
+        const grpCards = grpEl.querySelectorAll('.kanban-card');
+        const anyGrpCardVisible = Array.from(grpCards).some((c) => !c.classList.contains('is-filtered-out'));
+        const grpTitle = (grpEl.querySelector('.kanban-card-group__title')?.textContent || '').toLowerCase();
+        const grpTitleMatches = Boolean(qLower && grpTitle.includes(qLower));
+        grpEl.classList.toggle('is-filtered-out', !anyGrpCardVisible && !grpTitleMatches);
       });
       listsEl.querySelectorAll('.kanban-list-col').forEach((col) => {
         const colListId = Number(col.dataset.listId);
@@ -5146,6 +5491,7 @@
       };
       ['kanban:card_created', 'kanban:card_updated', 'kanban:card_moved', 'kanban:card_deleted',
         'kanban:list_created', 'kanban:list_updated', 'kanban:list_deleted', 'kanban:lists_reordered',
+        'kanban:group_created', 'kanban:group_updated', 'kanban:group_deleted',
         'kanban:board_updated', 'kanban:label_created', 'kanban:members_updated',
         'kanban:custom_field_created', 'kanban:custom_field_updated', 'kanban:custom_field_deleted',
         'kanban:activity_added'].forEach((name) => {
@@ -5194,6 +5540,28 @@
     }
     if (event.includes('members_updated')) {
       refreshBoard();
+      return;
+    }
+    if (event.includes('group_deleted') && data.id) {
+      for (const l of board.lists || []) {
+        l.groups = (l.groups || []).filter((g) => g.id !== data.id);
+        (l.cards || []).forEach((c) => {
+          if (c.group_id === data.id) c.group_id = null;
+        });
+      }
+      renderBoard();
+      return;
+    }
+    if ((event.includes('group_created') || event.includes('group_updated')) && data.id && data.list_id) {
+      const lst = findList(data.list_id);
+      if (lst) {
+        lst.groups = lst.groups || [];
+        const idx = lst.groups.findIndex((g) => g.id === data.id);
+        if (idx !== -1) lst.groups[idx] = data;
+        else lst.groups.push(data);
+        lst.groups.sort((a, b) => ((a.position ?? 0) - (b.position ?? 0)) || (a.id - b.id));
+        renderBoard();
+      }
       return;
     }
     if (event.includes('list_deleted') && data.id) {
@@ -5566,6 +5934,92 @@
   });
   document.getElementById('cardMoveBtn')?.addEventListener('click', () => {
     if (currentCardId) openTransferModal({ kind: 'card', action: 'move', id: currentCardId });
+  });
+
+  async function createGroupForCurrentCard() {
+    if (!currentCardId || !currentCardDetail) return;
+    const listId = currentCardDetail.list_id;
+    const list = findList(listId);
+    if (!list) return;
+    const name = await askPrompt(i18n.groupName || 'Gruppenname', '', {
+      title: i18n.createGroup || 'Gruppe erstellen',
+    });
+    if (name == null) return;
+    const title = name.trim();
+    if (!title) return;
+    ignoreSSE = true;
+    try {
+      const data = await api(`/kanban/api/lists/${listId}/groups`, {
+        method: 'POST',
+        body: { title, card_id: currentCardId },
+      });
+      if (data.group) {
+        list.groups = list.groups || [];
+        list.groups.push(data.group);
+      }
+      if (data.card) {
+        upsertCardLocal(data.card);
+      }
+      renderBoard();
+    } catch (err) {
+      notify(err.message || 'Gruppe konnte nicht erstellt werden');
+    } finally {
+      ignoreSSE = false;
+    }
+  }
+
+  function openCardGroupAssignModal() {
+    if (!currentCardId || !currentCardDetail) return;
+    const list = findList(currentCardDetail.list_id);
+    if (!list) return;
+    const optionsEl = document.getElementById('kanbanCardGroupOptions');
+    if (!optionsEl) return;
+    const groups = list.groups || [];
+    const currentGid = currentCardDetail.group_id ?? null;
+    const items = [
+      `<button type="button" class="btn mod-pill-btn text-start d-flex align-items-center justify-content-between${!currentGid ? ' active' : ''}" data-assign-group-id="">
+        <span><i class="bi bi-x-circle me-2"></i>${esc(i18n.noGroup || 'Keine Gruppe')}</span>
+        ${!currentGid ? '<i class="bi bi-check2"></i>' : ''}
+      </button>`,
+      ...groups.map((g) => {
+        const isCurrent = currentGid === g.id;
+        return `<button type="button" class="btn mod-pill-btn text-start d-flex align-items-center justify-content-between${isCurrent ? ' active' : ''}" data-assign-group-id="${g.id}">
+          <span class="text-truncate"><i class="bi bi-collection me-2"></i>${esc(g.title)}</span>
+          ${isCurrent ? '<i class="bi bi-check2"></i>' : ''}
+        </button>`;
+      }),
+    ];
+    optionsEl.innerHTML = items.join('');
+    getModal('kanbanCardGroupModal')?.show();
+  }
+
+  document.getElementById('cardCreateGroupBtn')?.addEventListener('click', createGroupForCurrentCard);
+  document.getElementById('cardAssignGroupBtn')?.addEventListener('click', openCardGroupAssignModal);
+  document.getElementById('kanbanCardGroupNewBtn')?.addEventListener('click', () => {
+    getModal('kanbanCardGroupModal')?.hide();
+    createGroupForCurrentCard();
+  });
+  document.getElementById('kanbanCardGroupOptions')?.addEventListener('click', async (e) => {
+    const btn = e.target.closest('[data-assign-group-id]');
+    if (!btn || !currentCardId) return;
+    const raw = btn.getAttribute('data-assign-group-id');
+    const groupId = raw ? Number(raw) : null;
+    ignoreSSE = true;
+    try {
+      const r = await api(`/kanban/api/cards/${currentCardId}`, {
+        method: 'PATCH',
+        body: { group_id: groupId },
+      });
+      if (r && r.card) {
+        upsertCardLocal(r.card);
+        renderBoard();
+      }
+      getModal('kanbanCardGroupModal')?.hide();
+    } catch (err) {
+      notify(err.message || 'Fehler');
+    } finally {
+      ignoreSSE = false;
+    }
   });
   document.getElementById('kanbanBoardCopyBtn')?.addEventListener('click', () => {
     openTransferModal({ kind: 'board', action: 'copy', id: boardId });

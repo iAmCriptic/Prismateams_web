@@ -2061,3 +2061,25 @@ a.more-menu-link.active,
     color: var(--bs-secondary-color);
     line-height: 1.45;
 }
+
+.pt-backup-import-progress {
+    width: 100%;
+    height: 0.6rem;
+    border-radius: 999px;
+    background: var(--bs-tertiary-bg);
+    overflow: hidden;
+}
+
+.pt-backup-import-progress-bar {
+    width: 0%;
+    background-color: var(--accent-color, var(--bs-primary));
+    transition: width 0.2s ease;
+}
+
+.pt-backup-import-error {
+    width: 100%;
+    margin: 0;
+    font-size: 0.875rem;
+    text-align: left;
+    word-break: break-word;
+}

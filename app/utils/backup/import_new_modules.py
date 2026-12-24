@@ -12,12 +12,17 @@ from app.models.booking_personal import (
     BookingPersonalEvent,
     BookingPersonalField,
     BookingPersonalFile,
+    BookingPersonalStage,
     BookingPersonalTemplate,
+    BookingPersonalTimetableCustomField,
+    BookingPersonalTimetableDay,
+    BookingPersonalTimetableSlot,
 )
 from app.models.canvas import CanvasDocument
 from app.models.duty_roster import (
     DutyExternalPerson,
     DutyPersonConfig,
+    DutyPersonOvertimeYear,
     DutyPersonSollHistory,
     DutyPersonVacationYear,
     DutyTeamVacationYear,
@@ -47,7 +52,13 @@ from app.models.helpers import (
     HelperVoucherRule,
 )
 from app.models.meetings import Meeting, MeetingInvite
-from app.models.protocol import Protocol, ProtocolAgendaItem
+from app.models.protocol import (
+    Protocol,
+    ProtocolAgendaItem,
+    ProtocolFolder,
+    ProtocolTemplate,
+    ProtocolTemplateAgendaItem,
+)
 from app.models.survey import (
     Survey,
     SurveyAnswer,
@@ -324,6 +335,27 @@ def import_protocols_bundle(
     results: Dict,
     team_map: Optional[Dict[str, int]] = None,
 ):
+    folder_map: Dict[int, int] = {}
+    for row in backup_data.get("protocol_folders") or []:
+        creator_id = resolve_user_id(row.get("created_by_email"), user_map, current_user_id)
+        if not creator_id:
+            continue
+        old_id = row.get("old_id")
+        pf = ProtocolFolder(
+            name=row.get("name") or "Ordner",
+            color=row.get("color") or "#6c757d",
+            position=row.get("position", 0),
+            visibility=row.get("visibility") or "team",
+            team_id=resolve_team_id(row.get("team_name"), team_map),
+            created_by=creator_id,
+            created_at=parse_dt(row.get("created_at")),
+            updated_at=parse_dt(row.get("updated_at")),
+        )
+        db.session.add(pf)
+        db.session.flush()
+        if old_id is not None:
+            folder_map[old_id] = pf.id
+
     protocol_map: Dict[int, int] = {}
     for row in backup_data.get("protocols") or []:
         creator_id = resolve_user_id(row.get("created_by_email"), user_map, current_user_id)
@@ -345,6 +377,9 @@ def import_protocols_bundle(
             status=row.get("status") or "draft",
             visibility=row.get("visibility") or "public",
             team_id=resolve_team_id(row.get("team_name"), team_map),
+            folder_id=folder_map.get(row.get("old_folder_id")) if row.get("old_folder_id") else None,
+            public_agenda_token=row.get("public_agenda_token"),
+            public_agenda_enabled=bool(row.get("public_agenda_enabled", False)),
             created_by=creator_id,
             created_at=parse_dt(row.get("created_at")),
             updated_at=parse_dt(row.get("updated_at")),
@@ -367,6 +402,37 @@ def import_protocols_bundle(
             position=row.get("position", 0),
             title=row.get("title") or "",
             content_html=row.get("content_html"),
+            added_by_name=row.get("added_by_name"),
+        ))
+
+    template_map: Dict[int, int] = {}
+    for row in backup_data.get("protocol_templates") or []:
+        creator_id = resolve_user_id(row.get("created_by_email"), user_map, current_user_id)
+        if not creator_id:
+            continue
+        old_id = row.get("old_id")
+        pt = ProtocolTemplate(
+            title=row.get("title") or "Vorlage",
+            members_text=row.get("members_text"),
+            visibility=row.get("visibility") or "public",
+            team_id=resolve_team_id(row.get("team_name"), team_map),
+            created_by=creator_id,
+            created_at=parse_dt(row.get("created_at")),
+            updated_at=parse_dt(row.get("updated_at")),
+        )
+        db.session.add(pt)
+        db.session.flush()
+        if old_id is not None:
+            template_map[old_id] = pt.id
+
+    for row in backup_data.get("protocol_template_agenda_items") or []:
+        tid = template_map.get(row.get("old_template_id"))
+        if not tid:
+            continue
+        db.session.add(ProtocolTemplateAgendaItem(
+            template_id=tid,
+            position=row.get("position", 0),
+            title=row.get("title") or "",
         ))
 
 
@@ -515,6 +581,22 @@ def import_duty_roster_bundle(
                 vacation_days_carryover=float(row.get("vacation_days_carryover") or 0.0),
                 carryover_deadline_override=parse_date(row.get("carryover_deadline_override")),
                 vacation_days_used=float(row.get("vacation_days_used") or 0.0),
+                updated_at=parse_dt(row.get("updated_at")),
+            ))
+
+    for row in backup_data.get("duty_person_overtime_years") or []:
+        tid = resolve_team_id(row.get("team_name"), team_map)
+        uid = resolve_user_id(row.get("user_email"), user_map)
+        year = row.get("year")
+        if not tid or not uid or year is None:
+            continue
+        if not DutyPersonOvertimeYear.query.filter_by(team_id=tid, user_id=uid, year=int(year)).first():
+            db.session.add(DutyPersonOvertimeYear(
+                team_id=tid,
+                user_id=uid,
+                year=int(year),
+                overtime_hours_carryover=float(row.get("overtime_hours_carryover") or 0.0),
+                overtime_adjustment=float(row.get("overtime_adjustment") or 0.0),
                 updated_at=parse_dt(row.get("updated_at")),
             ))
 
@@ -669,6 +751,7 @@ def import_booking_personal_bundle(
             description=row.get("description"),
             is_system_default=bool(row.get("is_system_default", False)),
             fields_schema_json=row.get("fields_schema_json") or "[]",
+            total_budget=row.get("total_budget"),
             created_by=resolve_user_id(row.get("created_by_email"), user_map, current_user_id),
             created_at=parse_dt(row.get("created_at")),
         ))
@@ -706,6 +789,7 @@ def import_booking_personal_bundle(
                 form_intro_text_en=row.get("form_intro_text_en"),
                 overview_intro_text=row.get("overview_intro_text"),
                 overview_intro_text_en=row.get("overview_intro_text_en"),
+                total_budget=row.get("total_budget"),
                 created_by=resolve_user_id(row.get("created_by_email"), user_map, current_user_id),
                 created_at=parse_dt(row.get("created_at")),
                 updated_at=parse_dt(row.get("updated_at")),
@@ -802,6 +886,87 @@ def import_booking_personal_bundle(
             file_size=row.get("file_size"),
             is_image=bool(row.get("is_image", False)),
             uploaded_at=parse_dt(row.get("uploaded_at")),
+        ))
+
+    stage_map: Dict[int, int] = {}
+    for row in backup_data.get("booking_personal_stages") or []:
+        ev_id = event_map.get(row.get("old_event_id"))
+        if not ev_id:
+            continue
+        old_id = row.get("old_id")
+        st = BookingPersonalStage(
+            event_id=ev_id,
+            name=row.get("name") or "Stage",
+            color=row.get("color") or "primary",
+            budget=row.get("budget"),
+            notes=row.get("notes"),
+            schedule_hours_json=row.get("schedule_hours_json"),
+            order_index=row.get("order_index", 0),
+            created_at=parse_dt(row.get("created_at")),
+            updated_at=parse_dt(row.get("updated_at")),
+        )
+        db.session.add(st)
+        db.session.flush()
+        if old_id is not None:
+            stage_map[old_id] = st.id
+
+    day_map: Dict[int, int] = {}
+    for row in backup_data.get("booking_personal_timetable_days") or []:
+        ev_id = event_map.get(row.get("old_event_id"))
+        if not ev_id:
+            continue
+        old_id = row.get("old_id")
+        td = BookingPersonalTimetableDay(
+            event_id=ev_id,
+            label=row.get("label") or "Tag",
+            day_date=parse_date(row.get("day_date")),
+            start_hour=row.get("start_hour", 0),
+            end_hour=row.get("end_hour", 24),
+            order_index=row.get("order_index", 0),
+            created_at=parse_dt(row.get("created_at")),
+        )
+        db.session.add(td)
+        db.session.flush()
+        if old_id is not None:
+            day_map[old_id] = td.id
+
+    for row in backup_data.get("booking_personal_timetable_custom_fields") or []:
+        ev_id = event_map.get(row.get("old_event_id"))
+        if not ev_id:
+            continue
+        db.session.add(BookingPersonalTimetableCustomField(
+            event_id=ev_id,
+            field_key=row.get("field_key") or "field",
+            label=row.get("label") or "Feld",
+            field_type=row.get("field_type") or "text",
+            is_internal=bool(row.get("is_internal", True)),
+            order_index=row.get("order_index", 0),
+            created_at=parse_dt(row.get("created_at")),
+        ))
+
+    for row in backup_data.get("booking_personal_timetable_slots") or []:
+        ev_id = event_map.get(row.get("old_event_id"))
+        did = day_map.get(row.get("old_day_id"))
+        sid = stage_map.get(row.get("old_stage_id"))
+        if not ev_id or not did or not sid:
+            continue
+        eid = entry_map.get(row.get("old_entry_id")) if row.get("old_entry_id") is not None else None
+        db.session.add(BookingPersonalTimetableSlot(
+            event_id=ev_id,
+            day_id=did,
+            stage_id=sid,
+            entry_id=eid,
+            slot_type=row.get("slot_type") or "artist",
+            title=row.get("title"),
+            start_minute=row.get("start_minute", 0),
+            end_minute=row.get("end_minute", 60),
+            is_public=bool(row.get("is_public", True)),
+            public_notes=row.get("public_notes"),
+            internal_notes=row.get("internal_notes"),
+            custom_values_json=row.get("custom_values_json"),
+            color=row.get("color"),
+            created_at=parse_dt(row.get("created_at")),
+            updated_at=parse_dt(row.get("updated_at")),
         ))
 
     return event_map

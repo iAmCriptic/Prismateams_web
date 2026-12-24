@@ -283,6 +283,17 @@
                   <i class="bi bi-image-alt me-2"></i>{{ _('kanban.card.remove_cover') }}
                 </button>
               </li>
+              <li><hr class="dropdown-divider"></li>
+              <li>
+                <button type="button" class="dropdown-item" id="cardCreateGroupBtn">
+                  <i class="bi bi-folder-plus me-2"></i>{{ _('kanban.group.create') }}
+                </button>
+              </li>
+              <li>
+                <button type="button" class="dropdown-item" id="cardAssignGroupBtn">
+                  <i class="bi bi-collection me-2"></i>{{ _('kanban.group.assign') }}
+                </button>
+              </li>
               {% if current_user.is_authenticated and not is_share %}
               <li><hr class="dropdown-divider"></li>
               <li>
@@ -437,6 +448,15 @@
                            id="cardPortalFileSearch"
                            placeholder="{{ _('kanban.card.portal_file_search') }}"
                            autocomplete="off">
+                    <div id="cardPortalFileNav" class="kanban-portal-nav mb-2" hidden>
+                      <button type="button"
+                              class="btn btn-sm mod-pill-btn mod-pill-btn--outline-muted kanban-portal-back-btn"
+                              id="cardPortalFileBackBtn">
+                        <i class="bi bi-arrow-left"></i>
+                        <span>{{ _('layout.nav.back') }}</span>
+                      </button>
+                      <div id="cardPortalFileBreadcrumbs" class="kanban-portal-breadcrumbs"></div>
+                    </div>
                     <div id="cardPortalFileProgress"
                          class="kanban-portal-files-progress"
                          role="progressbar"
@@ -1001,6 +1021,26 @@
   </div>
 </div>
 
+<div class="modal fade" id="kanbanCardGroupModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-sm">
+    <div class="modal-content kanban-modal">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-collection me-2"></i>{{ _('kanban.group.assign') }}</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('common.close') }}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="d-grid gap-2" id="kanbanCardGroupOptions"></div>
+      </div>
+      <div class="modal-footer justify-content-between">
+        <button type="button" class="btn btn-sm mod-pill-btn" id="kanbanCardGroupNewBtn">
+          <i class="bi bi-folder-plus me-1"></i>{{ _('kanban.group.create') }}
+        </button>
+        <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--ghost" data-bs-dismiss="modal">{{ _('common.cancel') }}</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <script>
   window.KANBAN_BOARD = {{ board_json | tojson }};
   window.COMMENTS_I18N = {{ i18n_ns('comments') | tojson }};
@@ -1023,6 +1063,9 @@
     listDefaultFields: {{ _('kanban.board.list_default_fields') | tojson }},
     listDefaultFieldsEmpty: {{ _('kanban.board.list_default_fields_empty') | tojson }},
     portalFileEmpty: {{ _('kanban.card.portal_file_empty') | tojson }},
+    portalFileOpen: {{ _('kanban.card.portal_file_open') | tojson }},
+    portalFileAttach: {{ _('kanban.card.portal_file_attach') | tojson }},
+    portalFileRoot: {{ _('kanban.card.portal_file_root') | tojson }},
     loading: {{ _('common.loading') | tojson }},
     vote: {{ _('kanban.card.vote') | tojson }},
     complete: {{ _('kanban.card.complete') | tojson }},
@@ -1061,6 +1104,13 @@
     customFieldsLabel: {{ _('kanban.custom_fields.label') | tojson }},
     customFieldInsert: {{ _('kanban.custom_fields.insert') | tojson }},
     customFieldCreateLocal: {{ _('kanban.custom_fields.create_local') | tojson }},
+    createGroup: {{ _('kanban.group.create') | tojson }},
+    groupName: {{ _('kanban.group.name_prompt') | tojson }},
+    deleteGroup: {{ _('kanban.group.delete') | tojson }},
+    deleteGroupConfirm: {{ _('kanban.group.delete_confirm') | tojson }},
+    noGroup: {{ _('kanban.group.none') | tojson }},
+    groupCollapse: {{ _('kanban.group.collapse') | tojson }},
+    groupExpand: {{ _('kanban.group.expand') | tojson }},
     customFieldCardEmpty: {{ _('kanban.custom_fields.card_empty') | tojson }},
     customFieldAlready: {{ _('kanban.custom_fields.already') | tojson }},
     customFieldLocal: {{ _('kanban.custom_fields.local') | tojson }},
@@ -1214,6 +1264,26 @@
       </a>
     </div>
     <div class="kanban-lightbox__toast" id="kanbanLightboxToast" hidden></div>
+  </div>
+</div>
+
+<div class="modal fade" id="kanbanCardGroupModal" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered modal-sm">
+    <div class="modal-content kanban-modal">
+      <div class="modal-header">
+        <h5 class="modal-title"><i class="bi bi-collection me-2"></i>{{ _('kanban.group.assign') }}</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('common.close') }}"></button>
+      </div>
+      <div class="modal-body">
+        <div class="d-grid gap-2" id="kanbanCardGroupOptions"></div>
+      </div>
+      <div class="modal-footer justify-content-between">
+        <button type="button" class="btn btn-sm mod-pill-btn" id="kanbanCardGroupNewBtn">
+          <i class="bi bi-folder-plus me-1"></i>{{ _('kanban.group.create') }}
+        </button>
+        <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--ghost" data-bs-dismiss="modal">{{ _('common.cancel') }}</button>
+      </div>
+    </div>
   </div>
 </div>
 

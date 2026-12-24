@@ -1247,7 +1247,10 @@
         "estimated_size_label": "Tamanho aproximado:",
         "estimated_size_none": "Nenhuma categoria selecionada",
         "importing_title": "Restaurando backup…",
-        "importing_hint": "Aguarde e não feche esta janela. Dependendo do tamanho, isso pode levar alguns instantes."
+        "importing_hint": "Aguarde e não feche esta janela. Dependendo do tamanho, isso pode levar alguns instantes.",
+        "uploading_progress": "A enviar backup ({percent}%)…",
+        "importing_phase": "A restaurar backup ({percent}%)…",
+        "upload_error": "Erro ao importar o backup: {error}"
       },
       "registration": {
         "lead_short": "Captcha e honeypot para login e formulários."
@@ -2373,6 +2376,9 @@
       "attach_portal_file": "Arquivo do portal",
       "portal_file_search": "Buscar arquivo…",
       "portal_file_empty": "Nenhum arquivo encontrado",
+      "portal_file_open": "Abrir",
+      "portal_file_attach": "Anexar",
+      "portal_file_root": "Todos os arquivos",
       "poll_text": "Texto da votação",
       "poll_ph": "Sobre o que deve ser votado?",
       "vote_agree": "Concordar",
@@ -2487,6 +2493,16 @@
       "copy_board": "Copy board…",
       "move_board": "Move board…",
       "success": "Completed successfully"
+    },
+    "group": {
+      "create": "Criar grupo",
+      "assign": "Atribuir ao grupo…",
+      "name_prompt": "Nome do grupo",
+      "delete": "Desagrupar e excluir",
+      "delete_confirm": "Excluir este grupo? Os cartões permanecerão na lista.",
+      "none": "Sem grupo",
+      "collapse": "Recolher grupo",
+      "expand": "Expandir grupo"
     }
   },
   "protocols": {

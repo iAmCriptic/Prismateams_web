@@ -1,12 +1,13 @@
 """Backup import orchestrator."""
 
+import gc
 import json
 import os
 import secrets
 import shutil
 import tempfile
 from datetime import datetime
-from typing import List, Dict, Set, Optional
+from typing import Callable, List, Dict, Set, Optional
 from flask import current_app
 from app import db
 from app.models import (
@@ -100,6 +101,7 @@ from app.utils.backup.import_submodels import (
 from app.utils.backup.import_comms import (
     import_calendar_events,
     import_chat_members,
+    import_chat_message_mentions,
     import_chat_messages,
     import_chats,
     import_credentials,
@@ -112,10 +114,13 @@ from app.utils.backup.import_comms import (
 from app.utils.backup.import_content import (
     import_comment_mentions,
     import_comments,
+    import_file_storage_exceptions,
     import_file_versions,
     import_files,
     import_folders,
+    import_guest_share_access,
     import_public_shares,
+    import_user_folder_access,
     import_wiki_categories,
     import_wiki_page_versions,
     import_wiki_pages,
@@ -145,6 +150,7 @@ def import_backup(
     categories: List[str],
     current_user_id: Optional[int] = None,
     reset_2fa: bool = False,
+    progress_callback: Optional[Callable[[str, int, int], None]] = None,
 ) -> Dict:
     """
     Importiert ein Backup der ausgewählten Kategorien.
@@ -153,10 +159,26 @@ def import_backup(
         file_path: Pfad zur Backup-Datei
         categories: Liste der zu importierenden Kategorien
         current_user_id: ID des aktuellen Benutzers (für Fallback wenn Benutzer nicht gefunden werden)
+        reset_2fa: Ob TOTP-2FA beim Import zurückgesetzt werden soll
+        progress_callback: Optionaler Callback (phase, step, total_steps) für Fortschrittsanzeige
     
     Returns:
         Dict mit Import-Ergebnissen
     """
+    total_steps = 26
+    current_step = 0
+
+    def _report(phase: str) -> None:
+        nonlocal current_step
+        current_step = min(total_steps, current_step + 1)
+        if progress_callback is not None:
+            try:
+                progress_callback(phase, current_step, total_steps)
+            except Exception:
+                pass
+
+    _report('reading')
+
     # Backup-Datei laden
     try:
         with open(file_path, 'r', encoding='utf-8') as f:
@@ -205,6 +227,7 @@ def import_backup(
                 current_app.logger.warning("Module importiert, die Benutzer benötigen, aber keine Benutzer gefunden. Verwende current_user als Fallback.")
         
         # Benutzer importieren (muss zuerst sein wegen Foreign Keys)
+        _report('users')
         if _category_selected(categories, 'users'):
             if 'users' in backup_data_dict:
                 user_map = import_users(backup_data['data']['users'], reset_2fa=reset_2fa)
@@ -248,23 +271,26 @@ def import_backup(
                 results['imported'].append('user_module_roles')
         
         # E-Mails importieren
+        _report('emails')
         if _category_selected(categories, 'emails'):
             mailbox_map = import_email_submodels(backup_data_dict, user_map, team_map)
-            if 'emails' in backup_data.get('data', {}):
-                email_map = import_emails(backup_data['data']['emails'], user_map, current_user_id, mailbox_map=mailbox_map)
+            if 'emails' in backup_data_dict:
+                email_map = import_emails(backup_data_dict.pop('emails'), user_map, current_user_id, mailbox_map=mailbox_map)
                 results['imported'].append('emails')
             else:
                 email_map = {}
             
-            if 'email_permissions' in backup_data.get('data', {}):
-                import_email_permissions(backup_data['data']['email_permissions'], user_map, current_user_id)
+            if 'email_permissions' in backup_data_dict:
+                import_email_permissions(backup_data_dict.pop('email_permissions'), user_map, current_user_id)
                 results['imported'].append('email_permissions')
             
-            if 'email_attachments' in backup_data.get('data', {}):
-                import_email_attachments(backup_data['data']['email_attachments'], email_map)
+            if 'email_attachments' in backup_data_dict:
+                import_email_attachments(backup_data_dict.pop('email_attachments'), email_map)
                 results['imported'].append('email_attachments')
+            gc.collect()
         
         # Termine importieren
+        calendar_event_map = {}
         if _category_selected(categories, 'appointments'):
             calendar_map = {}
             if 'calendars' in backup_data.get('data', {}):
@@ -277,13 +303,11 @@ def import_backup(
                 import_public_calendar_feeds(backup_data['data']['public_calendar_feeds'], user_map, current_user_id)
                 results['imported'].append('public_calendar_feeds')
             if 'calendar_events' in backup_data.get('data', {}):
-                event_map = import_calendar_events(backup_data['data']['calendar_events'], user_map, current_user_id, calendar_map)
+                calendar_event_map = import_calendar_events(backup_data['data']['calendar_events'], user_map, current_user_id, calendar_map)
                 results['imported'].append('calendar_events')
-            else:
-                event_map = {}
             
             if 'event_participants' in backup_data.get('data', {}):
-                import_event_participants(backup_data['data']['event_participants'], event_map, user_map, current_user_id)
+                import_event_participants(backup_data['data']['event_participants'], calendar_event_map, user_map, current_user_id)
                 results['imported'].append('event_participants')
         
         # Zugangsdaten importieren
@@ -313,13 +337,18 @@ def import_backup(
                 import_chat_members(backup_data['data']['chat_members'], chat_map, user_map, current_user_id)
                 results['imported'].append('chat_members')
             
+            chat_msg_map = {}
             if 'chat_messages' in backup_data.get('data', {}):
-                import_chat_messages(backup_data['data']['chat_messages'], chat_map, user_map, current_user_id)
+                chat_msg_map = import_chat_messages(backup_data['data']['chat_messages'], chat_map, user_map, current_user_id)
                 results['imported'].append('chat_messages')
 
             if 'chat_pins' in backup_data.get('data', {}):
                 import_chat_pins(backup_data['data']['chat_pins'], chat_map, user_map, current_user_id)
                 results['imported'].append('chat_pins')
+
+            if 'chat_message_mentions' in backup_data.get('data', {}):
+                import_chat_message_mentions(backup_data['data']['chat_message_mentions'], chat_msg_map, chat_map, user_map)
+                results['imported'].append('chat_message_mentions')
 
         # User-Submodels (Tokens, App-Passwörter, Chat-Notification-Settings nach Chats)
         if _category_selected(categories, 'users'):
@@ -334,32 +363,48 @@ def import_backup(
             )
         
         # Dateien importieren
+        _report('files')
+        files_folder_map = {}
         if _category_selected(categories, 'files'):
-            if 'folders' in backup_data.get('data', {}):
-                folder_map = import_folders(backup_data['data']['folders'], user_map, current_user_id)
+            if 'folders' in backup_data_dict:
+                folder_map = import_folders(backup_data_dict.pop('folders'), user_map, current_user_id)
+                files_folder_map = folder_map
                 results['imported'].append('folders')
             else:
                 folder_map = {}
             
-            if 'files' in backup_data.get('data', {}):
-                import_files(backup_data['data']['files'], folder_map, user_map, current_user_id)
+            if 'files' in backup_data_dict:
+                import_files(backup_data_dict.pop('files'), folder_map, user_map, current_user_id)
                 results['imported'].append('files')
             
-            if 'file_versions' in backup_data.get('data', {}):
-                import_file_versions(backup_data['data']['file_versions'], user_map, current_user_id)
+            if 'file_versions' in backup_data_dict:
+                import_file_versions(backup_data_dict.pop('file_versions'), user_map, current_user_id)
                 results['imported'].append('file_versions')
 
-            if 'public_shares' in backup_data.get('data', {}):
-                import_public_shares(backup_data['data']['public_shares'], user_map, current_user_id, kanban_board_map=kanban_board_map)
+            if 'public_shares' in backup_data_dict:
+                import_public_shares(backup_data_dict.pop('public_shares'), user_map, current_user_id, kanban_board_map=kanban_board_map)
                 results['imported'].append('public_shares')
 
-            if 'resource_acls' in backup_data.get('data', {}):
-                import_resource_acls(backup_data['data']['resource_acls'], folder_map, user_map, current_user_id)
+            if 'resource_acls' in backup_data_dict:
+                import_resource_acls(backup_data_dict.pop('resource_acls'), folder_map, user_map, current_user_id)
                 results['imported'].append('resource_acls')
 
-            if 'folder_favorites' in backup_data.get('data', {}):
-                import_folder_favorites(backup_data['data']['folder_favorites'], folder_map, user_map, current_user_id)
+            if 'folder_favorites' in backup_data_dict:
+                import_folder_favorites(backup_data_dict.pop('folder_favorites'), folder_map, user_map, current_user_id)
                 results['imported'].append('folder_favorites')
+
+            if 'user_folder_access' in backup_data_dict:
+                import_user_folder_access(backup_data_dict.pop('user_folder_access'), folder_map, user_map, current_user_id)
+                results['imported'].append('user_folder_access')
+
+            if 'file_storage_exceptions' in backup_data_dict:
+                import_file_storage_exceptions(backup_data_dict.pop('file_storage_exceptions'), user_map)
+                results['imported'].append('file_storage_exceptions')
+
+            if 'guest_share_access' in backup_data_dict:
+                import_guest_share_access(backup_data_dict.pop('guest_share_access'), user_map)
+                results['imported'].append('guest_share_access')
+            gc.collect()
         
         # Wiki importieren
         if _category_selected(categories, 'wiki'):
@@ -501,11 +546,19 @@ def import_backup(
                 user_map,
                 bp_event_map=bp_event_map,
                 helper_event_map=helper_event_map,
+                kanban_board_map=kanban_board_map,
+                kanban_card_map=kanban_card_map,
             )
 
         if _category_selected(categories, 'booking'):
             form_map, req_map = import_booking_bundle(
-                backup_data_dict, user_map, current_user_id, results, event_id_map=event_id_map
+                backup_data_dict,
+                user_map,
+                current_user_id,
+                results,
+                event_id_map=event_id_map,
+                calendar_event_map=calendar_event_map,
+                folder_map=files_folder_map,
             )
             import_booking_submodels(backup_data_dict, user_map, req_map=req_map, form_map=form_map)
 
@@ -532,16 +585,18 @@ def import_backup(
             import_short_links(backup_data_dict['short_links'], user_map, current_user_id)
             results['imported'].append('shortlinks')
 
+        _report('modules')
         if _category_selected(categories, 'excalidraw'):
             room_map = {}
             if 'excalidraw_drawings' in backup_data_dict:
-                room_map = import_excalidraw_drawings(backup_data_dict['excalidraw_drawings'], user_map, current_user_id)
+                room_map = import_excalidraw_drawings(backup_data_dict.pop('excalidraw_drawings'), user_map, current_user_id)
                 results['imported'].append('excalidraw_drawings')
             if 'excalidraw_drawing_versions' in backup_data_dict:
                 import_excalidraw_drawing_versions(
-                    backup_data_dict['excalidraw_drawing_versions'], room_map, user_map, current_user_id
+                    backup_data_dict.pop('excalidraw_drawing_versions'), room_map, user_map, current_user_id
                 )
                 results['imported'].append('excalidraw_drawing_versions')
+            gc.collect()
 
         if _category_selected(categories, 'surveys'):
             import_surveys_bundle(backup_data_dict, user_map, current_user_id, results, team_map=team_map)
@@ -564,6 +619,7 @@ def import_backup(
         if _category_selected(categories, 'keys'):
             import_keys_bundle(backup_data_dict, user_map, current_user_id, results)
         
+        _report('committing')
         db.session.commit()
 
         # Hauptchat absichern (nach Commit, dedupe_main_chats committed selbst)

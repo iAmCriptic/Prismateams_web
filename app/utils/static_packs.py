@@ -17,6 +17,7 @@ CORE_CSS_FILES = (
     'css/mod-toolbar.css',
     'css/mod-forms.css',
     'css/mod-list-chrome.css',
+    'css/mod-interactions.css',
     'css/context-menu.css',
     'css/cookie-consent.css',
     'css/notification-center.css',

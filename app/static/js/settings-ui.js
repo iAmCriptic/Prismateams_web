@@ -660,14 +660,22 @@
     } else if (data.accent_color) {
       document.documentElement.style.setProperty('--accent-style', data.accent_color);
     }
-    if (typeof data.dark_mode === 'boolean') {
-      document.documentElement.setAttribute('data-bs-theme', data.dark_mode ? 'dark' : 'light');
-      if (document.body) {
-        document.body.classList.toggle('theme-dark', !!data.dark_mode);
+    const applyThemeAttrs = function () {
+      if (typeof data.dark_mode === 'boolean') {
+        document.documentElement.setAttribute('data-bs-theme', data.dark_mode ? 'dark' : 'light');
+        if (document.body) {
+          document.body.classList.toggle('theme-dark', !!data.dark_mode);
+        }
       }
-    }
-    if (typeof data.oled_mode === 'boolean') {
-      document.documentElement.setAttribute('data-oled-mode', data.oled_mode ? 'true' : 'false');
+      if (typeof data.oled_mode === 'boolean') {
+        document.documentElement.setAttribute('data-oled-mode', data.oled_mode ? 'true' : 'false');
+      }
+    };
+    const hasThemeChange = typeof data.dark_mode === 'boolean' || typeof data.oled_mode === 'boolean';
+    if (hasThemeChange && window.PrismateamsInteractions && typeof window.PrismateamsInteractions.animateThemeSwitch === 'function') {
+      window.PrismateamsInteractions.animateThemeSwitch(applyThemeAttrs);
+    } else {
+      applyThemeAttrs();
     }
   }
 

@@ -101,6 +101,12 @@ class KanbanList(db.Model):
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     board = db.relationship('KanbanBoard', back_populates='lists')
+    groups = db.relationship(
+        'KanbanCardGroup',
+        back_populates='list',
+        cascade='all, delete-orphan',
+        order_by='KanbanCardGroup.position',
+    )
     cards = db.relationship(
         'KanbanCard',
         back_populates='list',
@@ -139,11 +145,31 @@ class KanbanList(db.Model):
         self.default_custom_field_ids = json.dumps(cleaned) if cleaned else None
 
 
+class KanbanCardGroup(db.Model):
+    __tablename__ = 'kanban_card_groups'
+
+    id = db.Column(db.Integer, primary_key=True)
+    list_id = db.Column(db.Integer, db.ForeignKey('kanban_lists.id', ondelete='CASCADE'), nullable=False, index=True)
+    title = db.Column(db.String(200), nullable=False)
+    position = db.Column(db.Integer, nullable=False, default=0)
+    is_collapsed = db.Column(db.Boolean, nullable=False, default=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+    list = db.relationship('KanbanList', back_populates='groups')
+    cards = db.relationship(
+        'KanbanCard',
+        back_populates='group',
+        order_by='KanbanCard.position',
+    )
+
+
 class KanbanCard(db.Model):
     __tablename__ = 'kanban_cards'
 
     id = db.Column(db.Integer, primary_key=True)
     list_id = db.Column(db.Integer, db.ForeignKey('kanban_lists.id', ondelete='CASCADE'), nullable=False, index=True)
+    group_id = db.Column(db.Integer, db.ForeignKey('kanban_card_groups.id', ondelete='SET NULL'), nullable=True, index=True)
     title = db.Column(db.String(300), nullable=False)
     description = db.Column(db.Text, nullable=True)
     poll_text = db.Column(db.Text, nullable=True)
@@ -158,6 +184,7 @@ class KanbanCard(db.Model):
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 
     list = db.relationship('KanbanList', back_populates='cards')
+    group = db.relationship('KanbanCardGroup', back_populates='cards')
     creator = db.relationship('User', foreign_keys=[created_by])
     assignees = db.relationship('KanbanCardAssignee', back_populates='card', cascade='all, delete-orphan')
     card_labels = db.relationship('KanbanCardLabel', back_populates='card', cascade='all, delete-orphan')

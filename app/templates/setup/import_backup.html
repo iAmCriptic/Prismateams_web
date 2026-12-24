@@ -100,6 +100,7 @@
 </div>
 
 {% include 'partials/backup_import_overlay.html' %}
+<script src="{{ url_for('static', filename='js/backup_chunked_import.js') }}"></script>
 
 <script>
 document.addEventListener('DOMContentLoaded', function () {
@@ -120,19 +121,16 @@ document.addEventListener('DOMContentLoaded', function () {
         });
     });
 
-    var backupForm = document.getElementById('backupForm');
-    var importOverlay = document.getElementById('backupImportOverlay');
-    if (backupForm && importOverlay) {
-        backupForm.addEventListener('submit', function (evt) {
-            if (evt.submitter && evt.submitter.value && evt.submitter.value !== 'import') {
-                return;
-            }
-            importOverlay.hidden = false;
-        });
-        window.addEventListener('pageshow', function (evt) {
-            if (evt.persisted) {
-                importOverlay.hidden = true;
-            }
+    if (typeof window.initChunkedBackupImport === 'function') {
+        window.initChunkedBackupImport({
+            formId: 'backupForm',
+            fileInputId: 'backup_file',
+            initUrl: {{ url_for('setup.setup_backup_upload_init') | tojson }},
+            chunkUrl: {{ url_for('setup.setup_backup_upload_chunk') | tojson }},
+            completeUrl: {{ url_for('setup.setup_backup_upload_complete') | tojson }},
+            statusUrlTemplate: {{ url_for('setup.setup_backup_import_status', job_id='__JOB_ID__') | tojson }},
+            successRedirectUrl: {{ url_for('setup.setup_step1') | tojson }},
+            allowEmptyCategories: true
         });
     }
 

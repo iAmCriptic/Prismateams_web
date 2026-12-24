@@ -683,6 +683,8 @@ def export_booking_requests() -> List[Dict]:
         'event_date': r.event_date.isoformat() if r.event_date else None,
         'event_start_time': r.event_start_time.isoformat() if r.event_start_time else None,
         'event_end_time': r.event_end_time.isoformat() if r.event_end_time else None,
+        'calendar_event_title': r.calendar_event.title if r.calendar_event else None,
+        'folder_name': r.folder.name if r.folder else None,
         'has_conflict': r.has_conflict,
         'conflict_notes': r.conflict_notes,
         'issue_reported': r.issue_reported,
@@ -741,8 +743,12 @@ def import_booking_bundle(
     current_user_id,
     results: Dict,
     event_id_map: Optional[Dict[int, int]] = None,
+    calendar_event_map: Optional[Dict[str, int]] = None,
+    folder_map: Optional[Dict[str, int]] = None,
 ) -> tuple[Dict[int, int], Dict[int, int]]:
     event_id_map = event_id_map or {}
+    calendar_event_map = calendar_event_map or {}
+    folder_map = folder_map or {}
     form_map: Dict[int, int] = {}
     if 'booking_forms' in backup_data:
         for row in backup_data['booking_forms']:
@@ -886,11 +892,15 @@ def import_booking_bundle(
                     if row.get('accepted_by_email') else None
                 )
                 ev_id = event_id_map.get(row.get('event_export_id')) if row.get('event_export_id') is not None else None
+                cal_ev_id = calendar_event_map.get(row.get('calendar_event_title')) if row.get('calendar_event_title') else None
+                fld_ref_id = folder_map.get(row.get('folder_name')) if row.get('folder_name') else None
                 req = BookingRequest(
                     form_id=fid,
                     booking_type=row.get('booking_type') or 'external',
                     booked_by_user_id=booked_by_uid,
                     event_id=ev_id,
+                    calendar_event_id=cal_ev_id,
+                    folder_id=fld_ref_id,
                     event_name=row.get('event_name') or 'Buchung',
                     applicant_name=row.get('applicant_name'),
                     email=row.get('email') or 'unknown@example.invalid',

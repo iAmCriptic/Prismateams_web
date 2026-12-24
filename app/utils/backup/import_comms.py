@@ -19,7 +19,7 @@ from app.models import (
     Comment, CommentMention,
     Product, BorrowTransaction, ProductFolder, ProductSet, ProductSetItem,
     ProductDocument, SavedFilter, ProductFavorite, Inventory, InventoryItem,
-    Manual, Chat, ChatMessage, ChatMember, ChatPin,
+    Manual, Chat, ChatMessage, ChatMember, ChatPin, ChatMessageMention,
     Contact, ShortLink,
     Event, EventAppointment, EventAssignment, EventInventoryNeed, EventContact, EventTimelineItem,
     MusicProviderToken, MusicWish, MusicQueue, MusicSettings,
@@ -603,10 +603,11 @@ def import_chat_members(members_data: List[Dict], chat_map: Dict[str, int], user
             db.session.add(member)
 
 
-def import_chat_messages(messages_data: List[Dict], chat_map: Dict[str, int], user_map: Dict[str, int], current_user_id: Optional[int] = None):
+def import_chat_messages(messages_data: List[Dict], chat_map: Dict[str, int], user_map: Dict[str, int], current_user_id: Optional[int] = None) -> Dict[int, int]:
     """Importiert Chat-Nachrichten (inkl. Media); skippt Duplikate per Fingerprint."""
     # Vorhandene Fingerprints pro Chat vorladen
     existing_fps: Dict[int, Set[str]] = {}
+    msg_map: Dict[int, int] = {}
 
     for msg_data in messages_data:
         chat_name = msg_data.get('chat_name')
@@ -699,6 +700,45 @@ def import_chat_messages(messages_data: List[Dict], chat_map: Dict[str, int], us
         
         db.session.add(message)
         existing_fps[chat_id].add(fp)
+        if msg_data.get('old_id') is not None:
+            db.session.flush()
+            msg_map[msg_data['old_id']] = message.id
+
+    return msg_map
+
+
+def import_chat_message_mentions(
+    mentions_data: List[Dict],
+    msg_map: Dict[int, int],
+    chat_map: Dict[str, int],
+    user_map: Dict[str, int],
+):
+    """Importiert Chat-Erwähnungen."""
+    for row in mentions_data:
+        mid = msg_map.get(row.get('old_message_id'))
+        cid = chat_map.get(row.get('chat_name'))
+        uid = user_map.get(row.get('user_email'))
+        if not mid or not cid or not uid:
+            continue
+        if ChatMessageMention.query.filter_by(message_id=mid, user_id=uid).first():
+            continue
+        mention = ChatMessageMention(
+            message_id=mid,
+            chat_id=cid,
+            user_id=uid,
+            is_read=bool(row.get('is_read', False)),
+        )
+        if row.get('created_at'):
+            try:
+                mention.created_at = datetime.fromisoformat(row['created_at'])
+            except ValueError:
+                pass
+        if row.get('read_at'):
+            try:
+                mention.read_at = datetime.fromisoformat(row['read_at'])
+            except ValueError:
+                pass
+        db.session.add(mention)
 
 
 def import_credentials(credentials_data: List[Dict], user_map: Dict[str, int], current_user_id: Optional[int] = None, folder_map: Optional[Dict[str, int]] = None, team_map: Optional[Dict[str, int]] = None):

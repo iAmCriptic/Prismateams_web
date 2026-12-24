@@ -2758,6 +2758,9 @@
         "estimated_size_none": "No categories selected",
         "importing_title": "Restoring backup…",
         "importing_hint": "Please wait and do not close this window. Depending on the size, this may take a few moments.",
+        "uploading_progress": "Uploading backup ({percent}%)…",
+        "importing_phase": "Restoring backup ({percent}%)…",
+        "upload_error": "Backup import error: {error}",
         "reset_2fa_label": "Reset 2FA (TOTP) on import (recommended for new server)",
         "reset_2fa_help": "Passkeys are not included in backups and are bound to the old URL. When enabled, TOTP 2FA is also reset so users are not locked out by a different encryption key after moving servers and can set up 2FA/passkeys fresh."
       },
@@ -7996,6 +7999,9 @@
       "attach_portal_file": "Portal file",
       "portal_file_search": "Search file…",
       "portal_file_empty": "No files found",
+      "portal_file_open": "Open",
+      "portal_file_attach": "Attach",
+      "portal_file_root": "All files",
       "poll_text": "Poll text",
       "poll_ph": "What should be voted on?",
       "vote_agree": "Agree",
@@ -8092,6 +8098,16 @@
       "copy_board": "Copy board…",
       "move_board": "Move board…",
       "success": "Completed successfully"
+    },
+    "group": {
+      "create": "Create group",
+      "assign": "Assign to group…",
+      "name_prompt": "Group name",
+      "delete": "Ungroup & delete",
+      "delete_confirm": "Delete this group? Cards will remain in the list.",
+      "none": "No group",
+      "collapse": "Collapse group",
+      "expand": "Expand group"
     }
   },
   "visibility": {

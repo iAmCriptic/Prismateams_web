@@ -18,6 +18,7 @@ import os
 import secrets
 import tempfile
 from app.utils.admin_cards import has_admin_card_access
+from app.utils.account_deletion import DELETED_USER_EMAIL, is_deleted_user_sentinel
 from app.utils.i18n import available_languages, translate
 from app.utils.totp import (
     generate_totp_secret,
@@ -119,6 +120,7 @@ def _team_leader_choices():
     """Active full users and guests available as team leaders."""
     return User.query.filter(
         User.email != 'anonymous@system.local',
+        User.email != DELETED_USER_EMAIL,
         or_(
             User.is_active == True,
             User.is_guest == True,
@@ -199,8 +201,10 @@ def create_team():
             return render_template('settings/admin_team_form.html', team=None, leader_choices=leader_choices)
 
         leader_id = int(leader_id_raw) if leader_id_raw.isdigit() else None
-        if leader_id and not User.query.get(leader_id):
-            leader_id = None
+        if leader_id:
+            leader_user = User.query.get(leader_id)
+            if not leader_user or leader_user.email == 'anonymous@system.local' or is_deleted_user_sentinel(leader_user):
+                leader_id = None
 
         team = Team(name=name, description=description, color=color, leader_id=leader_id)
         db.session.add(team)
@@ -273,7 +277,7 @@ def admin_team_detail(team_id):
                     continue
                 uid = int(raw_id)
                 user = User.query.get(uid)
-                if not user or user.email == 'anonymous@system.local':
+                if not user or user.email == 'anonymous@system.local' or is_deleted_user_sentinel(user):
                     continue
                 if TeamMember.query.filter_by(team_id=team.id, user_id=uid).first():
                     continue
@@ -385,9 +389,12 @@ def admin_team_detail(team_id):
         [m for m in team.members if m.user],
         key=lambda m: ((m.user.last_name or '').lower(), (m.user.first_name or '').lower())
     )
-    # Alle Portalnutzer außer System-Anonymous und bestehenden Mitgliedern
+    # Alle Portalnutzer außer System-Anonymous, Deleted User und bestehenden Mitgliedern
     # (aktive zuerst), damit Teamleitung andere Mitglieder klar auswählen kann.
-    available_q = User.query.filter(User.email != 'anonymous@system.local')
+    available_q = User.query.filter(
+        User.email != 'anonymous@system.local',
+        User.email != DELETED_USER_EMAIL,
+    )
     if member_user_ids:
         available_q = available_q.filter(~User.id.in_(list(member_user_ids)))
     available_users = available_q.order_by(
@@ -510,8 +517,10 @@ def edit_team(team_id):
             return render_template('settings/admin_team_form.html', team=team, leader_choices=leader_choices)
 
         leader_id = int(leader_id_raw) if leader_id_raw.isdigit() else None
-        if leader_id and not User.query.get(leader_id):
-            leader_id = None
+        if leader_id:
+            leader_user = User.query.get(leader_id)
+            if not leader_user or leader_user.email == 'anonymous@system.local' or is_deleted_user_sentinel(leader_user):
+                leader_id = None
 
         team.name = name
         team.description = description
@@ -610,7 +619,7 @@ def set_user_teams(user_id):
 
     from app.models.team import Team, TeamMember
     user = User.query.get_or_404(user_id)
-    if user.email == 'anonymous@system.local':
+    if user.email == 'anonymous@system.local' or is_deleted_user_sentinel(user):
         flash(translate('settings.admin.flash_unauthorized'), 'danger')
         return redirect(url_for('settings.admin_users'))
 

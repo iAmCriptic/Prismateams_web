@@ -2579,6 +2579,9 @@
         "estimated_size_none": "Ninguna categoría seleccionada",
         "importing_title": "Restaurando copia de seguridad…",
         "importing_hint": "Espere y no cierre esta ventana. Según el tamaño, este proceso puede tardar unos momentos.",
+        "uploading_progress": "Subiendo copia de seguridad ({percent}%)…",
+        "importing_phase": "Restaurando copia de seguridad ({percent}%)…",
+        "upload_error": "Error al importar la copia de seguridad: {error}",
         "reset_2fa_label": "Restablecer 2FA (TOTP) al importar (recomendado para un servidor nuevo)",
         "reset_2fa_help": "Las passkeys no se incluyen en la copia de seguridad y están vinculadas a la URL anterior. Si está activado, también se restablece 2FA (TOTP) para evitar bloqueos por otra clave de cifrado y permitir configurar 2FA/passkeys de nuevo."
       },
@@ -7637,6 +7640,9 @@
       "attach_portal_file": "Archivo del portal",
       "portal_file_search": "Buscar archivo…",
       "portal_file_empty": "No se encontraron archivos",
+      "portal_file_open": "Abrir",
+      "portal_file_attach": "Adjuntar",
+      "portal_file_root": "Todos los archivos",
       "poll_text": "Texto de la votación",
       "poll_ph": "¿Sobre qué se debe votar?",
       "vote_agree": "De acuerdo",
@@ -7733,6 +7739,16 @@
       "copy_board": "Copy board…",
       "move_board": "Move board…",
       "success": "Completed successfully"
+    },
+    "group": {
+      "create": "Crear grupo",
+      "assign": "Asignar a grupo…",
+      "name_prompt": "Nombre del grupo",
+      "delete": "Desagrupar y eliminar",
+      "delete_confirm": "¿Eliminar este grupo? Las tarjetas permanecerán en la lista.",
+      "none": "Sin grupo",
+      "collapse": "Contraer grupo",
+      "expand": "Expandir grupo"
     }
   },
   "visibility": {

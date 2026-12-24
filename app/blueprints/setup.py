@@ -331,6 +331,111 @@ def setup_import_backup():
     return render_template('setup/import_backup.html', **backup_ctx)
 
 
+@setup_bp.route('/setup/import-backup/upload/init', methods=['POST'])
+def setup_backup_upload_init():
+    """Startet einen chunked Upload für große .prismateams-Backups im Setup."""
+    blocked = _require_setup()
+    if blocked:
+        return jsonify({'success': False, 'error': 'Setup already completed'}), 403
+    data = request.get_json(silent=True) or {}
+    try:
+        from app.utils.backup.import_jobs import init_chunked_upload
+        res = init_chunked_upload(
+            filename=data.get('filename', ''),
+            total_size=int(data.get('total_size') or 0),
+            total_chunks=int(data.get('total_chunks') or 0),
+            scope='setup',
+            user_id=None,
+        )
+        return jsonify({'success': True, **res})
+    except ValueError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+    except Exception as exc:
+        current_app.logger.error('Setup backup upload init failed: %s', exc)
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+
+@setup_bp.route('/setup/import-backup/upload/chunk', methods=['POST'])
+def setup_backup_upload_chunk():
+    """Nimmt einen einzelnen Chunk eines .prismateams-Backups im Setup entgegen."""
+    blocked = _require_setup()
+    if blocked:
+        return jsonify({'success': False, 'error': 'Setup already completed'}), 403
+    upload_id = request.form.get('upload_id', '')
+    chunk_file = request.files.get('chunk')
+    if not chunk_file:
+        return jsonify({'success': False, 'error': translate('setup.flash.select_backup_file')}), 400
+    try:
+        chunk_index = int(request.form.get('chunk_index', -1))
+        from app.utils.backup.import_jobs import save_upload_chunk
+        res = save_upload_chunk(upload_id, chunk_index, chunk_file, scope='setup', user_id=None)
+        return jsonify({'success': True, **res})
+    except FileNotFoundError:
+        return jsonify({'success': False, 'error': 'Upload session not found'}), 404
+    except PermissionError:
+        return jsonify({'success': False, 'error': 'Forbidden'}), 403
+    except ValueError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+    except Exception as exc:
+        current_app.logger.error('Setup backup chunk upload failed: %s', exc)
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+
+@setup_bp.route('/setup/import-backup/upload/complete', methods=['POST'])
+def setup_backup_upload_complete():
+    """Fügt Chunks im Setup zusammen und startet den Backup-Import im Hintergrund."""
+    blocked = _require_setup()
+    if blocked:
+        return jsonify({'success': False, 'error': 'Setup already completed'}), 403
+    data = request.get_json(silent=True) or {}
+    upload_id = data.get('upload_id', '')
+    import_categories = data.get('import_categories') or ['all']
+    reset_2fa = bool(data.get('reset_2fa', True))
+    try:
+        from app.utils.backup.import_jobs import complete_chunked_upload, start_backup_import_job
+        assembled_path = complete_chunked_upload(upload_id, scope='setup', user_id=None)
+        job_id = start_backup_import_job(
+            current_app._get_current_object(),
+            assembled_path,
+            import_categories,
+            None,
+            reset_2fa=reset_2fa,
+            scope='setup',
+        )
+        return jsonify({'success': True, 'job_id': job_id})
+    except FileNotFoundError:
+        return jsonify({'success': False, 'error': 'Upload session not found'}), 404
+    except PermissionError:
+        return jsonify({'success': False, 'error': 'Forbidden'}), 403
+    except ValueError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+    except Exception as exc:
+        current_app.logger.error('Setup backup upload complete failed: %s', exc)
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+
+@setup_bp.route('/setup/import-backup/status/<job_id>', methods=['GET'])
+def setup_backup_import_status(job_id):
+    """Gibt den Status eines laufenden Setup-Backup-Imports zurück."""
+    blocked = _require_setup()
+    if blocked:
+        return jsonify({'success': False, 'error': 'Setup already completed'}), 403
+    try:
+        from app.utils.backup.import_jobs import get_backup_import_job
+        job = get_backup_import_job(job_id, scope='setup', user_id=None)
+    except ValueError:
+        return jsonify({'success': False, 'error': 'Invalid job id'}), 400
+    except PermissionError:
+        return jsonify({'success': False, 'error': 'Forbidden'}), 403
+    if not job:
+        return jsonify({'success': False, 'error': 'Job not found'}), 404
+
+    if request.args.get('flash') == '1' and job.get('status') == 'completed':
+        imported = ', '.join(job.get('imported') or [])
+        flash(f'Backup erfolgreich importiert! Importierte Kategorien: {imported}', 'success')
+    return jsonify({'success': True, **job})
+
+
 @setup_bp.route('/setup/complete', methods=['GET', 'POST'])
 def setup_complete():
     """Komplettes Setup in einem Schritt (Legacy)."""

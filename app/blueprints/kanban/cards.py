@@ -10,6 +10,7 @@ from app.models.kanban import (
     KanbanCard,
     KanbanCardAssignee,
     KanbanCardFieldEnabled,
+    KanbanCardGroup,
     KanbanCardLabel,
     KanbanCardVote,
     KanbanCardFieldValue,
@@ -48,9 +49,95 @@ from app.blueprints.kanban.helpers import (
     _serialize_card_detail,
     _serialize_card_summary,
     _serialize_custom_field,
+    _serialize_group,
     _share_token_from_request,
     login_or_share_required,
 )
+
+@kanban_bp.route('/api/lists/<int:list_id>/groups', methods=['POST'])
+@login_or_share_required
+def api_create_group(list_id):
+    lst, err = _require_list_edit(list_id)
+    if err:
+        return err
+    board = lst.board
+    data = request.get_json(silent=True) or {}
+    title = (data.get('title') or '').strip()[:200]
+    if not title:
+        return jsonify({'error': 'Title required'}), 400
+    max_pos = db.session.query(db.func.max(KanbanCardGroup.position)).filter_by(list_id=lst.id).scalar()
+    group = KanbanCardGroup(
+        list_id=lst.id,
+        title=title,
+        position=(max_pos + 1) if max_pos is not None else 0,
+        is_collapsed=bool(data.get('is_collapsed', False)),
+    )
+    db.session.add(group)
+    db.session.flush()
+
+    card_payload = None
+    raw_card_id = data.get('card_id')
+    if raw_card_id not in (None, ''):
+        parsed_cid = _parse_int(raw_card_id)
+        if parsed_cid is None:
+            return jsonify({'error': 'Invalid card_id'}), 400
+        card = db.session.get(KanbanCard, parsed_cid)
+        if not card or card.list_id != lst.id:
+            return jsonify({'error': 'Card not found in list'}), 404
+        card.group_id = group.id
+        db.session.flush()
+        card = _reload_with_options(KanbanCard, card, *_card_board_summary_load_options())
+        card_payload = _serialize_card_summary(card, share_token=_share_token_from_request())
+
+    _log_activity(board.id, 'group_created', title)
+    db.session.commit()
+    group_payload = _serialize_group(group)
+    _emit_board(board.id, 'group_created', group_payload)
+    if card_payload:
+        _emit_board(board.id, 'card_updated', card_payload)
+    resp = {'success': True, 'group': group_payload}
+    if card_payload:
+        resp['card'] = card_payload
+    return jsonify(resp), 201
+
+
+@kanban_bp.route('/api/groups/<int:group_id>', methods=['PATCH', 'DELETE'])
+@login_or_share_required
+def api_group(group_id):
+    group = KanbanCardGroup.query.get_or_404(group_id)
+    lst, err = _require_list_edit(group.list_id)
+    if err:
+        return err
+    board = lst.board
+
+    if request.method == 'DELETE':
+        title = group.title
+        KanbanCard.query.filter_by(group_id=group.id).update({KanbanCard.group_id: None})
+        db.session.delete(group)
+        _log_activity(board.id, 'group_deleted', title)
+        db.session.commit()
+        _emit_board(board.id, 'group_deleted', {'id': group_id, 'list_id': lst.id})
+        return jsonify({'success': True})
+
+    data = request.get_json(silent=True) or {}
+    if 'title' in data:
+        new_title = (data.get('title') or '').strip()[:200]
+        if not new_title:
+            return jsonify({'error': 'Title required'}), 400
+        if new_title != group.title:
+            _log_activity(board.id, 'group_updated', f'{group.title} → {new_title}')
+            group.title = new_title
+    if 'is_collapsed' in data:
+        group.is_collapsed = bool(data.get('is_collapsed'))
+    if 'position' in data:
+        pos = _parse_int(data.get('position'))
+        if pos is not None:
+            group.position = pos
+    db.session.commit()
+    group_payload = _serialize_group(group)
+    _emit_board(board.id, 'group_updated', group_payload)
+    return jsonify({'success': True, 'group': group_payload})
+
 
 @kanban_bp.route('/api/lists/<int:list_id>/cards', methods=['POST'])
 @login_or_share_required
@@ -200,7 +287,20 @@ def api_card(card_id):
                 except (TypeError, ValueError):
                     pass
             if old_list_id != new_list.id:
+                card.group_id = None
                 _log_activity(board.id, 'card_moved', f'{card.title} → {new_list.title}', card.id)
+    if 'group_id' in data:
+        raw_gid = data.get('group_id')
+        if raw_gid in (None, '', 0, '0'):
+            card.group_id = None
+        else:
+            parsed_gid = _parse_int(raw_gid)
+            if parsed_gid is None:
+                return jsonify({'error': 'Invalid group_id'}), 400
+            grp = KanbanCardGroup.query.filter_by(id=parsed_gid, list_id=card.list_id).first()
+            if not grp:
+                return jsonify({'error': 'Group not found in list'}), 400
+            card.group_id = grp.id
 
     db.session.commit()
     payload = _serialize_card_detail(card, share_token=_share_token_from_request())
@@ -238,14 +338,28 @@ def api_move_card(board_id):
     old_list_id = card.list_id
     old_list_title = card.list.title if card.list else ''
     lst = KanbanList.query.filter_by(id=list_id, board_id=board.id).first_or_404()
+    raw_gid = data.get('group_id')
+    target_group_id = None
+    if raw_gid not in (None, '', 0, '0'):
+        parsed_gid = _parse_int(raw_gid)
+        if parsed_gid is None:
+            return jsonify({'error': 'Invalid group_id'}), 400
+        grp = KanbanCardGroup.query.filter_by(id=parsed_gid, list_id=lst.id).first()
+        if not grp:
+            return jsonify({'error': 'Group not found in list'}), 400
+        target_group_id = grp.id
     card.list_id = lst.id
+    card.group_id = target_group_id
     card.position = position
-    siblings = (
-        KanbanCard.query.filter_by(list_id=lst.id)
-        .filter(KanbanCard.archived_at.is_(None), KanbanCard.id != card.id)
-        .order_by(KanbanCard.position)
-        .all()
+    siblings_q = KanbanCard.query.filter_by(list_id=lst.id).filter(
+        KanbanCard.archived_at.is_(None),
+        KanbanCard.id != card.id,
     )
+    if target_group_id is None:
+        siblings_q = siblings_q.filter(KanbanCard.group_id.is_(None))
+    else:
+        siblings_q = siblings_q.filter(KanbanCard.group_id == target_group_id)
+    siblings = siblings_q.order_by(KanbanCard.position).all()
     siblings.insert(max(0, min(position, len(siblings))), card)
     for i, c in enumerate(siblings):
         c.position = i

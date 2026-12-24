@@ -324,3 +324,80 @@ def test_team_invite_portal_user_vs_team_only_registration(client, app):
         assert u_team.can_access_private is False
         assert u_team.can_access_team is True
         assert any(m.team_id == team_id for m in u_team.team_memberships)
+
+
+def test_deleted_user_sentinel_excluded_from_team_management(client, app):
+    from app.utils.account_deletion import get_or_create_deleted_user, DELETED_USER_EMAIL
+
+    with app.app_context():
+        _enable_global_team_module()
+        admin = User(
+            first_name='Admin',
+            last_name='User',
+            email='admin@test.local',
+            is_active=True,
+            is_admin=True,
+            is_email_confirmed=True,
+        )
+        admin.set_password('Password123!@#')
+        db.session.add(admin)
+
+        regular = User(
+            first_name='Active',
+            last_name='Member',
+            email='active@test.local',
+            is_active=True,
+            is_email_confirmed=True,
+        )
+        regular.set_password('Password123!@#')
+        db.session.add(regular)
+
+        sentinel = get_or_create_deleted_user()
+        db.session.commit()
+
+        team = Team(
+            name='No Deleted Users Team',
+            leader_id=admin.id,
+        )
+        db.session.add(team)
+        db.session.commit()
+        db.session.add(TeamMember(team_id=team.id, user_id=admin.id))
+        db.session.commit()
+
+        team_id = team.id
+        sentinel_id = sentinel.id
+        regular_id = regular.id
+
+    _login(client, 'admin@test.local', 'Password123!@#')
+
+    # 1. Deleted user sentinel must not appear in available users on team detail
+    res_detail = client.get(f'/settings/admin/teams/{team_id}')
+    assert res_detail.status_code == 200
+    html_detail = res_detail.get_data(as_text=True)
+    assert DELETED_USER_EMAIL not in html_detail
+    assert 'active@test.local' in html_detail
+
+    # 2. Deleted user sentinel must not appear in team leader choices
+    res_create = client.get('/settings/admin/teams/create')
+    assert res_create.status_code == 200
+    assert DELETED_USER_EMAIL not in res_create.get_data(as_text=True)
+
+    # 3. Attempting to add the deleted user sentinel via POST must ignore it
+    res_add = client.post(
+        f'/settings/admin/teams/{team_id}',
+        data={'action': 'add_members', 'user_ids': [str(sentinel_id), str(regular_id)]},
+        follow_redirects=True,
+    )
+    assert res_add.status_code == 200
+
+    # 4. Attempting to set teams on the deleted user sentinel must be rejected
+    res_set = client.post(
+        f'/settings/admin/users/{sentinel_id}/teams',
+        data={'team_ids': [str(team_id)]},
+        follow_redirects=True,
+    )
+    assert res_set.status_code == 200
+
+    with app.app_context():
+        assert TeamMember.query.filter_by(team_id=team_id, user_id=sentinel_id).first() is None
+        assert TeamMember.query.filter_by(team_id=team_id, user_id=regular_id).first() is not None

@@ -27,7 +27,13 @@ from app.models import (
     EventCustomFieldValue,
     EventDay,
     EventHelperLink,
+    EventKanbanLink,
     EventLink,
+    EventMaterialCategory,
+    EventMaterialItem,
+    EventMaterialSupplier,
+    EventMaterialTemplate,
+    EventMaterialTemplateItem,
     EventTodoItem,
     EventTodoList,
     Mailbox,
@@ -45,7 +51,8 @@ from app.models.calendar import Calendar
 from app.models.chat import Chat
 from app.models.contact import Contact, ContactFolder
 from app.models.credential import Credential
-from app.models.inventory import LengthColorMapping, ProductDocument
+from app.models.inventory import LengthColorMapping, Product, ProductDocument
+from app.models.role import UserAdminCardPermission
 from app.utils.backup.file_io import (
     parse_date,
     parse_dt,
@@ -112,6 +119,16 @@ def import_user_submodels(backup_data: Dict, user_map: Dict[str, int]):
                 hint=row.get("hint"),
                 created_at=parse_dt(row.get("created_at")),
                 last_used_at=parse_dt(row.get("last_used_at")),
+            ))
+
+    for row in backup_data.get("user_admin_card_permissions") or []:
+        uid = resolve_user_id(row.get("user_email"), user_map)
+        card_key = row.get("card_key")
+        if uid and card_key and not UserAdminCardPermission.query.filter_by(user_id=uid, card_key=card_key).first():
+            db.session.add(UserAdminCardPermission(
+                user_id=uid,
+                card_key=card_key,
+                created_at=parse_dt(row.get("created_at")),
             ))
 
 
@@ -359,6 +376,8 @@ def import_event_submodels(
     user_map: Dict[str, int],
     bp_event_map: Optional[Dict[int, int]] = None,
     helper_event_map: Optional[Dict[int, int]] = None,
+    kanban_board_map: Optional[Dict[int, int]] = None,
+    kanban_card_map: Optional[Dict[int, int]] = None,
 ):
     day_map: Dict[int, int] = {}
     todo_list_map: Dict[int, int] = {}
@@ -471,6 +490,99 @@ def import_event_submodels(
                 url=row["url"],
                 created_at=parse_dt(row.get("created_at")),
             ))
+
+    for row in backup_data.get("event_kanban_links") or []:
+        eid = event_id_map.get(row.get("old_event_id"))
+        if not eid:
+            continue
+        bid = (kanban_board_map or {}).get(row.get("old_kanban_board_id")) if row.get("old_kanban_board_id") is not None else None
+        cid = (kanban_card_map or {}).get(row.get("old_kanban_card_id")) if row.get("old_kanban_card_id") is not None else None
+        if bid is None and cid is None:
+            continue
+        db.session.add(EventKanbanLink(
+            event_id=eid,
+            kanban_board_id=bid,
+            kanban_card_id=cid,
+            created_at=parse_dt(row.get("created_at")),
+        ))
+
+    mat_cat_map: Dict[int, int] = {}
+    for row in backup_data.get("event_material_categories") or []:
+        eid = event_id_map.get(row.get("old_event_id"))
+        if not eid:
+            continue
+        old_id = row.get("old_id")
+        mc = EventMaterialCategory(
+            event_id=eid,
+            name=row.get("name") or "Kategorie",
+            position=row.get("position", 0),
+            created_at=parse_dt(row.get("created_at")),
+        )
+        db.session.add(mc)
+        db.session.flush()
+        if old_id is not None:
+            mat_cat_map[old_id] = mc.id
+
+    prod_by_name = {p.name: p.id for p in Product.query.all()}
+    for row in backup_data.get("event_material_items") or []:
+        eid = event_id_map.get(row.get("old_event_id"))
+        if not eid:
+            continue
+        db.session.add(EventMaterialItem(
+            event_id=eid,
+            category_id=mat_cat_map.get(row.get("old_category_id")) if row.get("old_category_id") else None,
+            ownership_type=row.get("ownership_type") or "own",
+            product_id=prod_by_name.get(row.get("product_name")) if row.get("product_name") else None,
+            name=row.get("name") or "Material",
+            quantity=row.get("quantity", 1),
+            unit=row.get("unit"),
+            supplier=row.get("supplier"),
+            notes=row.get("notes"),
+            status=row.get("status") or "needed",
+            created_at=parse_dt(row.get("created_at")),
+        ))
+
+    for row in backup_data.get("event_material_suppliers") or []:
+        sname = row.get("name")
+        if sname and not EventMaterialSupplier.query.filter_by(name=sname).first():
+            db.session.add(EventMaterialSupplier(
+                name=sname,
+                created_by=resolve_user_id(row.get("created_by_email"), user_map),
+                created_at=parse_dt(row.get("created_at")),
+            ))
+
+    mat_tmpl_map: Dict[int, int] = {}
+    for row in backup_data.get("event_material_templates") or []:
+        tname = row.get("name")
+        if not tname:
+            continue
+        old_id = row.get("old_id")
+        mt = EventMaterialTemplate.query.filter_by(name=tname).first()
+        if not mt:
+            mt = EventMaterialTemplate(
+                name=tname,
+                created_by=resolve_user_id(row.get("created_by_email"), user_map),
+                created_at=parse_dt(row.get("created_at")),
+            )
+            db.session.add(mt)
+            db.session.flush()
+        if old_id is not None:
+            mat_tmpl_map[old_id] = mt.id
+
+    for row in backup_data.get("event_material_template_items") or []:
+        tid = mat_tmpl_map.get(row.get("old_template_id"))
+        if not tid:
+            continue
+        db.session.add(EventMaterialTemplateItem(
+            template_id=tid,
+            ownership_type=row.get("ownership_type") or "own",
+            product_id=prod_by_name.get(row.get("product_name")) if row.get("product_name") else None,
+            name=row.get("name") or "Material",
+            quantity=row.get("quantity", 1),
+            unit=row.get("unit"),
+            supplier=row.get("supplier"),
+            notes=row.get("notes"),
+        ))
 
 
 def import_booking_submodels(

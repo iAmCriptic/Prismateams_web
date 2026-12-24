@@ -151,6 +151,56 @@ def import_settings(settings_data: List[Dict]):
                         description=s_data.get('description', 'Portalslogo')
                     )
                     db.session.add(setting)
+        elif key == 'ai_api_keys_encrypted' and isinstance(s_data.get('decrypted_api_keys'), dict):
+            from app.utils.ai_providers import dump_encrypted_api_keys
+
+            encrypted_val = dump_encrypted_api_keys(s_data['decrypted_api_keys'])
+            existing = SystemSettings.query.filter_by(key=key).first()
+            if existing:
+                existing.value = encrypted_val
+                if 'description' in s_data:
+                    existing.description = s_data.get('description')
+            else:
+                db.session.add(SystemSettings(
+                    key=key,
+                    value=encrypted_val,
+                    description=s_data.get('description', 'Verschlüsselte KI-API-Schlüssel'),
+                ))
+        elif key == 'ai_assistant_avatar' and s_data.get('file_content_base64'):
+            try:
+                import base64
+                from werkzeug.utils import secure_filename
+
+                file_content = base64.b64decode(s_data['file_content_base64'])
+                original_name = s_data.get('file_original_name') or s_data.get('value') or 'ai_avatar.png'
+                ext = os.path.splitext(secure_filename(original_name))[1].lower() or '.png'
+                filename = f"ai_avatar_{secrets.token_hex(6)}{ext}"
+                avatar_dir = os.path.join(current_app.instance_path, 'ai_avatars')
+                os.makedirs(avatar_dir, exist_ok=True)
+                with open(os.path.join(avatar_dir, filename), 'wb') as f:
+                    f.write(file_content)
+
+                existing = SystemSettings.query.filter_by(key=key).first()
+                if existing:
+                    old_avatar = existing.value
+                    if old_avatar and old_avatar != filename:
+                        old_path = os.path.join(avatar_dir, os.path.basename(old_avatar))
+                        if os.path.exists(old_path):
+                            try:
+                                os.remove(old_path)
+                            except Exception:
+                                pass
+                    existing.value = filename
+                    if 'description' in s_data:
+                        existing.description = s_data.get('description')
+                else:
+                    db.session.add(SystemSettings(
+                        key=key,
+                        value=filename,
+                        description=s_data.get('description', 'KI-Assistent Avatar'),
+                    ))
+            except Exception as e:
+                current_app.logger.error(f"Fehler beim Importieren des KI-Avatars: {str(e)}")
         else:
             # Normale Settings ohne Dateien
             existing = SystemSettings.query.filter_by(key=s_data['key']).first()

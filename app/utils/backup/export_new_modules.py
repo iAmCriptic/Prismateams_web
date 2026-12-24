@@ -10,12 +10,17 @@ from app.models.booking_personal import (
     BookingPersonalEvent,
     BookingPersonalField,
     BookingPersonalFile,
+    BookingPersonalStage,
     BookingPersonalTemplate,
+    BookingPersonalTimetableCustomField,
+    BookingPersonalTimetableDay,
+    BookingPersonalTimetableSlot,
 )
 from app.models.canvas import CanvasDocument
 from app.models.duty_roster import (
     DutyExternalPerson,
     DutyPersonConfig,
+    DutyPersonOvertimeYear,
     DutyPersonSollHistory,
     DutyPersonVacationYear,
     DutyTeamVacationYear,
@@ -45,7 +50,13 @@ from app.models.helpers import (
     HelperVoucherRule,
 )
 from app.models.meetings import Meeting, MeetingInvite
-from app.models.protocol import Protocol, ProtocolAgendaItem
+from app.models.protocol import (
+    Protocol,
+    ProtocolAgendaItem,
+    ProtocolFolder,
+    ProtocolTemplate,
+    ProtocolTemplateAgendaItem,
+)
 from app.models.survey import (
     Survey,
     SurveyAnswer,
@@ -212,6 +223,18 @@ def export_surveys_bundle() -> Dict:
 
 
 def export_protocols_bundle() -> Dict:
+    folders_out = [{
+        "old_id": f.id,
+        "name": f.name,
+        "color": f.color,
+        "position": f.position,
+        "visibility": f.visibility,
+        "team_name": lookup_team_name(f.team_id) if f.team_id else None,
+        "created_by_email": lookup_user_email(f.created_by),
+        "created_at": f.created_at.isoformat() if f.created_at else None,
+        "updated_at": f.updated_at.isoformat() if f.updated_at else None,
+    } for f in ProtocolFolder.query.order_by(ProtocolFolder.id).all()]
+
     protocols_out = [{
         "old_id": p.id,
         "title": p.title,
@@ -224,6 +247,9 @@ def export_protocols_bundle() -> Dict:
         "status": p.status,
         "visibility": p.visibility,
         "team_name": lookup_team_name(p.team_id) if p.team_id else None,
+        "old_folder_id": p.folder_id,
+        "public_agenda_token": p.public_agenda_token,
+        "public_agenda_enabled": p.public_agenda_enabled,
         "created_by_email": lookup_user_email(p.created_by),
         "created_at": p.created_at.isoformat() if p.created_at else None,
         "updated_at": p.updated_at.isoformat() if p.updated_at else None,
@@ -235,11 +261,32 @@ def export_protocols_bundle() -> Dict:
         "position": it.position,
         "title": it.title,
         "content_html": it.content_html,
+        "added_by_name": it.added_by_name,
     } for it in ProtocolAgendaItem.query.order_by(ProtocolAgendaItem.id).all()]
 
+    templates_out = [{
+        "old_id": t.id,
+        "title": t.title,
+        "members_text": t.members_text,
+        "visibility": t.visibility,
+        "team_name": lookup_team_name(t.team_id) if t.team_id else None,
+        "created_by_email": lookup_user_email(t.created_by),
+        "created_at": t.created_at.isoformat() if t.created_at else None,
+        "updated_at": t.updated_at.isoformat() if t.updated_at else None,
+    } for t in ProtocolTemplate.query.order_by(ProtocolTemplate.id).all()]
+
+    template_items_out = [{
+        "old_template_id": ti.template_id,
+        "position": ti.position,
+        "title": ti.title,
+    } for ti in ProtocolTemplateAgendaItem.query.order_by(ProtocolTemplateAgendaItem.id).all()]
+
     return {
+        "protocol_folders": folders_out,
         "protocols": protocols_out,
         "protocol_agenda_items": items_out,
+        "protocol_templates": templates_out,
+        "protocol_template_agenda_items": template_items_out,
     }
 
 
@@ -325,6 +372,15 @@ def export_duty_roster_bundle() -> Dict:
         "updated_at": v.updated_at.isoformat() if v.updated_at else None,
     } for v in DutyPersonVacationYear.query.order_by(DutyPersonVacationYear.year, DutyPersonVacationYear.id).all()]
 
+    person_overtime_years_out = [{
+        "team_name": lookup_team_name(o.team_id),
+        "user_email": lookup_user_email(o.user_id),
+        "year": o.year,
+        "overtime_hours_carryover": o.overtime_hours_carryover,
+        "overtime_adjustment": o.overtime_adjustment,
+        "updated_at": o.updated_at.isoformat() if o.updated_at else None,
+    } for o in DutyPersonOvertimeYear.query.order_by(DutyPersonOvertimeYear.year, DutyPersonOvertimeYear.id).all()]
+
     planners_out = [{
         "team_name": lookup_team_name(pl.team_id),
         "user_email": lookup_user_email(pl.user_id),
@@ -405,6 +461,7 @@ def export_duty_roster_bundle() -> Dict:
         "duty_person_soll_history": person_soll_history_out,
         "duty_team_vacation_years": team_vac_years_out,
         "duty_person_vacation_years": person_vac_years_out,
+        "duty_person_overtime_years": person_overtime_years_out,
         "duty_roster_planners": planners_out,
         "duty_rosters": rosters_out,
         "duty_roster_days": days_out,
@@ -425,6 +482,7 @@ def export_booking_personal_bundle() -> Dict:
         "description": t.description,
         "is_system_default": t.is_system_default,
         "fields_schema_json": t.fields_schema_json,
+        "total_budget": t.total_budget,
         "created_by_email": lookup_user_email(t.created_by) if t.created_by else None,
         "created_at": t.created_at.isoformat() if t.created_at else None,
     } for t in BookingPersonalTemplate.query.order_by(BookingPersonalTemplate.id).all()]
@@ -461,6 +519,7 @@ def export_booking_personal_bundle() -> Dict:
             "form_intro_text_en": ev.form_intro_text_en,
             "overview_intro_text": ev.overview_intro_text,
             "overview_intro_text_en": ev.overview_intro_text_en,
+            "total_budget": ev.total_budget,
             "created_by_email": lookup_user_email(ev.created_by) if ev.created_by else None,
             "created_at": ev.created_at.isoformat() if ev.created_at else None,
             "updated_at": ev.updated_at.isoformat() if ev.updated_at else None,
@@ -527,12 +586,68 @@ def export_booking_personal_bundle() -> Dict:
                 item["file_content_base64"] = b64
         files_out.append(item)
 
+    stages_out = [{
+        "old_id": st.id,
+        "old_event_id": st.event_id,
+        "name": st.name,
+        "color": st.color,
+        "budget": st.budget,
+        "notes": st.notes,
+        "schedule_hours_json": st.schedule_hours_json,
+        "order_index": st.order_index,
+        "created_at": st.created_at.isoformat() if st.created_at else None,
+        "updated_at": st.updated_at.isoformat() if st.updated_at else None,
+    } for st in BookingPersonalStage.query.order_by(BookingPersonalStage.id).all()]
+
+    timetable_days_out = [{
+        "old_id": td.id,
+        "old_event_id": td.event_id,
+        "label": td.label,
+        "day_date": td.day_date.isoformat() if td.day_date else None,
+        "start_hour": td.start_hour,
+        "end_hour": td.end_hour,
+        "order_index": td.order_index,
+        "created_at": td.created_at.isoformat() if td.created_at else None,
+    } for td in BookingPersonalTimetableDay.query.order_by(BookingPersonalTimetableDay.id).all()]
+
+    timetable_custom_fields_out = [{
+        "old_event_id": cf.event_id,
+        "field_key": cf.field_key,
+        "label": cf.label,
+        "field_type": cf.field_type,
+        "is_internal": cf.is_internal,
+        "order_index": cf.order_index,
+        "created_at": cf.created_at.isoformat() if cf.created_at else None,
+    } for cf in BookingPersonalTimetableCustomField.query.order_by(BookingPersonalTimetableCustomField.id).all()]
+
+    timetable_slots_out = [{
+        "old_event_id": sl.event_id,
+        "old_day_id": sl.day_id,
+        "old_stage_id": sl.stage_id,
+        "old_entry_id": sl.entry_id,
+        "slot_type": sl.slot_type,
+        "title": sl.title,
+        "start_minute": sl.start_minute,
+        "end_minute": sl.end_minute,
+        "is_public": sl.is_public,
+        "public_notes": sl.public_notes,
+        "internal_notes": sl.internal_notes,
+        "custom_values_json": sl.custom_values_json,
+        "color": sl.color,
+        "created_at": sl.created_at.isoformat() if sl.created_at else None,
+        "updated_at": sl.updated_at.isoformat() if sl.updated_at else None,
+    } for sl in BookingPersonalTimetableSlot.query.order_by(BookingPersonalTimetableSlot.id).all()]
+
     return {
         "booking_personal_templates": templates_out,
         "booking_personal_events": events_out,
         "booking_personal_fields": fields_out,
         "booking_personal_entries": entries_out,
         "booking_personal_files": files_out,
+        "booking_personal_stages": stages_out,
+        "booking_personal_timetable_days": timetable_days_out,
+        "booking_personal_timetable_custom_fields": timetable_custom_fields_out,
+        "booking_personal_timetable_slots": timetable_slots_out,
     }
 
 

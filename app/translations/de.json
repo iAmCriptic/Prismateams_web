@@ -2337,6 +2337,9 @@
         "estimated_size_none": "Keine Kategorien ausgewählt",
         "importing_title": "Backup wird eingespielt…",
         "importing_hint": "Bitte warten und dieses Fenster nicht schließen. Je nach Größe kann der Vorgang einige Augenblicke dauern.",
+        "uploading_progress": "Backup wird hochgeladen ({percent}%)…",
+        "importing_phase": "Backup wird eingespielt ({percent}%)…",
+        "upload_error": "Fehler beim Backup-Import: {error}",
         "reset_2fa_label": "2FA (TOTP) beim Import zurücksetzen (empfohlen bei neuem Server)",
         "reset_2fa_help": "Passkeys sind im Backup nicht enthalten und an die alte URL gebunden. Wenn aktiv, wird auch TOTP-2FA zurückgesetzt, damit Nutzer sich nach einem Serverwechsel nicht durch einen anderen Encryption-Key aussperren und 2FA/Passkeys sauber neu einrichten können."
       },
@@ -7996,6 +7999,9 @@
       "attach_portal_file": "Portal-Datei",
       "portal_file_search": "Datei suchen…",
       "portal_file_empty": "Keine Dateien gefunden",
+      "portal_file_open": "Öffnen",
+      "portal_file_attach": "Anhängen",
+      "portal_file_root": "Alle Dateien",
       "poll_text": "Abstimmungstext",
       "poll_ph": "Worum soll abgestimmt werden?",
       "vote_agree": "Zustimmen",
@@ -8092,6 +8098,16 @@
       "copy_board": "Board kopieren…",
       "move_board": "Board verschieben…",
       "success": "Erfolgreich durchgeführt"
+    },
+    "group": {
+      "create": "Gruppe erstellen",
+      "assign": "Gruppe zuweisen…",
+      "name_prompt": "Gruppenname",
+      "delete": "Gruppe auflösen",
+      "delete_confirm": "Gruppe auflösen? Die Karten bleiben in der Liste erhalten.",
+      "none": "Keine Gruppe",
+      "collapse": "Gruppe zuklappen",
+      "expand": "Gruppe aufklappen"
     }
   },
   "visibility": {

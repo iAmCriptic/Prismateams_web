@@ -25,7 +25,13 @@ from app.models import (
     EventCustomFieldValue,
     EventDay,
     EventHelperLink,
+    EventKanbanLink,
     EventLink,
+    EventMaterialCategory,
+    EventMaterialItem,
+    EventMaterialSupplier,
+    EventMaterialTemplate,
+    EventMaterialTemplateItem,
     EventTodoItem,
     EventTodoList,
     Mailbox,
@@ -39,6 +45,7 @@ from app.models import (
     WikiFavorite,
 )
 from app.models.inventory import LengthColorMapping
+from app.models.role import UserAdminCardPermission
 from app.utils.backup.file_io import read_file_base64, upload_root
 from app.utils.backup_lookups import lookup_entity_name, lookup_team_name, lookup_user_email
 
@@ -83,6 +90,11 @@ def export_user_submodels() -> Dict:
             "created_at": p.created_at.isoformat() if p.created_at else None,
             "last_used_at": p.last_used_at.isoformat() if p.last_used_at else None,
         } for p in AppPassword.query.all()],
+        "user_admin_card_permissions": [{
+            "user_email": lookup_user_email(perm.user_id),
+            "card_key": perm.card_key,
+            "created_at": perm.created_at.isoformat() if perm.created_at else None,
+        } for perm in UserAdminCardPermission.query.all()],
     }
 
 
@@ -313,6 +325,53 @@ def export_event_submodels() -> Dict:
             "url": lnk.url,
             "created_at": lnk.created_at.isoformat() if lnk.created_at else None,
         } for lnk in EventLink.query.order_by(EventLink.id).all()],
+        "event_kanban_links": [{
+            "old_event_id": lnk.event_id,
+            "old_kanban_board_id": lnk.kanban_board_id,
+            "old_kanban_card_id": lnk.kanban_card_id,
+            "created_at": lnk.created_at.isoformat() if lnk.created_at else None,
+        } for lnk in EventKanbanLink.query.order_by(EventKanbanLink.id).all()],
+        "event_material_categories": [{
+            "old_id": mc.id,
+            "old_event_id": mc.event_id,
+            "name": mc.name,
+            "position": mc.position,
+            "created_at": mc.created_at.isoformat() if mc.created_at else None,
+        } for mc in EventMaterialCategory.query.order_by(EventMaterialCategory.id).all()],
+        "event_material_items": [{
+            "old_event_id": mi.event_id,
+            "old_category_id": mi.category_id,
+            "ownership_type": mi.ownership_type,
+            "product_name": lookup_entity_name("product", mi.product_id) if mi.product_id else None,
+            "name": mi.name,
+            "quantity": mi.quantity,
+            "unit": mi.unit,
+            "supplier": mi.supplier,
+            "notes": mi.notes,
+            "status": mi.status,
+            "created_at": mi.created_at.isoformat() if mi.created_at else None,
+        } for mi in EventMaterialItem.query.order_by(EventMaterialItem.id).all()],
+        "event_material_suppliers": [{
+            "name": ms.name,
+            "created_by_email": lookup_user_email(ms.created_by) if ms.created_by else None,
+            "created_at": ms.created_at.isoformat() if ms.created_at else None,
+        } for ms in EventMaterialSupplier.query.order_by(EventMaterialSupplier.id).all()],
+        "event_material_templates": [{
+            "old_id": mt.id,
+            "name": mt.name,
+            "created_by_email": lookup_user_email(mt.created_by) if mt.created_by else None,
+            "created_at": mt.created_at.isoformat() if mt.created_at else None,
+        } for mt in EventMaterialTemplate.query.order_by(EventMaterialTemplate.id).all()],
+        "event_material_template_items": [{
+            "old_template_id": mti.template_id,
+            "ownership_type": mti.ownership_type,
+            "product_name": lookup_entity_name("product", mti.product_id) if mti.product_id else None,
+            "name": mti.name,
+            "quantity": mti.quantity,
+            "unit": mti.unit,
+            "supplier": mti.supplier,
+            "notes": mti.notes,
+        } for mti in EventMaterialTemplateItem.query.order_by(EventMaterialTemplateItem.id).all()],
     }
 
 

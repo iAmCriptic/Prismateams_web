@@ -791,6 +791,13 @@ def ensure_critical_columns(db) -> None:
                     logger.info("[OK] kanban_cards.is_template ergänzt")
                 except Exception as err:
                     logger.warning("Konnte kanban_cards.is_template nicht ergänzen: %s", err)
+            if "group_id" not in kc_cols:
+                try:
+                    with db.engine.begin() as conn:
+                        conn.execute(text("ALTER TABLE kanban_cards ADD COLUMN group_id INTEGER NULL"))
+                    logger.info("[OK] kanban_cards.group_id ergänzt")
+                except Exception as err:
+                    logger.warning("Konnte kanban_cards.group_id nicht ergänzen: %s", err)
 
         if inspector.has_table("folders"):
             folder_cols = {col["name"] for col in inspector.get_columns("folders")}

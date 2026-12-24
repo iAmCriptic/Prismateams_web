@@ -723,3 +723,19 @@ def test_signed_assistant_history_tool_delimiter_and_prod_secret_guard(app, clie
         app.testing = orig_testing
         app.debug = orig_debug
         app.config['SECRET_KEY'] = orig_secret
+
+
+def test_system_prompt_instructs_clarifying_questions(app, client):
+    from app.blueprints.ai_assistant import _build_system_prompt
+
+    user = _create_user(username='clarify', email='clarify@example.org', is_admin=False)
+    _enable_ai_module(True)
+    _login(client, user)
+
+    with app.test_request_context('/dashboard'):
+        from flask_login import login_user
+        login_user(user)
+        prompt = _build_system_prompt({'access_mode': 'read_write', 'allowed_scopes': {}}, '/dashboard')
+
+    assert 'clarifying questions' in prompt.lower()
+    assert 'do not guess' in prompt.lower()

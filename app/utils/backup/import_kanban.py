@@ -11,6 +11,7 @@ from app.models.kanban import (
     KanbanAttachment,
     KanbanBoard,
     KanbanBoardMember,
+    KanbanBoardNotificationPreference,
     KanbanBoardTemplate,
     KanbanBoardView,
     KanbanCard,
@@ -383,6 +384,17 @@ def import_kanban_bundle(
                 board_id=board_id,
                 user_id=uid,
                 viewed_at=parse_dt(row.get("viewed_at")),
+            ))
+
+    for row in backup_data.get("kanban_board_notification_preferences") or []:
+        board_id = board_map.get(row.get("old_board_id"))
+        uid = resolve_user_id(row.get("user_email"), user_map)
+        if board_id and uid and not KanbanBoardNotificationPreference.query.filter_by(board_id=board_id, user_id=uid).first():
+            db.session.add(KanbanBoardNotificationPreference(
+                board_id=board_id,
+                user_id=uid,
+                mode=row.get("mode") or "all",
+                updated_at=parse_dt(row.get("updated_at")),
             ))
 
     return board_map, card_map

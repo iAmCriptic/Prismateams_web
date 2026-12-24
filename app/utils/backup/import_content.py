@@ -11,7 +11,8 @@ from flask import current_app
 from app import db
 from app.models import (
     User,
-    File, FileVersion, Folder, ResourceACL, FolderFavorite,
+    File, FileVersion, Folder, ResourceACL, FolderFavorite, FileStorageException, UserFolderAccess,
+    GuestShareAccess,
     Calendar, CalendarEvent, EventParticipant, PublicCalendarFeed, CalendarSyncSource,
     EmailMessage, EmailPermission, EmailAttachment,
     Credential, SystemSettings, WhitelistEntry,
@@ -242,10 +243,12 @@ def import_files(files_data: List[Dict], folder_map: Dict[str, int], user_map: D
                 file.share_expires_at = datetime.fromisoformat(f_data['share_expires_at'])
             
             # Dateiinhalt speichern wenn vorhanden
-            if f_data.get('content_base64'):
+            b64_content = f_data.pop('content_base64', None)
+            if b64_content:
                 try:
                     import base64
-                    content = base64.b64decode(f_data['content_base64'])
+                    content = base64.b64decode(b64_content)
+                    del b64_content
                     # Speichere Datei im Upload-Verzeichnis
                     from werkzeug.utils import secure_filename
                     filename = secure_filename(file.name)
@@ -302,10 +305,12 @@ def import_file_versions(versions_data: List[Dict], user_map: Dict[str, int], cu
         )
         
         # Dateiinhalt speichern wenn vorhanden
-        if v_data.get('content_base64'):
+        b64_content = v_data.pop('content_base64', None)
+        if b64_content:
             try:
                 import base64
-                content = base64.b64decode(v_data['content_base64'])
+                content = base64.b64decode(b64_content)
+                del b64_content
                 from werkzeug.utils import secure_filename
                 filename = secure_filename(f"{file.name}_v{v_data['version_number']}")
                 timestamp = datetime.utcnow().strftime('%Y%m%d_%H%M%S')
@@ -673,3 +678,55 @@ def import_comment_mentions(mentions_data: List[Dict], comment_map: Dict[str, in
             mention.notification_sent_at = datetime.fromisoformat(m_data['notification_sent_at'])
         
         db.session.add(mention)
+
+
+def import_user_folder_access(
+    rows: List[Dict],
+    folder_map: Dict[str, int],
+    user_map: Dict[str, int],
+    current_user_id: Optional[int] = None,
+):
+    """Importiert benutzerspezifische Ordner-Zugriffsrechte."""
+    for row in rows:
+        uid = user_map.get(row.get('user_email'))
+        fid = folder_map.get(row.get('folder_name'))
+        if not uid or not fid:
+            continue
+        if UserFolderAccess.query.filter_by(user_id=uid, folder_id=fid).first():
+            continue
+        created_by = user_map.get(row.get('created_by_email')) if row.get('created_by_email') else current_user_id
+        db.session.add(UserFolderAccess(
+            user_id=uid,
+            folder_id=fid,
+            permission=row.get('permission') or 'view',
+            created_by=created_by,
+        ))
+
+
+def import_file_storage_exceptions(rows: List[Dict], user_map: Dict[str, int]):
+    """Importiert Speicher- und Dateigrößen-Ausnahmen pro Benutzer."""
+    for row in rows:
+        uid = user_map.get(row.get('user_email'))
+        if not uid or FileStorageException.query.filter_by(user_id=uid).first():
+            continue
+        db.session.add(FileStorageException(
+            user_id=uid,
+            max_file_size_bytes=row.get('max_file_size_bytes'),
+            quota_bytes=row.get('quota_bytes'),
+        ))
+
+
+def import_guest_share_access(rows: List[Dict], user_map: Dict[str, int]):
+    """Importiert Gast-Freigabezugriffe."""
+    for row in rows:
+        uid = user_map.get(row.get('user_email'))
+        token = row.get('share_token')
+        if not uid or not token:
+            continue
+        if GuestShareAccess.query.filter_by(user_id=uid, share_token=token).first():
+            continue
+        db.session.add(GuestShareAccess(
+            user_id=uid,
+            share_token=token,
+            share_type=row.get('share_type') or 'file',
+        ))
