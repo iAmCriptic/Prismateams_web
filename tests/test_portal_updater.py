@@ -639,6 +639,14 @@ def test_get_optional_migrations_filters_already_executed(tmp_path):
     )
     assert [m['id'] for m in pending_with_docker] == ['rspamd']
 
-    # Recording rspamd as done hides it too
+    # Even if recorded in instance/, missing container in docker_containers keeps rspamd visible
     portal_updater._mark_optional_migration_done(str(instance_path), 'rspamd')
+    pending_missing_container = portal_updater.get_optional_migrations(
+        str(project_root),
+        str(instance_path),
+        docker_containers=[{'name': 'prismateams-hycanvas-1', 'compose_service': 'hycanvas'}],
+    )
+    assert [m['id'] for m in pending_missing_container] == ['rspamd']
+
+    # When both containers exist (or without docker check when recorded), both are hidden
     assert portal_updater.get_optional_migrations(str(project_root), str(instance_path)) == []

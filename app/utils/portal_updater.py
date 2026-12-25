@@ -107,24 +107,25 @@ def is_optional_migration_done(
     _recorded: set[str] | None = None,
 ) -> bool:
     """Prüft, ob eine optionale Migration bereits vollständig ausgeführt wurde."""
+    profile = item.get('env_profile', '').strip().lower()
+    if docker_containers is not None and profile:
+        has_container = any(
+            str(c.get('compose_service') or '').strip().lower() == profile
+            or profile in str(c.get('name') or '').strip().lower()
+            for c in docker_containers
+        )
+        if not has_container:
+            return False
+
     recorded = _recorded if _recorded is not None else _get_recorded_optional_migrations(instance_path)
     if item['id'] in recorded:
         return True
     dotenv = _dotenv if _dotenv is not None else _read_dotenv_values(project_root)
-    profile = item.get('env_profile', '').strip().lower()
     flag = item.get('env_flag', '').strip()
     if profile and flag:
         profiles = {p.strip().lower() for p in dotenv.get('COMPOSE_PROFILES', '').split(',') if p.strip()}
         flag_val = dotenv.get(flag, '').strip().lower()
         if profile in profiles and flag_val in ('1', 'true', 'yes', 'on'):
-            # Wenn Docker-Container bekannt sind, muss der Ziel-Container auch tatsächlich existieren
-            # (verhindert Fehl-Erkennung, falls ein früherer Lauf nach dem .env-Schritt abbrach).
-            if docker_containers is not None:
-                return any(
-                    str(c.get('compose_service') or '').strip().lower() == profile
-                    or profile in str(c.get('name') or '').strip().lower()
-                    for c in docker_containers
-                )
             return True
     return False
 
