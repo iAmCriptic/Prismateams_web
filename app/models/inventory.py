@@ -456,6 +456,9 @@ class Inventory(db.Model):
     @property
     def checked_count(self):
         """Anzahl der inventierten Produkte."""
+        from sqlalchemy import inspect as sa_inspect
+        if 'items' not in sa_inspect(self).unloaded:
+            return sum(1 for item in self.items if item.checked)
         return InventoryItem.query.filter_by(inventory_id=self.id, checked=True).count()
     
     @property

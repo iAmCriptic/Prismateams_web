@@ -181,7 +181,10 @@ def test_event_email_logo_upload_and_html_mail_sending(client, app, tmp_path, mo
         entry_id = entry.id
 
     # 1. Event-Logo über das bestehende Veranstaltungs-Bild-Feld hochladen
-    png_bytes = b'\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR'
+    from PIL import Image
+    img_buf = BytesIO()
+    Image.new('RGB', (16, 16), color=(10, 120, 200)).save(img_buf, format='PNG')
+    png_bytes = img_buf.getvalue()
     resp = client.post(
         f'/booking-personal/events/{event_id}/design',
         data={

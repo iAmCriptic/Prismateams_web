@@ -23,6 +23,7 @@ from app.utils.multi_calendars import (
     ensure_imported_calendar_for_source,
     events_query_for_calendars,
     filter_events_for_calendars,
+    filter_viewable_calendar_ids,
     get_or_create_events_calendar,
     get_or_create_personal_calendar,
     get_public_calendar,
@@ -92,18 +93,20 @@ def _selected_calendar_ids_from_request(user):
         return []
     raw = request.args.get('calendars')
     if raw:
-        ids = parse_calendar_ids_param(raw)
+        ids = filter_viewable_calendar_ids(user, parse_calendar_ids_param(raw))
         if ids:
             session['calendar_selected_ids'] = ids
             return ids
     # Session fallback
     sess_ids = session.get('calendar_selected_ids')
     if sess_ids and isinstance(sess_ids, list):
-        return [int(x) for x in sess_ids if str(x).isdigit()]
+        ids = filter_viewable_calendar_ids(user, [int(x) for x in sess_ids if str(x).isdigit()])
+        if ids:
+            return ids
     # Cookie fallback
     cookie_raw = request.cookies.get('pt_calendar_selected_ids')
     if cookie_raw:
-        c_ids = parse_calendar_ids_param(cookie_raw)
+        c_ids = filter_viewable_calendar_ids(user, parse_calendar_ids_param(cookie_raw))
         if c_ids:
             session['calendar_selected_ids'] = c_ids
             return c_ids
@@ -291,11 +294,13 @@ def _add_participants_for_event(event, multi_mode, invitee_ids=None):
             responded_at=datetime.utcnow(),
         ))
         notify_ids = []
-        for uid in (invitee_ids or []):
-            if uid == event.created_by:
-                continue
-            user = User.query.filter_by(id=uid, is_active=True).first()
-            if not user:
+        candidate_ids = [uid for uid in (invitee_ids or []) if uid != event.created_by]
+        valid_ids = (
+            {u.id for u in User.query.filter(User.id.in_(candidate_ids), User.is_active.is_(True)).all()}
+            if candidate_ids else set()
+        )
+        for uid in candidate_ids:
+            if uid not in valid_ids:
                 continue
             db.session.add(EventParticipant(
                 event_id=event.id,

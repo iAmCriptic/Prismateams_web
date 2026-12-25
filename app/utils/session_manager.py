@@ -433,6 +433,20 @@ def revoke_all_sessions(user_id, exclude_current=True):
     return revoked_count
 
 
+def revoke_all_sessions_for_users(user_ids):
+    """Meldet alle aktiven Sessions fuer eine Menge von Benutzern in einer Query ab."""
+    ids = [int(uid) for uid in user_ids if uid is not None]
+    if not ids:
+        return 0
+    sessions = UserSession.query.filter(
+        UserSession.user_id.in_(ids),
+        UserSession.is_active.is_(True),
+    ).all()
+    for sess in sessions:
+        sess.revoke()
+    return len(sessions)
+
+
 def revoke_session_by_id(session_id):
     """Meldet eine Session anhand ihrer ID ab (für Logout)."""
     user_session = UserSession.query.filter_by(

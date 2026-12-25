@@ -3720,6 +3720,36 @@ button.kanban-lightbox__action {
   min-width: 0;
 }
 
+.kanban-card-group__title.is-editable {
+  cursor: text;
+  border-radius: 0.35rem;
+  padding: 0.1rem 0.3rem;
+  margin-left: -0.3rem;
+}
+
+.kanban-group-title-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 700;
+  font-size: 0.78rem;
+  letter-spacing: 0.02em;
+  padding: 0.1rem 0.35rem;
+  margin-left: -0.35rem;
+  border-radius: 0.35rem;
+  background: var(--kanban-input-bg);
+  color: var(--kanban-surface-text);
+  border: 1px solid var(--accent-color, var(--bs-primary));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-color, var(--bs-primary)) 20%, transparent);
+  outline: none;
+}
+
+.kanban-add-group-form {
+  background: var(--kanban-card-bg);
+  border: 1px solid var(--kanban-border);
+  border-radius: 0.85rem;
+  padding: 0.5rem;
+}
+
 .kanban-card-group__count {
   font-size: 0.75rem;
   font-weight: 600;

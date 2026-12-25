@@ -23,6 +23,19 @@
                aria-label="{{ _('email.view.actions.print') }}">
                 <i class="bi bi-printer" aria-hidden="true"></i>
             </a>
+            {% if is_spam_folder %}
+            <form method="POST" action="{{ url_for('email.mark_email_not_spam', email_id=email.id) }}" class="d-inline">
+                <button type="submit" class="btn mod-pill-btn mod-pill-btn--icon" title="{{ _('email.spam.not_spam_btn') }}" aria-label="{{ _('email.spam.not_spam_btn') }}">
+                    <i class="bi bi-shield-check" aria-hidden="true"></i>
+                </button>
+            </form>
+            {% else %}
+            <form method="POST" action="{{ url_for('email.mark_email_spam', email_id=email.id) }}" class="d-inline">
+                <button type="submit" class="btn mod-pill-btn mod-pill-btn--icon text-danger" title="{{ _('email.spam.mark_spam_btn') }}" aria-label="{{ _('email.spam.mark_spam_btn') }}">
+                    <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
+                </button>
+            </form>
+            {% endif %}
         </div>
     </div>
 
@@ -49,11 +62,88 @@
                    aria-label="{{ _('email.view.actions.print') }}">
                     <i class="bi bi-printer" aria-hidden="true"></i>
                 </a>
+                {% if is_spam_folder %}
+                <form method="POST" action="{{ url_for('email.mark_email_not_spam', email_id=email.id) }}" class="d-inline">
+                    <button type="submit" class="btn mod-pill-btn mod-pill-btn--icon" title="{{ _('email.spam.not_spam_btn') }}" aria-label="{{ _('email.spam.not_spam_btn') }}">
+                        <i class="bi bi-shield-check" aria-hidden="true"></i>
+                    </button>
+                </form>
+                {% else %}
+                <form method="POST" action="{{ url_for('email.mark_email_spam', email_id=email.id) }}" class="d-inline">
+                    <button type="submit" class="btn mod-pill-btn mod-pill-btn--icon text-danger" title="{{ _('email.spam.mark_spam_btn') }}" aria-label="{{ _('email.spam.mark_spam_btn') }}">
+                        <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
+                    </button>
+                </form>
+                {% endif %}
             </div>
         </div>
     </div>
 
     <div class="email-view-shell">
+        {% if ai_email_available %}
+        <div class="email-ai-trust-wrap"
+             id="emailAiTrustWrap"
+             data-email-id="{{ email.id }}"
+             data-check-url="{{ url_for('email.ai_trust_check', email_id=email.id) }}"
+             data-saved-trust="{{ (saved_ai_trust|tojson)|e if saved_ai_trust else '' }}"
+             data-i18n-checking="{{ _('email.ai.trust_check.checking') }}"
+             data-i18n-trusted="{{ _('email.ai.trust_check.verdict_trusted') }}"
+             data-i18n-caution="{{ _('email.ai.trust_check.verdict_caution') }}"
+             data-i18n-suspicious="{{ _('email.ai.trust_check.verdict_suspicious') }}"
+             data-i18n-none="{{ _('email.ai.trust_check.none_found') }}"
+             data-i18n-error="{{ _('email.ai.trust_check.error') }}"
+             data-i18n-disclaimer="{{ _('email.ai.trust_check.disclaimer') }}">
+            <div class="email-ai-trust-bar">
+                <div class="email-ai-trust-title">
+                    <i class="bi bi-shield-check" aria-hidden="true"></i>
+                    <span>{{ _('email.ai.trust_check.title') }}</span>
+                </div>
+                <div class="email-ai-trust-controls">
+                    <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--outline" id="emailAiTrustBtn">
+                        <span class="spinner-border spinner-border-sm me-1 d-none" id="emailAiTrustSpinner" role="status" aria-hidden="true"></span>
+                        <i class="bi bi-stars me-1" id="emailAiTrustIcon" aria-hidden="true"></i>
+                        <span>{{ _('email.ai.trust_check.run_btn') }}</span>
+                    </button>
+                    <button type="button"
+                            class="btn btn-sm mod-pill-btn email-ai-trust-score-btn"
+                            id="emailAiTrustScoreBtn"
+                            hidden
+                            aria-expanded="false"
+                            aria-controls="emailAiTrustInfobox"
+                            title="{{ _('email.ai.trust_check.toggle_info') }}"></button>
+                    <button type="button"
+                            class="btn btn-sm mod-pill-btn mod-pill-btn--icon"
+                            id="emailAiTrustRerunBtn"
+                            hidden
+                            title="{{ _('email.ai.trust_check.rerun') }}"
+                            aria-label="{{ _('email.ai.trust_check.rerun') }}">
+                        <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
+                    </button>
+                </div>
+            </div>
+            <div class="email-ai-trust-error text-danger small mt-2" id="emailAiTrustError" hidden role="alert"></div>
+            <div class="email-ai-trust-infobox" id="emailAiTrustInfobox" hidden>
+                <div class="email-ai-trust-rec" id="emailAiTrustRec"></div>
+                <div class="email-ai-trust-cols">
+                    <div class="email-ai-trust-col">
+                        <div class="email-ai-trust-col-title text-danger">
+                            <i class="bi bi-exclamation-triangle me-1" aria-hidden="true"></i>{{ _('email.ai.trust_check.spam_signals') }}
+                        </div>
+                        <ul class="email-ai-trust-list mb-0" id="emailAiTrustSpamList"></ul>
+                    </div>
+                    <div class="email-ai-trust-col">
+                        <div class="email-ai-trust-col-title text-success">
+                            <i class="bi bi-check-circle me-1" aria-hidden="true"></i>{{ _('email.ai.trust_check.trust_signals') }}
+                        </div>
+                        <ul class="email-ai-trust-list mb-0" id="emailAiTrustSafeList"></ul>
+                    </div>
+                </div>
+                <div class="email-ai-trust-disclaimer" id="emailAiTrustDisclaimer">
+                    <i class="bi bi-info-circle me-1" aria-hidden="true"></i>{{ _('email.ai.trust_check.disclaimer') }}
+                </div>
+            </div>
+        </div>
+        {% endif %}
         <div class="email-view-meta">
             <div class="email-view-meta-row">
                 <span class="email-view-meta-label">{{ _('email.view.header.from') }}</span>
@@ -167,7 +257,7 @@
                     <div class="email-html-frame-wrapper">
                         <iframe class="email-html-iframe"
                                 title="{{ _('email.view.iframe.title') }}"
-                                sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox allow-downloads"
+                                sandbox="allow-popups allow-popups-to-escape-sandbox allow-downloads"
                                 loading="lazy"
                                 referrerpolicy="no-referrer"
                                 srcdoc="{{ html_iframe_html|e }}"></iframe>
@@ -296,6 +386,125 @@
         event.preventDefault();
         triggerPrintPdf(true);
     });
+})();
+
+(function () {
+    var wrap = document.getElementById('emailAiTrustWrap');
+    if (!wrap) return;
+    var runBtn = document.getElementById('emailAiTrustBtn');
+    var rerunBtn = document.getElementById('emailAiTrustRerunBtn');
+    var scoreBtn = document.getElementById('emailAiTrustScoreBtn');
+    var infobox = document.getElementById('emailAiTrustInfobox');
+    var spinner = document.getElementById('emailAiTrustSpinner');
+    var icon = document.getElementById('emailAiTrustIcon');
+    var errorEl = document.getElementById('emailAiTrustError');
+    var recEl = document.getElementById('emailAiTrustRec');
+    var spamList = document.getElementById('emailAiTrustSpamList');
+    var safeList = document.getElementById('emailAiTrustSafeList');
+    var checkUrl = wrap.dataset.checkUrl;
+    var cacheKey = 'pt_email_ai_trust_' + wrap.dataset.emailId;
+
+    function getCsrf() {
+        var m = document.querySelector('meta[name="csrf-token"]');
+        return m ? m.getAttribute('content') : '';
+    }
+
+    function renderList(ul, items) {
+        ul.innerHTML = '';
+        if (!Array.isArray(items) || !items.length) {
+            var li = document.createElement('li');
+            li.className = 'text-body-secondary';
+            li.textContent = wrap.dataset.i18nNone || '-';
+            ul.appendChild(li);
+            return;
+        }
+        items.forEach(function (txt) {
+            var li = document.createElement('li');
+            li.textContent = txt;
+            ul.appendChild(li);
+        });
+    }
+
+    function renderResult(data) {
+        var score = Math.max(0, Math.min(100, parseInt(data.trust_score, 10) || 0));
+        var verdict = data.verdict || (score >= 75 ? 'trusted' : (score >= 40 ? 'caution' : 'suspicious'));
+        var verdictLabel = verdict === 'trusted'
+            ? (wrap.dataset.i18nTrusted || 'Vertrauenswürdig')
+            : (verdict === 'caution' ? (wrap.dataset.i18nCaution || 'Vorsicht') : (wrap.dataset.i18nSuspicious || 'Verdächtig'));
+
+        scoreBtn.className = 'btn btn-sm mod-pill-btn email-ai-trust-score-btn email-ai-trust-score--' + verdict;
+        scoreBtn.innerHTML = '';
+        var pctSpan = document.createElement('span');
+        pctSpan.textContent = score + '% ' + verdictLabel;
+        var chev = document.createElement('i');
+        chev.className = 'bi bi-chevron-down ms-1';
+        chev.setAttribute('aria-hidden', 'true');
+        scoreBtn.appendChild(pctSpan);
+        scoreBtn.appendChild(chev);
+
+        runBtn.hidden = true;
+        scoreBtn.hidden = false;
+        rerunBtn.hidden = false;
+        errorEl.hidden = true;
+
+        recEl.textContent = data.recommendation || '';
+        renderList(spamList, data.spam_indicators);
+        renderList(safeList, data.trust_indicators);
+    }
+
+    async function runCheck() {
+        errorEl.hidden = true;
+        runBtn.disabled = true;
+        rerunBtn.disabled = true;
+        spinner.classList.remove('d-none');
+        icon.classList.add('d-none');
+        try {
+            var res = await fetch(checkUrl, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': getCsrf(),
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+                body: JSON.stringify({}),
+            });
+            var data = await res.json();
+            if (!res.ok || !data.success) {
+                throw new Error(data.error || wrap.dataset.i18nError || 'Error');
+            }
+            try { sessionStorage.setItem(cacheKey, JSON.stringify(data)); } catch (_e) {}
+            renderResult(data);
+            infobox.hidden = false;
+            scoreBtn.setAttribute('aria-expanded', 'true');
+        } catch (err) {
+            errorEl.textContent = err.message || wrap.dataset.i18nError || 'Error';
+            errorEl.hidden = false;
+        } finally {
+            runBtn.disabled = false;
+            rerunBtn.disabled = false;
+            spinner.classList.add('d-none');
+            icon.classList.remove('d-none');
+        }
+    }
+
+    runBtn.addEventListener('click', runCheck);
+    rerunBtn.addEventListener('click', runCheck);
+    scoreBtn.addEventListener('click', function () {
+        var nextHidden = !infobox.hidden;
+        infobox.hidden = nextHidden;
+        scoreBtn.setAttribute('aria-expanded', nextHidden ? 'false' : 'true');
+    });
+
+    try {
+        if (wrap.dataset.savedTrust) {
+            renderResult(JSON.parse(wrap.dataset.savedTrust));
+        } else {
+            var cached = sessionStorage.getItem(cacheKey);
+            if (cached) {
+                renderResult(JSON.parse(cached));
+            }
+        }
+    } catch (_e) {}
 })();
 
 // Toggle attachments collapse icon - nur wenn Anhänge vorhanden sind

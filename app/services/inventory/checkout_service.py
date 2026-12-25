@@ -323,11 +323,16 @@ def return_checkout_items(
     damage_image_path: Optional[str] = None,
     actor=None,
 ) -> list[CheckoutItem]:
+    from sqlalchemy.orm import joinedload
     from app.services.inventory.stock_service import StockService
 
     id_list = sorted({int(i) for i in item_ids})
     items = (
-        CheckoutItem.query.filter(CheckoutItem.id.in_(id_list))
+        CheckoutItem.query.options(
+            joinedload(CheckoutItem.checkout),
+            joinedload(CheckoutItem.product),
+        )
+        .filter(CheckoutItem.id.in_(id_list))
         .order_by(CheckoutItem.id.asc())
         .with_for_update()
         .all()

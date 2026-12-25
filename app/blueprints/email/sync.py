@@ -16,6 +16,7 @@ from app.blueprints.email.imap_client import (
     _imap_logout,
     _is_placeholder_imap_config,
     _parse_imap_list_entry,
+    _parse_imap_list_entry_with_flags,
     _parse_imap_list_line,
     connect_imap,
     is_gmail_namespace_root,
@@ -43,7 +44,14 @@ def _discover_imap_list_rows(mail_conn):
             logging.debug("IMAP %s(%s) übersprungen: %s", getattr(fn, '__name__', 'cmd'), args, err)
         return 0
 
-    _extend_from(mail_conn.list)
+    root_count = _extend_from(mail_conn.list)
+    if root_count == 0:
+        _extend_from(mail_conn.list, '""', '%')
+
+    # XLIST (ältere Gmail/Dovecot-Server ohne RFC 6154 SPECIAL-USE in LIST)
+    caps = {str(c).upper() for c in (getattr(mail_conn, 'capabilities', ()) or ())}
+    if 'XLIST' in caps and callable(getattr(mail_conn, 'xlist', None)):
+        _extend_from(mail_conn.xlist, '""', '*')
 
     # Gmail: Sonderordner liegen unter [Gmail] / [Google Mail] – explizit nachlisten
     for ns in ('[Gmail]', '[Google Mail]'):
@@ -63,6 +71,7 @@ def _discover_imap_list_rows(mail_conn):
                 if ns_prefix and ns_prefix not in queried_prefixes:
                     queried_prefixes.add(ns_prefix)
                     _extend_from(mail_conn.list, f'"{ns_prefix}"', '*')
+                    _extend_from(mail_conn.list, '""', f'{ns_prefix}*')
     except Exception as ns_err:
         logging.debug("IMAP NAMESPACE übersprungen: %s", ns_err)
 
@@ -96,18 +105,24 @@ def sync_imap_folders(mailbox=None):
         if not list_rows:
             return False, "Ordner-Liste konnte nicht abgerufen werden"
 
-        # Deduplizieren nach geparstem Ordnernamen (selektierbare Einträge bevorzugen)
+        # Deduplizieren nach geparstem Ordnernamen (selektierbare Einträge & SPECIAL-USE bevorzugen)
         parsed_by_name = {}
         skipped_folders = []
         for row in list_rows:
-            folder_name, separator, is_noselect = _parse_imap_list_entry(row)
+            folder_name, separator, is_noselect, special_use_role = _parse_imap_list_entry_with_flags(row)
             if not folder_name:
                 row_str = row.decode('utf-8', errors='ignore') if isinstance(row, bytes) else str(row)
                 skipped_folders.append(row_str)
                 continue
             prev = parsed_by_name.get(folder_name)
-            if prev is None or (prev[2] and not is_noselect):
-                parsed_by_name[folder_name] = (folder_name, separator, is_noselect)
+            if prev is None:
+                parsed_by_name[folder_name] = (folder_name, separator, is_noselect, special_use_role)
+            else:
+                prev_noselect, prev_role = prev[2], prev[3]
+                if (prev_noselect and not is_noselect) or (not prev_role and special_use_role and not is_noselect):
+                    parsed_by_name[folder_name] = (folder_name, separator, is_noselect, special_use_role or prev_role)
+                elif not prev_role and special_use_role:
+                    parsed_by_name[folder_name] = (prev[0], prev[1], prev[2], special_use_role)
 
         unique_entries = list(parsed_by_name.values())
         
@@ -122,13 +137,13 @@ def sync_imap_folders(mailbox=None):
             except Exception:
                 skip_gmail_on_main = False
         
-        for folder_name, separator, is_noselect in unique_entries:
+        for folder_name, separator, is_noselect, special_use_role in unique_entries:
             try:
                 if is_noselect:
                     logging.debug(f"Skipping \\Noselect IMAP folder: '{folder_name}'")
                     continue
 
-                logging.info(f"Found folder: '{folder_name}'")
+                logging.info(f"Found folder: '{folder_name}' (special_use={special_use_role})")
 
                 # Nur den Gmail-Root überspringen, nicht [Gmail]/Trash usw.
                 if is_gmail_namespace_root(folder_name):
@@ -143,11 +158,13 @@ def sync_imap_folders(mailbox=None):
                     )
                     continue
                 
-                is_system = is_standard_mail_folder(folder_name)
+                is_system = bool(special_use_role) or is_standard_mail_folder(folder_name)
                 display_name = EmailFolder.get_folder_display_name(folder_name)
+                if special_use_role and not is_standard_mail_folder(folder_name):
+                    display_name = EmailFolder.get_folder_display_name(special_use_role)
 
                 parent_folder = None
-                if separator in folder_name:
+                if separator and separator in folder_name:
                     parent_candidate = folder_name.rsplit(separator, 1)[0]
                     # Gmail-Root nicht als Parent speichern (sonst hängen Kinder an fehlendem Knoten)
                     if parent_candidate and parent_candidate != folder_name and not is_gmail_namespace_root(parent_candidate):
@@ -233,15 +250,26 @@ def sync_imap_folders(mailbox=None):
             existing_db_folders = EmailFolder.query.filter(
                 _folder_mailbox_filter(mailbox_id)
             ).all()
+            missing_names = [
+                db_folder.name
+                for db_folder in existing_db_folders
+                if db_folder.name not in synced_set and (db_folder.name or '').upper() != 'INBOX'
+            ]
+            counts_by_folder = {}
+            if missing_names:
+                from sqlalchemy import func
+                for fname, cnt in (
+                    db.session.query(EmailMessage.folder, func.count(EmailMessage.id))
+                    .filter(EmailMessage.folder.in_(missing_names))
+                    .filter(_message_mailbox_filter(mailbox_id))
+                    .group_by(EmailMessage.folder)
+                    .all()
+                ):
+                    counts_by_folder[fname] = cnt
             for db_folder in existing_db_folders:
                 if db_folder.name in synced_set or (db_folder.name or '').upper() == 'INBOX':
                     continue
-                msg_count = (
-                    EmailMessage.query.filter_by(folder=db_folder.name)
-                    .filter(_message_mailbox_filter(mailbox_id))
-                    .count()
-                )
-                if msg_count == 0:
+                if counts_by_folder.get(db_folder.name, 0) == 0:
                     logging.info(
                         f"Removing non-existent empty folder '{db_folder.name}' from database (mailbox_id={mailbox_id})"
                     )

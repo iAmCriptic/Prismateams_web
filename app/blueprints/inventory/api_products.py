@@ -710,15 +710,17 @@ def api_products_bulk_delete():
     
     moved_count = 0
     errors = []
-    
+
+    if products:
+        ProductSetItem.query.filter(
+            ProductSetItem.product_id.in_([p.id for p in products])
+        ).delete(synchronize_session=False)
+
     for product in products:
         product_id = product.id  # Speichere ID vor möglichem Rollback
         product_name = product.name  # Speichere Name für Fehlermeldung
         
         try:
-            # Produkt aus Sets entfernen (Gerät darf trotzdem in den Papierkorb)
-            ProductSetItem.query.filter_by(product_id=product_id).delete()
-
             from app.services.inventory import LifecycleService
             LifecycleService.change_status(
                 product,

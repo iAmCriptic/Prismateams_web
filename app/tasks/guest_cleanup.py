@@ -8,7 +8,7 @@ from datetime import datetime, timedelta
 from app import db
 from app.models.user import User
 from app.utils.common import portal_now_naive
-from app.utils.session_manager import revoke_all_sessions
+from app.utils.session_manager import revoke_all_sessions, revoke_all_sessions_for_users
 
 logger = logging.getLogger(__name__)
 
@@ -30,23 +30,22 @@ def cleanup_expired_guests():
         ).all()
 
         deactivated_count = 0
-        for guest in expired_active_guests:
+        if expired_active_guests:
             try:
-                guest.is_active = False
-                revoke_all_sessions(guest.id, exclude_current=False)
-                deactivated_count += 1
-                logger.info(
-                    "Abgelaufener Gast-Account deaktiviert: %s (id=%s)",
-                    guest.guest_username,
-                    guest.id,
-                )
+                for guest in expired_active_guests:
+                    guest.is_active = False
+                    deactivated_count += 1
+                    logger.info(
+                        "Abgelaufener Gast-Account deaktiviert: %s (id=%s)",
+                        guest.guest_username,
+                        guest.id,
+                    )
+                revoke_all_sessions_for_users([g.id for g in expired_active_guests])
+                db.session.commit()
             except Exception as e:
-                logger.error(f"Fehler beim Deaktivieren des Gast-Accounts {guest.id}: {e}")
+                logger.error(f"Fehler beim Deaktivieren abgelaufener Gast-Accounts: {e}")
                 db.session.rollback()
-                continue
-
-        if deactivated_count > 0:
-            db.session.commit()
+                deactivated_count = 0
 
         # 2) Bereits deaktivierte Gäste nach 7 Tagen endgültig löschen (gleiche Pipeline wie Admin/Self-Service).
         deletable_guests = User.query.filter(

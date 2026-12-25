@@ -101,17 +101,16 @@ def emit_email_unread_update(user_id=None):
             emit_dashboard_update(user_id, 'email_update', payload)
             return count
 
-        user_ids = (
-            db.session.query(User.id)
+        users = (
+            User.query
             .join(EmailPermission, User.id == EmailPermission.user_id)
             .filter(EmailPermission.can_read.is_(True))
             .all()
         )
-        for (uid,) in user_ids:
-            user = User.query.get(uid)
+        for user in users:
             count = count_unread_emails(user=user)
             by_folder = count_unread_emails_by_folder(user=user, all_accessible=True)
-            emit_dashboard_update(uid, 'email_update', {'count': count, 'by_folder': by_folder})
+            emit_dashboard_update(user.id, 'email_update', {'count': count, 'by_folder': by_folder})
         return count_unread_emails()
     except Exception:
         return count_unread_emails()

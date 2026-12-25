@@ -99,6 +99,7 @@ def email_sync_scheduler(app):
             lock_acquired = False
             module_disabled = False
             wait_seconds = DEFAULT_EMAIL_SYNC_INTERVAL_MINUTES * 60
+            cycle_started = time.monotonic()
             try:
                 with app.app_context():
                     from app.utils.common import is_module_enabled
@@ -139,7 +140,13 @@ def email_sync_scheduler(app):
                         max(1, int(wait_seconds // 60)),
                     )
 
-            sleep_seconds = wait_seconds if (lock_acquired or module_disabled) else LOCK_BUSY_RETRY_SECONDS
+            if lock_acquired:
+                elapsed = max(0, int(time.monotonic() - cycle_started))
+                sleep_seconds = max(LOCK_BUSY_RETRY_SECONDS, wait_seconds - elapsed)
+            elif module_disabled:
+                sleep_seconds = wait_seconds
+            else:
+                sleep_seconds = LOCK_BUSY_RETRY_SECONDS
             _sync_wakeup_event.wait(timeout=sleep_seconds)
             _sync_wakeup_event.clear()
     finally:

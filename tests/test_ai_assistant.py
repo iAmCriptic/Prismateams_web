@@ -739,3 +739,371 @@ def test_system_prompt_instructs_clarifying_questions(app, client):
 
     assert 'clarifying questions' in prompt.lower()
     assert 'do not guess' in prompt.lower()
+    assert 'booking_*' in prompt.lower()
+
+
+def test_booking_tools_permissions_and_scopes(app):
+    user = _create_user(username='bkperm', email='bkperm@example.org', is_admin=False)
+    db.session.add(SystemSettings(key='module_booking_personal', value='True'))
+    db.session.commit()
+    invalidate_system_settings_cache()
+
+    cfg_rw = {
+        'access_mode': 'read_write',
+        'allowed_scopes': {'booking_personal': True},
+    }
+    rw_names = {t['name'] for t in get_allowed_tool_schemas(user, cfg_rw)}
+    assert 'booking_list_events' in rw_names
+    assert 'booking_create_entry' in rw_names
+    assert 'booking_create_timetable_slot' in rw_names
+
+    cfg_ro = dict(cfg_rw, access_mode='read_only')
+    ro_names = {t['name'] for t in get_allowed_tool_schemas(user, cfg_ro)}
+    assert 'booking_list_events' in ro_names
+    assert 'booking_get_timetable' in ro_names
+    assert 'booking_create_entry' not in ro_names
+    assert 'booking_create_timetable_slot' not in ro_names
+
+    cfg_denied = {'access_mode': 'read_write', 'allowed_scopes': {'booking_personal': False}}
+    assert get_allowed_tool_schemas(user, cfg_denied) == []
+
+
+def test_booking_tools_full_lifecycle_with_confirmation(app, client):
+    from app.models.booking_personal import (
+        BookingPersonalEntry,
+        BookingPersonalEvent,
+        BookingPersonalField,
+        BookingPersonalStage,
+        BookingPersonalTimetableCustomField,
+        BookingPersonalTimetableDay,
+        BookingPersonalTimetableSlot,
+    )
+    from app.utils.ai_tools import dispatch_tool_call, execute_pending_action
+
+    user = _create_user(username='bkfull', email='bkfull@example.org', is_admin=False)
+    _enable_ai_module(True)
+    db.session.add(SystemSettings(key='module_booking_personal', value='True'))
+    db.session.commit()
+    invalidate_system_settings_cache()
+
+    cfg = {'access_mode': 'read_write', 'allowed_scopes': {'booking_personal': True}}
+
+    def _stage_and_confirm(tool_name, args):
+        res, pending = dispatch_tool_call(user, tool_name, args, cfg)
+        assert res.get('status') == 'pending_confirmation', f'{tool_name} failed to stage: {res}'
+        assert pending and pending.get('token')
+        exec_res = execute_pending_action(pending['token'], user, cfg)
+        assert exec_res.get('ok') is True, f'{tool_name} failed to execute: {exec_res}'
+        return exec_res
+
+    with app.test_request_context('/booking-personal/'):
+        from flask_login import login_user
+        login_user(user)
+
+        # 1. Create & update event
+        _stage_and_confirm('booking_create_event', {
+            'name': 'Summer Fest',
+            'total_budget': 5000,
+            'start_date': '2026-07-10',
+            'end_date': '2026-07-12',
+        })
+        ev = BookingPersonalEvent.query.filter_by(name='Summer Fest').first()
+        assert ev is not None
+        assert ev.total_budget == 5000.0
+
+        _stage_and_confirm('booking_update_event', {
+            'event_id': ev.id,
+            'name': 'Summer Fest 2026',
+            'total_budget': 6500,
+        })
+        db.session.refresh(ev)
+        assert ev.name == 'Summer Fest 2026'
+        assert ev.total_budget == 6500.0
+
+        # 2. Create, update stage
+        _stage_and_confirm('booking_create_stage', {
+            'event_id': ev.id,
+            'name': 'Mainstage',
+            'budget': 3000,
+        })
+        stage = BookingPersonalStage.query.filter_by(event_id=ev.id, name='Mainstage').first()
+        assert stage is not None
+        _stage_and_confirm('booking_update_stage', {
+            'event_id': ev.id,
+            'stage_id': stage.id,
+            'name': 'Main Arena',
+            'budget': 3500,
+        })
+        db.session.refresh(stage)
+        assert stage.name == 'Main Arena'
+        assert stage.budget == 3500.0
+
+        # 3. Add, update, delete custom field
+        _stage_and_confirm('booking_add_field', {
+            'event_id': ev.id,
+            'label': 'Backstage Pass',
+            'field_type': 'text',
+        })
+        field = BookingPersonalField.query.filter_by(event_id=ev.id, label='Backstage Pass').first()
+        assert field is not None
+        _stage_and_confirm('booking_update_field', {
+            'field_id': field.id,
+            'label': 'Backstage Passes',
+            'is_required': True,
+        })
+        db.session.refresh(field)
+        assert field.label == 'Backstage Passes'
+        assert field.is_required is True
+
+        # 4. Create & update act/entry
+        _stage_and_confirm('booking_create_entry', {
+            'event_id': ev.id,
+            'name': 'Kilian',
+            'email': 'info@system.local',
+            'gage': '450',
+            'stage_id': stage.id,
+        })
+        entry = BookingPersonalEntry.query.filter_by(event_id=ev.id, name='Kilian').first()
+        assert entry is not None
+        assert entry.email == 'info@system.local'
+        assert entry.get_value('gage') == '€450.00'
+
+        _stage_and_confirm('booking_update_entry', {
+            'entry_id': entry.id,
+            'status': 'Bestätigt',
+            'custom_data': {'gage': '500'},
+        })
+        db.session.refresh(entry)
+        assert entry.status == 'Bestätigt'
+        assert entry.get_value('gage') == '€500.00'
+
+        # 5. Timetable day, custom field & slot management
+        _stage_and_confirm('booking_create_timetable_day', {
+            'event_id': ev.id,
+            'label': 'Freitag',
+            'day_date': '2026-07-10',
+            'start_hour': 14,
+            'end_hour': 24,
+        })
+        day = BookingPersonalTimetableDay.query.filter_by(event_id=ev.id, label='Freitag').first()
+        assert day is not None
+
+        _stage_and_confirm('booking_manage_timetable_custom_field', {
+            'event_id': ev.id,
+            'action': 'create',
+            'label': 'Stage Manager',
+        })
+        cf = BookingPersonalTimetableCustomField.query.filter_by(event_id=ev.id, label='Stage Manager').first()
+        assert cf is not None
+
+        _stage_and_confirm('booking_create_timetable_slot', {
+            'event_id': ev.id,
+            'day_id': day.id,
+            'stage_id': stage.id,
+            'entry_id': entry.id,
+            'slot_type': 'artist',
+            'start_time': '18:00',
+            'end_time': '19:30',
+        })
+        slot = BookingPersonalTimetableSlot.query.filter_by(event_id=ev.id, entry_id=entry.id).first()
+        assert slot is not None
+        assert slot.start_minute == 18 * 60
+        assert slot.end_minute == 19 * 60 + 30
+
+        _stage_and_confirm('booking_update_timetable_slot', {
+            'event_id': ev.id,
+            'slot_id': slot.id,
+            'start_time': '19:00',
+            'end_time': '20:30',
+        })
+        db.session.refresh(slot)
+        assert slot.start_minute == 19 * 60
+
+        # Read tools verify everything is queryable
+        ev_list, _ = dispatch_tool_call(user, 'booking_list_events', {}, cfg)
+        assert any(e['id'] == ev.id for e in ev_list['events'])
+
+        ev_det, _ = dispatch_tool_call(user, 'booking_get_event_details', {'event_id': ev.id}, cfg)
+        assert ev_det['total_entries'] == 1
+        assert any(s['name'] == 'Main Arena' for s in ev_det['stages'])
+
+        tt, _ = dispatch_tool_call(user, 'booking_get_timetable', {'event_id': ev.id}, cfg)
+        assert len(tt['slots']) == 1
+
+        entry_det, _ = dispatch_tool_call(user, 'booking_get_entry', {'entry_id': entry.id}, cfg)
+        assert entry_det['entry']['email'] == 'info@system.local'
+
+        # 6. Send email to act (mocked)
+        with patch('app.blueprints.booking_personal.mail.send_booking_personal_mail') as mock_send:
+            _stage_and_confirm('booking_send_entry_mail', {
+                'entry_id': entry.id,
+                'mail_type': 'accept',
+            })
+            assert mock_send.called
+        db.session.refresh(entry)
+        assert entry.status == 'Zusage gesendet'
+
+        # 7. Cleanup / delete operations
+        _stage_and_confirm('booking_delete_timetable_slot', {'event_id': ev.id, 'slot_id': slot.id})
+        assert db.session.get(BookingPersonalTimetableSlot, slot.id) is None
+
+        _stage_and_confirm('booking_manage_timetable_custom_field', {
+            'event_id': ev.id,
+            'action': 'delete',
+            'cf_id': cf.id,
+        })
+        assert db.session.get(BookingPersonalTimetableCustomField, cf.id) is None
+
+        _stage_and_confirm('booking_delete_field', {'field_id': field.id})
+        assert db.session.get(BookingPersonalField, field.id) is None
+
+        _stage_and_confirm('booking_delete_entry', {'entry_id': entry.id})
+        assert db.session.get(BookingPersonalEntry, entry.id) is None
+
+        _stage_and_confirm('booking_delete_stage', {'event_id': ev.id, 'stage_id': stage.id})
+        assert db.session.get(BookingPersonalStage, stage.id) is None
+
+        _stage_and_confirm('booking_delete_event', {'event_id': ev.id})
+        assert db.session.get(BookingPersonalEvent, ev.id) is None
+
+
+def test_ai_module_search_respects_visibility_and_team_scope(app):
+    from app.models.team import Team, TeamMember
+    from app.models.wiki import WikiPage
+    from app.utils.ai_tools import dispatch_tool_call
+
+    with app.test_request_context():
+        _enable_ai_module(True)
+        owner = _create_user(username='wikiowner', email='wikiowner@example.org')
+        other = _create_user(username='wikiother', email='wikiother@example.org')
+        team = Team(name='SecretTeam')
+        db.session.add(team)
+        db.session.flush()
+        db.session.add(TeamMember(team_id=team.id, user_id=owner.id))
+
+        db.session.add_all([
+            WikiPage(
+                title='GeheimeNotiz',
+                slug='geheimenotiz',
+                content='secret',
+                file_path='geheimenotiz.md',
+                visibility='private',
+                created_by=owner.id,
+            ),
+            WikiPage(
+                title='TeamXNotiz',
+                slug='teamxnotiz',
+                content='team secret',
+                file_path='teamxnotiz.md',
+                visibility='team',
+                team_id=team.id,
+                created_by=owner.id,
+            ),
+            WikiPage(
+                title='PublicNotiz',
+                slug='publicnotiz',
+                content='public',
+                file_path='publicnotiz.md',
+                visibility='public',
+                created_by=owner.id,
+            ),
+        ])
+        db.session.commit()
+
+        cfg = get_ai_config(include_secrets=False)
+        res, _ = dispatch_tool_call(other, 'module_search_items', {'module': 'wiki', 'query': 'Notiz'}, cfg)
+        titles = [item['title'] for item in res.get('items', [])]
+        assert titles == ['PublicNotiz']
+
+
+def test_ai_guest_cannot_access_module_or_send_chat(app):
+    from app.models.chat import Chat
+    from app.models.role import UserModuleRole
+    from app.utils.access_control import has_module_access
+    from app.utils.ai_tools import dispatch_tool_call, execute_pending_action
+
+    with app.test_request_context():
+        _enable_ai_module(True)
+        guest = User(
+            email='guestai@example.org',
+            first_name='Guest',
+            last_name='User',
+            is_active=True,
+            is_email_confirmed=True,
+            is_guest=True,
+            has_full_access=False,
+        )
+        guest.set_password('Secret123!')
+        db.session.add(guest)
+        db.session.flush()
+        db.session.add(UserModuleRole(user_id=guest.id, module_key='module_ai_assistant', has_access=True))
+        db.session.add(UserModuleRole(user_id=guest.id, module_key='module_chat', has_access=True))
+        main_chat = Chat.query.filter_by(is_main_chat=True).first()
+        if not main_chat:
+            main_chat = Chat(name='Hauptchat', is_main_chat=True, created_by=guest.id)
+            db.session.add(main_chat)
+        db.session.commit()
+
+        assert has_module_access(guest, 'module_ai_assistant') is False
+
+        cfg = get_ai_config(include_secrets=False)
+        chats_res, _ = dispatch_tool_call(guest, 'chat_list_chats', {}, cfg)
+        assert chats_res == {'chats': []}
+
+        stage_res, pending = dispatch_tool_call(
+            guest,
+            'chat_send_message',
+            {'chat_id': main_chat.id, 'message': 'Hallo'},
+            cfg,
+        )
+        assert pending is None
+        assert 'error' in stage_res
+
+        token = sign_pending_action(guest.id, 'chat_send_message', {'chat_id': main_chat.id, 'message': 'Hallo'})
+        exec_res = execute_pending_action(token, guest, cfg)
+        assert exec_res['ok'] is False
+
+
+def test_ai_todo_respects_private_access_flag(app):
+    from app.models.todo import TodoItem
+    from app.utils.ai_tools import dispatch_tool_call, execute_pending_action
+
+    with app.test_request_context():
+        _enable_ai_module(True)
+        user = _create_user(username='noprivate', email='noprivate@example.org')
+        user.can_access_private = False
+        db.session.add(TodoItem(title='Verstecktes Todo', visibility='private', created_by_id=user.id, assignee_id=user.id))
+        db.session.commit()
+
+        cfg = get_ai_config(include_secrets=False)
+        list_res, _ = dispatch_tool_call(user, 'todo_list', {}, cfg)
+        assert list_res == {'todos': []}
+
+        stage_res, pending = dispatch_tool_call(user, 'todo_create', {'title': 'Neu'}, cfg)
+        assert pending is None
+        assert 'error' in stage_res
+
+        token = sign_pending_action(user.id, 'todo_create', {'title': 'Neu', 'due_date': ''})
+        exec_res = execute_pending_action(token, user, cfg)
+        assert exec_res['ok'] is False
+
+
+def test_ai_jti_consume_is_atomic_against_replay(app):
+    import pytest
+    from itsdangerous import BadSignature
+    from app.utils.ai_tools import _consume_action_jti, execute_pending_action
+
+    with app.test_request_context():
+        _enable_ai_module(True)
+        user = _create_user(username='replay', email='replay@example.org')
+        cfg = get_ai_config(include_secrets=False)
+
+        _consume_action_jti('unique_jti_test_123')
+        with pytest.raises(BadSignature):
+            _consume_action_jti('unique_jti_test_123')
+
+        token = sign_pending_action(user.id, 'todo_create', {'title': 'Once', 'due_date': ''})
+        first = execute_pending_action(token, user, cfg)
+        second = execute_pending_action(token, user, cfg)
+        assert first['ok'] is True
+        assert second['ok'] is False

@@ -154,18 +154,25 @@ def _default_creator_id() -> int:
     return any_u.id if any_u else 1
 
 
-def _sync_event_attendees(ev: CalendarEvent, attendees: list[dict[str, str]]) -> None:
+def _sync_event_attendees(
+    ev: CalendarEvent,
+    attendees: list[dict[str, str]],
+    users_by_email: Optional[dict[str, User]] = None,
+    existing_parts: Optional[dict[int, EventParticipant]] = None,
+) -> None:
     """Link Nextcloud ATTENDEE emails to PrismaTeams Users and store external emails."""
     if attendees is None:
         return
-    emails = [a['email'].strip().lower() for a in attendees if a.get('email')]
-    users_by_email: dict[str, User] = {}
-    if emails:
-        for u in User.query.filter(func.lower(User.email).in_(emails), User.is_active.is_(True)).all():
-            if u.email:
-                users_by_email[u.email.strip().lower()] = u
+    if users_by_email is None:
+        emails = [a['email'].strip().lower() for a in attendees if a.get('email')]
+        users_by_email = {}
+        if emails:
+            for u in User.query.filter(func.lower(User.email).in_(emails), User.is_active.is_(True)).all():
+                if u.email:
+                    users_by_email[u.email.strip().lower()] = u
 
-    existing_parts = {p.user_id: p for p in EventParticipant.query.filter_by(event_id=ev.id).all()} if ev.id else {}
+    if existing_parts is None:
+        existing_parts = {p.user_id: p for p in EventParticipant.query.filter_by(event_id=ev.id).all()} if ev.id else {}
     seen_user_ids: set[int] = set()
     external: list[dict[str, str]] = []
 
@@ -218,16 +225,38 @@ def sync_nextcloud_calendar_events(
     remote_events = client.fetch_events(cal.remote_url, w_start, w_end)
     _EVENT_SYNC_CACHE[cal.id] = now_ts
 
+    all_cal_events = CalendarEvent.query.filter_by(calendar_id=cal.id).all()
     existing_by_href = {
         (ev.remote_href or ''): ev
-        for ev in CalendarEvent.query.filter_by(calendar_id=cal.id).all()
+        for ev in all_cal_events
         if ev.remote_href
     }
     existing_by_uid = {
         (ev.ical_uid or ''): ev
-        for ev in CalendarEvent.query.filter_by(calendar_id=cal.id).all()
+        for ev in all_cal_events
         if ev.ical_uid
     }
+    all_attendee_emails = {
+        a['email'].strip().lower()
+        for re_ev in remote_events
+        for a in (getattr(re_ev, 'attendees', []) or [])
+        if a.get('email')
+    }
+    users_by_email: dict[str, User] = {}
+    if all_attendee_emails:
+        for u in User.query.filter(
+            func.lower(User.email).in_(list(all_attendee_emails)),
+            User.is_active.is_(True),
+        ).all():
+            if u.email:
+                users_by_email[u.email.strip().lower()] = u
+
+    existing_ev_ids = [ev.id for ev in all_cal_events if ev.id]
+    parts_by_event: dict[int, dict[int, EventParticipant]] = {}
+    if existing_ev_ids:
+        for p in EventParticipant.query.filter(EventParticipant.event_id.in_(existing_ev_ids)).all():
+            parts_by_event.setdefault(p.event_id, {})[p.user_id] = p
+
     seen_hrefs: set[str] = set()
     creator_id = _default_creator_id()
 
@@ -254,7 +283,12 @@ def sync_nextcloud_calendar_events(
             )
             db.session.add(ev)
             db.session.flush()
-            _sync_event_attendees(ev, getattr(re_ev, 'attendees', []) or [])
+            _sync_event_attendees(
+                ev,
+                getattr(re_ev, 'attendees', []) or [],
+                users_by_email=users_by_email,
+                existing_parts={},
+            )
         elif not re_ev.etag or ev.remote_etag != re_ev.etag:
             ev.title = re_ev.title
             ev.description = re_ev.description
@@ -267,7 +301,12 @@ def sync_nextcloud_calendar_events(
             ev.ical_uid = re_ev.uid
             ev.remote_href = re_ev.href
             ev.remote_etag = re_ev.etag
-            _sync_event_attendees(ev, getattr(re_ev, 'attendees', []) or [])
+            _sync_event_attendees(
+                ev,
+                getattr(re_ev, 'attendees', []) or [],
+                users_by_email=users_by_email,
+                existing_parts=parts_by_event.get(ev.id, {}),
+            )
 
     # Remove events deleted on Nextcloud within sync window
     to_delete = [

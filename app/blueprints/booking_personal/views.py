@@ -9,6 +9,7 @@ from flask import (
     current_app, abort, send_file, Response
 )
 from flask_login import login_required, current_user
+from sqlalchemy.orm import selectinload
 from werkzeug.utils import secure_filename
 from app import db
 from app.models.email import Mailbox
@@ -428,6 +429,19 @@ def _build_dynamic_filters_and_sorts(fields, entries):
     return dynamic_filters, dynamic_sorts
 
 
+def _sidebar_active_events():
+    return (
+        BookingPersonalEvent.query.options(
+            selectinload(BookingPersonalEvent.stages),
+            selectinload(BookingPersonalEvent.entries),
+            selectinload(BookingPersonalEvent.fields),
+        )
+        .filter_by(is_active=True)
+        .order_by(BookingPersonalEvent.created_at.desc())
+        .all()
+    )
+
+
 @booking_personal_bp.route('/')
 @booking_personal_bp.route('/event/<int:event_id>')
 @booking_personal_bp.route('/event/<int:event_id>/stage/<int:stage_id>')
@@ -435,9 +449,7 @@ def index(event_id=None, stage_id=None):
     """Hauptansicht mit Event-Reitern, optionaler Stage-Ansicht und interaktiver Datentabelle."""
     ensure_default_template(db.session, current_user.id)
 
-    events = BookingPersonalEvent.query.filter_by(is_active=True).order_by(
-        BookingPersonalEvent.created_at.desc()
-    ).all()
+    events = _sidebar_active_events()
 
     current_event = None
     if event_id:
@@ -524,9 +536,7 @@ def act_detail(event_id, entry_id):
     if entry.event_id != current_event.id:
         abort(404)
 
-    events = BookingPersonalEvent.query.filter_by(is_active=True).order_by(
-        BookingPersonalEvent.created_at.desc()
-    ).all()
+    events = _sidebar_active_events()
 
     entry.compute_formula_values(current_event.fields)
     custom_data = entry.get_custom_data()
@@ -680,9 +690,7 @@ def create_event():
 @booking_personal_bp.route('/event/<int:event_id>/settings')
 def event_settings(event_id):
     """Dedizierte Einstellungsseite für ein Event im modernen Pill-Style."""
-    events = BookingPersonalEvent.query.filter_by(is_active=True).order_by(
-        BookingPersonalEvent.created_at.desc()
-    ).all()
+    events = _sidebar_active_events()
     current_event = BookingPersonalEvent.query.get_or_404(event_id)
     fields = current_event.fields
     mailboxes = Mailbox.query.filter_by(is_active=True).order_by(Mailbox.name.asc()).all()
@@ -812,9 +820,7 @@ def update_event_design(event_id):
 @booking_personal_bp.route('/archive')
 def archive_view():
     """Zeigt archivierte Veranstaltungen (is_active=False) zur Einsicht oder Wiederherstellung."""
-    events = BookingPersonalEvent.query.filter_by(is_active=True).order_by(
-        BookingPersonalEvent.created_at.desc()
-    ).all()
+    events = _sidebar_active_events()
     archived_events = BookingPersonalEvent.query.filter_by(is_active=False).order_by(
         BookingPersonalEvent.updated_at.desc(),
         BookingPersonalEvent.created_at.desc(),
@@ -1508,9 +1514,7 @@ def templates_view():
         BookingPersonalTemplate.name.asc()
     ).all()
 
-    events = BookingPersonalEvent.query.filter_by(is_active=True).order_by(
-        BookingPersonalEvent.created_at.desc()
-    ).all()
+    events = _sidebar_active_events()
 
     template_id = request.args.get('template_id', type=int)
     selected_template = None
@@ -1875,9 +1879,7 @@ def _parse_budget_value(raw_val):
 @booking_personal_bp.route('/event/<int:event_id>/stages')
 def stages_view(event_id):
     """Dedizierte Inline-Tabellenansicht zum Verwalten von Stages/Bühnen und Einzelbudgets."""
-    events = BookingPersonalEvent.query.filter_by(is_active=True).order_by(
-        BookingPersonalEvent.created_at.desc()
-    ).all()
+    events = _sidebar_active_events()
     current_event = BookingPersonalEvent.query.get_or_404(event_id)
     stages = _ensure_stages_for_event(current_event)
     days = _ensure_timetable_days_for_event(current_event)
@@ -2166,9 +2168,7 @@ def _parse_hhmm_to_minutes(val, base_start_hour=0):
 @booking_personal_bp.route('/event/<int:event_id>/timetable')
 def timetable_view(event_id):
     """Interaktiver Timetable für alle Stages oder einzelne Stage (Öffentlich & Intern)."""
-    events = BookingPersonalEvent.query.filter_by(is_active=True).order_by(
-        BookingPersonalEvent.created_at.desc()
-    ).all()
+    events = _sidebar_active_events()
     current_event = BookingPersonalEvent.query.get_or_404(event_id)
     stages = _ensure_stages_for_event(current_event)
     days = _ensure_timetable_days_for_event(current_event)

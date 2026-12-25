@@ -1812,8 +1812,17 @@ def admin_calendar_settings():
                         {CalendarEvent.calendar_id: events_cal.id},
                         synchronize_session=False,
                     )
-                for source in CalendarSyncSource.query.all():
-                    cal = ensure_imported_calendar_for_source(source)
+                sync_sources = CalendarSyncSource.query.all()
+                source_ids = [s.id for s in sync_sources]
+                existing_source_cals = (
+                    {
+                        c.sync_source_id: c
+                        for c in Calendar.query.filter(Calendar.sync_source_id.in_(source_ids)).all()
+                    }
+                    if source_ids else {}
+                )
+                for source in sync_sources:
+                    cal = existing_source_cals.get(source.id) or ensure_imported_calendar_for_source(source)
                     CalendarEvent.query.filter_by(sync_source_id=source.id).update(
                         {CalendarEvent.calendar_id: cal.id},
                         synchronize_session=False,

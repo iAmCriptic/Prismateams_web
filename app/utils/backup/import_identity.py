@@ -219,12 +219,13 @@ def import_settings(settings_data: List[Dict]):
 
 def import_whitelist(whitelist_data: List[Dict]):
     """Importiert Whitelist-Einträge."""
+    existing_keys = {
+        (w.entry, w.entry_type)
+        for w in WhitelistEntry.query.all()
+    }
     for w_data in whitelist_data:
-        existing = WhitelistEntry.query.filter_by(
-            entry=w_data['entry'],
-            entry_type=w_data['entry_type']
-        ).first()
-        if not existing:
+        key = (w_data['entry'], w_data['entry_type'])
+        if key not in existing_keys:
             entry = WhitelistEntry(
                 entry=w_data['entry'],
                 entry_type=w_data['entry_type'],
@@ -232,6 +233,7 @@ def import_whitelist(whitelist_data: List[Dict]):
                 is_active=w_data.get('is_active', True)
             )
             db.session.add(entry)
+            existing_keys.add(key)
 
 
 def _apply_extended_user_fields(target: User, u_data: Dict, reset_2fa: bool = False) -> None:
@@ -280,9 +282,12 @@ def import_users(users_data: List[Dict], reset_2fa: bool = False) -> Dict[str, i
     IDs werden neu generiert.
     """
     user_map = {}  # email -> neue_id
-    
+    existing_users_by_email = {
+        u.email: u for u in User.query.all()
+    }
+
     for u_data in users_data:
-        existing = User.query.filter_by(email=u_data['email']).first()
+        existing = existing_users_by_email.get(u_data['email'])
         if existing:
             # Aktualisiere bestehenden Benutzer
             existing.first_name = u_data['first_name']

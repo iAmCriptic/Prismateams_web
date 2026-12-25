@@ -35,6 +35,7 @@ from app.utils.navigation import (
 from config import ABOUT_RELEASE_VERSION, WHATS_NEW_KEY
 from app.utils.multi_calendars import (
     events_query_for_calendars,
+    filter_viewable_calendar_ids,
     list_sidebar_calendars,
     calendar_to_dict,
     is_calendar_multi_enabled,
@@ -278,13 +279,18 @@ def _flatten_sidebar_calendars(user):
 def _load_termine_for_widget(user, calendar_ids):
     try:
         base_filters = [CalendarEvent.start_time >= portal_now_naive()]
-        if calendar_ids:
+        had_explicit = bool(calendar_ids)
+        allowed_ids = filter_viewable_calendar_ids(user, calendar_ids) if had_explicit else []
+        if had_explicit and not allowed_ids:
+            return {'events': [], 'calendars': []}
+
+        if allowed_ids:
             if is_calendar_multi_enabled():
-                q = events_query_for_calendars(user, calendar_ids, base_filters=base_filters)
+                q = events_query_for_calendars(user, allowed_ids, base_filters=base_filters)
             else:
                 q = CalendarEvent.query.filter(
                     *base_filters,
-                    CalendarEvent.calendar_id.in_(calendar_ids),
+                    CalendarEvent.calendar_id.in_(allowed_ids),
                 )
         elif is_calendar_multi_enabled():
             q = events_query_for_calendars(user, None, base_filters=base_filters)
@@ -292,22 +298,15 @@ def _load_termine_for_widget(user, calendar_ids):
             q = CalendarEvent.query.filter(*base_filters)
         events = q.order_by(CalendarEvent.start_time).limit(DASHBOARD_WIDGET_LIST_LIMIT).all()
         calendars_meta = []
-        if calendar_ids:
-            cal_ids = []
-            for cid in calendar_ids:
-                try:
-                    cal_ids.append(int(cid))
-                except (TypeError, ValueError):
-                    continue
-            if cal_ids:
-                cal_by_id = {
-                    cal.id: cal
-                    for cal in Calendar.query.filter(Calendar.id.in_(cal_ids)).all()
-                }
-                for cid in cal_ids:
-                    cal = cal_by_id.get(cid)
-                    if cal:
-                        calendars_meta.append(calendar_to_dict(cal, user))
+        if allowed_ids:
+            cal_by_id = {
+                cal.id: cal
+                for cal in Calendar.query.filter(Calendar.id.in_(allowed_ids)).all()
+            }
+            for cid in allowed_ids:
+                cal = cal_by_id.get(cid)
+                if cal:
+                    calendars_meta.append(calendar_to_dict(cal, user))
         return {'events': events, 'calendars': calendars_meta}
     except Exception as e:
         logger.warning(f"Fehler beim Laden der Termine: {e}")
@@ -504,9 +503,13 @@ def _load_widget_payload(user, widgets):
     my_wiki_favorites = []
     if 'meine_wikis' in enabled_types and has_module_access(user, 'module_wiki'):
         try:
-            favorites = WikiFavorite.query.filter_by(
-                user_id=user.id
-            ).order_by(WikiFavorite.created_at.desc()).limit(DASHBOARD_WIDGET_LIST_LIMIT).all()
+            favorites = (
+                WikiFavorite.query.options(joinedload(WikiFavorite.wiki_page))
+                .filter_by(user_id=user.id)
+                .order_by(WikiFavorite.created_at.desc())
+                .limit(DASHBOARD_WIDGET_LIST_LIMIT)
+                .all()
+            )
             my_wiki_favorites = [
                 fav.wiki_page
                 for fav in favorites
@@ -1135,7 +1138,11 @@ def api_config():
 
     existing = current_user.get_dashboard_config()
     if 'widgets' in data:
-        existing['widgets'] = _normalize_dashboard_widgets(data.get('widgets') or [])
+        normalized = _normalize_dashboard_widgets(data.get('widgets') or [])
+        for w in normalized:
+            if w.get('type') == 'termine' and isinstance(w.get('calendar_ids'), list):
+                w['calendar_ids'] = filter_viewable_calendar_ids(current_user, w['calendar_ids'])
+        existing['widgets'] = normalized
     elif 'enabled_widgets' in data:
         types = data.get('enabled_widgets') or []
         existing['widgets'] = _normalize_dashboard_widgets([

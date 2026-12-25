@@ -21,19 +21,24 @@ def archive_old_booking_requests():
     """
     try:
         forms = BookingForm.query.all()
+        if not forms:
+            return 0
+        today = datetime.utcnow().date()
+        cutoff_by_form = {
+            form.id: today - timedelta(days=form.archive_days)
+            for form in forms
+        }
         archived_count = 0
 
-        for form in forms:
-            archive_date = datetime.utcnow().date() - timedelta(days=form.archive_days)
-
-            old_requests = BookingRequest.query.filter(
-                BookingRequest.form_id == form.id,
-                BookingRequest.status.in_(['accepted', 'rejected']),
-                BookingRequest.event_date < archive_date,
-            ).all()
-
-            for request in old_requests:
-                request.status = 'archived'
+        candidate_requests = BookingRequest.query.filter(
+            BookingRequest.form_id.in_(list(cutoff_by_form.keys())),
+            BookingRequest.status.in_(['accepted', 'rejected']),
+            BookingRequest.event_date.isnot(None),
+        ).all()
+        for req in candidate_requests:
+            cutoff = cutoff_by_form.get(req.form_id)
+            if cutoff and req.event_date < cutoff:
+                req.status = 'archived'
                 archived_count += 1
 
         if archived_count > 0:

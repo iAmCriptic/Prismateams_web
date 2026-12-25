@@ -325,14 +325,13 @@ def sync_accessible_nextcloud_files(
                     mapping = get_team_nextcloud_mapping(team.id)
                     if not mapping:
                         continue
-                    team_obj = Team.query.get(team.id)
                     roots.append(
                         ensure_nextcloud_root_folder(
                             space='team',
                             user_id=uid,
                             remote_path=mapping['path'],
                             team_id=team.id,
-                            name=team_obj.name if team_obj else f'Team {team.id}',
+                            name=team.name if getattr(team, 'name', None) else f'Team {team.id}',
                         )
                     )
             if can_access_nextcloud_public(user, write=False):

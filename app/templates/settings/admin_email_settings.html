@@ -74,6 +74,8 @@
       </div>
     </section>
 
+    {% include 'settings/_rspamd_settings_section.html' %}
+
     <div class="d-flex flex-wrap gap-2 mt-2">
       <button type="submit" class="btn mod-pill-btn mod-pill-btn--accent">
         <i class="bi bi-save" aria-hidden="true"></i>
@@ -85,4 +87,5 @@
     </div>
   </form>
 </div>
+{% include 'settings/_rspamd_pip_modal.html' %}
 {% endblock %}

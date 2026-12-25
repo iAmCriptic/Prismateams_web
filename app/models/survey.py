@@ -110,8 +110,19 @@ class Survey(db.Model):
         return self.public_token
 
     def all_questions(self):
+        from sqlalchemy import inspect as sa_inspect
+        from sqlalchemy.orm import selectinload
+        if 'pages' in sa_inspect(self).unloaded:
+            pages = (
+                SurveyPage.query.options(selectinload(SurveyPage.questions))
+                .filter_by(survey_id=self.id)
+                .order_by(SurveyPage.position)
+                .all()
+            )
+        else:
+            pages = self.pages
         questions = []
-        for page in self.pages:
+        for page in pages:
             questions.extend(page.questions)
         return questions
 

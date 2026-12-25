@@ -118,7 +118,11 @@ def delete_file(file_id):
     purge = request.form.get('purge') == '1' or request.form.get('action') == 'purge'
     spaces_on = is_files_spaces_enabled()
 
-    if spaces_on and not can_edit_file(file, current_user) and file.uploaded_by != current_user.id:
+    if file.deleted_at is not None:
+        can_delete = (file.uploaded_by == current_user.id)
+    else:
+        can_delete = can_edit_file(file, current_user)
+    if not can_delete:
         flash('Keine Berechtigung.', 'danger')
         return redirect(_safe_referrer_or(url_for('files.index')))
 
@@ -178,7 +182,11 @@ def delete_folder(folder_id):
     purge = request.form.get('purge') == '1' or request.form.get('action') == 'purge'
     spaces_on = is_files_spaces_enabled()
 
-    if spaces_on and not can_edit_folder(folder, current_user) and folder.created_by != current_user.id:
+    if folder.deleted_at is not None:
+        can_delete = (folder.created_by == current_user.id)
+    else:
+        can_delete = can_edit_folder(folder, current_user)
+    if not can_delete:
         flash('Keine Berechtigung.', 'danger')
         return redirect(_safe_referrer_or(url_for('files.index')))
 
@@ -290,33 +298,62 @@ def _user_can_view_folder_item(folder):
 
 
 def _collect_folder_files_for_zip(folder, prefix, out_entries, skipped, limit=2000):
-    """Recursively collect (arcname, abs_path) for zip; mutates out_entries."""
+    """Collect (arcname, abs_path) for zip level-by-level (O(depth) queries); mutates out_entries."""
     if len(out_entries) >= limit:
         return
-    for child in Folder.query.filter_by(parent_id=folder.id).filter(Folder.deleted_at.is_(None)).all():
-        if not _user_can_view_folder_item(child):
-            skipped.append(child.name)
-            continue
-        child_prefix = f'{prefix}{child.name}/' if prefix else f'{child.name}/'
-        _collect_folder_files_for_zip(child, child_prefix, out_entries, skipped, limit=limit)
-        if len(out_entries) >= limit:
-            return
-    for f in File.query.filter_by(folder_id=folder.id, is_current=True).filter(File.deleted_at.is_(None)).all():
-        if len(out_entries) >= limit:
-            return
-        if not _user_can_view_file_item(f):
-            skipped.append(f.original_name or f.name)
-            continue
-        if getattr(f, 'storage_backend', 'local') == 'nextcloud':
-            arc = f'{prefix}{f.original_name or f.name}'
-            out_entries.append(('nextcloud', arc, f))
-            continue
-        abs_path = _abs_disk_path(f.file_path)
-        if not abs_path or not os.path.isfile(abs_path):
-            skipped.append(f.original_name or f.name)
-            continue
-        arc = f'{prefix}{f.original_name or f.name}'
-        out_entries.append(('local', arc, abs_path))
+    queue = [(folder, prefix)]
+    seen_folder_ids = {folder.id}
+    while queue and len(out_entries) < limit:
+        level_ids = [fld.id for fld, _ in queue]
+        child_folders_by_parent = {}
+        for child in (
+            Folder.query.filter(
+                Folder.parent_id.in_(level_ids),
+                Folder.deleted_at.is_(None),
+            )
+            .all()
+        ):
+            child_folders_by_parent.setdefault(child.parent_id, []).append(child)
+
+        files_by_folder = {}
+        for f in (
+            File.query.filter(
+                File.folder_id.in_(level_ids),
+                File.is_current.is_(True),
+                File.deleted_at.is_(None),
+            )
+            .all()
+        ):
+            files_by_folder.setdefault(f.folder_id, []).append(f)
+
+        next_queue = []
+        for cur_folder, cur_prefix in queue:
+            for child in child_folders_by_parent.get(cur_folder.id, []):
+                if child.id in seen_folder_ids:
+                    continue
+                seen_folder_ids.add(child.id)
+                if not _user_can_view_folder_item(child):
+                    skipped.append(child.name)
+                    continue
+                child_prefix = f'{cur_prefix}{child.name}/' if cur_prefix else f'{child.name}/'
+                next_queue.append((child, child_prefix))
+            for f in files_by_folder.get(cur_folder.id, []):
+                if len(out_entries) >= limit:
+                    return
+                if not _user_can_view_file_item(f):
+                    skipped.append(f.original_name or f.name)
+                    continue
+                if getattr(f, 'storage_backend', 'local') == 'nextcloud':
+                    arc = f'{cur_prefix}{f.original_name or f.name}'
+                    out_entries.append(('nextcloud', arc, f))
+                    continue
+                abs_path = _abs_disk_path(f.file_path)
+                if not abs_path or not os.path.isfile(abs_path):
+                    skipped.append(f.original_name or f.name)
+                    continue
+                arc = f'{cur_prefix}{f.original_name or f.name}'
+                out_entries.append(('local', arc, abs_path))
+        queue = next_queue
 
 
 @files_bp.route('/api/bulk-delete', methods=['POST'])
@@ -336,9 +373,14 @@ def api_bulk_delete():
     deleted = 0
     skipped = []
 
+    file_ids = [item['id'] for item in items if item['type'] == 'file']
+    folder_ids = [item['id'] for item in items if item['type'] != 'file']
+    files_by_id = {f.id: f for f in File.query.filter(File.id.in_(file_ids)).all()} if file_ids else {}
+    folders_by_id = {f.id: f for f in Folder.query.filter(Folder.id.in_(folder_ids)).all()} if folder_ids else {}
+
     for item in items:
         if item['type'] == 'file':
-            file_obj = File.query.get(item['id'])
+            file_obj = files_by_id.get(item['id'])
             if not file_obj:
                 skipped.append(f'Datei #{item["id"]}')
                 continue
@@ -351,7 +393,7 @@ def api_bulk_delete():
                 soft_delete_file(file_obj, current_user.id)
             deleted += 1
         else:
-            folder = Folder.query.get(item['id'])
+            folder = folders_by_id.get(item['id'])
             if not folder:
                 skipped.append(f'Ordner #{item["id"]}')
                 continue
@@ -386,11 +428,16 @@ def api_bulk_restore():
     if not items:
         return jsonify({'success': False, 'error': 'Keine Elemente ausgewählt.'}), 400
 
+    file_ids = [item['id'] for item in items if item['type'] == 'file']
+    folder_ids = [item['id'] for item in items if item['type'] != 'file']
+    files_by_id = {f.id: f for f in File.query.filter(File.id.in_(file_ids)).all()} if file_ids else {}
+    folders_by_id = {f.id: f for f in Folder.query.filter(Folder.id.in_(folder_ids)).all()} if folder_ids else {}
+
     restored = 0
     skipped = []
     for item in items:
         if item['type'] == 'file':
-            file_obj = File.query.get(item['id'])
+            file_obj = files_by_id.get(item['id'])
             if not file_obj or file_obj.deleted_at is None:
                 skipped.append(f'Datei #{item["id"]}')
                 continue
@@ -400,7 +447,7 @@ def api_bulk_restore():
             restore_file(file_obj)
             restored += 1
         else:
-            folder = Folder.query.get(item['id'])
+            folder = folders_by_id.get(item['id'])
             if not folder or folder.deleted_at is None:
                 skipped.append(f'Ordner #{item["id"]}')
                 continue
@@ -449,9 +496,14 @@ def api_download_zip():
         used_names.add(out)
         return out
 
+    file_ids = [item['id'] for item in items if item['type'] == 'file']
+    folder_ids = [item['id'] for item in items if item['type'] != 'file']
+    files_by_id = {f.id: f for f in File.query.filter(File.id.in_(file_ids)).all()} if file_ids else {}
+    folders_by_id = {f.id: f for f in Folder.query.filter(Folder.id.in_(folder_ids)).all()} if folder_ids else {}
+
     for item in items:
         if item['type'] == 'file':
-            file_obj = File.query.get(item['id'])
+            file_obj = files_by_id.get(item['id'])
             if not file_obj or file_obj.deleted_at is not None:
                 skipped.append(f'Datei #{item["id"]}')
                 continue
@@ -469,7 +521,7 @@ def api_download_zip():
             arc = _unique_arc(file_obj.original_name or file_obj.name)
             entries.append(('local', arc, abs_path))
         else:
-            folder = Folder.query.get(item['id'])
+            folder = folders_by_id.get(item['id'])
             if not folder or folder.deleted_at is not None:
                 skipped.append(f'Ordner #{item["id"]}')
                 continue

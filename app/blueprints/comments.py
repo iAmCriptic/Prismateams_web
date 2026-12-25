@@ -1,5 +1,6 @@
 from flask import Blueprint, request, jsonify, url_for
 from flask_login import login_required, current_user
+from sqlalchemy.orm import joinedload
 from app import db
 from app.models.comment import Comment, CommentMention
 from app.models.user import User
@@ -93,6 +94,12 @@ def process_mentions(comment_text, comment_id):
     if not mentions:
         return []
     
+    existing_mention_user_ids = {
+        row[0]
+        for row in db.session.query(CommentMention.user_id)
+        .filter(CommentMention.comment_id == comment_id)
+        .all()
+    }
     created_mentions = []
     
     for mention_text in mentions:
@@ -122,17 +129,13 @@ def process_mentions(comment_text, comment_id):
         
         if user and user.id != current_user.id:
             # Prüfe ob Mention bereits existiert
-            existing_mention = CommentMention.query.filter_by(
-                comment_id=comment_id,
-                user_id=user.id
-            ).first()
-            
-            if not existing_mention:
+            if user.id not in existing_mention_user_ids:
                 mention = CommentMention(
                     comment_id=comment_id,
                     user_id=user.id
                 )
                 db.session.add(mention)
+                existing_mention_user_ids.add(user.id)
                 created_mentions.append((user, mention))
     
     db.session.commit()
@@ -164,26 +167,35 @@ def get_comments(content_type, content_id):
     if error:
         return error
     
-    # Lade alle Kommentare (nur Top-Level, ohne Replies)
-    comments = Comment.query.filter_by(
-        content_type=content_type,
-        content_id=content_id,
-        parent_id=None,
-        is_deleted=False
-    ).order_by(Comment.created_at.asc()).all()
-    
-    result = []
-    for comment in comments:
-        result.append({
-            'id': comment.id,
-            'content': comment.content,
-            'author': _serialize_author(comment.author),
-            'created_at': comment.created_at.isoformat(),
-            'updated_at': comment.updated_at.isoformat(),
-            'replies': get_replies(comment.id)
-        })
-    
-    return jsonify({'comments': result})
+    # Lade alle nicht-gelöschten Kommentare des Objekts in einer einzigen Query
+    all_comments = (
+        Comment.query.options(joinedload(Comment.author))
+        .filter_by(
+            content_type=content_type,
+            content_id=content_id,
+            is_deleted=False,
+        )
+        .order_by(Comment.created_at.asc())
+        .all()
+    )
+    children_by_parent = {}
+    for c in all_comments:
+        children_by_parent.setdefault(c.parent_id, []).append(c)
+
+    def _build_tree(parent_id):
+        return [
+            {
+                'id': c.id,
+                'content': c.content,
+                'author': _serialize_author(c.author),
+                'created_at': c.created_at.isoformat(),
+                'updated_at': c.updated_at.isoformat(),
+                'replies': _build_tree(c.id),
+            }
+            for c in children_by_parent.get(parent_id, ())
+        ]
+
+    return jsonify({'comments': _build_tree(None)})
 
 
 def get_replies(parent_id):

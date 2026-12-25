@@ -12,7 +12,7 @@ class EventService:
         return f"{event_name} - {appointment_label}"
 
     @staticmethod
-    def sync_calendar_for_appointment(event_obj, appointment, actor_user_id):
+    def sync_calendar_for_appointment(event_obj, appointment, actor_user_id, active_users=None):
         calendar_event = appointment.calendar_event
         if calendar_event is None:
             calendar_id = None
@@ -51,7 +51,10 @@ class EventService:
             for assignment in event_obj.assignments
             if assignment.user_id is not None
         }
-        active_users = User.query.filter_by(is_active=True).all()
+        if calendar_event.id is None:
+            db.session.flush()
+        if active_users is None:
+            active_users = User.query.filter_by(is_active=True).all()
         participant_by_user = {
             participant.user_id: participant
             for participant in EventParticipant.query.filter_by(event_id=calendar_event.id).all()
@@ -81,8 +84,11 @@ class EventService:
 
     @staticmethod
     def sync_calendar_for_event(event_obj, actor_user_id):
+        active_users = User.query.filter_by(is_active=True).all()
         for appointment in event_obj.appointments:
-            EventService.sync_calendar_for_appointment(event_obj, appointment, actor_user_id)
+            EventService.sync_calendar_for_appointment(
+                event_obj, appointment, actor_user_id, active_users=active_users
+            )
 
     @staticmethod
     def remove_orphan_calendar_entries(event_obj):

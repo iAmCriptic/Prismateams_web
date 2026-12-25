@@ -397,6 +397,7 @@
                 actionItem.status = 'done';
                 actionItem.resultText = data.message || '';
                 actionItem.resultUrl = data.url || '';
+                return data.followup_token || '';
             } else {
                 actionItem.status = 'error';
                 actionItem.resultText = data.error || panel.dataset.i18nError || 'Error';
@@ -405,25 +406,23 @@
             actionItem.status = 'error';
             actionItem.resultText = panel.dataset.i18nError || 'Error';
         }
+        return '';
     }
 
     async function executeAction(actionItem, confirmBtn, cancelBtn) {
         confirmBtn.disabled = true;
         cancelBtn.disabled = true;
-        await executeActionRequest(actionItem);
+        const followupToken = await executeActionRequest(actionItem);
         saveHistory();
         renderHistory();
+        if (followupToken && !busy) {
+            await requestChatTurn({ confirmed_tool_token: followupToken });
+        }
     }
 
-    async function sendMessage(text) {
-        const clean = (text || '').trim();
-        if (!clean || busy) return;
+    async function requestChatTurn(extraPayload) {
         busy = true;
         sendBtn.disabled = true;
-
-        history.push({ kind: 'msg', role: 'user', content: clean });
-        saveHistory();
-        renderHistory();
 
         const thinkingEl = document.createElement('div');
         thinkingEl.className = 'ai-assistant-msg ai-assistant-msg--assistant text-body-secondary';
@@ -443,11 +442,11 @@
                     'Content-Type': 'application/json',
                     'X-CSRFToken': getCsrfToken(),
                 },
-                body: JSON.stringify({
+                body: JSON.stringify(Object.assign({
                     messages: apiMessages,
                     page_url: window.location.pathname + window.location.search,
                     browser_log: attachBrowserLog ? browserLogs.join('\n') : '',
-                }),
+                }, extraPayload || {})),
             });
             const data = await res.json();
             if (res.ok) {
@@ -486,6 +485,16 @@
             saveHistory();
             renderHistory();
         }
+    }
+
+    async function sendMessage(text) {
+        const clean = (text || '').trim();
+        if (!clean || busy) return;
+
+        history.push({ kind: 'msg', role: 'user', content: clean });
+        saveHistory();
+        renderHistory();
+        await requestChatTurn({});
     }
 
     function setOpen(open) {

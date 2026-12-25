@@ -279,52 +279,135 @@ def replace_cid_images_in_email_html(html: str, email_msg) -> str:
     )
 
 
+def _is_local_or_private_url(url: str) -> bool:
+    """Return True if URL host is localhost, internal suffix, or a non-public IP literal."""
+    try:
+        from urllib.parse import urlparse
+        import ipaddress
+
+        parsed = urlparse(url)
+        host = (parsed.hostname or '').strip().lower().rstrip('.')
+        if not host:
+            return False
+        if host == 'localhost' or host.endswith(('.localhost', '.local', '.internal', '.lan', '.home')):
+            return True
+        try:
+            ip_obj = ipaddress.ip_address(host)
+            return (
+                ip_obj.is_private
+                or ip_obj.is_loopback
+                or ip_obj.is_link_local
+                or ip_obj.is_reserved
+                or ip_obj.is_multicast
+                or ip_obj.is_unspecified
+            )
+        except ValueError:
+            return False
+    except Exception:
+        return False
+
+
 def sanitize_email_iframe_html(html: str) -> str:
-    """Strip scripts, handlers and risky embeds before iframe srcdoc (XSS mitigation)."""
+    """Strip scripts, handlers, and risky embeds via HTML parser before iframe srcdoc."""
     if not html:
         return html
-    html = re.sub(r'<script\b[^>]*>.*?</script>', '', html, flags=re.IGNORECASE | re.DOTALL)
-    html = re.sub(r'<script\b[^>]*/>', '', html, flags=re.IGNORECASE)
-    html = re.sub(
-        r'<(iframe|object|embed|applet|form)\b[^>]*>.*?</\1>',
-        '',
-        html,
-        flags=re.IGNORECASE | re.DOTALL,
-    )
-    html = re.sub(
-        r'<(iframe|object|embed|applet|form)\b[^>]*/?>',
-        '',
-        html,
-        flags=re.IGNORECASE,
-    )
-    html = re.sub(
-        r'<meta\b[^>]*http-equiv\s*=\s*["\']?(?:refresh|set-cookie|content-security-policy)[^>]*>',
-        '',
-        html,
-        flags=re.IGNORECASE,
-    )
-    html = re.sub(r'<base\b[^>]*>', '', html, flags=re.IGNORECASE)
-    html = re.sub(r'\s+on\w+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)', '', html, flags=re.IGNORECASE)
-    html = re.sub(
-        r'\s+(href|src|xlink:href|action|formaction)\s*=\s*["\']?\s*javascript:[^"\'>\s]*["\']?',
-        ' href="#"',
-        html,
-        flags=re.IGNORECASE,
-    )
-    # Prevent relative/same-origin img src requests inside allow-same-origin srcdoc iframe
-    html = re.sub(
-        r'(<img\b[^>]*\bsrc\s*=\s*["\']?)/(?!/)[^"\'>\s]*',
-        r'\1#',
-        html,
-        flags=re.IGNORECASE,
-    )
-    html = re.sub(
-        r'\s+srcdoc\s*=\s*("[^"]*"|\'[^\']*\')',
-        '',
-        html,
-        flags=re.IGNORECASE,
-    )
-    return html
+    try:
+        from bs4 import BeautifulSoup, Comment
+
+        soup = BeautifulSoup(html, 'html.parser')
+
+        for comment in soup.find_all(string=lambda t: isinstance(t, Comment)):
+            comment.extract()
+
+        dangerous_tags = (
+            'script', 'iframe', 'frame', 'frameset', 'object', 'embed',
+            'applet', 'form', 'base', 'svg', 'math', 'template', 'portal', 'link',
+        )
+        for tag in soup.find_all(dangerous_tags):
+            tag.decompose()
+
+        for meta in soup.find_all('meta'):
+            http_equiv = (meta.get('http-equiv') or '').strip().lower()
+            if http_equiv in ('refresh', 'set-cookie', 'content-security-policy'):
+                meta.decompose()
+
+        for style_tag in soup.find_all('style'):
+            if style_tag.string:
+                style_tag.string.replace_with(
+                    re.sub(r'@import\b[^;]*(?:;|$)', '', style_tag.string, flags=re.IGNORECASE)
+                )
+
+        uri_attrs = {'href', 'src', 'action', 'poster', 'background', 'cite', 'data', 'codebase'}
+        safe_data_image_re = re.compile(r'^data:image/(?:png|jpe?g|gif|webp|bmp|ico);', re.IGNORECASE)
+
+        for tag in soup.find_all(True):
+            attrs = dict(tag.attrs or {})
+            for attr_name, raw_val in list(attrs.items()):
+                attr_low = str(attr_name).strip().lower()
+                if attr_low.startswith('on') or attr_low in ('srcdoc', 'formaction', 'xlink:href'):
+                    del tag.attrs[attr_name]
+                    continue
+
+                if attr_low in uri_attrs:
+                    val_str = ' '.join(raw_val) if isinstance(raw_val, list) else str(raw_val or '')
+                    compact = re.sub(r'[\x00-\x20]+', '', val_str).lower()
+                    if compact.startswith(('javascript:', 'vbscript:')):
+                        tag.attrs[attr_name] = '#'
+                    elif compact.startswith('data:') and not (
+                        tag.name == 'img' and attr_low == 'src' and safe_data_image_re.match(compact)
+                    ):
+                        tag.attrs[attr_name] = '#'
+                    elif tag.name == 'img' and attr_low == 'src' and compact.startswith('/') and not compact.startswith('//'):
+                        tag.attrs[attr_name] = '#'
+                    elif attr_low != 'href' and (
+                        compact.startswith('http://') or _is_local_or_private_url(compact)
+                    ):
+                        tag.attrs[attr_name] = '#'
+
+        return str(soup)
+    except Exception as exc:
+        logging.warning('Parser-based sanitize_email_iframe_html fallback: %s', exc)
+        html = re.sub(r'<script\b[^>]*>.*?</script>', '', html, flags=re.IGNORECASE | re.DOTALL)
+        html = re.sub(r'<script\b[^>]*/>', '', html, flags=re.IGNORECASE)
+        html = re.sub(
+            r'<(iframe|object|embed|applet|form|svg|math|template)\b[^>]*>.*?</\1>',
+            '',
+            html,
+            flags=re.IGNORECASE | re.DOTALL,
+        )
+        html = re.sub(
+            r'<(iframe|object|embed|applet|form|svg|math|template)\b[^>]*/?>',
+            '',
+            html,
+            flags=re.IGNORECASE,
+        )
+        html = re.sub(
+            r'<meta\b[^>]*http-equiv\s*=\s*["\']?(?:refresh|set-cookie|content-security-policy)[^>]*>',
+            '',
+            html,
+            flags=re.IGNORECASE,
+        )
+        html = re.sub(r'<base\b[^>]*>', '', html, flags=re.IGNORECASE)
+        html = re.sub(r'\s+on\w+\s*=\s*("[^"]*"|\'[^\']*\'|[^\s>]+)', '', html, flags=re.IGNORECASE)
+        html = re.sub(
+            r'\s+(href|src|xlink:href|action|formaction)\s*=\s*["\']?\s*javascript:[^"\'>\s]*["\']?',
+            ' href="#"',
+            html,
+            flags=re.IGNORECASE,
+        )
+        html = re.sub(
+            r'(<img\b[^>]*\bsrc\s*=\s*["\']?)/(?!/)[^"\'>\s]*',
+            r'\1#',
+            html,
+            flags=re.IGNORECASE,
+        )
+        html = re.sub(
+            r'\s+srcdoc\s*=\s*("[^"]*"|\'[^\']*\')',
+            '',
+            html,
+            flags=re.IGNORECASE,
+        )
+        return html
 
 
 def sanitize_email_inline_html(html: str) -> str:
@@ -342,11 +425,11 @@ def sanitize_email_inline_html(html: str) -> str:
         allowed_tags = {
             'a', 'abbr', 'b', 'blockquote', 'br', 'caption', 'code', 'col', 'colgroup',
             'div', 'em', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'hr', 'i', 'img', 'li',
-            'ol', 'p', 'pre', 'span', 'strong', 'sub', 'sup', 'table', 'tbody', 'td',
+            'ol', 'p', 'pre', 's', 'span', 'strong', 'sub', 'sup', 'table', 'tbody', 'td',
             'tfoot', 'th', 'thead', 'tr', 'u', 'ul', 'font', 'center',
         }
         allowed_attributes = {
-            '*': ['class', 'id', 'align', 'dir', 'lang'],
+            '*': ['class', 'align', 'dir', 'lang'],
             'a': ['href', 'title', 'target', 'rel'],
             'img': ['src', 'alt', 'title', 'width', 'height'],
             'table': ['width', 'border', 'cellpadding', 'cellspacing', 'bgcolor'],
@@ -364,13 +447,39 @@ def sanitize_email_inline_html(html: str) -> str:
             strip=True,
             strip_comments=True,
         )
-        # Prevent data: URIs on anchor links while keeping cid:/data: on inline images
-        return re.sub(
-            r'(<a\b[^>]*\bhref\s*=\s*["\']?)\s*data:[^"\'>\s]*',
-            r'\1#',
-            cleaned,
-            flags=re.IGNORECASE,
+        from bs4 import BeautifulSoup
+
+        soup = BeautifulSoup(cleaned, 'html.parser')
+        safe_class_re = re.compile(
+            r'^(?:email-(?:content-isolated-inner|original-content-inner|body-wrapper)|quoted-original-body|ql-[a-z0-9-]+)$'
         )
+        safe_data_image_re = re.compile(r'^data:image/(?:png|jpe?g|gif|webp|bmp|ico);', re.IGNORECASE)
+
+        for tag in soup.find_all(True):
+            classes = tag.get('class')
+            if classes:
+                kept = [c for c in classes if safe_class_re.match(str(c))]
+                if kept:
+                    tag['class'] = kept
+                else:
+                    del tag['class']
+
+            if tag.name == 'a' and tag.has_attr('href'):
+                compact = re.sub(r'[\x00-\x20]+', '', str(tag['href'] or '')).lower()
+                if compact.startswith('data:'):
+                    tag['href'] = '#'
+            elif tag.name == 'img' and tag.has_attr('src'):
+                compact = re.sub(r'[\x00-\x20]+', '', str(tag['src'] or '')).lower()
+                if compact.startswith('data:') and not safe_data_image_re.match(compact):
+                    tag['src'] = '#'
+                elif (
+                    (compact.startswith('/') and not compact.startswith('//'))
+                    or compact.startswith('http://')
+                    or _is_local_or_private_url(compact)
+                ):
+                    tag['src'] = '#'
+
+        return str(soup)
     except Exception as exc:
         logging.error('sanitize_email_inline_html failed: %s', exc)
         from markupsafe import escape
@@ -379,7 +488,9 @@ def sanitize_email_inline_html(html: str) -> str:
 
 _IFRAME_CSP_META = (
     '<meta http-equiv="Content-Security-Policy" '
-    'content="script-src \'none\'; object-src \'none\'; base-uri \'none\'; '
+    'content="default-src \'none\'; style-src \'unsafe-inline\'; '
+    'img-src data: https:; font-src data: https:; '
+    'script-src \'none\'; object-src \'none\'; base-uri \'none\'; '
     'form-action \'none\'; connect-src \'none\';"/>'
 )
 
@@ -673,7 +784,7 @@ def extract_body_inner_html(html_content: str) -> str:
         content = re.sub(r'<o:p>.*?</o:p>', '', content, flags=re.DOTALL)
     except Exception:
         pass
-    return content.strip()
+    return sanitize_email_inline_html(content.strip())
 
 
 def plain_text_to_html(text: str) -> str:

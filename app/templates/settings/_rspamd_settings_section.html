@@ -1,0 +1,108 @@
+{# Shared Rspamd settings section + Picture-in-Picture modal #}
+{% set rcfg = rspamd_cfg or {} %}
+<section class="sp-group" id="email-rspamd" data-settings-search-id="email-rspamd" aria-labelledby="email-rspamd-title">
+  <div class="sp-group-head">
+    <h2 id="email-rspamd-title" class="sp-group-title">
+      <i class="bi bi-shield-check" aria-hidden="true"></i>
+      {{ _('settings.admin.email_module.rspamd.title') }}
+    </h2>
+    {{ sp_info(_('settings.admin.email_module.rspamd.lead')) }}
+  </div>
+  <div class="sp-group-body">
+    <input type="hidden" name="save_rspamd" value="1">
+    <div class="sp-row">
+      <div class="sp-row-label">
+        <span class="sp-row-label-text">{{ _('settings.admin.email_module.rspamd.enabled_label') }}</span>
+        {{ sp_info(_('settings.admin.email_module.rspamd.enabled_help')) }}
+      </div>
+      <div class="sp-row-control">
+        <div class="form-check form-switch mb-0">
+          <input class="form-check-input" type="checkbox" id="rspamd_enabled" name="rspamd_enabled" {% if rcfg.get('enabled') %}checked{% endif %}>
+        </div>
+      </div>
+    </div>
+    <div class="sp-row">
+      <div class="sp-row-label">
+        <span class="sp-row-label-text">{{ _('settings.admin.email_module.rspamd.main_mailbox_label') }}</span>
+        {{ sp_info(_('settings.admin.email_module.rspamd.main_mailbox_help')) }}
+      </div>
+      <div class="sp-row-control">
+        <div class="form-check form-switch mb-0">
+          <input class="form-check-input" type="checkbox" id="rspamd_main_mailbox_enabled" name="rspamd_main_mailbox_enabled" {% if rcfg.get('main_mailbox_enabled', True) %}checked{% endif %}>
+        </div>
+      </div>
+    </div>
+    <div class="sp-row">
+      <div class="sp-row-label">
+        <span class="sp-row-label-text">{{ _('settings.admin.email_module.rspamd.auto_move_label') }}</span>
+        {{ sp_info(_('settings.admin.email_module.rspamd.auto_move_help')) }}
+      </div>
+      <div class="sp-row-control">
+        <div class="form-check form-switch mb-0">
+          <input class="form-check-input" type="checkbox" id="rspamd_auto_move" name="rspamd_auto_move" {% if rcfg.get('auto_move', True) %}checked{% endif %}>
+        </div>
+      </div>
+    </div>
+    <div class="sp-row">
+      <div class="sp-row-label">
+        <span class="sp-row-label-text">{{ _('settings.admin.email_module.rspamd.url_label') }}</span>
+        {{ sp_info(_('settings.admin.email_module.rspamd.url_help')) }}
+      </div>
+      <div class="sp-row-control">
+        <input type="url" class="form-control mod-pill-input" id="rspamd_url" name="rspamd_url"
+               value="{{ rcfg.get('url', 'http://rspamd:11334') }}"
+               placeholder="http://rspamd:11334" style="min-width:14rem;max-width:20rem">
+      </div>
+    </div>
+    <div class="sp-row">
+      <div class="sp-row-label">
+        <span class="sp-row-label-text">{{ _('settings.admin.email_module.rspamd.web_url_label') }}</span>
+        {{ sp_info(_('settings.admin.email_module.rspamd.web_url_help')) }}
+      </div>
+      <div class="sp-row-control">
+        <input type="text" class="form-control mod-pill-input" id="rspamd_web_url" name="rspamd_web_url"
+               value="{{ rcfg.get('web_url', '/rspamd/') }}"
+               placeholder="/rspamd/" style="min-width:12rem;max-width:18rem">
+      </div>
+    </div>
+    <div class="sp-row">
+      <div class="sp-row-label">
+        <span class="sp-row-label-text">{{ _('settings.admin.email_module.rspamd.password_label') }}</span>
+      </div>
+      <div class="sp-row-control">
+        <input type="password" class="form-control mod-pill-input" id="rspamd_password" name="rspamd_password"
+               placeholder="{% if rcfg.get('password_set') %}••••••••{% endif %}"
+               autocomplete="new-password" style="min-width:12rem;max-width:18rem">
+      </div>
+    </div>
+    <div class="sp-row">
+      <div class="sp-row-label">
+        <span class="sp-row-label-text">{{ _('settings.admin.email_module.rspamd.threshold_label') }}</span>
+      </div>
+      <div class="sp-row-control">
+        <input type="number" class="form-control mod-pill-input" id="rspamd_spam_threshold" name="rspamd_spam_threshold"
+               value="{{ rcfg.get('threshold', 6.0) }}" min="0.5" max="50" step="0.5" style="min-width:7rem;max-width:9rem">
+      </div>
+    </div>
+    <div class="sp-row">
+      <div class="sp-row-control d-flex flex-wrap gap-2 align-items-center" style="justify-content:flex-start;width:100%">
+        <button type="button" class="btn mod-pill-btn mod-pill-btn--outline" id="btnAutodiscoverRspamd"
+                data-autodiscover-url="{{ url_for('settings.admin_email_autodiscover_rspamd') }}">
+          <i class="bi bi-magic" aria-hidden="true"></i>
+          {{ _('settings.admin.email_module.rspamd.autodiscover_btn') }}
+        </button>
+        <button type="button" class="btn mod-pill-btn mod-pill-btn--outline" id="btnTestRspamd"
+                data-test-url="{{ url_for('settings.admin_email_test_rspamd') }}">
+          <i class="bi bi-plug" aria-hidden="true"></i>
+          {{ _('settings.admin.email_module.rspamd.test_btn') }}
+        </button>
+        <button type="button" class="btn btn-accent mod-pill-btn" id="btnOpenRspamdPip"
+                data-bs-toggle="modal" data-bs-target="#rspamdPipModal">
+          <i class="bi bi-pip" aria-hidden="true"></i>
+          {{ _('settings.admin.email_module.rspamd.open_pip_btn') }}
+        </button>
+        <span class="small text-body-secondary" id="rspamdTestStatus" role="status" aria-live="polite"></span>
+      </div>
+    </div>
+  </div>
+</section>

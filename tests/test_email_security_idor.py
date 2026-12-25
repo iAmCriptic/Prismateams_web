@@ -343,8 +343,30 @@ def test_html_sanitizer_strips_base_and_data_links():
     iframe_clean = sanitize_email_iframe_html('<base href="https://evil.com/"><a href="/x">x</a>')
     assert '<base' not in iframe_clean.lower()
 
-    inline_clean = sanitize_email_inline_html('<a href="data:text/html,<script>alert(1)</script>">click</a>')
-    assert 'data:text/html' not in inline_clean.lower()
+    inline_clean = sanitize_email_inline_html(
+        '<div id="emailAiTrustBtn" class="btn modal ql-align-center email-body-wrapper">'
+        '<a href=" &#10;data:text/html,<script>alert(1)</script>">click</a>'
+        '<img src="data:image/svg+xml;base64,PHN2Zz4=">'
+        '<img src="/email/delete/1">'
+        '<img src="http://insecure.example.com/a.png">'
+        '<img src="https://127.0.0.1/b.png">'
+        '<img src="data:image/png;base64,iVBORw0KGgo=">'
+        '<img src="https://cdn.example.com/ok.png">'
+        '</div>'
+    )
+    lower = inline_clean.lower()
+    assert 'data:text/html' not in lower
+    assert 'data:image/svg+xml' not in lower
+    assert '/email/delete/1' not in lower
+    assert 'insecure.example.com' not in lower
+    assert '127.0.0.1' not in lower
+    assert 'id="emailaitrustbtn"' not in lower
+    assert 'btn' not in lower
+    assert 'modal' not in lower
+    assert 'ql-align-center' in inline_clean
+    assert 'email-body-wrapper' in inline_clean
+    assert 'data:image/png;base64,iVBORw0KGgo=' in inline_clean
+    assert 'https://cdn.example.com/ok.png' in inline_clean
 
 
 def test_mailbox_logo_requires_access(client_ctx):
@@ -414,15 +436,117 @@ def test_company_mailbox_does_not_overwrite_personal_mailbox(app_instance):
 
 
 def test_rich_iframe_csp_and_relative_img_blocked():
-    from app.blueprints.email.html_render import build_rich_email_iframe_document
+    from app.blueprints.email.html_render import build_rich_email_iframe_document, sanitize_email_iframe_html
 
     doc = build_rich_email_iframe_document(
-        '<html><head></head><body><img src="/email/delete/1"><p>Hi</p></body></html>',
+        '<html><head><style>@import url("https://evil.com/x.css"); .box{color:#123456;}</style>'
+        '<link rel="prefetch" href="https://evil.com/track"></head>'
+        '<body><img src="/email/delete/1"><img src="https://127.0.0.1/p.png">'
+        '<img src="http://insecure.example.com/p.png">'
+        '<img src="https://cdn.example.com/logo.png">'
+        '<a href="http://example.com">link</a><p class="box">Hi</p></body></html>',
         email_msg=None,
     )
     assert 'Content-Security-Policy' in doc
+    assert "default-src 'none'" in doc
+    assert "style-src 'unsafe-inline'" in doc
+    assert 'img-src data: https:' in doc
     assert "script-src 'none'" in doc
     assert '/email/delete/1' not in doc
+    assert '127.0.0.1' not in doc
+    assert 'insecure.example.com' not in doc
+    assert '<link' not in doc.lower()
+    assert '@import' not in doc.lower()
+    assert 'https://cdn.example.com/logo.png' in doc
+    assert 'http://example.com' in doc
+    assert '.box{color:#123456;}' in doc
+
+    bypass_html = (
+        '<svg><animate onbegin="alert(1)"/></svg>'
+        '<math><mi xlink:href="javascript:alert(1)">x</mi></math>'
+        '<template><script>alert(1)</script></template>'
+        '<a href="&#106;avascript:alert(1)">click</a>'
+        '<a href="data:text/html,<script>alert(1)</script>">d</a>'
+        '<img src="data:image/svg+xml;base64,PHN2Zz4=">'
+        '<img src="data:image/png;base64,iVBORw0KGgo=">'
+    )
+    cleaned = sanitize_email_iframe_html(bypass_html)
+    lower = cleaned.lower()
+    assert '<svg' not in lower
+    assert '<math' not in lower
+    assert '<template' not in lower
+    assert 'javascript:' not in lower
+    assert 'data:text/html' not in lower
+    assert 'data:image/svg+xml' not in lower
+    assert 'data:image/png;base64,iVBORw0KGgo=' in cleaned
+
+
+def test_email_view_iframe_has_no_allow_same_origin(client_ctx):
+    from app.models.email import EmailMessage
+
+    client = client_ctx['client']
+    rich_msg = EmailMessage(
+        subject='Rich HTML Mail',
+        sender='sender@example.com',
+        recipients='user@example.com',
+        body_text='Hello',
+        body_html='<html><head><style>body{background:#fff;}</style></head><body><p>Hello</p></body></html>',
+        folder='INBOX',
+        mailbox_id=None,
+    )
+    db.session.add(rich_msg)
+    db.session.commit()
+
+    resp = client.get(f'/email/view/{rich_msg.id}')
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert 'class="email-html-iframe"' in html
+    assert 'allow-same-origin' not in html
+
+
+def test_compose_preview_and_draft_sanitize_xss(client_ctx):
+    from app.models.email import EmailMessage
+
+    client = client_ctx['client']
+    malicious_msg = EmailMessage(
+        subject='Malicious Quote',
+        sender='evil@example.com',
+        recipients='user@example.com',
+        body_text='hi',
+        body_html='<p>Hi</p><img src=x onerror=alert(1)><script>alert(2)</script>',
+        folder='INBOX',
+        mailbox_id=None,
+    )
+    db.session.add(malicious_msg)
+    db.session.commit()
+
+    resp = client.post(
+        '/email/preview/custom',
+        json={
+            'subject': 'Re: Malicious Quote',
+            'body': '<p>Reply</p><img src=y onerror=alert(3)>',
+            'reply_to_email_id': malicious_msg.id,
+        },
+    )
+    assert resp.status_code == 200
+    preview_html = resp.get_json()['html']
+    assert 'onerror' not in preview_html.lower()
+    assert '<script>' not in preview_html.lower()
+    assert '<p>Reply</p>' in preview_html
+
+    draft_resp = client.post(
+        '/email/save_draft',
+        json={
+            'subject': 'XSS Draft',
+            'body': '<p>Draft</p><script>alert(4)</script><svg onload=alert(5)>',
+        },
+    )
+    assert draft_resp.status_code == 200
+    draft_id = draft_resp.get_json()['draft_id']
+    draft = EmailMessage.query.get(draft_id)
+    assert '<script' not in (draft.body_html or '').lower()
+    assert 'onload' not in (draft.body_html or '').lower()
+    assert '<p>Draft</p>' in (draft.body_html or '')
 
 
 def test_attachment_download_sets_nosniff(client_ctx):
@@ -454,6 +578,45 @@ def test_attachment_download_sets_nosniff(client_ctx):
     resp = client.get(f'/email/attachment/{att.id}')
     assert resp.status_code == 200
     assert resp.headers.get('X-Content-Type-Options') == 'nosniff'
+
+
+def test_attachment_content_type_and_disk_path_sanitization(tmp_path):
+    from app.blueprints.email.imap_client import (
+        build_safe_attachment_disk_path,
+        sanitize_attachment_content_type,
+    )
+
+    assert sanitize_attachment_content_type('application/pdf; name="x.pdf"') == 'application/pdf'
+    assert sanitize_attachment_content_type('text/html\r\nX-Injected: 1') == 'application/octet-stream'
+    assert sanitize_attachment_content_type('invalid type') == 'application/octet-stream'
+
+    p1 = build_safe_attachment_disk_path(str(tmp_path), '../../etc/passwd')
+    p2 = build_safe_attachment_disk_path(str(tmp_path), '../../etc/passwd')
+    assert p1.startswith(str(tmp_path))
+    assert '..' not in p1
+    assert p1 != p2
+
+
+def test_folder_crlf_and_auto_reply_hardening(client_ctx):
+    from email.message import EmailMessage as PyEmailMessage
+    from app.blueprints.email.auto_reply import _render_subject, should_skip_auto_reply
+
+    client = client_ctx['client']
+    resp = client.post('/email/folders', json={'name': 'Bad\r\nCREATE Evil'})
+    assert resp.status_code == 400
+
+    assert '\r' not in _render_subject('Re: {subject}', 'Hello\r\nBcc: evil@example.com')
+    assert '\n' not in _render_subject('Re: {subject}', 'Hello\r\nBcc: evil@example.com')
+
+    bounce = PyEmailMessage()
+    bounce['From'] = 'someone@example.com'
+    bounce['Return-Path'] = '<>'
+    assert should_skip_auto_reply(
+        bounce,
+        mailbox=None,
+        folder_name='INBOX',
+        sender_display='someone@example.com',
+    ) == 'null_return_path'
 
 
 def test_compose_strips_crlf_header_injection(client_ctx):

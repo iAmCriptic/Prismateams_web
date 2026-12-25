@@ -61,6 +61,10 @@ def register_meta_routes(api_bp, require_api_auth):
         from app.utils.common import AVAILABLE_MODULES
         all_modules = list(AVAILABLE_MODULES)
 
+        roles_by_key = {
+            r.module_key: r
+            for r in UserModuleRole.query.filter_by(user_id=current_user.id).all()
+        }
         global_active, user_accessible, module_details = [], [], []
         for module_key in all_modules:
             globally_enabled = is_module_enabled(module_key)
@@ -69,7 +73,7 @@ def register_meta_routes(api_bp, require_api_auth):
                 global_active.append(module_key)
             if has_access:
                 user_accessible.append(module_key)
-            role = UserModuleRole.query.filter_by(user_id=current_user.id, module_key=module_key).first()
+            role = roles_by_key.get(module_key)
             module_details.append({
                 "key": module_key,
                 "globally_enabled": globally_enabled,

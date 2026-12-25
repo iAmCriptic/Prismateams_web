@@ -703,18 +703,24 @@ def create_chat():
             db.session.add(creator_member)
             
             # Add selected members
-            for member_id in member_ids:
-                if int(member_id) != current_user.id:
-                    user = User.query.filter(
-                        User.id == int(member_id),
+            candidate_ids = [int(mid) for mid in member_ids if int(mid) != current_user.id]
+            valid_user_ids = (
+                {
+                    u.id
+                    for u in User.query.filter(
+                        User.id.in_(candidate_ids),
                         *visible_chat_user_filters(),
-                    ).first()
-                    if user:
-                        member = ChatMember(
-                            chat_id=new_chat.id,
-                            user_id=int(member_id)
-                        )
-                        db.session.add(member)
+                    ).all()
+                }
+                if candidate_ids else set()
+            )
+            for member_id_int in candidate_ids:
+                if member_id_int in valid_user_ids:
+                    member = ChatMember(
+                        chat_id=new_chat.id,
+                        user_id=member_id_int
+                    )
+                    db.session.add(member)
             
             db.session.commit()
             
@@ -976,17 +982,25 @@ def update_chat(chat_id):
             cm.user_id for cm in ChatMember.query.filter_by(chat_id=actual_chat_id).all()
         }
 
-        for user_id in existing_member_ids - selected_member_ids:
-            if user_id != current_user.id:
-                ChatMember.query.filter_by(chat_id=actual_chat_id, user_id=user_id).delete()
+        removed_ids = [uid for uid in (existing_member_ids - selected_member_ids) if uid != current_user.id]
+        if removed_ids:
+            ChatMember.query.filter(
+                ChatMember.chat_id == actual_chat_id,
+                ChatMember.user_id.in_(removed_ids),
+            ).delete(synchronize_session=False)
 
-        for user_id in selected_member_ids - existing_member_ids:
-            user = User.query.filter(
-                User.id == user_id,
-                *visible_chat_user_filters(),
-            ).first()
-            if user:
-                db.session.add(ChatMember(chat_id=actual_chat_id, user_id=user_id))
+        added_ids = list(selected_member_ids - existing_member_ids)
+        if added_ids:
+            valid_added = {
+                u.id
+                for u in User.query.filter(
+                    User.id.in_(added_ids),
+                    *visible_chat_user_filters(),
+                ).all()
+            }
+            for user_id in added_ids:
+                if user_id in valid_added:
+                    db.session.add(ChatMember(chat_id=actual_chat_id, user_id=user_id))
 
     chat.updated_at = datetime.utcnow()
     db.session.commit()

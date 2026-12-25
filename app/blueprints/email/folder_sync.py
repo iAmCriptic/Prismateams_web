@@ -19,11 +19,13 @@ from app.utils.notifications import send_email_notification
 from app.blueprints.email.imap_client import (
     _imap_logout,
     _select_imap_folder,
+    build_safe_attachment_disk_path,
     connect_imap,
     decode_email_payload,
     decode_header_field,
     is_sent_folder,
     is_standard_mail_folder,
+    sanitize_attachment_content_type,
     truncate_filename,
 )
 
@@ -106,6 +108,9 @@ def connect_folder_for_sync(folder_name, mail_conn=None, mailbox=None):
             logging.warning("IMAP folder selection failed for '%s': %s", folder_name, error_msg)
             if owns_connection:
                 _imap_logout(mail_conn)
+            upper_err = (error_msg or '').upper()
+            if any(m in upper_err for m in ('ABORT', 'EOF', 'BROKEN PIPE', 'RESET', 'SOCKET', 'TIMEOUT', 'TIMED OUT', 'CLOSED')):
+                return False, error_msg, None
             return True, f"Ordner '{folder_name}' konnte nicht geöffnet werden, übersprungen: {error_msg}", None
     except Exception as e:
         logging.error(f"Exception while selecting folder '{folder_name}': {e}")
@@ -113,6 +118,9 @@ def connect_folder_for_sync(folder_name, mail_conn=None, mailbox=None):
         logging.error(f"Traceback: {traceback.format_exc()}")
         if owns_connection:
             _imap_logout(mail_conn)
+        upper_err = str(e).upper()
+        if any(m in upper_err for m in ('ABORT', 'EOF', 'BROKEN PIPE', 'RESET', 'SOCKET', 'TIMEOUT', 'TIMED OUT', 'CLOSED')):
+            return False, str(e), None
         return True, f"Ordner '{folder_name}' konnte nicht geöffnet werden, übersprungen: {str(e)}", None
 
     return True, None, (mail_conn, owns_connection, mailbox_id)
@@ -689,15 +697,12 @@ def upsert_folder_emails(mail_conn, folder_name, mailbox_id, fetched: FolderFetc
                                     
                                     max_db_size = 1 * 1024 * 1024
                                     
+                                    content_type = sanitize_attachment_content_type(content_type)
                                     if attachment_size > max_db_size:
                                         import os
                                         
                                         attachments_dir = os.path.join(current_app.config['UPLOAD_FOLDER'], 'attachments')
-                                        os.makedirs(attachments_dir, exist_ok=True)
-                                        
-                                        timestamp = datetime.utcnow().strftime('%Y%m%d_%H%M%S')
-                                        safe_filename = "".join(c for c in filename if c.isalnum() or c in '._- ')
-                                        file_path = os.path.join(attachments_dir, f"{timestamp}_{safe_filename}")
+                                        file_path = build_safe_attachment_disk_path(attachments_dir, filename)
                                         
                                         try:
                                             with open(file_path, 'wb') as f:
@@ -900,18 +905,37 @@ def upsert_folder_emails(mail_conn, folder_name, mailbox_id, fetched: FolderFetc
             try:
                 db.session.commit()
                 stats['new_emails'] += 1
-                if _is_inbox_folder(folder_name) and not is_sent_folder_flag and not is_read_status:
-                    stats['new_unread_inbox_ids'].append(email_entry.id)
-                try:
-                    from app.blueprints.email.auto_reply import maybe_send_auto_reply
-                    maybe_send_auto_reply(
-                        email_entry,
-                        email_msg,
-                        folder_name=folder_name,
-                        mailbox_id=mailbox_id,
-                    )
-                except Exception as auto_reply_err:
-                    logging.error(f"Auto-reply hook failed: {auto_reply_err}")
+                moved_by_rspamd = False
+                if _is_inbox_folder(folder_name) and not is_sent_folder_flag:
+                    try:
+                        from app.utils.rspamd import (
+                            check_email_with_rspamd,
+                            get_rspamd_config,
+                            is_rspamd_enabled_for_mailbox,
+                            mark_email_spam_state,
+                        )
+                        if is_rspamd_enabled_for_mailbox(mailbox):
+                            rspamd_res = check_email_with_rspamd(email_entry)
+                            if rspamd_res.get('is_spam') and get_rspamd_config().get('auto_move', True):
+                                move_res = mark_email_spam_state(email_entry, is_spam=True)
+                                if move_res.get('success'):
+                                    moved_by_rspamd = True
+                                    stats['moved_emails'] += 1
+                    except Exception as rspamd_err:
+                        logging.debug(f"Rspamd sync check skipped: {rspamd_err}")
+                if not moved_by_rspamd:
+                    if _is_inbox_folder(folder_name) and not is_sent_folder_flag and not is_read_status:
+                        stats['new_unread_inbox_ids'].append(email_entry.id)
+                    try:
+                        from app.blueprints.email.auto_reply import maybe_send_auto_reply
+                        maybe_send_auto_reply(
+                            email_entry,
+                            email_msg,
+                            folder_name=folder_name,
+                            mailbox_id=mailbox_id,
+                        )
+                    except Exception as auto_reply_err:
+                        logging.error(f"Auto-reply hook failed: {auto_reply_err}")
             except Exception as commit_error:
                 if "Duplicate entry" in str(commit_error) or "1062" in str(commit_error):
                     logging.debug(f"Email with message_id '{message_id}' already exists, skipping duplicate")

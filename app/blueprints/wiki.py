@@ -341,12 +341,18 @@ def create():
         
         # Verarbeite Tags
         if tags_input:
-            tag_names = [tag.strip() for tag in tags_input.split(',') if tag.strip()]
-            for tag_name in tag_names:
-                tag = WikiTag.query.filter_by(name=tag_name.lower()).first()
+            tag_names = [tag.strip().lower() for tag in tags_input.split(',') if tag.strip()]
+            unique_names = list(dict.fromkeys(tag_names))
+            existing_tags = (
+                {t.name: t for t in WikiTag.query.filter(WikiTag.name.in_(unique_names)).all()}
+                if unique_names else {}
+            )
+            for tag_name in unique_names:
+                tag = existing_tags.get(tag_name)
                 if not tag:
-                    tag = WikiTag(name=tag_name.lower())
+                    tag = WikiTag(name=tag_name)
                     db.session.add(tag)
+                    existing_tags[tag_name] = tag
                 page.tags.append(tag)
         
         db.session.commit()
@@ -446,12 +452,18 @@ def edit(slug):
         # Aktualisiere Tags
         page.tags.clear()
         if tags_input:
-            tag_names = [tag.strip() for tag in tags_input.split(',') if tag.strip()]
-            for tag_name in tag_names:
-                tag = WikiTag.query.filter_by(name=tag_name.lower()).first()
+            tag_names = [tag.strip().lower() for tag in tags_input.split(',') if tag.strip()]
+            unique_names = list(dict.fromkeys(tag_names))
+            existing_tags = (
+                {t.name: t for t in WikiTag.query.filter(WikiTag.name.in_(unique_names)).all()}
+                if unique_names else {}
+            )
+            for tag_name in unique_names:
+                tag = existing_tags.get(tag_name)
                 if not tag:
-                    tag = WikiTag(name=tag_name.lower())
+                    tag = WikiTag(name=tag_name)
                     db.session.add(tag)
+                    existing_tags[tag_name] = tag
                 page.tags.append(tag)
         
         db.session.commit()

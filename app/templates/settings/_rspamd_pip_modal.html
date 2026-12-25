@@ -1,0 +1,145 @@
+{# Picture-in-Picture Rspamd Portal Modal + Test/PiP Script #}
+{% set rcfg = rspamd_cfg or {} %}
+<div class="modal fade" id="rspamdPipModal" tabindex="-1" aria-labelledby="rspamdPipModalLabel" aria-hidden="true"
+     data-web-url="{{ rcfg.get('web_url', '/rspamd/') }}">
+  <div class="modal-dialog modal-xl modal-dialog-centered" id="rspamdPipDialog">
+    <div class="modal-content">
+      <div class="modal-header py-2">
+        <h5 class="modal-title d-flex align-items-center gap-2" id="rspamdPipModalLabel">
+          <i class="bi bi-pip" aria-hidden="true"></i>
+          <span>{{ _('settings.admin.email_module.rspamd.pip_title') }}</span>
+        </h5>
+        <div class="d-flex align-items-center gap-2 ms-auto">
+          <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--icon" id="rspamdPipReloadBtn"
+                  title="{{ _('settings.admin.email_module.rspamd.pip_reload') }}"
+                  aria-label="{{ _('settings.admin.email_module.rspamd.pip_reload') }}">
+            <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--icon" id="rspamdPipFullscreenBtn"
+                  title="{{ _('settings.admin.email_module.rspamd.pip_fullscreen') }}"
+                  aria-label="{{ _('settings.admin.email_module.rspamd.pip_fullscreen') }}">
+            <i class="bi bi-arrows-fullscreen" aria-hidden="true"></i>
+          </button>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('common.close') }}"></button>
+        </div>
+      </div>
+      <div class="modal-body p-0" style="height: 75vh; min-height: 420px;">
+        <iframe id="rspamdPipIframe"
+                title="{{ _('settings.admin.email_module.rspamd.pip_title') }}"
+                src="about:blank"
+                style="width:100%;height:100%;border:0;display:block;"
+                referrerpolicy="same-origin"></iframe>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  var testBtn = document.getElementById('btnTestRspamd');
+  var autoBtn = document.getElementById('btnAutodiscoverRspamd');
+  var statusEl = document.getElementById('rspamdTestStatus');
+  if (autoBtn && statusEl) {
+    autoBtn.addEventListener('click', function () {
+      var urlInput = document.getElementById('rspamd_url');
+      var webUrlInput = document.getElementById('rspamd_web_url');
+      var pwInput = document.getElementById('rspamd_password');
+      var csrfMeta = document.querySelector('meta[name="csrf-token"]');
+      autoBtn.disabled = true;
+      statusEl.className = 'small text-body-secondary';
+      statusEl.textContent = '...';
+      fetch(autoBtn.dataset.autodiscoverUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': csrfMeta ? csrfMeta.getAttribute('content') : '',
+          'X-Requested-With': 'XMLHttpRequest'
+        },
+        body: JSON.stringify({
+          password: pwInput ? pwInput.value : ''
+        })
+      }).then(function (res) {
+        return res.json().then(function (data) { return { ok: res.ok && data.success, data: data }; });
+      }).then(function (r) {
+        if (r.ok && r.data) {
+          if (urlInput && r.data.url) {
+            urlInput.value = r.data.url;
+            urlInput.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+          if (webUrlInput && r.data.web_url) {
+            webUrlInput.value = r.data.web_url;
+            webUrlInput.dispatchEvent(new Event('change', { bubbles: true }));
+          }
+        }
+        statusEl.className = 'small ' + (r.ok ? 'text-success' : 'text-danger');
+        statusEl.textContent = (r.data && r.data.message) ? r.data.message : (r.ok ? 'OK' : 'Error');
+      }).catch(function () {
+        statusEl.className = 'small text-danger';
+        statusEl.textContent = 'Error';
+      }).finally(function () {
+        autoBtn.disabled = false;
+      });
+    });
+  }
+  if (testBtn && statusEl) {
+    testBtn.addEventListener('click', function () {
+      var urlInput = document.getElementById('rspamd_url');
+      var pwInput = document.getElementById('rspamd_password');
+      var csrfMeta = document.querySelector('meta[name="csrf-token"]');
+      testBtn.disabled = true;
+      statusEl.className = 'small text-body-secondary';
+      statusEl.textContent = '...';
+      fetch(testBtn.dataset.testUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRFToken': csrfMeta ? csrfMeta.getAttribute('content') : '',
+          'X-Requested-With': 'XMLHttpRequest'
+        },
+        body: JSON.stringify({
+          url: urlInput ? urlInput.value : '',
+          password: pwInput ? pwInput.value : ''
+        })
+      }).then(function (res) {
+        return res.json().then(function (data) { return { ok: res.ok && data.success, data: data }; });
+      }).then(function (r) {
+        statusEl.className = 'small ' + (r.ok ? 'text-success' : 'text-danger');
+        statusEl.textContent = (r.data && r.data.message) ? r.data.message : (r.ok ? 'OK' : 'Error');
+      }).catch(function () {
+        statusEl.className = 'small text-danger';
+        statusEl.textContent = 'Error';
+      }).finally(function () {
+        testBtn.disabled = false;
+      });
+    });
+  }
+
+  var modalEl = document.getElementById('rspamdPipModal');
+  var iframe = document.getElementById('rspamdPipIframe');
+  var dialog = document.getElementById('rspamdPipDialog');
+  var reloadBtn = document.getElementById('rspamdPipReloadBtn');
+  var fsBtn = document.getElementById('rspamdPipFullscreenBtn');
+  if (modalEl && iframe) {
+    modalEl.addEventListener('show.bs.modal', function () {
+      var webUrlInput = document.getElementById('rspamd_web_url');
+      var target = (webUrlInput && webUrlInput.value.trim()) ? webUrlInput.value.trim() : (modalEl.dataset.webUrl || '/rspamd/');
+      if (iframe.getAttribute('src') !== target) {
+        iframe.setAttribute('src', target);
+      }
+    });
+    if (reloadBtn) {
+      reloadBtn.addEventListener('click', function () {
+        var cur = iframe.getAttribute('src');
+        if (cur && cur !== 'about:blank') {
+          iframe.setAttribute('src', cur);
+        }
+      });
+    }
+    if (fsBtn && dialog) {
+      fsBtn.addEventListener('click', function () {
+        dialog.classList.toggle('modal-fullscreen');
+      });
+    }
+  }
+})();
+</script>

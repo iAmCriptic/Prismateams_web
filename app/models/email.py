@@ -38,6 +38,8 @@ class EmailMessage(db.Model):
     is_flagged = db.Column(db.Boolean, default=False, nullable=False)
     imap_color_keyword = db.Column(db.String(64), nullable=True)
     last_flag_sync_at = db.Column(db.DateTime, nullable=True)
+    ai_trust_score = db.Column(db.Integer, nullable=True)
+    ai_trust_result_json = db.Column(db.Text, nullable=True)
 
     sent_by_user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     # NULL = globales Hauptpostfach (App-Config); sonst Multi-Postfach
@@ -244,6 +246,11 @@ class EmailFolder(db.Model):
             'Deleted Items': 'Papierkorb',
             'Gelöschte Elemente': 'Papierkorb',
             'Gelöschte Objekte': 'Papierkorb',
+            'Gelöscht': 'Papierkorb',
+            'Geloescht': 'Papierkorb',
+            'Corbeille': 'Papierkorb',
+            'Éléments supprimés': 'Papierkorb',
+            'Elements supprimes': 'Papierkorb',
             'Gesendet': 'Gesendet',
             'Sent': 'Gesendet',
             'Sent Mail': 'Gesendet',
@@ -252,12 +259,21 @@ class EmailFolder(db.Model):
             'Gesendete Nachrichten': 'Gesendet',
             'Gesendete Elemente': 'Gesendet',
             'Gesendete Objekte': 'Gesendet',
+            'Éléments envoyés': 'Gesendet',
+            'Elements envoyes': 'Gesendet',
+            'Messages envoyés': 'Gesendet',
+            'Messages envoyes': 'Gesendet',
             'Entwürfe': 'Entwürfe',
             'Drafts': 'Entwürfe',
+            'Brouillons': 'Entwürfe',
             'Spam': 'Spam',
+            'Spamverdacht': 'Spam',
             'Junk': 'Spam',
             'Junk E-Mail': 'Spam',
             'Junk-E-Mail': 'Spam',
+            'Junk Email': 'Spam',
+            'Courrier indésirable': 'Spam',
+            'Courrier indesirable': 'Spam',
             'Archiv': 'Archiv',
             'Archive': 'Archiv',
             'Archives': 'Archiv',
@@ -270,6 +286,9 @@ class EmailFolder(db.Model):
         }
         if leaf in leaf_map:
             return leaf_map[leaf]
+        leaf_lower = {k.lower(): v for k, v in leaf_map.items()}
+        if leaf.lower() in leaf_lower:
+            return leaf_lower[leaf.lower()]
         return leaf or imap_name
 
 
@@ -326,6 +345,7 @@ class Mailbox(db.Model):
     logo_filename = db.Column(db.String(255), nullable=True)
     color = db.Column(db.String(7), nullable=False, default='#0d6efd')
     is_active = db.Column(db.Boolean, nullable=False, default=True)
+    rspamd_enabled = db.Column(db.Boolean, nullable=False, default=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
     updated_at = db.Column(db.DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
 

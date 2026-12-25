@@ -149,6 +149,10 @@ def should_skip_auto_reply(
     if _header_val(email_msg, 'List-Id') or _header_val(email_msg, 'List-Unsubscribe'):
         return 'mailing_list'
 
+    return_path = _header_val(email_msg, 'Return-Path').strip()
+    if return_path == '<>':
+        return 'null_return_path'
+
     sender_email = _normalize_email(sender_display or _header_val(email_msg, 'From'))
     if not sender_email or '@' not in sender_email:
         return 'no_sender'
@@ -180,12 +184,13 @@ def _html_to_plain(html: str) -> str:
 
 
 def _render_subject(template: str, original_subject: str) -> str:
-    tpl = (template or '').strip() or DEFAULT_SUBJECT
-    subj = original_subject or ''
+    tpl = (template or '').replace('\r', '').replace('\n', '').strip() or DEFAULT_SUBJECT
+    subj = (original_subject or '').replace('\r', '').replace('\n', '').strip()
     try:
-        return tpl.format(subject=subj)[:500]
+        rendered = tpl.format(subject=subj)
     except Exception:
-        return (tpl.replace('{subject}', subj))[:500]
+        rendered = tpl.replace('{subject}', subj)
+    return rendered.replace('\r', '').replace('\n', '')[:500]
 
 
 def _parse_form_datetime(raw: str) -> Optional[datetime]:
@@ -272,10 +277,10 @@ def send_auto_reply(
     msg.extra_headers['Auto-Submitted'] = 'auto-replied'
     msg.extra_headers['X-Auto-Response-Suppress'] = 'All'
     msg.extra_headers['Precedence'] = 'auto_reply'
-    in_reply_to = _header_val(email_msg, 'Message-ID') or (incoming.message_id or '')
+    in_reply_to = (_header_val(email_msg, 'Message-ID') or (incoming.message_id or '')).replace('\r', '').replace('\n', '').strip()
     if in_reply_to:
         msg.extra_headers['In-Reply-To'] = in_reply_to
-        refs = _header_val(email_msg, 'References')
+        refs = _header_val(email_msg, 'References').replace('\r', '').replace('\n', '').strip()
         msg.extra_headers['References'] = (refs + ' ' + in_reply_to).strip() if refs else in_reply_to
 
     if mailbox is not None:

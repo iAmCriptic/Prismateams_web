@@ -377,6 +377,11 @@ def import_product_sets(sets_data: List[Dict], user_map: Dict[str, int], current
 
 def import_product_set_items(items_data: List[Dict], set_map: Dict[str, int], product_map: Dict[str, int]):
     """Importiert Produktset-Items."""
+    set_ids = list(set(set_map.values()))
+    existing_items = (
+        {(si.set_id, si.product_id) for si in ProductSetItem.query.filter(ProductSetItem.set_id.in_(set_ids)).all()}
+        if set_ids else set()
+    )
     for i_data in items_data:
         set_name = i_data.get('set_name')
         product_name = i_data.get('product_name')
@@ -389,9 +394,9 @@ def import_product_set_items(items_data: List[Dict], set_map: Dict[str, int], pr
         set_id = set_map[set_name]
         product_id = product_map[product_name]
         
-        existing = ProductSetItem.query.filter_by(set_id=set_id, product_id=product_id).first()
-        if existing:
+        if (set_id, product_id) in existing_items:
             continue
+        existing_items.add((set_id, product_id))
         
         item = ProductSetItem(
             set_id=set_id,
@@ -404,6 +409,9 @@ def import_product_set_items(items_data: List[Dict], set_map: Dict[str, int], pr
 def import_product_documents(documents_data: List[Dict], product_map: Dict[str, int], user_map: Dict[str, int], current_user_id: Optional[int] = None):
     """Importiert Produktdokumente (Datei und/oder Manual-Verknüpfung)."""
     from app.models.manual import Manual
+    all_manuals = Manual.query.all()
+    manual_ids_set = {m.id for m in all_manuals}
+    manuals_by_title = {m.title: m.id for m in all_manuals if m.title}
 
     for d_data in documents_data:
         product_name = d_data.get('product_name')
@@ -430,14 +438,10 @@ def import_product_documents(documents_data: List[Dict], product_map: Dict[str, 
         file_name = d_data.get('file_name')
 
         manual_id = d_data.get('manual_id')
-        if manual_id and not Manual.query.get(manual_id):
+        if manual_id and manual_id not in manual_ids_set:
             # Fallback: per Titel suchen
             manual_title = (d_data.get('manual_title') or '').strip()
-            if manual_title:
-                found = Manual.query.filter_by(title=manual_title).first()
-                manual_id = found.id if found else None
-            else:
-                manual_id = None
+            manual_id = manuals_by_title.get(manual_title) if manual_title else None
 
         if not has_content and not manual_id:
             continue
@@ -487,6 +491,7 @@ def import_product_documents(documents_data: List[Dict], product_map: Dict[str, 
 
 def import_saved_filters(filters_data: List[Dict], user_map: Dict[str, int], current_user_id: Optional[int] = None):
     """Importiert gespeicherte Filter."""
+    existing_filters = {(f.user_id, f.name) for f in SavedFilter.query.all()}
     for f_data in filters_data:
         user_email = f_data.get('user_email')
         if not user_email:
@@ -501,9 +506,9 @@ def import_saved_filters(filters_data: List[Dict], user_map: Dict[str, int], cur
         else:
             user_id = user_map[user_email]
         
-        existing = SavedFilter.query.filter_by(user_id=user_id, name=f_data['name']).first()
-        if existing:
+        if (user_id, f_data['name']) in existing_filters:
             continue
+        existing_filters.add((user_id, f_data['name']))
         
         filter_obj = SavedFilter(
             user_id=user_id,
@@ -515,6 +520,7 @@ def import_saved_filters(filters_data: List[Dict], user_map: Dict[str, int], cur
 
 def import_product_favorites(favorites_data: List[Dict], product_map: Dict[str, int], user_map: Dict[str, int], current_user_id: Optional[int] = None):
     """Importiert Produktfavoriten."""
+    existing_favs = {(f.user_id, f.product_id) for f in ProductFavorite.query.all()}
     for f_data in favorites_data:
         user_email = f_data.get('user_email')
         product_name = f_data.get('product_name')
@@ -535,9 +541,9 @@ def import_product_favorites(favorites_data: List[Dict], product_map: Dict[str, 
         
         product_id = product_map[product_name]
         
-        existing = ProductFavorite.query.filter_by(user_id=user_id, product_id=product_id).first()
-        if existing:
+        if (user_id, product_id) in existing_favs:
             continue
+        existing_favs.add((user_id, product_id))
         
         favorite = ProductFavorite(
             user_id=user_id,
@@ -549,6 +555,7 @@ def import_product_favorites(favorites_data: List[Dict], product_map: Dict[str, 
 def import_inventories(inventories_data: List[Dict], user_map: Dict[str, int], current_user_id: Optional[int] = None) -> Dict[str, int]:
     """Importiert Inventuren und gibt ein Mapping von Name zu neuer ID zurück."""
     inventory_map = {}  # name -> neue_id
+    existing_inventories = {inv.name: inv for inv in Inventory.query.all()}
     
     for i_data in inventories_data:
         started_by_email = i_data.get('started_by_email')
@@ -566,7 +573,7 @@ def import_inventories(inventories_data: List[Dict], user_map: Dict[str, int], c
         else:
             started_by_id = user_map[started_by_email]
         
-        existing = Inventory.query.filter_by(name=i_data['name']).first()
+        existing = existing_inventories.get(i_data['name'])
         if existing:
             inventory_map[i_data['name']] = existing.id
         else:
@@ -589,6 +596,14 @@ def import_inventories(inventories_data: List[Dict], user_map: Dict[str, int], c
 
 def import_inventory_items(items_data: List[Dict], inventory_map: Dict[str, int], product_map: Dict[str, int], user_map: Dict[str, int], current_user_id: Optional[int] = None):
     """Importiert Inventur-Items."""
+    inv_ids = list(set(inventory_map.values()))
+    existing_items = (
+        {
+            (ii.inventory_id, ii.product_id)
+            for ii in InventoryItem.query.filter(InventoryItem.inventory_id.in_(inv_ids)).all()
+        }
+        if inv_ids else set()
+    )
     for i_data in items_data:
         inventory_name = i_data.get('inventory_name')
         product_name = i_data.get('product_name')
@@ -601,9 +616,9 @@ def import_inventory_items(items_data: List[Dict], inventory_map: Dict[str, int]
         inventory_id = inventory_map[inventory_name]
         product_id = product_map[product_name]
         
-        existing = InventoryItem.query.filter_by(inventory_id=inventory_id, product_id=product_id).first()
-        if existing:
+        if (inventory_id, product_id) in existing_items:
             continue
+        existing_items.add((inventory_id, product_id))
         
         checked_by_id = None
         checked_by_email = i_data.get('checked_by_email')

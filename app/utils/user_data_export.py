@@ -110,10 +110,11 @@ def _export_profile(user) -> dict[str, Any]:
 
 
 def _export_teams(user) -> list[dict[str, Any]]:
+    from sqlalchemy.orm import joinedload
     from app.models.team import TeamMember
 
     rows = []
-    for membership in TeamMember.query.filter_by(user_id=user.id).all():
+    for membership in TeamMember.query.options(joinedload(TeamMember.team)).filter_by(user_id=user.id).all():
         team = membership.team
         rows.append({
             "team_id": membership.team_id,

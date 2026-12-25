@@ -850,6 +850,13 @@ def public_share_upload(token):
     if 'file' in request.files:
         files = request.files.getlist('file')
         pending_bytes = 0
+        existing_names = {
+            row[0] for row in db.session.query(File.name).filter_by(
+                folder_id=shared_folder.id,
+                is_current=True,
+            ).filter(File.deleted_at.is_(None)).all()
+        }
+        anonymous_user = User.query.filter_by(email='anonymous@system.local').first()
         for f in files:
             if not f.filename:
                 continue
@@ -879,14 +886,10 @@ def public_share_upload(token):
             date_str = datetime.utcnow().strftime('%Y-%m-%d')
             base, ext = os.path.splitext(original_name)
             suffix = 1
-            while (
-                File.query.filter_by(name=name, folder_id=shared_folder.id, is_current=True)
-                .filter(File.deleted_at.is_(None))
-                .first()
-            ):
+            while name in existing_names:
                 name = f"{base}_V{date_str}{ext}" if suffix == 1 else f"{base}_V{date_str}_{suffix}{ext}"
                 suffix += 1
-            anonymous_user = User.query.filter_by(email='anonymous@system.local').first()
+            existing_names.add(name)
             if not anonymous_user:
                 anonymous_user = User(
                     email='anonymous@system.local',

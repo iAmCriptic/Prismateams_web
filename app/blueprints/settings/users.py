@@ -463,34 +463,59 @@ def create_user():
             share_tokens = request.form.getlist('share_tokens')
             has_file_access = False
             from app.models.public_share import PublicShare
+            shares_by_tok = (
+                {
+                    s.token: s
+                    for s in PublicShare.query.filter(
+                        PublicShare.token.in_(share_tokens),
+                        PublicShare.enabled.is_(True),
+                    ).all()
+                }
+                if share_tokens else {}
+            )
+            legacy_files_by_tok = (
+                {
+                    f.share_token: f
+                    for f in File.query.filter(
+                        File.share_token.in_(share_tokens),
+                        File.share_enabled.is_(True),
+                    ).all()
+                }
+                if share_tokens else {}
+            )
+            legacy_folders_by_tok = (
+                {
+                    fl.share_token: fl
+                    for fl in Folder.query.filter(
+                        Folder.share_token.in_(share_tokens),
+                        Folder.share_enabled.is_(True),
+                    ).all()
+                }
+                if share_tokens else {}
+            )
             for share_token in share_tokens:
-                share = PublicShare.query.filter_by(token=share_token, enabled=True).first()
+                share = shares_by_tok.get(share_token)
                 if share:
-                    share_access = GuestShareAccess(
+                    db.session.add(GuestShareAccess(
                         user_id=new_user.id,
                         share_token=share_token,
                         share_type=share.resource_type,
-                    )
-                    db.session.add(share_access)
+                    ))
                     has_file_access = True
                     continue
-                file_item = File.query.filter_by(share_token=share_token, share_enabled=True).first()
-                folder_item = Folder.query.filter_by(share_token=share_token, share_enabled=True).first()
-                if file_item:
-                    share_access = GuestShareAccess(
+                if share_token in legacy_files_by_tok:
+                    db.session.add(GuestShareAccess(
                         user_id=new_user.id,
                         share_token=share_token,
                         share_type='file',
-                    )
-                    db.session.add(share_access)
+                    ))
                     has_file_access = True
-                elif folder_item:
-                    share_access = GuestShareAccess(
+                elif share_token in legacy_folders_by_tok:
+                    db.session.add(GuestShareAccess(
                         user_id=new_user.id,
                         share_token=share_token,
                         share_type='folder',
-                    )
-                    db.session.add(share_access)
+                    ))
                     has_file_access = True
             
             # Automatisch Dateien-Modul aktivieren, wenn Freigabelinks zugewiesen wurden
@@ -504,20 +529,16 @@ def create_user():
             
             # Chat-Zuweisungen - aktiviert automatisch Chat-Modul
             chat_ids = request.form.getlist('chat_ids')
+            parsed_chat_ids = [int(c) for c in chat_ids if str(c).isdigit()]
+            valid_chat_ids = (
+                {c.id for c in Chat.query.filter(Chat.id.in_(parsed_chat_ids)).all()}
+                if parsed_chat_ids else set()
+            )
             has_chat_access = False
-            for chat_id_str in chat_ids:
-                try:
-                    chat_id = int(chat_id_str)
-                    chat = Chat.query.get(chat_id)
-                    if chat:
-                        member = ChatMember(
-                            chat_id=chat_id,
-                            user_id=new_user.id
-                        )
-                        db.session.add(member)
-                        has_chat_access = True
-                except (ValueError, TypeError):
-                    pass
+            for chat_id in dict.fromkeys(parsed_chat_ids):
+                if chat_id in valid_chat_ids:
+                    db.session.add(ChatMember(chat_id=chat_id, user_id=new_user.id))
+                    has_chat_access = True
             
             # Automatisch Chat-Modul aktivieren, wenn Chats zugewiesen wurden
             if has_chat_access and is_module_enabled('module_chat'):
@@ -916,16 +937,16 @@ def edit_guest_user(user_id):
 
         ChatMember.query.filter_by(user_id=user.id).delete()
         chat_ids = request.form.getlist('chat_ids')
+        parsed_chat_ids = [int(c) for c in chat_ids if str(c).isdigit()]
+        valid_chat_ids = (
+            {c.id for c in Chat.query.filter(Chat.id.in_(parsed_chat_ids)).all()}
+            if parsed_chat_ids else set()
+        )
         has_chat_access = False
-        for chat_id_str in chat_ids:
-            try:
-                chat_id = int(chat_id_str)
-                chat = Chat.query.get(chat_id)
-                if chat:
-                    db.session.add(ChatMember(chat_id=chat_id, user_id=user.id))
-                    has_chat_access = True
-            except (ValueError, TypeError):
-                pass
+        for chat_id in dict.fromkeys(parsed_chat_ids):
+            if chat_id in valid_chat_ids:
+                db.session.add(ChatMember(chat_id=chat_id, user_id=user.id))
+                has_chat_access = True
 
         chat_role = UserModuleRole.query.filter_by(user_id=user.id, module_key='module_chat').first()
         if has_chat_access and is_module_enabled('module_chat'):
@@ -937,8 +958,38 @@ def edit_guest_user(user_id):
         GuestShareAccess.query.filter_by(user_id=user.id).delete()
         share_tokens = request.form.getlist('share_tokens')
         has_file_access = False
+        shares_by_tok = (
+            {
+                s.token: s
+                for s in PublicShare.query.filter(
+                    PublicShare.token.in_(share_tokens),
+                    PublicShare.enabled.is_(True),
+                ).all()
+            }
+            if share_tokens else {}
+        )
+        legacy_files_by_tok = (
+            {
+                f.share_token: f
+                for f in File.query.filter(
+                    File.share_token.in_(share_tokens),
+                    File.share_enabled.is_(True),
+                ).all()
+            }
+            if share_tokens else {}
+        )
+        legacy_folders_by_tok = (
+            {
+                fl.share_token: fl
+                for fl in Folder.query.filter(
+                    Folder.share_token.in_(share_tokens),
+                    Folder.share_enabled.is_(True),
+                ).all()
+            }
+            if share_tokens else {}
+        )
         for share_token in share_tokens:
-            share = PublicShare.query.filter_by(token=share_token, enabled=True).first()
+            share = shares_by_tok.get(share_token)
             if share:
                 db.session.add(GuestShareAccess(
                     user_id=user.id,
@@ -947,12 +998,10 @@ def edit_guest_user(user_id):
                 ))
                 has_file_access = True
                 continue
-            file_item = File.query.filter_by(share_token=share_token, share_enabled=True).first()
-            folder_item = Folder.query.filter_by(share_token=share_token, share_enabled=True).first()
-            if file_item:
+            if share_token in legacy_files_by_tok:
                 db.session.add(GuestShareAccess(user_id=user.id, share_token=share_token, share_type='file'))
                 has_file_access = True
-            elif folder_item:
+            elif share_token in legacy_folders_by_tok:
                 db.session.add(GuestShareAccess(user_id=user.id, share_token=share_token, share_type='folder'))
                 has_file_access = True
 

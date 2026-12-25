@@ -667,17 +667,26 @@ def api_bulk_delete():
 
     deleted = 0
     skipped = 0
+    to_delete = []
     for contact in Contact.query.filter(Contact.id.in_(ids)).all():
         if not can_view_item(current_user, contact, 'contacts') or not can_edit_item(current_user, contact, 'contacts'):
             skipped += 1
             continue
+        to_delete.append(contact)
+
+    if to_delete:
+        delete_ids = [c.id for c in to_delete]
         try:
-            ContactFavorite.query.filter_by(contact_id=contact.id).delete()
-            db.session.delete(contact)
-            deleted += 1
+            ContactFavorite.query.filter(ContactFavorite.contact_id.in_(delete_ids)).delete(
+                synchronize_session=False
+            )
+            for contact in to_delete:
+                db.session.delete(contact)
+                deleted += 1
         except Exception as exc:
-            logging.error(f"Bulk-Delete Kontakt {contact.id}: {exc}")
-            skipped += 1
+            logging.error(f"Bulk-Delete Kontakte {delete_ids}: {exc}")
+            skipped += len(to_delete)
+            deleted = 0
 
     try:
         db.session.commit()

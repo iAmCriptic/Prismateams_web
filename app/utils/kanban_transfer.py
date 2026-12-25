@@ -188,14 +188,16 @@ def move_checklist(
     target_board = target_card.list.board
 
     if source_board_id != target_board.id:
+        from app.utils.kanban_access import get_board_member_roles
+        target_member_ids = set(get_board_member_roles(target_board).keys())
         for it in checklist.items:
             for a in list(it.assignees or []):
-                if not is_effective_board_member(target_board, a.user_id):
+                if a.user_id not in target_member_ids:
                     db.session.delete(a)
-            remaining = [a.user_id for a in (it.assignees or []) if is_effective_board_member(target_board, a.user_id)]
+            remaining = [a.user_id for a in (it.assignees or []) if a.user_id in target_member_ids]
             if remaining:
                 it.assignee_id = remaining[0]
-            elif it.assignee_id and not is_effective_board_member(target_board, it.assignee_id):
+            elif it.assignee_id and it.assignee_id not in target_member_ids:
                 it.assignee_id = None
 
     checklist.card_id = target_card.id
@@ -245,6 +247,8 @@ def copy_card(
     position: int | None = None,
     label_map: dict[int, int] | None = None,
     field_map: dict[int, int] | None = None,
+    target_member_ids: set[int] | None = None,
+    comments_by_card: dict[int, list] | None = None,
 ) -> KanbanCard:
     source_board_id = source_card.list.board_id
     target_board = target_list.board
@@ -273,8 +277,12 @@ def copy_card(
     if position is not None:
         _insert_at_position(active_cards + [new_card], new_card, position)
 
+    if not same_board and target_member_ids is None:
+        from app.utils.kanban_access import get_board_member_roles
+        target_member_ids = set(get_board_member_roles(target_board).keys())
+
     for a in source_card.assignees:
-        if same_board or is_effective_board_member(target_board, a.user_id):
+        if same_board or a.user_id in target_member_ids:
             db.session.add(KanbanCardAssignee(card_id=new_card.id, user_id=a.user_id))
 
     seen_labels: set[int] = set()
@@ -336,7 +344,27 @@ def copy_card(
     if source_card.cover_attachment_id and source_card.cover_attachment_id in att_id_map:
         new_card.cover_attachment_id = att_id_map[source_card.cover_attachment_id]
 
-    _copy_card_comments(source_card.id, new_card.id)
+    if comments_by_card is not None:
+        from app.models.comment import Comment
+        src_comments = comments_by_card.get(source_card.id, [])
+        if src_comments:
+            id_map: dict[int, int] = {}
+            for sc in src_comments:
+                nc = Comment(
+                    content_type='kanban_card',
+                    content_id=new_card.id,
+                    author_id=sc.author_id,
+                    content=sc.content,
+                    parent_id=id_map.get(sc.parent_id) if sc.parent_id else None,
+                    created_at=sc.created_at,
+                    updated_at=sc.updated_at,
+                    is_deleted=False,
+                )
+                db.session.add(nc)
+                db.session.flush()
+                id_map[sc.id] = nc.id
+    else:
+        _copy_card_comments(source_card.id, new_card.id)
     db.session.flush()
     return new_card
 
@@ -346,17 +374,22 @@ def _remap_card_for_target_board(
     target_board: KanbanBoard,
     label_map: dict[int, int],
     field_map: dict[int, int],
+    target_member_ids: set[int] | None = None,
 ) -> None:
+    if target_member_ids is None:
+        from app.utils.kanban_access import get_board_member_roles
+        target_member_ids = set(get_board_member_roles(target_board).keys())
+
     for a in list(card.assignees):
-        if not is_effective_board_member(target_board, a.user_id):
+        if a.user_id not in target_member_ids:
             db.session.delete(a)
 
     for cl in card.checklists:
         for it in cl.items:
             for a in list(it.assignees or []):
-                if not is_effective_board_member(target_board, a.user_id):
+                if a.user_id not in target_member_ids:
                     db.session.delete(a)
-            remaining = [a.user_id for a in (it.assignees or []) if is_effective_board_member(target_board, a.user_id)]
+            remaining = [a.user_id for a in (it.assignees or []) if a.user_id in target_member_ids]
             if remaining:
                 it.assignee_id = remaining[0]
             elif it.assignee_id and not is_effective_board_member(target_board, it.assignee_id):
@@ -453,6 +486,22 @@ def copy_list(
         _insert_at_position(active_lists + [new_list], new_list, position)
 
     active_cards = [c for c in source_list.cards if not c.archived_at]
+    from app.utils.kanban_access import get_board_member_roles
+    from app.models.comment import Comment
+    target_member_ids = set(get_board_member_roles(target_board).keys())
+    card_ids = [c.id for c in active_cards]
+    comments_by_card: dict[int, list] = {cid: [] for cid in card_ids}
+    if card_ids:
+        for sc in (
+            Comment.query.filter(
+                Comment.content_type == 'kanban_card',
+                Comment.content_id.in_(card_ids),
+                Comment.is_deleted.is_(False),
+            )
+            .order_by(Comment.created_at.asc(), Comment.id.asc())
+            .all()
+        ):
+            comments_by_card.setdefault(sc.content_id, []).append(sc)
     for idx, card in enumerate(active_cards):
         copy_card(
             card,
@@ -461,6 +510,8 @@ def copy_list(
             position=idx,
             label_map=label_map,
             field_map=field_map,
+            target_member_ids=target_member_ids,
+            comments_by_card=comments_by_card,
         )
     db.session.flush()
     return new_list
@@ -474,10 +525,14 @@ def move_list_to_board(
 ) -> KanbanList:
     source_board = lst.board
     if source_board.id != target_board.id:
+        from app.utils.kanban_access import get_board_member_roles
+        target_member_ids = set(get_board_member_roles(target_board).keys())
         label_map = _ensure_label_map(source_board.id, target_board)
         field_map = _ensure_board_field_map(source_board.id, target_board)
         for card in lst.cards:
-            _remap_card_for_target_board(card, target_board, label_map, field_map)
+            _remap_card_for_target_board(
+                card, target_board, label_map, field_map, target_member_ids=target_member_ids
+            )
         mapped_defaults = [field_map[fid] for fid in lst.get_default_custom_field_ids() if fid in field_map]
         lst.set_default_custom_field_ids(mapped_defaults)
         lst.board_id = target_board.id

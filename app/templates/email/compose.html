@@ -481,7 +481,17 @@ document.addEventListener('DOMContentLoaded', function() {
             previewSpinner = null;
         }
         const errorMessage = message || PREVIEW_I18N.error_loading || '';
-        previewContent.innerHTML = '<div class="email-preview-placeholder text-danger"><i class="bi bi-exclamation-triangle"></i><span>' + errorMessage + '</span></div>';
+        previewContent.innerHTML = '';
+        const errWrap = document.createElement('div');
+        errWrap.className = 'email-preview-placeholder text-danger';
+        const icon = document.createElement('i');
+        icon.className = 'bi bi-exclamation-triangle';
+        icon.setAttribute('aria-hidden', 'true');
+        const span = document.createElement('span');
+        span.textContent = errorMessage;
+        errWrap.appendChild(icon);
+        errWrap.appendChild(span);
+        previewContent.appendChild(errWrap);
         previewStatus.textContent = PREVIEW_I18N.error_title || '';
     }
     
@@ -490,7 +500,14 @@ document.addEventListener('DOMContentLoaded', function() {
             previewSpinner.remove();
             previewSpinner = null;
         }
-        previewContent.innerHTML = html;
+        previewContent.innerHTML = '';
+        const frame = document.createElement('iframe');
+        frame.className = 'email-preview-iframe';
+        frame.setAttribute('sandbox', '');
+        frame.setAttribute('referrerpolicy', 'no-referrer');
+        frame.setAttribute('title', PREVIEW_I18N.toggle || 'Preview');
+        frame.srcdoc = html;
+        previewContent.appendChild(frame);
         previewStatus.textContent = PREVIEW_I18N.status_ready || '';
     }
     

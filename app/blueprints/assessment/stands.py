@@ -38,7 +38,15 @@ def api_stands(stand_id=None):
                     },
                 }
             )
-        stands = AssessmentStand.query.order_by(AssessmentStand.name.asc()).all()
+        from sqlalchemy.orm import joinedload
+        stands = (
+            AssessmentStand.query.options(
+                joinedload(AssessmentStand.room),
+                joinedload(AssessmentStand.stand_type),
+            )
+            .order_by(AssessmentStand.name.asc())
+            .all()
+        )
         return jsonify(
             {
                 "success": True,

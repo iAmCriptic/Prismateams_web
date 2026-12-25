@@ -73,7 +73,15 @@ from app.utils.backup.helpers import _ensure_local_main_chat, _message_fingerpri
 def import_emails(emails_data: List[Dict], user_map: Dict[str, int], current_user_id: Optional[int] = None, mailbox_map: Optional[Dict[str, int]] = None) -> Dict[str, int]:
     """Importiert E-Mails und gibt ein Mapping von message_id zu neuer ID zurück."""
     email_map = {}  # message_id -> neue_id
-    
+    msg_ids = [e_data['message_id'] for e_data in emails_data if e_data.get('message_id')]
+    existing_emails_by_mid = (
+        {
+            em.message_id: em
+            for em in EmailMessage.query.filter(EmailMessage.message_id.in_(msg_ids)).all()
+        }
+        if msg_ids else {}
+    )
+
     for e_data in emails_data:
         sent_by_user_id = None
         if e_data.get('sent_by_user_email'):
@@ -83,9 +91,7 @@ def import_emails(emails_data: List[Dict], user_map: Dict[str, int], current_use
                 sent_by_user_id = current_user_id
         
         resolved_mailbox_id = (mailbox_map or {}).get(e_data.get('mailbox_name')) if e_data.get('mailbox_name') else None
-        existing = None
-        if e_data.get('message_id'):
-            existing = EmailMessage.query.filter_by(message_id=e_data['message_id']).first()
+        existing = existing_emails_by_mid.get(e_data['message_id']) if e_data.get('message_id') else None
         
         if existing:
             # Aktualisiere bestehende E-Mail
@@ -151,6 +157,7 @@ def import_emails(emails_data: List[Dict], user_map: Dict[str, int], current_use
 
 def import_email_permissions(permissions_data: List[Dict], user_map: Dict[str, int], current_user_id: Optional[int] = None):
     """Importiert E-Mail-Berechtigungen."""
+    existing_perms_by_user = {p.user_id: p for p in EmailPermission.query.all()}
     for p_data in permissions_data:
         user_email = p_data.get('user_email')
         if not user_email:
@@ -164,7 +171,7 @@ def import_email_permissions(permissions_data: List[Dict], user_map: Dict[str, i
                 continue
         else:
             user_id = user_map[user_email]
-        existing = EmailPermission.query.filter_by(user_id=user_id).first()
+        existing = existing_perms_by_user.get(user_id)
         if existing:
             existing.can_read = p_data.get('can_read', True)
             existing.can_send = p_data.get('can_send', True)
@@ -228,6 +235,10 @@ def import_calendar_events(events_data: List[Dict], user_map: Dict[str, int], cu
     event_map = {}  # event_title -> neue_id
     calendar_map = calendar_map or {}
     
+    existing_events = {
+        (ev.title, ev.start_time, ev.created_by): ev
+        for ev in CalendarEvent.query.all()
+    }
     for e_data in events_data:
         created_by_email = e_data.get('created_by_email')
         if not created_by_email:
@@ -245,11 +256,8 @@ def import_calendar_events(events_data: List[Dict], user_map: Dict[str, int], cu
             created_by_id = user_map[created_by_email]
         
         # Prüfe ob Event bereits existiert (nach Titel, Startzeit und Ersteller)
-        existing = CalendarEvent.query.filter_by(
-            title=e_data['title'],
-            start_time=datetime.fromisoformat(e_data['start_time']),
-            created_by=created_by_id
-        ).first()
+        ev_start = datetime.fromisoformat(e_data['start_time'])
+        existing = existing_events.get((e_data['title'], ev_start, created_by_id))
         
         if existing:
             event_map[e_data['title']] = existing.id
@@ -287,6 +295,14 @@ def import_calendar_events(events_data: List[Dict], user_map: Dict[str, int], cu
 
 def import_event_participants(participants_data: List[Dict], event_map: Dict[str, int], user_map: Dict[str, int], current_user_id: Optional[int] = None):
     """Importiert Event-Teilnehmer."""
+    event_ids = list(set(event_map.values()))
+    existing_participants = (
+        {
+            (ep.event_id, ep.user_id)
+            for ep in EventParticipant.query.filter(EventParticipant.event_id.in_(event_ids)).all()
+        }
+        if event_ids else set()
+    )
     for p_data in participants_data:
         event_title = p_data.get('event_title')
         user_email = p_data.get('user_email')
@@ -308,8 +324,7 @@ def import_event_participants(participants_data: List[Dict], event_map: Dict[str
             user_id = user_map[user_email]
         
         # Prüfe ob Teilnahme bereits existiert
-        existing = EventParticipant.query.filter_by(event_id=event_id, user_id=user_id).first()
-        if not existing:
+        if (event_id, user_id) not in existing_participants:
             participant = EventParticipant(
                 event_id=event_id,
                 user_id=user_id,
@@ -318,12 +333,14 @@ def import_event_participants(participants_data: List[Dict], event_map: Dict[str
             if p_data.get('responded_at'):
                 participant.responded_at = datetime.fromisoformat(p_data['responded_at'])
             db.session.add(participant)
+            existing_participants.add((event_id, user_id))
 
 
 def import_manuals(manuals_data: List[Dict], user_map: Dict[str, int], current_user_id: Optional[int] = None, folder_map: Optional[Dict[str, int]] = None, team_map: Optional[Dict[str, int]] = None):
     """Importiert Handbücher (inkl. PDF-Dateien)."""
     from app.utils.backup.file_io import resolve_team_id
 
+    existing_manuals = {(m.title, m.uploaded_by): m for m in Manual.query.all()}
     for m_data in manuals_data:
         uploaded_by_email = m_data.get('uploaded_by_email')
         if not uploaded_by_email:
@@ -344,10 +361,7 @@ def import_manuals(manuals_data: List[Dict], user_map: Dict[str, int], current_u
         resolved_folder_id = (folder_map or {}).get(m_data.get('folder_name')) if m_data.get('folder_name') else None
 
         # Prüfe ob Manual bereits existiert (nach Titel und Uploader)
-        existing = Manual.query.filter_by(
-            title=m_data.get('title'),
-            uploaded_by=uploaded_by_id
-        ).first()
+        existing = existing_manuals.get((m_data.get('title'), uploaded_by_id))
         
         if existing:
             # Aktualisiere bestehendes Manual
@@ -569,6 +583,14 @@ def import_chats(chats_data: List[Dict], user_map: Dict[str, int], current_user_
 
 def import_chat_members(members_data: List[Dict], chat_map: Dict[str, int], user_map: Dict[str, int], current_user_id: Optional[int] = None):
     """Importiert Chat-Mitglieder."""
+    chat_ids = list(set(chat_map.values()))
+    existing_members = (
+        {
+            (cm.chat_id, cm.user_id)
+            for cm in ChatMember.query.filter(ChatMember.chat_id.in_(chat_ids)).all()
+        }
+        if chat_ids else set()
+    )
     for m_data in members_data:
         chat_name = m_data.get('chat_name')
         user_email = m_data.get('user_email')
@@ -590,8 +612,7 @@ def import_chat_members(members_data: List[Dict], chat_map: Dict[str, int], user
             user_id = user_map[user_email]
         
         # Prüfe ob Mitgliedschaft bereits existiert
-        existing = ChatMember.query.filter_by(chat_id=chat_id, user_id=user_id).first()
-        if not existing:
+        if (chat_id, user_id) not in existing_members:
             member = ChatMember(
                 chat_id=chat_id,
                 user_id=user_id
@@ -601,6 +622,7 @@ def import_chat_members(members_data: List[Dict], chat_map: Dict[str, int], user
             if m_data.get('last_read_at'):
                 member.last_read_at = datetime.fromisoformat(m_data['last_read_at'])
             db.session.add(member)
+            existing_members.add((chat_id, user_id))
 
 
 def import_chat_messages(messages_data: List[Dict], chat_map: Dict[str, int], user_map: Dict[str, int], current_user_id: Optional[int] = None) -> Dict[int, int]:
@@ -714,14 +736,23 @@ def import_chat_message_mentions(
     user_map: Dict[str, int],
 ):
     """Importiert Chat-Erwähnungen."""
+    mids = list(set(msg_map.values()))
+    existing_mentions = (
+        {
+            (m.message_id, m.user_id)
+            for m in ChatMessageMention.query.filter(ChatMessageMention.message_id.in_(mids)).all()
+        }
+        if mids else set()
+    )
     for row in mentions_data:
         mid = msg_map.get(row.get('old_message_id'))
         cid = chat_map.get(row.get('chat_name'))
         uid = user_map.get(row.get('user_email'))
         if not mid or not cid or not uid:
             continue
-        if ChatMessageMention.query.filter_by(message_id=mid, user_id=uid).first():
+        if (mid, uid) in existing_mentions:
             continue
+        existing_mentions.add((mid, uid))
         mention = ChatMessageMention(
             message_id=mid,
             chat_id=cid,
@@ -746,6 +777,15 @@ def import_credentials(credentials_data: List[Dict], user_map: Dict[str, int], c
     from app.utils.backup.file_io import resolve_team_id
 
     key = get_encryption_key()
+    all_creds = Credential.query.all()
+    existing_pins = {
+        (c.website_name, c.created_by): c
+        for c in all_creds if c.entry_type == 'pin'
+    }
+    existing_web = {
+        (c.website_url or '', c.username or '', c.created_by): c
+        for c in all_creds if c.entry_type != 'pin'
+    }
     
     for c_data in credentials_data:
         created_by_email = c_data.get('created_by_email')
@@ -774,17 +814,9 @@ def import_credentials(credentials_data: List[Dict], user_map: Dict[str, int], c
 
         # Prüfe ob Credential bereits existiert
         if entry_type == 'pin':
-            existing = Credential.query.filter_by(
-                entry_type='pin',
-                website_name=c_data.get('website_name'),
-                created_by=created_by_id,
-            ).first()
+            existing = existing_pins.get((c_data.get('website_name'), created_by_id))
         else:
-            existing = Credential.query.filter_by(
-                website_url=website_url,
-                username=username,
-                created_by=created_by_id,
-            ).first()
+            existing = existing_web.get((website_url, username, created_by_id))
         
         if existing:
             # Aktualisiere bestehendes Credential

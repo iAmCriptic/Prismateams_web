@@ -338,7 +338,8 @@ def api_search():
     if not include_sets:
         return jsonify(result)
 
-    sets = ProductSet.query.filter(
+    from sqlalchemy.orm import selectinload
+    sets = ProductSet.query.options(selectinload(ProductSet.items)).filter(
         or_(
             ProductSet.name.ilike(search_pattern),
             ProductSet.description.ilike(search_pattern),

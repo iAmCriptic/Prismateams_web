@@ -1030,6 +1030,13 @@
       </div>
       <div class="modal-body">
         <div class="d-grid gap-2" id="kanbanCardGroupOptions"></div>
+        <form id="kanbanCardGroupInlineForm" class="mt-2 pt-2 border-top" hidden>
+          <input type="text" class="form-control form-control-sm mod-pill-input mb-2" id="kanbanCardGroupInlineInput" maxlength="200" placeholder="{{ _('kanban.group.name_prompt') }}" autocomplete="off">
+          <div class="d-flex justify-content-end gap-2">
+            <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--ghost" id="kanbanCardGroupInlineCancel">{{ _('common.cancel') }}</button>
+            <button type="submit" class="btn btn-sm btn-accent mod-pill-btn">{{ _('kanban.card.add') }}</button>
+          </div>
+        </form>
       </div>
       <div class="modal-footer justify-content-between">
         <button type="button" class="btn btn-sm mod-pill-btn" id="kanbanCardGroupNewBtn">
@@ -1276,6 +1283,13 @@
       </div>
       <div class="modal-body">
         <div class="d-grid gap-2" id="kanbanCardGroupOptions"></div>
+        <form id="kanbanCardGroupInlineForm" class="mt-2 pt-2 border-top" hidden>
+          <input type="text" class="form-control form-control-sm mod-pill-input mb-2" id="kanbanCardGroupInlineInput" maxlength="200" placeholder="{{ _('kanban.group.name_prompt') }}" autocomplete="off">
+          <div class="d-flex justify-content-end gap-2">
+            <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--ghost" id="kanbanCardGroupInlineCancel">{{ _('common.cancel') }}</button>
+            <button type="submit" class="btn btn-sm btn-accent mod-pill-btn">{{ _('kanban.card.add') }}</button>
+          </div>
+        </form>
       </div>
       <div class="modal-footer justify-content-between">
         <button type="button" class="btn btn-sm mod-pill-btn" id="kanbanCardGroupNewBtn">

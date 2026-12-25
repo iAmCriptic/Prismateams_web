@@ -460,7 +460,10 @@ def index():
         if active_folder:
             active_folder_id = active_folder.id
 
-    query = accessible_query(current_user, Protocol, 'protocols')
+    from sqlalchemy.orm import selectinload
+    query = accessible_query(current_user, Protocol, 'protocols').options(
+        selectinload(Protocol.agenda_items)
+    )
     if active_folder:
         query = query.filter(Protocol.folder_id == active_folder.id)
     elif section in ('team', 'public'):
@@ -645,8 +648,10 @@ def move_folder(protocol_id):
 @check_module_access('module_protocols')
 def create():
     form_kwargs = _form_kwargs()
+    from sqlalchemy.orm import selectinload
     templates = (
         accessible_query(current_user, ProtocolTemplate, 'protocols')
+        .options(selectinload(ProtocolTemplate.agenda_items))
         .order_by(ProtocolTemplate.title.asc())
         .all()
     )
@@ -1244,7 +1249,10 @@ def templates_index():
 
     search_query = (request.args.get('q') or '').strip()
     section, filter_team_id = parse_section_args('protocols', current_user)
-    query = accessible_query(current_user, ProtocolTemplate, 'protocols')
+    from sqlalchemy.orm import selectinload
+    query = accessible_query(current_user, ProtocolTemplate, 'protocols').options(
+        selectinload(ProtocolTemplate.agenda_items)
+    )
     if section in ('team', 'public'):
         query = apply_section_filter(query, ProtocolTemplate, section, filter_team_id)
 

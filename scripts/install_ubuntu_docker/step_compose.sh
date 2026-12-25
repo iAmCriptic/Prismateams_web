@@ -69,6 +69,12 @@ step_compose() {
         fi
     fi
 
+    if is_yes "${INSTALL_RSPAMD:-j}"; then
+        if curl -sf "http://127.0.0.1:${RSPAMD_HOST_PORT:-11334}/ping" 2>/dev/null | grep -qi pong; then
+            log_success "Rspamd Spamfilter bereit"
+        fi
+    fi
+
     log_success "Compose-Stack gestartet"
     docker_compose "${profiles[@]}" ps || true
     return 0

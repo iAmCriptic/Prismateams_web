@@ -2238,6 +2238,28 @@
           "smtp_port": "SMTP-Port",
           "test_label": "Unternehmens-Mailserver (IMAP) Verbindungstest",
           "test_help": "Prüft die Erreichbarkeit und den SSL-Handshake des konfigurierten Unternehmens-Mailservers."
+        },
+        "rspamd": {
+          "title": "Rspamd Spamfilter",
+          "lead": "Provider-unabhängige Spamfilterung über Rspamd inkl. Picture-in-Picture-Portal.",
+          "enabled_label": "Rspamd Spamfilter aktivieren",
+          "enabled_help": "Aktiviert die globale Rspamd-Prüfung für alle freigeschalteten Postfächer.",
+          "main_mailbox_label": "Für Hauptpostfach aktivieren",
+          "main_mailbox_help": "Eingehende E-Mails im Hauptpostfach automatisch mit Rspamd prüfen.",
+          "auto_move_label": "Erkannten Spam automatisch verschieben",
+          "auto_move_help": "Verschiebt als Spam erkannte Mails beim Sync automatisch in den Spam-Ordner.",
+          "url_label": "Rspamd API-URL (Server)",
+          "url_help": "Interne Adresse des Rspamd-Workers (z. B. http://rspamd:11334 im Docker-Stack).",
+          "web_url_label": "Rspamd Portal-URL (Browser)",
+          "web_url_help": "Pfad oder URL für das Picture-in-Picture-Webinterface (Standard: /rspamd/).",
+          "password_label": "Controller-Passwort (optional)",
+          "threshold_label": "Spam-Schwellenwert (Score)",
+          "test_btn": "Verbindung testen",
+          "open_pip_btn": "Rspamd-Portal öffnen (Picture-in-Picture)",
+          "pip_title": "Rspamd Web-Portal",
+          "pip_reload": "Neu laden",
+          "pip_fullscreen": "Vollbild umschalten",
+          "autodiscover_btn": "Automatisch erkennen"
         }
       },
       "backup": {
@@ -2678,7 +2700,7 @@
         "webdav_label": "WebDAV / Explorer-Zugriff",
         "webdav_help": "Ermöglicht den Zugriff auf Dateien über Windows Explorer, macOS Finder und Linux als Netzlaufwerk (WebDAV unter /webdav).",
         "webdav_url_label": "Verbindungs-URL",
-        "webdav_connect_help": "Empfohlen: Netzlaufwerk verbinden mit der URL oben und einem kurzen Namen (z. B. Domain). Windows zeigt intern oft host@SSL\\DavWWWRoot — das ist normal. macOS: Gehe zu → Mit Server verbinden. Linux: davs://host/webdav.",
+        "webdav_connect_help": "Windows: Netzlaufwerk verbinden → Ordner: {url} (Anmeldung über „Anderes Konto“ mit E-Mail + App-Passwort; intern oft host@SSL\\DavWWWRoot — das ist normal). Apple (macOS): Finder → Gehe zu → Mit Server verbinden (⌘K) → Serveradresse: {url} (Registrierter Benutzer: E-Mail + App-Passwort). Linux: davs://host/webdav.",
         "webdav_2fa_warning": "Hinweis: WebDAV nutzt E-Mail + App-Passwort (nicht Login-Passwort/2FA). App-Passwörter unter Sicherheit oder im WebDAV-Dialog erzeugen. Dateien in Euro-Office sind über WebDAV gesperrt (und umgekehrt).",
         "private_folders_label": "Private Ordner aktivieren",
         "private_folders_help": "Aktiviert Meine Ablage, Freigaben, Public und Papierkorb (Drive-Ansicht). Bestehende Dateien bleiben unter Public.",
@@ -3222,7 +3244,9 @@
       "autodiscover_incomplete": "Bitte E-Mail-Adresse und Passwort eingeben.",
       "autodiscover_ok": "Servereinstellungen automatisch erkannt ({imap} / {smtp}).",
       "autodiscover_auth_failed": "Server gefunden, aber die Anmeldung ist fehlgeschlagen. Bitte prüfe E-Mail-Adresse und Passwort oder richte die Server manuell ein.",
-      "autodiscover_failed": "Servereinstellungen konnten nicht automatisch erkannt werden. Bitte richte SMTP und IMAP manuell ein."
+      "autodiscover_failed": "Servereinstellungen konnten nicht automatisch erkannt werden. Bitte richte SMTP und IMAP manuell ein.",
+      "rspamd_enabled": "Rspamd-Spamfilter für dieses Postfach aktivieren",
+      "rspamd_enabled_help": "Prüft eingehende E-Mails dieses Postfachs unabhängig vom Mailanbieter über Rspamd."
     },
     "integrations": {
       "page_title": "Verknüpfungen",
@@ -4338,6 +4362,70 @@
       "use_team_logo": "Team-Logo verwenden",
       "use_team_logo_help": "Wenn aus: Portal-Logo statt Team-Logo im HTML-Design.",
       "mailbox_label": "Senden als"
+    },
+    "ai": {
+      "trust_check": {
+        "title": "KI-Vertrauensprüfung",
+        "run_btn": "Vertrauenswürdigkeit prüfen",
+        "checking": "Wird geprüft...",
+        "rerun": "Erneut prüfen",
+        "toggle_info": "Details zur Vertrauensprüfung anzeigen",
+        "verdict_trusted": "Vertrauenswürdig",
+        "verdict_caution": "Mit Vorsicht prüfen",
+        "verdict_suspicious": "Verdächtig / Möglicher Spam",
+        "spam_signals": "Hinweise auf Spam / Phishing",
+        "trust_signals": "Hinweise auf Echtheit",
+        "none_found": "Keine besonderen Hinweise erkannt",
+        "error": "KI-Prüfung konnte nicht durchgeführt werden.",
+        "disclaimer": "Hinweis: Dies ist eine KI-gestützte Analyse. Die KI kann Fehler machen – prüfen Sie Absender, Links und Anhänge im Zweifel selbst."
+      },
+      "spam_scan": {
+        "button": "KI-Spam-Check",
+        "modal_title": "KI-Spam-Analyse (max. {limit} E-Mails)",
+        "privacy_notice": "Datenschutz-Hinweis: Erst nach Ihrer Bestätigung werden Betreffe, Absender und kurze Textauszüge von maximal {limit} E-Mails aus „{folder}“ an die KI gesendet. Erkannte Spam-Mails werden automatisch in den Spam-Ordner verschoben.",
+        "batch_limit_info": "Maximal {limit} ungeprüfte E-Mails pro Durchgang.",
+        "confirm_start": "Bestätigen & prüfen (max. {limit})",
+        "next_batch": "Nächste {limit} prüfen",
+        "reset_history": "Prüfverlauf zurücksetzen",
+        "all_checked": "Alle E-Mails in diesem Ordner wurden bereits geprüft.",
+        "auto_moved_badge": "Automatisch in Spam verschoben",
+        "move_selected": "Ausgewählte in Spam verschieben",
+        "no_spam_found": "Keine verdächtigen Spam-E-Mails in diesem Durchgang gefunden.",
+        "spam_badge": "Spam-Verdacht",
+        "ok_badge": "Unauffällig"
+      },
+      "actions": {
+        "read_headers": "Betreffe & Adressen lesen",
+        "read_message": "Einzelne E-Mail lesen",
+        "trust_check": "Vertrauensprüfung",
+        "spam_scan": "Spam-Analyse (max. 20)",
+        "move_messages": "E-Mails verschieben"
+      },
+      "risk": {
+        "read_headers": "Datenschutz: Die KI liest erst nach Ihrer Bestätigung Betreffe und E-Mail-Adressen.",
+        "read_message": "Datenschutz: Die KI liest den Inhalt dieser einzelnen E-Mail erst nach Ihrer Bestätigung.",
+        "trust_check": "Datenschutz: Diese einzelne E-Mail wird nach Ihrer Bestätigung von der KI auf Vertrauenswürdigkeit geprüft.",
+        "spam_scan": "Datenschutz: Betreffe, Absender und kurze Auszüge von bis zu {count} E-Mails werden an die KI gesendet.",
+        "move_messages": "{count} E-Mail(s) werden in den Ordner „{folder}“ verschoben."
+      },
+      "confirmed": {
+        "headers_loaded": "{count} E-Mail-Betreff(e) nach Bestätigung geladen.",
+        "message_loaded": "E-Mail #{id} nach Bestätigung gelesen.",
+        "trust_checked": "Vertrauensprüfung abgeschlossen: {score}%",
+        "spam_scanned": "{count} E-Mail(s) auf Spam analysiert.",
+        "moved": "{count} E-Mail(s) nach „{folder}“ verschoben."
+      },
+      "errors": {
+        "confirmation_required": "Bitte bestätigen Sie zuerst den Zugriff für die KI-Analyse.",
+        "no_spam_folder": "Kein Spam-Ordner im Postfach gefunden.",
+        "no_emails_selected": "Keine E-Mails ausgewählt."
+      }
+    },
+    "spam": {
+      "mark_spam_btn": "Als Spam markieren",
+      "not_spam_btn": "Kein Spam",
+      "marked_spam": "E-Mail als Spam markiert und nach „{folder}“ verschoben.",
+      "marked_not_spam": "E-Mail als kein Spam markiert und nach „{folder}“ verschoben."
     }
   },
   "credentials": {
@@ -7342,7 +7430,9 @@
       "skip_btn": "Später einrichten",
       "save_continue_btn": "Speichern & Weiter",
       "flash_saved": "Haupt-E-Mail-Konfiguration gespeichert.",
-      "flash_incomplete": "Bitte geben Sie mindestens SMTP-Server, E-Mail-Adresse und Passwort an."
+      "flash_incomplete": "Bitte geben Sie mindestens SMTP-Server, E-Mail-Adresse und Passwort an.",
+      "rspamd_enable_label": "Rspamd Spamfilter für eingehende E-Mails aktivieren (optional)",
+      "rspamd_enable_help": "Reduziert Spam im Posteingang unabhängig vom Mailanbieter (benötigt laufenden Rspamd-Container)."
     },
     "step1": {
       "import_backup_instead": "Backup stattdessen einspielen?"
@@ -9644,12 +9734,40 @@
       "create_file": "Datei anlegen",
       "create_todo": "Aufgabe anlegen",
       "send_report": "Report per E-Mail senden",
-      "send_chat": "Nachricht senden"
+      "send_chat": "Nachricht senden",
+      "booking_create_event": "Veranstaltung anlegen",
+      "booking_update_event": "Veranstaltung bearbeiten",
+      "booking_delete_event": "Veranstaltung löschen",
+      "booking_create_entry": "Act / Eintrag anlegen",
+      "booking_update_entry": "Act / Eintrag bearbeiten",
+      "booking_delete_entry": "Act / Eintrag löschen",
+      "booking_create_stage": "Stage / Bühne anlegen",
+      "booking_update_stage": "Stage / Bühne bearbeiten",
+      "booking_delete_stage": "Stage / Bühne löschen",
+      "booking_add_field": "Spalte hinzufügen",
+      "booking_update_field": "Spalte bearbeiten",
+      "booking_delete_field": "Spalte löschen",
+      "booking_create_timetable_day": "Timetable-Tag anlegen",
+      "booking_update_timetable_day": "Timetable-Tag bearbeiten",
+      "booking_delete_timetable_day": "Timetable-Tag löschen",
+      "booking_create_timetable_slot": "Timetable-Slot anlegen",
+      "booking_update_timetable_slot": "Timetable-Slot bearbeiten",
+      "booking_delete_timetable_slot": "Timetable-Slot löschen",
+      "booking_manage_timetable_custom_field": "Timetable-Feld verwalten",
+      "booking_apply_template": "Vorlage anwenden",
+      "booking_send_entry_mail": "E-Mail an Act senden"
     },
     "risk": {
       "file_exists": "Achtung: Eine Datei mit diesem Namen existiert bereits.",
       "send_email": "Sendet eine E-Mail mit deiner Problembeschreibung und Nutzerdaten an {email}.",
-      "main_chat_send": "Sendet eine Nachricht für alle Mitglieder sichtbar in „{chat}“."
+      "main_chat_send": "Sendet eine Nachricht für alle Mitglieder sichtbar in „{chat}“.",
+      "booking_delete_event": "Löscht die Veranstaltung „{name}“ inklusive aller Acts, Stages und Timetable-Daten unwiderruflich.",
+      "booking_delete_entry": "Löscht den Act/Eintrag „{name}“ unwiderruflich.",
+      "booking_delete_stage": "Löscht die Stage „{name}“ samt zugehöriger Timetable-Slots.",
+      "booking_delete_field": "Löscht die Spalte „{name}“ unwiderruflich.",
+      "booking_delete_timetable_day": "Löscht den Timetable-Tag „{name}“ samt aller Slots dieses Tages.",
+      "booking_delete_timetable_slot": "Löscht diesen Timetable-Slot unwiderruflich.",
+      "booking_send_mail": "Sendet eine E-Mail im Namen des Booking-Teams an {email}."
     },
     "executed": {
       "board_created": "Board „{title}“ wurde angelegt.",
@@ -9659,7 +9777,27 @@
       "file_created": "Datei „{name}“ wurde angelegt.",
       "todo_created": "Aufgabe „{title}“ wurde angelegt.",
       "report_sent": "Problem-Report wurde an {email} gesendet.",
-      "chat_sent": "Nachricht in „{chat}“ gesendet."
+      "chat_sent": "Nachricht in „{chat}“ gesendet.",
+      "booking_event_created": "Veranstaltung „{name}“ wurde angelegt.",
+      "booking_event_updated": "Veranstaltung „{name}“ wurde aktualisiert.",
+      "booking_event_deleted": "Veranstaltung „{name}“ wurde gelöscht.",
+      "booking_entry_created": "Act/Eintrag „{name}“ wurde angelegt.",
+      "booking_entry_updated": "Act/Eintrag „{name}“ wurde aktualisiert.",
+      "booking_entry_deleted": "Act/Eintrag „{name}“ wurde gelöscht.",
+      "booking_stage_created": "Stage „{name}“ wurde angelegt.",
+      "booking_stage_updated": "Stage „{name}“ wurde aktualisiert.",
+      "booking_stage_deleted": "Stage „{name}“ wurde gelöscht.",
+      "booking_field_created": "Feld „{name}“ wurde hinzugefügt.",
+      "booking_field_updated": "Feld „{name}“ wurde aktualisiert.",
+      "booking_field_deleted": "Feld „{name}“ wurde gelöscht.",
+      "booking_timetable_day_created": "Timetable-Tag „{name}“ wurde angelegt.",
+      "booking_timetable_day_updated": "Timetable-Tag „{name}“ wurde aktualisiert.",
+      "booking_timetable_day_deleted": "Timetable-Tag „{name}“ wurde gelöscht.",
+      "booking_timetable_slot_created": "Timetable-Slot wurde angelegt.",
+      "booking_timetable_slot_updated": "Timetable-Slot wurde aktualisiert.",
+      "booking_timetable_slot_deleted": "Timetable-Slot wurde gelöscht.",
+      "booking_template_applied": "Vorlage „{name}“ wurde angewendet.",
+      "booking_mail_sent": "E-Mail wurde an {email} gesendet."
     },
     "errors": {
       "not_configured": "Der KI-Assistent ist noch nicht vollständig konfiguriert.",
@@ -9732,7 +9870,9 @@
       "fallback_heading": "KI-Reihenfolge & Modelle",
       "fallback_help": "Der erste aktive Anbieter wird primär genutzt; weitere aktivierte Anbieter dienen in dieser Reihenfolge als Fallback.",
       "no_configured_providers": "Bitte zuerst mindestens einen API-Schlüssel (oder eine Custom Base-URL) hinterlegen.",
-      "primary_badge": "Primär"
+      "primary_badge": "Primär",
+      "email_batch_limit_label": "Max. E-Mails pro KI-Spam-Prüfung",
+      "email_batch_limit_help": "Standard: 20. Kann bei Bedarf auf 1 bis 200 angepasst werden."
     },
     "confirm_all": "Alle bestätigen",
     "suggestions": {

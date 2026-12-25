@@ -848,27 +848,36 @@ def release_vacation_days_for_deleted_entries(
     if column_id is not None:
         q = q.filter(DutyRosterColumn.id == column_id)
 
-    today = date.today()
-    for entry, day, col in q.all():
-        vac_days = entry.vacation_days_value()
-        if vac_days <= 0.0:
-            continue
-        still_in_peer = (
-            db.session.query(DutyRosterEntry.id)
+    rows = q.all()
+    if not rows:
+        return
+
+    user_ids = {col.user_id for _, _, col in rows if col.user_id is not None}
+    dates = {day.date for _, day, _ in rows}
+    peer_pairs = (
+        set(
+            db.session.query(DutyRosterColumn.user_id, DutyRosterDay.date)
+            .join(DutyRosterEntry, DutyRosterEntry.column_id == DutyRosterColumn.id)
             .join(DutyRosterDay, DutyRosterEntry.day_id == DutyRosterDay.id)
             .join(DutyRoster, DutyRosterDay.roster_id == DutyRoster.id)
-            .join(DutyRosterColumn, DutyRosterEntry.column_id == DutyRosterColumn.id)
             .filter(
                 DutyRoster.team_id == roster.team_id,
                 DutyRoster.id != roster.id,
-                DutyRosterColumn.user_id == col.user_id,
-                DutyRosterDay.date == day.date,
+                DutyRosterColumn.user_id.in_(user_ids),
+                DutyRosterDay.date.in_(dates),
                 DutyRosterEntry.entry_type == ENTRY_TYPE_VACATION,
             )
-            .first()
-            is not None
+            .all()
         )
-        if still_in_peer:
+        if user_ids and dates else set()
+    )
+
+    today = date.today()
+    for entry, day, col in rows:
+        vac_days = entry.vacation_days_value()
+        if vac_days <= 0.0:
+            continue
+        if (col.user_id, day.date) in peer_pairs:
             continue
         adjust_vacation_days_for_entry_change(
             roster.team_id,
@@ -1342,13 +1351,17 @@ def copy_day_data(source_roster: DutyRoster, target_roster: DutyRoster, day_date
     src_by_key = {_column_match_key(c): c for c in source_roster.columns if _column_match_key(c)}
     tgt_by_key = {_column_match_key(c): c for c in target_roster.columns if _column_match_key(c)}
     src_entries = entry_map_for_roster(source_roster)
+    tgt_entries_by_col = {
+        e.column_id: e
+        for e in DutyRosterEntry.query.filter_by(day_id=tgt_day.id).all()
+    }
 
     for key, tgt_col in tgt_by_key.items():
         src_col = src_by_key.get(key)
         if not src_col:
             continue
         src_e = src_entries.get((src_day.id, src_col.id))
-        tgt_e = DutyRosterEntry.query.filter_by(day_id=tgt_day.id, column_id=tgt_col.id).first()
+        tgt_e = tgt_entries_by_col.get(tgt_col.id)
         if not src_e:
             if tgt_e:
                 db.session.delete(tgt_e)

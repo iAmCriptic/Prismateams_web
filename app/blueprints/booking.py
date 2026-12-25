@@ -19,6 +19,7 @@ from app.tasks.booking_archiver import archive_old_booking_requests
 from datetime import datetime, timedelta, date, time
 from werkzeug.utils import secure_filename
 from sqlalchemy import func
+from sqlalchemy.orm import joinedload
 import os
 import secrets
 import json
@@ -437,6 +438,17 @@ def public_form(form_id):
                 db.session.add(request_field)
         
         # Verarbeite vorab validierte & gescannte Datei-Uploads
+        upload_field_ids = [f.id for f, _ in validated_uploads]
+        existing_upload_fields = (
+            {
+                rf.field_id: rf
+                for rf in BookingRequestField.query.filter(
+                    BookingRequestField.request_id == booking_request.id,
+                    BookingRequestField.field_id.in_(upload_field_ids),
+                ).all()
+            }
+            if upload_field_ids else {}
+        )
         for field, file in validated_uploads:
             ext = upload_extension(file.filename)
             safe_name = secure_filename(file.filename) or f"upload.{ext}"
@@ -459,10 +471,7 @@ def public_form(form_id):
                 pass
 
             # Speichere Datei-Referenz
-            request_field = BookingRequestField.query.filter_by(
-                request_id=booking_request.id,
-                field_id=field.id
-            ).first()
+            request_field = existing_upload_fields.get(field.id)
 
             if request_field:
                 request_field.file_path = file_path
@@ -473,6 +482,7 @@ def public_form(form_id):
                     file_path=file_path
                 )
                 db.session.add(request_field)
+                existing_upload_fields[field.id] = request_field
         
         db.session.commit()
         
@@ -518,6 +528,7 @@ def public_view(token):
     
     thread_messages = (
         BookingRequestMessage.query
+        .options(joinedload(BookingRequestMessage.creator))
         .filter_by(request_id=booking_request.id)
         .order_by(BookingRequestMessage.created_at.asc())
         .all()
@@ -772,7 +783,7 @@ def requests():
             if status:
                 query = query.filter_by(status=status)
 
-        requests_list = query.order_by(BookingRequest.created_at.desc()).all()
+        requests_list = query.options(joinedload(BookingRequest.room)).order_by(BookingRequest.created_at.desc()).all()
 
     if requests_list:
                 try:
@@ -821,7 +832,9 @@ def request_detail(request_id):
     approvals = {role.id: None for role in roles}
     user_role_assignments = {role.id: False for role in roles}
     if role_ids:
-        for approval in BookingRequestApproval.query.filter(
+        for approval in BookingRequestApproval.query.options(
+            joinedload(BookingRequestApproval.approver)
+        ).filter(
             BookingRequestApproval.request_id == booking_request.id,
             BookingRequestApproval.role_id.in_(role_ids),
         ).all():
@@ -859,6 +872,7 @@ def request_detail(request_id):
 
     thread_messages = (
         BookingRequestMessage.query
+        .options(joinedload(BookingRequestMessage.creator))
         .filter_by(request_id=booking_request.id)
         .order_by(BookingRequestMessage.created_at.asc())
         .all()
@@ -1159,16 +1173,16 @@ def request_approve(request_id, role_id):
     
     # Prüfe ob alle erforderlichen Rollen zugestimmt haben
     target_form = booking_request.form or (booking_request.room.default_form if booking_request.room else None)
-    all_required_approved = True
-    for r in (target_form.roles if target_form else []):
-        if r.is_required:
-            appr = BookingRequestApproval.query.filter_by(request_id=request_id, role_id=r.id).first()
-            if not appr or appr.status != 'approved':
-                all_required_approved = False
-                break
-    
+    all_approvals = BookingRequestApproval.query.filter_by(request_id=request_id).all()
+    approvals_by_role = {a.role_id: a for a in all_approvals}
+    all_required_approved = all(
+        (approvals_by_role.get(r.id) is not None and approvals_by_role[r.id].status == 'approved')
+        for r in (target_form.roles if target_form else [])
+        if r.is_required
+    )
+
     # Prüfe ob jemand abgelehnt hat
-    any_rejected = BookingRequestApproval.query.filter_by(request_id=request_id, status='rejected').first() is not None
+    any_rejected = any(a.status == 'rejected' for a in all_approvals)
     
     # Aktualisiere Status der Buchung
     if any_rejected:

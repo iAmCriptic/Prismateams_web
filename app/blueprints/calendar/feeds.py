@@ -16,6 +16,7 @@ from app.utils.multi_calendars import (
     can_create_in_calendar,
     can_delete_event,
     can_edit_event,
+    can_view_calendar,
     create_extra_calendar,
     default_calendar_for_user,
     delete_extra_calendar,
@@ -110,10 +111,36 @@ def public_ical_feed(token):
         return Response('Export disabled', status=403)
 
     feed = PublicCalendarFeed.query.filter_by(token=token).first_or_404()
+    feed_owner = db.session.get(User, feed.created_by) if feed.created_by else None
+    if not feed_owner or not getattr(feed_owner, 'is_active', False):
+        return Response('Feed unavailable', status=404)
 
-    events = CalendarEvent.query.filter(
-        CalendarEvent.is_recurring_instance == False
-    ).order_by(CalendarEvent.start_time).all()
+    accessible_cal_ids = [
+        cal.id for cal in Calendar.query.all()
+        if can_view_calendar(feed_owner, cal)
+    ]
+    if is_calendar_multi_enabled():
+        if accessible_cal_ids:
+            events = events_query_for_calendars(
+                feed_owner,
+                accessible_cal_ids,
+                [CalendarEvent.is_recurring_instance == False],
+            ).order_by(CalendarEvent.start_time).all()
+        else:
+            events = []
+    else:
+        cal_filter = (
+            or_(
+                CalendarEvent.calendar_id.is_(None),
+                CalendarEvent.calendar_id.in_(accessible_cal_ids),
+            )
+            if accessible_cal_ids
+            else CalendarEvent.calendar_id.is_(None)
+        )
+        events = CalendarEvent.query.filter(
+            CalendarEvent.is_recurring_instance == False,
+            cal_filter,
+        ).order_by(CalendarEvent.start_time).all()
 
     feed.last_synced = datetime.utcnow()
     db.session.commit()
@@ -543,20 +570,25 @@ def import_calendar():
                 ical_data, current_user.id, calendar_id=target_calendar_id
             )
 
-            count = 0
-            for event in imported_events:
-                existing = CalendarEvent.query.filter_by(
-                    title=event.title,
-                    start_time=event.start_time,
+            existing_keys = {
+                (ev.title, ev.start_time)
+                for ev in CalendarEvent.query.filter_by(
                     created_by=current_user.id,
                     sync_source_id=None,
                     calendar_id=target_calendar_id,
-                ).first()
-
-                if not existing:
+                ).all()
+            }
+            default_personal_cal_id = None
+            count = 0
+            for event in imported_events:
+                key = (event.title, event.start_time)
+                if key not in existing_keys:
                     if multi and not event.calendar_id:
-                        event.calendar_id = get_or_create_personal_calendar(current_user).id
+                        if default_personal_cal_id is None:
+                            default_personal_cal_id = get_or_create_personal_calendar(current_user).id
+                        event.calendar_id = default_personal_cal_id
                     db.session.add(event)
+                    existing_keys.add(key)
                     count += 1
 
             db.session.commit()
@@ -569,11 +601,14 @@ def import_calendar():
             return redirect(url_for('calendar.import_calendar'))
 
     sync_sources = CalendarSyncSource.query.order_by(CalendarSyncSource.created_at.desc()).all()
-    source_calendars = {}
-    for source in sync_sources:
-        cal = Calendar.query.filter_by(sync_source_id=source.id).first()
-        if cal:
-            source_calendars[source.id] = cal
+    source_ids = [s.id for s in sync_sources]
+    source_calendars = (
+        {
+            cal.sync_source_id: cal
+            for cal in Calendar.query.filter(Calendar.sync_source_id.in_(source_ids)).all()
+        }
+        if source_ids else {}
+    )
 
     from app.utils.google_calendar_sync import (
         GOOGLE_CALENDAR_URL_PREFIX,

@@ -174,6 +174,20 @@ def api_export_board(board_id):
     if err:
         return err
 
+    from sqlalchemy.orm import joinedload, selectinload
+    from app.models.kanban import KanbanList, KanbanCard, KanbanChecklist, KanbanCardLabel
+    board = (
+        KanbanBoard.query.options(
+            selectinload(KanbanBoard.lists).selectinload(KanbanList.cards).selectinload(KanbanCard.attachments),
+            selectinload(KanbanBoard.lists).selectinload(KanbanList.cards).selectinload(KanbanCard.checklists).selectinload(KanbanChecklist.items),
+            selectinload(KanbanBoard.lists).selectinload(KanbanList.cards).selectinload(KanbanCard.card_labels).joinedload(KanbanCardLabel.label),
+            selectinload(KanbanBoard.lists).selectinload(KanbanList.cards).selectinload(KanbanCard.field_values),
+            selectinload(KanbanBoard.lists).selectinload(KanbanList.cards).selectinload(KanbanCard.votes),
+        )
+        .filter_by(id=board.id)
+        .first()
+    ) or board
+
     fmt = (request.args.get('format') or 'json').strip().lower()
     from app.utils.kanban_export import export_board_csv_bytes, export_board_json_bytes
 

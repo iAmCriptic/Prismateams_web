@@ -53,13 +53,17 @@ def import_kanban_bundle(
     attachment_map: Dict[int, int] = {}
     activity_map: Dict[int, int] = {}
 
+    existing_boards_by_pub = {
+        b.public_id: b
+        for b in KanbanBoard.query.filter(KanbanBoard.public_id.isnot(None)).all()
+    }
     for row in backup_data.get("kanban_boards") or []:
         old_id = row.get("old_id")
         creator_id = resolve_user_id(row.get("created_by_email"), user_map, current_user_id)
         if not creator_id:
             continue
         pub_id = row.get("public_id")
-        board = KanbanBoard.query.filter_by(public_id=pub_id).first() if pub_id else None
+        board = existing_boards_by_pub.get(pub_id) if pub_id else None
         if not board:
             board = KanbanBoard(
                 public_id=pub_id,
@@ -94,25 +98,45 @@ def import_kanban_bundle(
     if backup_data.get("kanban_boards"):
         results["imported"].append("kanban_boards")
 
+    imported_board_ids = list(set(board_map.values()))
+    existing_members = (
+        {
+            (m.board_id, m.user_id)
+            for m in KanbanBoardMember.query.filter(
+                KanbanBoardMember.board_id.in_(imported_board_ids)
+            ).all()
+        }
+        if imported_board_ids else set()
+    )
     for row in backup_data.get("kanban_board_members") or []:
         board_id = board_map.get(row.get("old_board_id"))
         uid = resolve_user_id(row.get("user_email"), user_map)
         if not board_id or not uid:
             continue
-        if not KanbanBoardMember.query.filter_by(board_id=board_id, user_id=uid).first():
+        if (board_id, uid) not in existing_members:
             db.session.add(KanbanBoardMember(
                 board_id=board_id,
                 user_id=uid,
                 role=row.get("role") or "member",
                 joined_at=parse_dt(row.get("joined_at")),
             ))
+            existing_members.add((board_id, uid))
 
+    existing_labels = (
+        {
+            (lb.board_id, lb.name): lb
+            for lb in KanbanLabel.query.filter(
+                KanbanLabel.board_id.in_(imported_board_ids)
+            ).all()
+        }
+        if imported_board_ids else {}
+    )
     for row in backup_data.get("kanban_labels") or []:
         board_id = board_map.get(row.get("old_board_id"))
         if not board_id:
             continue
         old_id = row.get("old_id")
-        lb = KanbanLabel.query.filter_by(board_id=board_id, name=row.get("name")).first()
+        lb = existing_labels.get((board_id, row.get("name")))
         if not lb:
             lb = KanbanLabel(
                 board_id=board_id,
@@ -122,15 +146,25 @@ def import_kanban_bundle(
             )
             db.session.add(lb)
             db.session.flush()
+            existing_labels[(board_id, lb.name)] = lb
         if old_id is not None:
             label_map[old_id] = lb.id
 
+    existing_cf_cats = (
+        {
+            (c.board_id, c.name): c
+            for c in KanbanCustomFieldCategory.query.filter(
+                KanbanCustomFieldCategory.board_id.in_(imported_board_ids)
+            ).all()
+        }
+        if imported_board_ids else {}
+    )
     for row in backup_data.get("kanban_custom_field_categories") or []:
         board_id = board_map.get(row.get("old_board_id"))
         if not board_id:
             continue
         old_id = row.get("old_id")
-        cat = KanbanCustomFieldCategory.query.filter_by(board_id=board_id, name=row.get("name")).first()
+        cat = existing_cf_cats.get((board_id, row.get("name")))
         if not cat:
             cat = KanbanCustomFieldCategory(
                 board_id=board_id,
@@ -228,35 +262,61 @@ def import_kanban_bundle(
         except Exception:
             pass
 
+    imported_card_ids = list(set(card_map.values()))
+    existing_cfe = (
+        {(r.card_id, r.field_id) for r in KanbanCardFieldEnabled.query.filter(KanbanCardFieldEnabled.card_id.in_(imported_card_ids)).all()}
+        if imported_card_ids else set()
+    )
     for row in backup_data.get("kanban_card_field_enabled") or []:
         cid = card_map.get(row.get("old_card_id"))
         fid = field_map.get(row.get("old_field_id"))
-        if cid and fid and not KanbanCardFieldEnabled.query.filter_by(card_id=cid, field_id=fid).first():
+        if cid and fid and (cid, fid) not in existing_cfe:
             db.session.add(KanbanCardFieldEnabled(card_id=cid, field_id=fid))
+            existing_cfe.add((cid, fid))
 
+    existing_cfv = (
+        {(r.card_id, r.field_id) for r in KanbanCardFieldValue.query.filter(KanbanCardFieldValue.card_id.in_(imported_card_ids)).all()}
+        if imported_card_ids else set()
+    )
     for row in backup_data.get("kanban_card_field_values") or []:
         cid = card_map.get(row.get("old_card_id"))
         fid = field_map.get(row.get("old_field_id"))
-        if cid and fid and not KanbanCardFieldValue.query.filter_by(card_id=cid, field_id=fid).first():
+        if cid and fid and (cid, fid) not in existing_cfv:
             db.session.add(KanbanCardFieldValue(card_id=cid, field_id=fid, value=row.get("value")))
+            existing_cfv.add((cid, fid))
 
+    existing_cl = (
+        {(r.card_id, r.label_id) for r in KanbanCardLabel.query.filter(KanbanCardLabel.card_id.in_(imported_card_ids)).all()}
+        if imported_card_ids else set()
+    )
     for row in backup_data.get("kanban_card_labels") or []:
         cid = card_map.get(row.get("old_card_id"))
         lid = label_map.get(row.get("old_label_id"))
-        if cid and lid and not KanbanCardLabel.query.filter_by(card_id=cid, label_id=lid).first():
+        if cid and lid and (cid, lid) not in existing_cl:
             db.session.add(KanbanCardLabel(card_id=cid, label_id=lid))
+            existing_cl.add((cid, lid))
 
+    existing_ca = (
+        {(r.card_id, r.user_id) for r in KanbanCardAssignee.query.filter(KanbanCardAssignee.card_id.in_(imported_card_ids)).all()}
+        if imported_card_ids else set()
+    )
     for row in backup_data.get("kanban_card_assignees") or []:
         cid = card_map.get(row.get("old_card_id"))
         uid = resolve_user_id(row.get("user_email"), user_map)
-        if cid and uid and not KanbanCardAssignee.query.filter_by(card_id=cid, user_id=uid).first():
+        if cid and uid and (cid, uid) not in existing_ca:
             db.session.add(KanbanCardAssignee(card_id=cid, user_id=uid))
+            existing_ca.add((cid, uid))
 
+    existing_cv = (
+        {(r.card_id, r.user_id) for r in KanbanCardVote.query.filter(KanbanCardVote.card_id.in_(imported_card_ids)).all()}
+        if imported_card_ids else set()
+    )
     for row in backup_data.get("kanban_card_votes") or []:
         cid = card_map.get(row.get("old_card_id"))
         uid = resolve_user_id(row.get("user_email"), user_map)
-        if cid and uid and not KanbanCardVote.query.filter_by(card_id=cid, user_id=uid).first():
+        if cid and uid and (cid, uid) not in existing_cv:
             db.session.add(KanbanCardVote(card_id=cid, user_id=uid, created_at=parse_dt(row.get("created_at"))))
+            existing_cv.add((cid, uid))
 
     for row in backup_data.get("kanban_checklists") or []:
         cid = card_map.get(row.get("old_card_id"))
@@ -352,15 +412,21 @@ def import_kanban_bundle(
         if old_id is not None:
             activity_map[old_id] = act.id
 
+    imported_act_ids = list(set(activity_map.values()))
+    existing_act_reads = (
+        {(r.activity_id, r.user_id) for r in KanbanActivityRead.query.filter(KanbanActivityRead.activity_id.in_(imported_act_ids)).all()}
+        if imported_act_ids else set()
+    )
     for row in backup_data.get("kanban_activity_reads") or []:
         act_id = activity_map.get(row.get("old_activity_id"))
         uid = resolve_user_id(row.get("user_email"), user_map)
-        if act_id and uid and not KanbanActivityRead.query.filter_by(activity_id=act_id, user_id=uid).first():
+        if act_id and uid and (act_id, uid) not in existing_act_reads:
             db.session.add(KanbanActivityRead(
                 activity_id=act_id,
                 user_id=uid,
                 read_at=parse_dt(row.get("read_at")),
             ))
+            existing_act_reads.add((act_id, uid))
 
     for row in backup_data.get("kanban_board_templates") or []:
         uid = resolve_user_id(row.get("created_by_email"), user_map, current_user_id)

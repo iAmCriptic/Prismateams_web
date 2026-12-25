@@ -1152,7 +1152,7 @@
     return `<div class="kanban-card-group${isCollapsed ? ' is-collapsed' : ''}" data-group-id="${group.id}">
       <div class="kanban-card-group__head" data-group-toggle="${group.id}" role="button" tabindex="0" aria-expanded="${!isCollapsed}" title="${esc(isCollapsed ? (i18n.groupExpand || 'Gruppe aufklappen') : (i18n.groupCollapse || 'Gruppe zuklappen'))}">
         <i class="bi bi-chevron-${isCollapsed ? 'right' : 'down'} kanban-card-group__chevron" aria-hidden="true"></i>
-        <span class="kanban-card-group__title text-truncate">${esc(group.title)}</span>
+        <span class="kanban-card-group__title text-truncate${canEdit ? ' is-editable' : ''}" data-group-title="${group.id}" title="${esc(group.title)}">${esc(group.title)}</span>
         <span class="kanban-card-group__count">${(groupCards || []).length}</span>
         ${menu}
       </div>
@@ -2041,34 +2041,45 @@
       e.preventDefault();
       const listId = Number(createGroupBtn.getAttribute('data-list-create-group'));
       const list = findList(listId);
-      if (!list) return;
-      const name = await askPrompt(i18n.groupName || 'Gruppenname', '', {
-        title: i18n.createGroup || 'Gruppe erstellen',
-      });
-      if (name == null) return;
-      const title = name.trim();
-      if (!title) return;
-      ignoreSSE = true;
-      try {
-        const data = await api(`/kanban/api/lists/${listId}/groups`, {
-          method: 'POST',
-          body: { title },
-        });
-        if (data.group) {
-          list.groups = list.groups || [];
-          list.groups.push(data.group);
-          renderBoard();
-        }
-      } catch (err) {
-        notify(err.message || 'Gruppe konnte nicht erstellt werden');
-      } finally {
-        ignoreSSE = false;
+      const col = listsEl.querySelector(`.kanban-list-col[data-list-id="${listId}"]`);
+      const groupsWrap = col && col.querySelector(`[data-list-groups="${listId}"]`);
+      if (!list || !groupsWrap) return;
+      let form = groupsWrap.querySelector('.kanban-add-group-form');
+      if (!form) {
+        form = htmlToElement(`<form class="kanban-add-group-form" data-list-id="${listId}">
+          <input class="form-control form-control-sm kanban-pill-input mb-2" name="title" maxlength="200" placeholder="${esc(i18n.groupName || 'Gruppenname')}" autocomplete="off">
+          <div class="d-flex gap-2">
+            <button type="submit" class="btn btn-sm btn-accent mod-pill-btn">${esc(i18n.add || 'Hinzufügen')}</button>
+            <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--ghost kanban-cancel-add-group"><i class="bi bi-x-lg"></i></button>
+          </div>
+        </form>`);
+        groupsWrap.prepend(form);
+      }
+      const input = form.querySelector('input[name="title"]');
+      if (input) {
+        input.value = '';
+        setTimeout(() => input.focus(), 0);
       }
       return;
     }
 
+    if (e.target.closest('.kanban-cancel-add-group')) {
+      e.preventDefault();
+      const form = e.target.closest('.kanban-add-group-form');
+      if (form) form.remove();
+      return;
+    }
+
+    const groupTitleClick = e.target.closest('[data-group-title]');
+    if (groupTitleClick && canEdit && listsEl.contains(groupTitleClick)) {
+      e.preventDefault();
+      e.stopPropagation();
+      startInlineGroupRename(Number(groupTitleClick.getAttribute('data-group-title')), groupTitleClick);
+      return;
+    }
+
     const groupToggleEl = e.target.closest('[data-group-toggle]');
-    if (groupToggleEl && !e.target.closest('.kanban-card-group__menu')) {
+    if (groupToggleEl && !e.target.closest('.kanban-card-group__menu') && !e.target.closest('.kanban-group-title-input')) {
       e.preventDefault();
       const groupId = Number(groupToggleEl.getAttribute('data-group-toggle'));
       let targetGroup = null;
@@ -2105,32 +2116,9 @@
     if (renameGroupBtn) {
       e.preventDefault();
       const groupId = Number(renameGroupBtn.getAttribute('data-group-rename'));
-      let targetGroup = null;
-      for (const l of board.lists || []) {
-        const found = (l.groups || []).find((g) => g.id === groupId);
-        if (found) {
-          targetGroup = found;
-          break;
-        }
-      }
-      if (!targetGroup) return;
-      const name = await askPrompt(i18n.groupName || 'Gruppenname', targetGroup.title || '', {
-        title: i18n.rename || 'Umbenennen',
-      });
-      if (name == null) return;
-      const title = name.trim();
-      if (!title) return;
-      ignoreSSE = true;
-      try {
-        const data = await api(`/kanban/api/groups/${groupId}`, { method: 'PATCH', body: { title } });
-        if (data.group) {
-          targetGroup.title = data.group.title;
-          renderBoard();
-        }
-      } catch (err) {
-        notify(err.message || 'Umbenennen fehlgeschlagen');
-      } finally {
-        ignoreSSE = false;
+      const titleEl = listsEl.querySelector(`[data-group-title="${groupId}"]`);
+      if (titleEl) {
+        startInlineGroupRename(groupId, titleEl);
       }
       return;
     }
@@ -2160,6 +2148,12 @@
 
   app.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
+      const groupForm = e.target.closest('.kanban-add-group-form');
+      if (groupForm) {
+        e.preventDefault();
+        groupForm.remove();
+        return;
+      }
       const cardForm = e.target.closest('.kanban-add-card-form');
       if (cardForm) {
         e.preventDefault();
@@ -2223,8 +2217,105 @@
       const name = (title || '').trim();
       if (!name) return;
       await submitAddCard(Number(cardForm.dataset.listId), name, cardForm);
+      return;
+    }
+    const groupForm = e.target.closest('.kanban-add-group-form');
+    if (groupForm && app.contains(groupForm)) {
+      e.preventDefault();
+      const listId = Number(groupForm.dataset.listId);
+      const list = findList(listId);
+      const input = groupForm.querySelector('input[name="title"]');
+      const title = (input && input.value || '').trim();
+      if (!list || !title) return;
+      groupForm.remove();
+      ignoreSSE = true;
+      try {
+        const data = await api(`/kanban/api/lists/${listId}/groups`, {
+          method: 'POST',
+          body: { title },
+        });
+        if (data.group) {
+          list.groups = list.groups || [];
+          list.groups.push(data.group);
+          renderBoard();
+        }
+      } catch (err) {
+        notify(err.message || 'Gruppe konnte nicht erstellt werden');
+      } finally {
+        ignoreSSE = false;
+      }
     }
   });
+
+  function startInlineGroupRename(groupId, titleEl) {
+    let targetGroup = null;
+    for (const l of board.lists || []) {
+      const found = (l.groups || []).find((g) => g.id === groupId);
+      if (found) {
+        targetGroup = found;
+        break;
+      }
+    }
+    if (!targetGroup || !titleEl) return;
+
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'form-control form-control-sm kanban-group-title-input';
+    input.value = targetGroup.title || '';
+    input.maxLength = 200;
+    input.setAttribute('aria-label', i18n.groupName || 'Gruppenname');
+
+    let finished = false;
+    const restoreSpan = (newTitle) => {
+      const span = document.createElement('span');
+      span.className = 'kanban-card-group__title text-truncate is-editable';
+      span.setAttribute('data-group-title', String(groupId));
+      span.setAttribute('title', newTitle);
+      span.textContent = newTitle;
+      input.replaceWith(span);
+    };
+
+    const commit = async () => {
+      if (finished) return;
+      finished = true;
+      const nextTitle = (input.value || '').trim();
+      if (!nextTitle || nextTitle === (targetGroup.title || '')) {
+        restoreSpan(targetGroup.title || '');
+        return;
+      }
+      restoreSpan(nextTitle);
+      ignoreSSE = true;
+      try {
+        const data = await api(`/kanban/api/groups/${groupId}`, { method: 'PATCH', body: { title: nextTitle } });
+        if (data.group) {
+          targetGroup.title = data.group.title;
+          renderBoard();
+        }
+      } catch (err) {
+        notify(err.message || 'Umbenennen fehlgeschlagen');
+        renderBoard();
+      } finally {
+        ignoreSSE = false;
+      }
+    };
+
+    input.addEventListener('keydown', (ke) => {
+      if (ke.key === 'Enter') {
+        ke.preventDefault();
+        input.blur();
+      } else if (ke.key === 'Escape') {
+        ke.preventDefault();
+        finished = true;
+        restoreSpan(targetGroup.title || '');
+      }
+    });
+    input.addEventListener('blur', commit);
+    input.addEventListener('click', (ce) => ce.stopPropagation());
+
+    titleEl.replaceWith(input);
+    input.focus();
+    input.select();
+  }
 
   async function openCard(cardId, preloadedCard) {
     currentCardId = cardId;
@@ -5936,43 +6027,13 @@
     if (currentCardId) openTransferModal({ kind: 'card', action: 'move', id: currentCardId });
   });
 
-  async function createGroupForCurrentCard() {
-    if (!currentCardId || !currentCardDetail) return;
-    const listId = currentCardDetail.list_id;
-    const list = findList(listId);
-    if (!list) return;
-    const name = await askPrompt(i18n.groupName || 'Gruppenname', '', {
-      title: i18n.createGroup || 'Gruppe erstellen',
-    });
-    if (name == null) return;
-    const title = name.trim();
-    if (!title) return;
-    ignoreSSE = true;
-    try {
-      const data = await api(`/kanban/api/lists/${listId}/groups`, {
-        method: 'POST',
-        body: { title, card_id: currentCardId },
-      });
-      if (data.group) {
-        list.groups = list.groups || [];
-        list.groups.push(data.group);
-      }
-      if (data.card) {
-        upsertCardLocal(data.card);
-      }
-      renderBoard();
-    } catch (err) {
-      notify(err.message || 'Gruppe konnte nicht erstellt werden');
-    } finally {
-      ignoreSSE = false;
-    }
-  }
-
-  function openCardGroupAssignModal() {
+  function openCardGroupAssignModal(showInlineCreate) {
     if (!currentCardId || !currentCardDetail) return;
     const list = findList(currentCardDetail.list_id);
     if (!list) return;
     const optionsEl = document.getElementById('kanbanCardGroupOptions');
+    const inlineForm = document.getElementById('kanbanCardGroupInlineForm');
+    const inlineInput = document.getElementById('kanbanCardGroupInlineInput');
     if (!optionsEl) return;
     const groups = list.groups || [];
     const currentGid = currentCardDetail.group_id ?? null;
@@ -5990,14 +6051,57 @@
       }),
     ];
     optionsEl.innerHTML = items.join('');
+    if (inlineForm) inlineForm.hidden = !showInlineCreate;
+    if (inlineInput) inlineInput.value = '';
     getModal('kanbanCardGroupModal')?.show();
+    if (showInlineCreate && inlineInput) {
+      setTimeout(() => inlineInput.focus(), 180);
+    }
   }
 
-  document.getElementById('cardCreateGroupBtn')?.addEventListener('click', createGroupForCurrentCard);
-  document.getElementById('cardAssignGroupBtn')?.addEventListener('click', openCardGroupAssignModal);
+  document.getElementById('cardCreateGroupBtn')?.addEventListener('click', () => openCardGroupAssignModal(true));
+  document.getElementById('cardAssignGroupBtn')?.addEventListener('click', () => openCardGroupAssignModal(false));
   document.getElementById('kanbanCardGroupNewBtn')?.addEventListener('click', () => {
-    getModal('kanbanCardGroupModal')?.hide();
-    createGroupForCurrentCard();
+    const inlineForm = document.getElementById('kanbanCardGroupInlineForm');
+    const inlineInput = document.getElementById('kanbanCardGroupInlineInput');
+    if (inlineForm) inlineForm.hidden = false;
+    if (inlineInput) {
+      inlineInput.value = '';
+      setTimeout(() => inlineInput.focus(), 0);
+    }
+  });
+  document.getElementById('kanbanCardGroupInlineCancel')?.addEventListener('click', () => {
+    const inlineForm = document.getElementById('kanbanCardGroupInlineForm');
+    if (inlineForm) inlineForm.hidden = true;
+  });
+  document.getElementById('kanbanCardGroupInlineForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (!currentCardId || !currentCardDetail) return;
+    const listId = currentCardDetail.list_id;
+    const list = findList(listId);
+    const inlineInput = document.getElementById('kanbanCardGroupInlineInput');
+    const title = (inlineInput && inlineInput.value || '').trim();
+    if (!list || !title) return;
+    ignoreSSE = true;
+    try {
+      const data = await api(`/kanban/api/lists/${listId}/groups`, {
+        method: 'POST',
+        body: { title, card_id: currentCardId },
+      });
+      if (data.group) {
+        list.groups = list.groups || [];
+        list.groups.push(data.group);
+      }
+      if (data.card) {
+        upsertCardLocal(data.card);
+      }
+      renderBoard();
+      getModal('kanbanCardGroupModal')?.hide();
+    } catch (err) {
+      notify(err.message || 'Gruppe konnte nicht erstellt werden');
+    } finally {
+      ignoreSSE = false;
+    }
   });
   document.getElementById('kanbanCardGroupOptions')?.addEventListener('click', async (e) => {
     const btn = e.target.closest('[data-assign-group-id]');

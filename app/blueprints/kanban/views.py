@@ -15,7 +15,7 @@ from app.models.kanban import (
 )
 from app.models.team import Team
 from app.utils.access_control import check_module_access
-from app.utils.list_pagination import paginate_list
+from app.utils.list_pagination import DEFAULT_LIST_PER_PAGE, paginate_list
 from app.utils.kanban_access import (
     VISIBILITY_PRIVATE,
     VISIBILITY_PUBLIC,
@@ -193,14 +193,12 @@ def index():
             list_has_more = pag.has_next
             list_page = pag.page
         else:
-            team_ids_with_boards = [
-                row[0] for row in vis_query(VISIBILITY_TEAM)
-                .filter(KanbanBoard.team_id.isnot(None))
-                .order_by(None)
-                .with_entities(KanbanBoard.team_id)
-                .distinct()
-                .all()
-            ]
+            all_team_boards = vis_query(VISIBILITY_TEAM).all()
+            boards_by_team: dict[int | None, list] = {}
+            for b in all_team_boards:
+                boards_by_team.setdefault(b.team_id, []).append(b)
+
+            team_ids_with_boards = [tid for tid in boards_by_team.keys() if tid is not None]
             all_teams_map = {t.id: t for t in teams}
             missing_team_ids = [tid for tid in team_ids_with_boards if tid not in all_teams_map]
             if missing_team_ids:
@@ -209,14 +207,14 @@ def index():
             display_teams = sorted(all_teams_map.values(), key=lambda t: t.name.lower())
 
             for team in display_teams:
-                team_query = vis_query(VISIBILITY_TEAM).filter(KanbanBoard.team_id == team.id)
-                items, pag = paginate_list(team_query, page=1)
-                if items:
+                full_list = boards_by_team.get(team.id, [])
+                if full_list:
+                    items = full_list[:DEFAULT_LIST_PER_PAGE]
                     team_board_groups.append({
                         'team': team,
                         'boards': items,
-                        'has_more': pag.has_next,
-                        'page': pag.page,
+                        'has_more': len(full_list) > DEFAULT_LIST_PER_PAGE,
+                        'page': 1,
                         'lazy_url': url_for(
                             'kanban.index',
                             section='team',
@@ -226,16 +224,13 @@ def index():
                             q=search_query or None,
                         ),
                     })
-            items, pag = paginate_list(
-                vis_query(VISIBILITY_TEAM).filter(KanbanBoard.team_id.is_(None)),
-                page=1,
-            )
-            if items:
+            unassigned_list = boards_by_team.get(None, [])
+            if unassigned_list:
                 team_board_groups.append({
                     'team': None,
-                    'boards': items,
+                    'boards': unassigned_list[:DEFAULT_LIST_PER_PAGE],
                     'has_more': False,
-                    'page': pag.page,
+                    'page': 1,
                     'lazy_url': None,
                 })
 

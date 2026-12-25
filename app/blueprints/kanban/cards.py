@@ -617,8 +617,10 @@ def api_checklist_item(item_id):
                     return jsonify({'error': 'Invalid assignee_id'}), 400
                 target_ids = [uid]
 
+        from app.utils.kanban_access import get_board_member_roles
+        board_roles = get_board_member_roles(board)
         for uid in target_ids:
-            if not is_effective_board_member(board, uid):
+            if uid not in board_roles:
                 return jsonify({'error': 'Assignee is not a board member'}), 400
 
         cl_title = item.checklist.title if item.checklist else 'Checkliste'
@@ -627,8 +629,14 @@ def api_checklist_item(item_id):
         removed_ids = [uid for uid in current_ids if uid not in target_set]
         added_ids = [uid for uid in target_ids if uid not in current_set]
 
+        lookup_ids = list(set(removed_ids) | set(added_ids))
+        users_by_id = (
+            {u.id: u for u in User.query.filter(User.id.in_(lookup_ids)).all()}
+            if lookup_ids else {}
+        )
+
         for uid in removed_ids:
-            prev_user = db.session.get(User, uid)
+            prev_user = users_by_id.get(uid)
             pname = (prev_user.full_name or prev_user.email) if prev_user else str(uid)
             _log_activity(board.id, 'checklist_assignee_removed', detail=f"{uid}::{pname}::{cl_title}::{item.text}", card_id=card.id)
 
@@ -641,13 +649,24 @@ def api_checklist_item(item_id):
             if uid not in existing_rows:
                 db.session.add(KanbanChecklistItemAssignee(item_id=item.id, user_id=uid))
 
+        existing_card_assignees = (
+            {
+                a.user_id
+                for a in KanbanCardAssignee.query.filter(
+                    KanbanCardAssignee.card_id == card.id,
+                    KanbanCardAssignee.user_id.in_(added_ids),
+                ).all()
+            }
+            if added_ids else set()
+        )
         for uid in added_ids:
             assigned_checklist_user_ids.add(uid)
-            target_user = db.session.get(User, uid)
+            target_user = users_by_id.get(uid)
             uname = (target_user.full_name or target_user.name or target_user.email) if target_user else str(uid)
             _log_activity(board.id, 'checklist_assignee_added', detail=f"{uid}::{uname}::{cl_title}::{item.text}", card_id=card.id)
-            if not KanbanCardAssignee.query.filter_by(card_id=card.id, user_id=uid).first():
+            if uid not in existing_card_assignees:
                 db.session.add(KanbanCardAssignee(card_id=card.id, user_id=uid))
+                existing_card_assignees.add(uid)
                 _log_activity(board.id, 'assignee_added', detail=f"{uid}::{uname}", card_id=card.id)
 
         item.assignee_id = target_ids[0] if target_ids else None
@@ -729,16 +748,19 @@ def api_reorder_checklist_items(checklist_id):
         it.position = pos
         pos += 1
 
-    for src_cl_id in touched_checklist_ids:
-        if src_cl_id == cl.id:
-            continue
+    other_cl_ids = [src_cl_id for src_cl_id in touched_checklist_ids if src_cl_id != cl.id]
+    if other_cl_ids:
         src_q = KanbanChecklistItem.query.filter(
-            KanbanChecklistItem.checklist_id == src_cl_id,
+            KanbanChecklistItem.checklist_id.in_(other_cl_ids),
         )
         if seen_ids:
             src_q = src_q.filter(~KanbanChecklistItem.id.in_(seen_ids))
-        for idx, it in enumerate(src_q.order_by(KanbanChecklistItem.position, KanbanChecklistItem.id).all()):
-            it.position = idx
+        by_cl = {}
+        for it in src_q.order_by(KanbanChecklistItem.position, KanbanChecklistItem.id).all():
+            by_cl.setdefault(it.checklist_id, []).append(it)
+        for src_cl_id in other_cl_ids:
+            for idx, it in enumerate(by_cl.get(src_cl_id, [])):
+                it.position = idx
 
     db.session.commit()
     db.session.expire(card, ['checklists'])

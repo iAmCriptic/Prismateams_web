@@ -85,23 +85,28 @@ def set_new():
         db.session.add(product_set)
         db.session.flush()
         
+        parsed_items = []
         for i, product_id in enumerate(product_ids):
             try:
                 product_id_int = int(product_id)
                 quantity = max(1, int(quantities[i])) if i < len(quantities) and quantities[i] else 1
-                
-                product = Product.query.get(product_id_int)
-                if not product:
-                    continue
-                
-                set_item = ProductSetItem(
-                    set_id=product_set.id,
-                    product_id=product_id_int,
-                    quantity=quantity
-                )
-                db.session.add(set_item)
+                parsed_items.append((product_id_int, quantity))
             except (ValueError, IndexError):
                 continue
+        pids = [pid for pid, _ in parsed_items]
+        valid_pids = (
+            {p.id for p in Product.query.filter(Product.id.in_(pids)).all()}
+            if pids else set()
+        )
+        for product_id_int, quantity in parsed_items:
+            if product_id_int not in valid_pids:
+                continue
+            set_item = ProductSetItem(
+                set_id=product_set.id,
+                product_id=product_id_int,
+                quantity=quantity
+            )
+            db.session.add(set_item)
         
         db.session.commit()
         flash(_('inventory.flash.set_created', name=name), 'success')
@@ -118,7 +123,14 @@ def set_new():
 @login_required
 def set_view(set_id):
     """Produktset Details anzeigen."""
-    product_set = ProductSet.query.get_or_404(set_id)
+    from sqlalchemy.orm import joinedload, selectinload
+    product_set = (
+        ProductSet.query.options(
+            selectinload(ProductSet.items).joinedload(ProductSetItem.product)
+        )
+        .filter_by(id=set_id)
+        .first_or_404()
+    )
     available_count = sum(
         1 for item in product_set.items
         if item.product and item.product.status == 'available'
@@ -175,23 +187,28 @@ def set_edit(set_id):
         ProductSetItem.query.filter_by(set_id=product_set.id).delete()
         
         # Neue Items hinzufügen
+        parsed_items = []
         for i, product_id in enumerate(product_ids):
             try:
                 product_id_int = int(product_id)
                 quantity = max(1, int(quantities[i])) if i < len(quantities) and quantities[i] else 1
-                
-                product = Product.query.get(product_id_int)
-                if not product:
-                    continue
-                
-                set_item = ProductSetItem(
-                    set_id=product_set.id,
-                    product_id=product_id_int,
-                    quantity=quantity
-                )
-                db.session.add(set_item)
+                parsed_items.append((product_id_int, quantity))
             except (ValueError, IndexError):
                 continue
+        pids = [pid for pid, _ in parsed_items]
+        valid_pids = (
+            {p.id for p in Product.query.filter(Product.id.in_(pids)).all()}
+            if pids else set()
+        )
+        for product_id_int, quantity in parsed_items:
+            if product_id_int not in valid_pids:
+                continue
+            set_item = ProductSetItem(
+                set_id=product_set.id,
+                product_id=product_id_int,
+                quantity=quantity
+            )
+            db.session.add(set_item)
         
         db.session.commit()
         flash(_('inventory.flash.set_updated', name=name), 'success')

@@ -114,12 +114,18 @@ def reassign_all_color_mappings(extra: Optional[float] = None) -> Dict[float, st
 
     try:
         with db.session.no_autoflush:
+            existing_by_length = {
+                row.length_meters: row
+                for row in LengthColorMapping.query.all()
+            }
             for length_meters, color in color_map.items():
-                existing = LengthColorMapping.query.filter_by(length_meters=length_meters).first()
+                existing = existing_by_length.get(length_meters)
                 if existing:
                     existing.color_hex = color
                 else:
-                    db.session.add(LengthColorMapping(length_meters=length_meters, color_hex=color))
+                    row = LengthColorMapping(length_meters=length_meters, color_hex=color)
+                    db.session.add(row)
+                    existing_by_length[length_meters] = row
         db.session.commit()
     except IntegrityError:
         db.session.rollback()

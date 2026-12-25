@@ -113,7 +113,8 @@ def inventory_tool():
             flash(_('inventory.flash.inventory_started', name=name), 'success')
             return redirect(url_for('inventory.inventory_tool'))
 
-    inventories = Inventory.query.filter(
+    from sqlalchemy.orm import selectinload
+    inventories = Inventory.query.options(selectinload(Inventory.items)).filter(
         Inventory.status.in_(('active', 'completed'))
     ).order_by(Inventory.started_at.desc()).all()
 
@@ -382,20 +383,29 @@ def api_inventory_scan(inventory_id):
     if product_set:
         from app.services.inventory import InventoryLockService
 
+        set_items = list(product_set.items or [])
+        set_product_ids = [si.product_id for si in set_items]
+        inv_items_by_pid = (
+            {
+                ii.product_id: ii
+                for ii in InventoryItem.query.filter(
+                    InventoryItem.inventory_id == inventory_id,
+                    InventoryItem.product_id.in_(set_product_ids),
+                ).all()
+            }
+            if set_product_ids else {}
+        )
         checked = []
         missing = []
         locked = []
-        for set_item in product_set.items:
+        for set_item in set_items:
             foreign = InventoryLockService.foreign_lock(
                 inventory_id, set_item.product_id, current_user.id
             )
             if foreign:
                 locked.append(set_item.product.name if set_item.product else str(set_item.product_id))
                 continue
-            inv_item = InventoryItem.query.filter_by(
-                inventory_id=inventory_id,
-                product_id=set_item.product_id,
-            ).first()
+            inv_item = inv_items_by_pid.get(set_item.product_id)
             if not inv_item:
                 missing.append(set_item.product.name if set_item.product else str(set_item.product_id))
                 continue
@@ -474,7 +484,12 @@ def folders():
         flash(_('inventory.flash.folder_created', name=name), 'success')
         return redirect(url_for('inventory.folders'))
     
-    folders_list = ProductFolder.query.order_by(ProductFolder.name).all()
+    from sqlalchemy.orm import selectinload
+    folders_list = (
+        ProductFolder.query.options(selectinload(ProductFolder.products))
+        .order_by(ProductFolder.name)
+        .all()
+    )
     return render_template('inventory/folders.html', folders=folders_list)
 
 

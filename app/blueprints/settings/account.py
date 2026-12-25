@@ -356,18 +356,31 @@ def notifications():
     # Hole Benachrichtigungseinstellungen
     settings = get_or_create_notification_settings(current_user.id)
     
+    from sqlalchemy.orm import joinedload
     # Hole alle Chats des Benutzers
-    memberships = ChatMember.query.filter_by(user_id=current_user.id).all()
+    memberships = (
+        ChatMember.query.options(joinedload(ChatMember.chat))
+        .filter_by(user_id=current_user.id)
+        .all()
+    )
     user_chats = [membership.chat for membership in memberships if membership.chat]
-    
+
     # Hole Chat-spezifische Einstellungen
-    chat_notification_settings = {}
-    for chat in user_chats:
-        chat_setting = ChatNotificationSettings.query.filter_by(
-            user_id=current_user.id,
-            chat_id=chat.id
-        ).first()
-        chat_notification_settings[chat.id] = chat_setting.notifications_enabled if chat_setting else True
+    chat_ids = [chat.id for chat in user_chats]
+    chat_settings_by_id = (
+        {
+            cs.chat_id: cs.notifications_enabled
+            for cs in ChatNotificationSettings.query.filter(
+                ChatNotificationSettings.user_id == current_user.id,
+                ChatNotificationSettings.chat_id.in_(chat_ids),
+            ).all()
+        }
+        if chat_ids else {}
+    )
+    chat_notification_settings = {
+        chat.id: chat_settings_by_id.get(chat.id, True)
+        for chat in user_chats
+    }
 
     return render_template(
         'settings/notifications.html',

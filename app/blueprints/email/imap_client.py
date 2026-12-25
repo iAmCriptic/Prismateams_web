@@ -272,6 +272,35 @@ def truncate_filename(filename, max_length=500):
         return filename[:max_length]
 
 
+_SAFE_MIME_RE = re.compile(r'^[a-z0-9!#$&^_.+-]+/[a-z0-9!#$&^_.+-]+$')
+
+
+def sanitize_attachment_content_type(content_type) -> str:
+    """Validate and normalize MIME type without parameters or CRLF injection."""
+    if not content_type:
+        return 'application/octet-stream'
+    raw = str(content_type).replace('\r', '').replace('\n', '').split(';', 1)[0].strip().lower()
+    if _SAFE_MIME_RE.match(raw):
+        return raw
+    return 'application/octet-stream'
+
+
+def build_safe_attachment_disk_path(base_dir: str, filename: str) -> str:
+    """Build a collision-free, traversal-safe path inside base_dir."""
+    import os
+    from werkzeug.utils import secure_filename
+
+    os.makedirs(base_dir, exist_ok=True)
+    safe_name = secure_filename(os.path.basename(str(filename or ''))) or 'attachment.bin'
+    safe_name = truncate_filename(safe_name, max_length=180)
+    unique_name = f"{datetime.utcnow().strftime('%Y%m%d_%H%M%S')}_{uuid4().hex[:12]}_{safe_name}"
+    base_abs = os.path.abspath(base_dir)
+    target = os.path.abspath(os.path.join(base_abs, unique_name))
+    if not target.startswith(base_abs + os.sep):
+        raise ValueError('Invalid attachment path')
+    return target
+
+
 def _is_placeholder_imap_config(imap_server, username, password):
     """Return True if IMAP config still contains example/placeholder values."""
     values = [str(v).strip().lower() for v in (imap_server, username, password) if v]
@@ -627,7 +656,31 @@ def is_sent_folder(folder_name):
     return leaf in (
         'sent', 'sent mail', 'sent messages', 'sent items',
         'gesendet', 'gesendete nachrichten', 'gesendete objekte', 'gesendete elemente',
+        'éléments envoyés', 'elements envoyes', 'messages envoyés', 'messages envoyes',
     )
+
+
+_SPECIAL_USE_FLAG_TO_ROLE = {
+    '\\sent': 'Sent',
+    '\\trash': 'Trash',
+    '\\drafts': 'Drafts',
+    '\\junk': 'Spam',
+    '\\archive': 'Archive',
+    '\\all': 'All Mail',
+    '\\flagged': 'Starred',
+    '\\important': 'Important',
+}
+
+
+def _extract_special_use_role(flags_str: str):
+    """Extract RFC 6154 / XLIST special-use role from IMAP LIST flags, or None."""
+    if not flags_str:
+        return None
+    for token in flags_str.lower().split():
+        role = _SPECIAL_USE_FLAG_TO_ROLE.get(token.strip())
+        if role:
+            return role
+    return None
 
 
 # Gmail-Namespace-Root (nicht auswählbar) – Kinder wie [Gmail]/Trash müssen bleiben
@@ -731,10 +784,12 @@ def is_standard_mail_folder(folder_name: str) -> bool:
     if name.upper() == 'INBOX' or is_sent_folder(name):
         return True
     standard_names = (
-        'Drafts', 'Entwürfe', 'Entwuerfe',
+        'Drafts', 'Entwürfe', 'Entwuerfe', 'Brouillons',
         'Trash', 'Deleted Messages', 'Deleted Items',
         'Papierkorb', 'Gelöschte Elemente', 'Gelöschte Objekte',
-        'Spam', 'Junk', 'Junk E-Mail', 'Junk-E-Mail',
+        'Gelöscht', 'Geloescht', 'Corbeille', 'Éléments supprimés', 'Elements supprimes',
+        'Spam', 'Spamverdacht', 'Junk', 'Junk E-Mail', 'Junk-E-Mail', 'Junk Email',
+        'Courrier indésirable', 'Courrier indesirable',
         'Archive', 'Archives', 'Archiv',
         'All Mail', 'Alle Nachrichten', 'Starred', 'Markiert', 'Important', 'Wichtig',
     )
@@ -753,19 +808,26 @@ def is_gmail_namespace_root(folder_name: str) -> bool:
 
 
 def find_sent_folder(mail_conn):
-    """Find the Sent folder name on IMAP server (auto-detect)."""
+    """Find the Sent folder name on IMAP server (auto-detect via SPECIAL-USE or name)."""
     try:
         status, folders = mail_conn.list()
         if status != 'OK':
             return None
-        
+
+        name_match = None
         for folder_info in folders:
             try:
-                folder_name, _ = _parse_imap_list_line(folder_info)
-                if folder_name and is_sent_folder(folder_name):
+                folder_name, _, is_noselect, special_use_role = _parse_imap_list_entry_with_flags(folder_info)
+                if not folder_name or is_noselect:
+                    continue
+                if special_use_role == 'Sent':
                     return folder_name
+                if name_match is None and is_sent_folder(folder_name):
+                    name_match = folder_name
             except Exception:
                 continue
+        if name_match:
+            return name_match
         
         # Fallback: Versuche 'Sent' direkt
         try:
@@ -939,15 +1001,15 @@ def sync_sent_message_to_mail_module(
         return None
 
 
-def _parse_imap_list_entry(folder_info):
+def _parse_imap_list_entry_with_flags(folder_info):
     """
-    Parse IMAP LIST response entry.
+    Parse IMAP LIST/XLIST response entry including RFC 6154 SPECIAL-USE role.
     Supports both bytes/str lines and literal tuples:
       (\\HasNoChildren) "/" INBOX
-      (\\HasNoChildren) "/" "Sent Messages"
+      (\\HasNoChildren \\Sent) "/" "Sent Messages"
       (\\Noselect \\HasChildren) "." "[Gmail]"
       (b'(\\HasNoChildren) "." {12}', b'Folder Name')
-    Returns (folder_name, separator, is_noselect) or (None, '/', False) if unusable.
+    Returns (folder_name, separator, is_noselect, special_use_role) or (None, '/', False, None).
     """
     import re
 
@@ -958,6 +1020,7 @@ def _parse_imap_list_entry(folder_info):
         flags_str = flags_match.group('flags') if flags_match else ''
         flags_lower = flags_str.lower()
         is_noselect = '\\noselect' in flags_lower or '\\nonexistent' in flags_lower
+        special_use_role = _extract_special_use_role(flags_str)
         sep = '/'
         if flags_match:
             raw_sep = flags_match.group('sep1') if flags_match.group('sep1') is not None else (flags_match.group('sep2') or '/')
@@ -965,8 +1028,8 @@ def _parse_imap_list_entry(folder_info):
                 sep = raw_sep.strip() or '/'
         name = (literal or '').strip()
         if not name or name in ('/', '.'):
-            return None, sep, is_noselect
-        return name, sep, is_noselect
+            return None, sep, is_noselect, special_use_role
+        return name, sep, is_noselect, special_use_role
 
     if isinstance(folder_info, bytes):
         folder_str = folder_info.decode('utf-8', errors='ignore')
@@ -980,6 +1043,8 @@ def _parse_imap_list_entry(folder_info):
     if not match:
         folder_lower = folder_str.lower()
         is_noselect = '\\noselect' in folder_lower or '\\nonexistent' in folder_lower
+        flags_m = re.match(r'^\s*\((?P<flags>[^)]*)\)', folder_str)
+        special_use_role = _extract_special_use_role(flags_m.group('flags') if flags_m else '')
         parts = folder_str.split('"')
         if len(parts) >= 3:
             sep = (parts[1] or '/').strip() or '/'
@@ -987,12 +1052,13 @@ def _parse_imap_list_entry(folder_info):
                 sep = '/'
             name = (parts[-2] or '').strip()
             if name and name not in ('/', '.'):
-                return name, sep, is_noselect
-        return None, '/', is_noselect
+                return name, sep, is_noselect, special_use_role
+        return None, '/', is_noselect, special_use_role
 
     flags_str = match.group('flags') or ''
     flags_lower = flags_str.lower()
     is_noselect = '\\noselect' in flags_lower or '\\nonexistent' in flags_lower
+    special_use_role = _extract_special_use_role(flags_str)
     sep = match.group('sep1') if match.group('sep1') is not None else (match.group('sep2') or '/')
     if sep and sep.upper() == 'NIL':
         sep = '/'
@@ -1000,7 +1066,16 @@ def _parse_imap_list_entry(folder_info):
     name = match.group('name1') if match.group('name1') is not None else match.group('name2')
     name = (name or '').strip()
     if not name or name in ('/', '.'):
-        return None, sep, is_noselect
+        return None, sep, is_noselect, special_use_role
+    return name, sep, is_noselect, special_use_role
+
+
+def _parse_imap_list_entry(folder_info):
+    """
+    Parse IMAP LIST response entry.
+    Returns (folder_name, separator, is_noselect) or (None, '/', False) if unusable.
+    """
+    name, sep, is_noselect, _ = _parse_imap_list_entry_with_flags(folder_info)
     return name, sep, is_noselect
 
 

@@ -66,6 +66,10 @@ services:
       HYCANVAS_API_URL: ${HYCANVAS_API_URL:-http://hycanvas:8005}
       HYCANVAS_JWT_SECRET: ${HYCANVAS_JWT_SECRET:-}
       HYCANVAS_DATABASE_URL: ${HYCANVAS_DATABASE_URL:-}
+      RSPAMD_ENABLED: ${RSPAMD_ENABLED:-False}
+      RSPAMD_URL: ${RSPAMD_URL:-http://rspamd:11334}
+      RSPAMD_WEB_URL: ${RSPAMD_WEB_URL:-/rspamd/}
+      RSPAMD_PASSWORD: ${RSPAMD_PASSWORD:-}
     volumes:
       - app_uploads:/app/uploads
       - app_instance:/app/instance
@@ -225,6 +229,24 @@ services:
     networks:
       - portal
 
+  # Rspamd – Spamfilter & Web-UI (optional, provider-unabhängig)
+  rspamd:
+    profiles: ["rspamd"]
+    image: ${RSPAMD_IMAGE:-rspamd/rspamd:latest}
+    restart: unless-stopped
+    volumes:
+      - rspamd_data:/var/lib/rspamd
+    ports:
+      - "${RSPAMD_HOST_BIND:-127.0.0.1}:${RSPAMD_HOST_PORT:-11334}:11334"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:11334/ping | grep -qi pong"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+    networks:
+      - portal
+
 networks:
   portal:
     driver: bridge
@@ -239,3 +261,4 @@ volumes:
   eurooffice_fonts:
   hycanvas_pgdata:
   hycanvas_storage:
+  rspamd_data:

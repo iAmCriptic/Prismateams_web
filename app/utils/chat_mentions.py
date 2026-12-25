@@ -121,13 +121,18 @@ def record_message_mentions(
     if not users:
         return []
 
+    existing_user_ids = {
+        row[0]
+        for row in db.session.query(ChatMessageMention.user_id)
+        .filter(
+            ChatMessageMention.message_id == message.id,
+            ChatMessageMention.user_id.in_([u.id for u in users]),
+        )
+        .all()
+    }
     created_ids: list[int] = []
     for u in users:
-        exists = ChatMessageMention.query.filter_by(
-            message_id=message.id,
-            user_id=u.id,
-        ).first()
-        if not exists:
+        if u.id not in existing_user_ids:
             db.session.add(
                 ChatMessageMention(
                     message_id=message.id,
@@ -136,6 +141,7 @@ def record_message_mentions(
                     is_read=False,
                 )
             )
+            existing_user_ids.add(u.id)
             created_ids.append(u.id)
 
     if created_ids and commit:

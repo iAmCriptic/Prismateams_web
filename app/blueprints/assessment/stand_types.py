@@ -36,6 +36,13 @@ def api_stand_types(type_id=None):
         types = AssessmentStandType.query.order_by(
             AssessmentStandType.sort_order.asc(), AssessmentStandType.name.asc()
         ).all()
+        from sqlalchemy import func
+        from app import db
+        stand_counts = dict(
+            db.session.query(AssessmentStand.stand_type_id, func.count(AssessmentStand.id))
+            .group_by(AssessmentStand.stand_type_id)
+            .all()
+        )
         return jsonify(
             {
                 "success": True,
@@ -45,7 +52,7 @@ def api_stand_types(type_id=None):
                         "name": t.name,
                         "sort_order": t.sort_order,
                         "color": t.color,
-                        "stand_count": AssessmentStand.query.filter_by(stand_type_id=t.id).count(),
+                        "stand_count": stand_counts.get(t.id, 0),
                     }
                     for t in types
                 ],

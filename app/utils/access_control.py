@@ -118,15 +118,16 @@ def apply_default_roles_to_user(user):
         return
 
     user.has_full_access = False
+    existing_roles = {
+        r.module_key: r
+        for r in UserModuleRole.query.filter_by(user_id=user.id).all()
+    }
     for module_key in AVAILABLE_MODULES:
         if not _roles_flag_enabled(roles.get(module_key, False)):
             continue
         if not is_module_enabled(module_key):
             continue
-        existing = UserModuleRole.query.filter_by(
-            user_id=user.id,
-            module_key=module_key,
-        ).first()
+        existing = existing_roles.get(module_key)
         if existing:
             existing.has_access = True
         else:
@@ -166,9 +167,9 @@ def has_module_access(user, module_key):
     if not is_module_enabled(module_key):
         return False
 
-    # Gast-Accounts haben keinen Zugriff auf E-Mail und Credentials
+    # Gast-Accounts haben keinen Zugriff auf E-Mail, Credentials und KI-Assistent
     if hasattr(user, 'is_guest') and user.is_guest:
-        if module_key in ['module_email', 'module_credentials']:
+        if module_key in ['module_email', 'module_credentials', 'module_ai_assistant']:
             return False
 
     # Assessment-Accounts dürfen ausschließlich auf ihr Modul zugreifen.
@@ -372,15 +373,22 @@ def guest_has_folder_access(user, folder, *, modes=None):
         current = Folder.query.get(current.parent_id) if current.parent_id else None
     chain_ids = {f.id for f in chain}
 
-    for access in GuestShareAccess.query.filter_by(user_id=user.id).all():
-        token = _normalize_guest_share_token(access.share_token)
-        if not token:
-            continue
-        share = PublicShare.query.filter_by(token=token, enabled=True).first()
-        if not _public_share_is_usable(share, modes):
-            continue
-        if share.resource_type == 'folder' and share.resource_id in chain_ids:
-            return True
+    guest_accesses = GuestShareAccess.query.filter_by(user_id=user.id).all()
+    tokens = [t for t in (_normalize_guest_share_token(a.share_token) for a in guest_accesses) if t]
+    if tokens:
+        shares_by_token = {
+            s.token: s
+            for s in PublicShare.query.filter(
+                PublicShare.token.in_(tokens),
+                PublicShare.enabled.is_(True),
+            ).all()
+        }
+        for token in tokens:
+            share = shares_by_token.get(token)
+            if not _public_share_is_usable(share, modes):
+                continue
+            if share.resource_type == 'folder' and share.resource_id in chain_ids:
+                return True
 
     for ancestor in chain:
         if not (ancestor.share_token and ancestor.share_enabled):
@@ -410,21 +418,32 @@ def guest_has_file_access(user, file, *, modes=None):
     from app.models.public_share import PublicShare
     from app.models.guest import GuestShareAccess
 
-    for access in GuestShareAccess.query.filter_by(user_id=user.id).all():
-        token = _normalize_guest_share_token(access.share_token)
-        if not token:
-            continue
-        share = PublicShare.query.filter_by(token=token, enabled=True).first()
-        if not _public_share_is_usable(share, modes):
-            continue
-        if share.resource_type == 'file' and share.resource_id == file.id:
-            return True
-        if share.resource_type == 'folder' and file.folder_id:
-            folder = Folder.query.get(file.folder_id)
-            while folder:
-                if folder.id == share.resource_id:
+    guest_accesses = GuestShareAccess.query.filter_by(user_id=user.id).all()
+    tokens = [t for t in (_normalize_guest_share_token(a.share_token) for a in guest_accesses) if t]
+    if tokens:
+        shares_by_token = {
+            s.token: s
+            for s in PublicShare.query.filter(
+                PublicShare.token.in_(tokens),
+                PublicShare.enabled.is_(True),
+            ).all()
+        }
+        folder_chain_ids = None
+        for token in tokens:
+            share = shares_by_token.get(token)
+            if not _public_share_is_usable(share, modes):
+                continue
+            if share.resource_type == 'file' and share.resource_id == file.id:
+                return True
+            if share.resource_type == 'folder' and file.folder_id:
+                if folder_chain_ids is None:
+                    folder_chain_ids = set()
+                    cur = Folder.query.get(file.folder_id)
+                    while cur:
+                        folder_chain_ids.add(cur.id)
+                        cur = Folder.query.get(cur.parent_id) if cur.parent_id else None
+                if share.resource_id in folder_chain_ids:
                     return True
-                folder = Folder.query.get(folder.parent_id) if folder.parent_id else None
 
     if file.share_token and file.share_enabled and not _legacy_share_is_expired(file):
         if _share_mode_allowed(getattr(file, 'share_mode', 'edit'), modes):
@@ -482,6 +501,20 @@ def get_guest_accessible_items(user):
             result.extend(get_all_files_in_folder(subfolder.id))
         return result
     
+    all_tokens = [
+        t for t in (_normalize_guest_share_token(a.share_token) for a in guest_accesses) if t
+    ]
+    shares_by_token = (
+        {
+            s.token: s
+            for s in PublicShare.query.filter(
+                PublicShare.token.in_(all_tokens),
+                PublicShare.enabled.is_(True),
+            ).all()
+        }
+        if all_tokens else {}
+    )
+
     for access in guest_accesses:
         normalized_type = (access.share_type or '').strip().lower()
         normalized_token = _normalize_guest_share_token(access.share_token)
@@ -491,7 +524,7 @@ def get_guest_accessible_items(user):
         file_item = None
         folder_item = None
 
-        share = PublicShare.query.filter_by(token=normalized_token, enabled=True).first()
+        share = shares_by_token.get(normalized_token)
         if share and not share_is_expired(share):
             resolved = resolve_resource(share)
             if share.resource_type == 'file' and resolved:
@@ -565,6 +598,19 @@ def get_guest_directly_shared_folders(user):
     guest_accesses = GuestShareAccess.query.filter_by(user_id=user.id).all()
     directly_shared_folders = []
     processed_folder_ids = set()
+    all_tokens = [
+        t for t in (_normalize_guest_share_token(a.share_token) for a in guest_accesses) if t
+    ]
+    shares_by_token = (
+        {
+            s.token: s
+            for s in PublicShare.query.filter(
+                PublicShare.token.in_(all_tokens),
+                PublicShare.enabled.is_(True),
+            ).all()
+        }
+        if all_tokens else {}
+    )
 
     for access in guest_accesses:
         normalized_token = _normalize_guest_share_token(access.share_token)
@@ -572,7 +618,7 @@ def get_guest_directly_shared_folders(user):
             continue
 
         folder = None
-        share = PublicShare.query.filter_by(token=normalized_token, enabled=True).first()
+        share = shares_by_token.get(normalized_token)
         if share and share.resource_type == 'folder' and not share_is_expired(share):
             folder = resolve_resource(share)
         if not folder:

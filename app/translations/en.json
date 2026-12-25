@@ -2075,7 +2075,7 @@
         "webdav_label": "WebDAV / Explorer access",
         "webdav_help": "Allows accessing files via Windows Explorer, macOS Finder, and Linux as a network drive (WebDAV at /webdav).",
         "webdav_url_label": "Connection URL",
-        "webdav_connect_help": "Recommended: Map network drive with the URL above and a short label (e.g. your domain). Windows may still show host@SSL\\DavWWWRoot internally — that is normal. macOS: Go → Connect to Server. Linux: davs://host/webdav.",
+        "webdav_connect_help": "Windows: Map network drive → Folder: {url} (sign in via “Use another account” with email + app password; Windows may show host@SSL\\DavWWWRoot internally — that is normal). Apple (macOS): Finder → Go → Connect to Server (⌘K) → Server Address: {url} (Registered User: email + app password). Linux: davs://host/webdav.",
         "webdav_2fa_warning": "Note: WebDAV uses email + app password (not login password/2FA). Create app passwords under Security or in the WebDAV dialog. Files open in Euro-Office are locked for WebDAV (and vice versa).",
         "private_folders_label": "Enable private folders",
         "private_folders_help": "Enables My Drive, Shared, Public and Trash (Drive-style). Existing files stay under Public.",
@@ -2659,6 +2659,28 @@
           "smtp_port": "SMTP Port",
           "test_label": "Company Mail Server (IMAP) Connection Test",
           "test_help": "Verifies connectivity and SSL handshake to the configured company mail server."
+        },
+        "rspamd": {
+          "title": "Rspamd Spam Filter",
+          "lead": "Provider-independent spam filtering via Rspamd with Picture-in-Picture portal.",
+          "enabled_label": "Enable Rspamd spam filter",
+          "enabled_help": "Enables global Rspamd scanning for all opted-in mailboxes.",
+          "main_mailbox_label": "Enable for main mailbox",
+          "main_mailbox_help": "Automatically scan incoming main mailbox emails with Rspamd.",
+          "auto_move_label": "Auto-move detected spam",
+          "auto_move_help": "Automatically moves detected spam into the Spam folder during sync.",
+          "url_label": "Rspamd API URL (Server)",
+          "url_help": "Internal address of the Rspamd worker (e.g. http://rspamd:11334 in Docker).",
+          "web_url_label": "Rspamd Portal URL (Browser)",
+          "web_url_help": "Path or URL for the Picture-in-Picture web UI (default: /rspamd/).",
+          "password_label": "Controller password (optional)",
+          "threshold_label": "Spam score threshold",
+          "test_btn": "Test connection",
+          "open_pip_btn": "Open Rspamd Portal (Picture-in-Picture)",
+          "pip_title": "Rspamd Web Portal",
+          "pip_reload": "Reload",
+          "pip_fullscreen": "Toggle fullscreen",
+          "autodiscover_btn": "Auto-detect"
         }
       },
       "backup": {
@@ -3222,7 +3244,9 @@
       "autodiscover_incomplete": "Please enter your email address and password.",
       "autodiscover_ok": "Server settings automatically detected ({imap} / {smtp}).",
       "autodiscover_auth_failed": "Server found, but sign-in failed. Please check your email and password or configure the server manually.",
-      "autodiscover_failed": "Could not automatically detect server settings. Please configure SMTP and IMAP manually."
+      "autodiscover_failed": "Could not automatically detect server settings. Please configure SMTP and IMAP manually.",
+      "rspamd_enabled": "Enable Rspamd spam filter for this mailbox",
+      "rspamd_enabled_help": "Scans incoming emails for this mailbox via Rspamd regardless of the mail provider."
     },
     "integrations": {
       "page_title": "Integrations",
@@ -5333,6 +5357,70 @@
       "use_team_logo": "Use team logo",
       "use_team_logo_help": "If off: portal logo instead of team logo in HTML design.",
       "mailbox_label": "Send as"
+    },
+    "ai": {
+      "trust_check": {
+        "title": "AI Trust Check",
+        "run_btn": "Check trustworthiness",
+        "checking": "Checking...",
+        "rerun": "Re-check",
+        "toggle_info": "Show trust check details",
+        "verdict_trusted": "Trustworthy",
+        "verdict_caution": "Review with caution",
+        "verdict_suspicious": "Suspicious / Likely spam",
+        "spam_signals": "Spam / phishing indicators",
+        "trust_signals": "Legitimacy indicators",
+        "none_found": "No specific indicators found",
+        "error": "AI check could not be completed.",
+        "disclaimer": "Note: This is an AI-assisted analysis. AI can make mistakes – always verify senders, links, and attachments yourself when in doubt."
+      },
+      "spam_scan": {
+        "button": "AI Spam Check",
+        "modal_title": "AI Spam Analysis (max. {limit} emails)",
+        "privacy_notice": "Privacy notice: Only after your confirmation will subjects, senders, and short excerpts of up to {limit} emails from \"{folder}\" be sent to the AI. Detected spam is automatically moved to the Spam folder.",
+        "batch_limit_info": "Maximum {limit} unchecked emails per batch.",
+        "confirm_start": "Confirm & analyze (max. {limit})",
+        "next_batch": "Check next {limit}",
+        "reset_history": "Reset check history",
+        "all_checked": "All emails in this folder have already been checked.",
+        "auto_moved_badge": "Moved to Spam automatically",
+        "move_selected": "Move selected to Spam",
+        "no_spam_found": "No suspected spam emails found in this batch.",
+        "spam_badge": "Suspected spam",
+        "ok_badge": "Looks safe"
+      },
+      "actions": {
+        "read_headers": "Read subjects & addresses",
+        "read_message": "Read single email",
+        "trust_check": "Trust check",
+        "spam_scan": "Spam analysis (max. 20)",
+        "move_messages": "Move emails"
+      },
+      "risk": {
+        "read_headers": "Privacy: The AI will only read subjects and email addresses after your confirmation.",
+        "read_message": "Privacy: The AI will only read this single email after your confirmation.",
+        "trust_check": "Privacy: This single email will be analyzed for trustworthiness after your confirmation.",
+        "spam_scan": "Privacy: Subjects, senders, and short excerpts of up to {count} emails will be sent to the AI.",
+        "move_messages": "{count} email(s) will be moved to folder \"{folder}\"."
+      },
+      "confirmed": {
+        "headers_loaded": "Loaded {count} email header(s) after confirmation.",
+        "message_loaded": "Read email #{id} after confirmation.",
+        "trust_checked": "Trust check completed: {score}%",
+        "spam_scanned": "Analyzed {count} email(s) for spam.",
+        "moved": "Moved {count} email(s) to \"{folder}\"."
+      },
+      "errors": {
+        "confirmation_required": "Please confirm AI access first.",
+        "no_spam_folder": "No Spam folder found in this mailbox.",
+        "no_emails_selected": "No emails selected."
+      }
+    },
+    "spam": {
+      "mark_spam_btn": "Mark as spam",
+      "not_spam_btn": "Not spam",
+      "marked_spam": "Email marked as spam and moved to \"{folder}\".",
+      "marked_not_spam": "Email marked as not spam and moved to \"{folder}\"."
     }
   },
   "credentials": {
@@ -7342,7 +7430,9 @@
       "skip_btn": "Set up later",
       "save_continue_btn": "Save & Continue",
       "flash_saved": "Main email configuration saved.",
-      "flash_incomplete": "Please enter at least SMTP server, email address, and password."
+      "flash_incomplete": "Please enter at least SMTP server, email address, and password.",
+      "rspamd_enable_label": "Enable Rspamd spam filter for incoming emails (optional)",
+      "rspamd_enable_help": "Reduces inbox spam regardless of mail provider (requires running Rspamd container)."
     },
     "step1": {
       "import_backup_instead": "Import backup instead?"
@@ -9644,12 +9734,40 @@
       "create_file": "Create file",
       "create_todo": "Create to-do",
       "send_report": "Send report email",
-      "send_chat": "Send message"
+      "send_chat": "Send message",
+      "booking_create_event": "Create event",
+      "booking_update_event": "Update event",
+      "booking_delete_event": "Delete event",
+      "booking_create_entry": "Create act / entry",
+      "booking_update_entry": "Update act / entry",
+      "booking_delete_entry": "Delete act / entry",
+      "booking_create_stage": "Create stage",
+      "booking_update_stage": "Update stage",
+      "booking_delete_stage": "Delete stage",
+      "booking_add_field": "Add column",
+      "booking_update_field": "Update column",
+      "booking_delete_field": "Delete column",
+      "booking_create_timetable_day": "Create timetable day",
+      "booking_update_timetable_day": "Update timetable day",
+      "booking_delete_timetable_day": "Delete timetable day",
+      "booking_create_timetable_slot": "Create timetable slot",
+      "booking_update_timetable_slot": "Update timetable slot",
+      "booking_delete_timetable_slot": "Delete timetable slot",
+      "booking_manage_timetable_custom_field": "Manage timetable field",
+      "booking_apply_template": "Apply template",
+      "booking_send_entry_mail": "Send email to act"
     },
     "risk": {
       "file_exists": "Warning: A file with this name already exists.",
       "send_email": "Sends an email with your issue description and user context to {email}.",
-      "main_chat_send": "Sends a message visible to all members in “{chat}”."
+      "main_chat_send": "Sends a message visible to all members in “{chat}”.",
+      "booking_delete_event": "Permanently deletes event “{name}” including all acts, stages, and timetable data.",
+      "booking_delete_entry": "Permanently deletes act/entry “{name}”.",
+      "booking_delete_stage": "Deletes stage “{name}” and its timetable slots.",
+      "booking_delete_field": "Permanently deletes column “{name}”.",
+      "booking_delete_timetable_day": "Deletes timetable day “{name}” and all slots on that day.",
+      "booking_delete_timetable_slot": "Permanently deletes this timetable slot.",
+      "booking_send_mail": "Sends an email on behalf of the booking team to {email}."
     },
     "executed": {
       "board_created": "Board “{title}” created.",
@@ -9659,7 +9777,27 @@
       "file_created": "File “{name}” created.",
       "todo_created": "To-Do “{title}” created.",
       "report_sent": "Problem report sent to {email}.",
-      "chat_sent": "Message sent to “{chat}”."
+      "chat_sent": "Message sent to “{chat}”.",
+      "booking_event_created": "Event “{name}” created.",
+      "booking_event_updated": "Event “{name}” updated.",
+      "booking_event_deleted": "Event “{name}” deleted.",
+      "booking_entry_created": "Act/entry “{name}” created.",
+      "booking_entry_updated": "Act/entry “{name}” updated.",
+      "booking_entry_deleted": "Act/entry “{name}” deleted.",
+      "booking_stage_created": "Stage “{name}” created.",
+      "booking_stage_updated": "Stage “{name}” updated.",
+      "booking_stage_deleted": "Stage “{name}” deleted.",
+      "booking_field_created": "Field “{name}” added.",
+      "booking_field_updated": "Field “{name}” updated.",
+      "booking_field_deleted": "Field “{name}” deleted.",
+      "booking_timetable_day_created": "Timetable day “{name}” created.",
+      "booking_timetable_day_updated": "Timetable day “{name}” updated.",
+      "booking_timetable_day_deleted": "Timetable day “{name}” deleted.",
+      "booking_timetable_slot_created": "Timetable slot created.",
+      "booking_timetable_slot_updated": "Timetable slot updated.",
+      "booking_timetable_slot_deleted": "Timetable slot deleted.",
+      "booking_template_applied": "Template “{name}” applied.",
+      "booking_mail_sent": "Email sent to {email}."
     },
     "errors": {
       "not_configured": "The AI assistant is not configured yet.",
@@ -9732,7 +9870,9 @@
       "fallback_heading": "AI priority order & models",
       "fallback_help": "The first enabled provider is used primarily; subsequent enabled providers act as fallbacks in order.",
       "no_configured_providers": "Please configure at least one API key (or custom base URL) first.",
-      "primary_badge": "Primary"
+      "primary_badge": "Primary",
+      "email_batch_limit_label": "Max. emails per AI spam check",
+      "email_batch_limit_help": "Default: 20. Can be adjusted between 1 and 200."
     },
     "confirm_all": "Confirm all",
     "suggestions": {

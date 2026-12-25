@@ -150,10 +150,18 @@ def resolve_booking_request_for_inbound(email_msg, message_id: str | None = None
         if existing:
             return existing.request, 'existing_message_id'
 
-    for ref in _collect_reference_ids(email_msg):
-        parent = BookingRequestMessage.query.filter_by(message_id=ref).first()
-        if parent:
-            return parent.request, 'in_reply_to'
+    refs = _collect_reference_ids(email_msg)
+    if refs:
+        by_mid = {
+            m.message_id: m
+            for m in BookingRequestMessage.query.filter(
+                BookingRequestMessage.message_id.in_(refs)
+            ).all()
+        }
+        for ref in refs:
+            parent = by_mid.get(ref)
+            if parent:
+                return parent.request, 'in_reply_to'
 
     subject = email_msg.get('Subject') or ''
     match = BOOKING_SUBJECT_RE.search(subject)

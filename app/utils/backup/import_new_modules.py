@@ -86,13 +86,14 @@ def import_teams_bundle(
     current_user_id: Optional[int],
     results: Dict,
 ) -> Dict[str, int]:
-    team_map: Dict[str, int] = {t.name: t.id for t in Team.query.all()}
+    existing_teams = {t.name: t for t in Team.query.all()}
+    team_map: Dict[str, int] = {name: t.id for name, t in existing_teams.items()}
 
     for row in backup_data.get("teams") or []:
         name = row.get("name")
         if not name:
             continue
-        team = Team.query.filter_by(name=name).first()
+        team = existing_teams.get(name)
         if not team:
             saved_img = None
             if row.get("image_content_base64"):
@@ -125,39 +126,46 @@ def import_teams_bundle(
     if backup_data.get("teams"):
         results["imported"].append("teams")
 
+    existing_tm = {(m.team_id, m.user_id) for m in TeamMember.query.all()}
     for row in backup_data.get("team_members") or []:
         tid = team_map.get(row.get("team_name"))
         uid = resolve_user_id(row.get("user_email"), user_map)
         if not tid or not uid:
             continue
-        if not TeamMember.query.filter_by(team_id=tid, user_id=uid).first():
+        if (tid, uid) not in existing_tm:
+            existing_tm.add((tid, uid))
             db.session.add(TeamMember(
                 team_id=tid,
                 user_id=uid,
                 joined_at=parse_dt(row.get("joined_at")),
             ))
 
+    existing_tms = {(s.team_id, s.module_key): s for s in TeamModuleSetting.query.all()}
     for row in backup_data.get("team_module_settings") or []:
         tid = team_map.get(row.get("team_name"))
         mkey = row.get("module_key")
         if not tid or not mkey:
             continue
-        existing = TeamModuleSetting.query.filter_by(team_id=tid, module_key=mkey).first()
+        existing = existing_tms.get((tid, mkey))
         if existing:
             existing.team_section_enabled = bool(row.get("team_section_enabled", True))
         else:
-            db.session.add(TeamModuleSetting(
+            obj = TeamModuleSetting(
                 team_id=tid,
                 module_key=mkey,
                 team_section_enabled=bool(row.get("team_section_enabled", True)),
-            ))
+            )
+            db.session.add(obj)
+            existing_tms[(tid, mkey)] = obj
 
+    existing_codes = {c.code for c in TeamInviteCode.query.all()}
     for row in backup_data.get("team_invite_codes") or []:
         tid = team_map.get(row.get("team_name"))
         code = row.get("code")
         if not tid or not code:
             continue
-        if not TeamInviteCode.query.filter_by(code=code).first():
+        if code not in existing_codes:
+            existing_codes.add(code)
             aau_dt = parse_dt(row.get("account_active_until"))
             db.session.add(TeamInviteCode(
                 code=code,
@@ -187,13 +195,14 @@ def import_surveys_bundle(
     question_map: Dict[int, int] = {}
     response_map: Dict[int, int] = {}
 
+    existing_surveys = {s.public_token: s for s in Survey.query.filter(Survey.public_token.isnot(None)).all()}
     for row in backup_data.get("surveys") or []:
         creator_id = resolve_user_id(row.get("created_by_email"), user_map, current_user_id)
         if not creator_id:
             continue
         old_id = row.get("old_id")
         pub_token = row.get("public_token")
-        survey = Survey.query.filter_by(public_token=pub_token).first() if pub_token else None
+        survey = existing_surveys.get(pub_token) if pub_token else None
         if not survey:
             survey = Survey(
                 title=row.get("title") or "Umfrage",
@@ -276,13 +285,15 @@ def import_surveys_bundle(
             rule_order=row.get("rule_order", 0),
         ))
 
+    existing_resps = {r.public_token: r for r in SurveyResponse.query.filter(SurveyResponse.public_token.isnot(None)).all()}
+    resp_survey_by_id: Dict[int, int] = {r.id: r.survey_id for r in existing_resps.values()}
     for row in backup_data.get("survey_responses") or []:
         sid = survey_map.get(row.get("old_survey_id"))
         if not sid:
             continue
         old_id = row.get("old_id")
         pub_token = row.get("public_token")
-        resp = SurveyResponse.query.filter_by(public_token=pub_token).first() if pub_token else None
+        resp = existing_resps.get(pub_token) if pub_token else None
         if not resp:
             resp = SurveyResponse(
                 survey_id=sid,
@@ -298,20 +309,26 @@ def import_surveys_bundle(
             )
             db.session.add(resp)
             db.session.flush()
+            resp_survey_by_id[resp.id] = sid
         if old_id is not None:
             response_map[old_id] = resp.id
 
+    resp_ids = list(set(response_map.values()))
+    existing_answers = (
+        {(a.response_id, a.question_id) for a in SurveyAnswer.query.filter(SurveyAnswer.response_id.in_(resp_ids)).all()}
+        if resp_ids else set()
+    )
     for row in backup_data.get("survey_answers") or []:
         rid = response_map.get(row.get("old_response_id"))
         qid = question_map.get(row.get("old_question_id"))
         if not rid or not qid:
             continue
-        if SurveyAnswer.query.filter_by(response_id=rid, question_id=qid).first():
+        if (rid, qid) in existing_answers:
             continue
+        existing_answers.add((rid, qid))
         file_path = row.get("file_path")
         if row.get("file_content_base64"):
-            resp_obj = SurveyResponse.query.get(rid)
-            sid = resp_obj.survey_id if resp_obj else 0
+            sid = resp_survey_by_id.get(rid, 0)
             saved = write_base64_file(
                 row["file_content_base64"],
                 os.path.join("surveys", str(sid), str(rid)),
@@ -447,13 +464,14 @@ def import_meetings_bundle(
     chat_by_name = {c.name: c.id for c in Chat.query.all() if c.name}
     meeting_map: Dict[int, int] = {}
 
+    existing_meetings = {m.room_id: m for m in Meeting.query.all()}
     for row in backup_data.get("meetings") or []:
         room_id = row.get("room_id")
         creator_id = resolve_user_id(row.get("created_by_email"), user_map, current_user_id)
         if not room_id or not creator_id:
             continue
         old_id = row.get("old_id")
-        m = Meeting.query.filter_by(room_id=room_id).first()
+        m = existing_meetings.get(room_id)
         if not m:
             m = Meeting(
                 title=row.get("title") or "Meeting",
@@ -475,10 +493,12 @@ def import_meetings_bundle(
     if backup_data.get("meetings"):
         results["imported"].append("meetings")
 
+    existing_invites = {(i.meeting_id, i.user_id) for i in MeetingInvite.query.all()}
     for row in backup_data.get("meeting_invites") or []:
         mid = meeting_map.get(row.get("old_meeting_id"))
         uid = resolve_user_id(row.get("user_email"), user_map)
-        if mid and uid and not MeetingInvite.query.filter_by(meeting_id=mid, user_id=uid).first():
+        if mid and uid and (mid, uid) not in existing_invites:
+            existing_invites.add((mid, uid))
             db.session.add(MeetingInvite(
                 meeting_id=mid,
                 user_id=uid,
@@ -519,12 +539,14 @@ def import_duty_roster_bundle(
         if old_id is not None:
             ext_map[old_id] = ext.id
 
+    existing_dpc = {(c.team_id, c.user_id) for c in DutyPersonConfig.query.all()}
     for row in backup_data.get("duty_person_configs") or []:
         tid = resolve_team_id(row.get("team_name"), team_map)
         uid = resolve_user_id(row.get("user_email"), user_map)
         if not tid or not uid:
             continue
-        if not DutyPersonConfig.query.filter_by(team_id=tid, user_id=uid).first():
+        if (tid, uid) not in existing_dpc:
+            existing_dpc.add((tid, uid))
             db.session.add(DutyPersonConfig(
                 team_id=tid,
                 user_id=uid,
@@ -538,13 +560,15 @@ def import_duty_roster_bundle(
                 updated_at=parse_dt(row.get("updated_at")),
             ))
 
+    existing_soll = {(h.team_id, h.user_id, h.valid_from) for h in DutyPersonSollHistory.query.all()}
     for row in backup_data.get("duty_person_soll_history") or []:
         tid = resolve_team_id(row.get("team_name"), team_map)
         uid = resolve_user_id(row.get("user_email"), user_map)
         vfrom = parse_date(row.get("valid_from"))
         if not tid or not uid or not vfrom:
             continue
-        if not DutyPersonSollHistory.query.filter_by(team_id=tid, user_id=uid, valid_from=vfrom).first():
+        if (tid, uid, vfrom) not in existing_soll:
+            existing_soll.add((tid, uid, vfrom))
             db.session.add(DutyPersonSollHistory(
                 team_id=tid,
                 user_id=uid,
@@ -553,12 +577,14 @@ def import_duty_roster_bundle(
                 created_at=parse_dt(row.get("created_at")),
             ))
 
+    existing_tvy = {(v.team_id, v.year) for v in DutyTeamVacationYear.query.all()}
     for row in backup_data.get("duty_team_vacation_years") or []:
         tid = resolve_team_id(row.get("team_name"), team_map)
         year = row.get("year")
         if not tid or year is None:
             continue
-        if not DutyTeamVacationYear.query.filter_by(team_id=tid, year=int(year)).first():
+        if (tid, int(year)) not in existing_tvy:
+            existing_tvy.add((tid, int(year)))
             db.session.add(DutyTeamVacationYear(
                 team_id=tid,
                 year=int(year),
@@ -566,13 +592,15 @@ def import_duty_roster_bundle(
                 updated_at=parse_dt(row.get("updated_at")),
             ))
 
+    existing_pvy = {(v.team_id, v.user_id, v.year) for v in DutyPersonVacationYear.query.all()}
     for row in backup_data.get("duty_person_vacation_years") or []:
         tid = resolve_team_id(row.get("team_name"), team_map)
         uid = resolve_user_id(row.get("user_email"), user_map)
         year = row.get("year")
         if not tid or not uid or year is None:
             continue
-        if not DutyPersonVacationYear.query.filter_by(team_id=tid, user_id=uid, year=int(year)).first():
+        if (tid, uid, int(year)) not in existing_pvy:
+            existing_pvy.add((tid, uid, int(year)))
             db.session.add(DutyPersonVacationYear(
                 team_id=tid,
                 user_id=uid,
@@ -584,13 +612,15 @@ def import_duty_roster_bundle(
                 updated_at=parse_dt(row.get("updated_at")),
             ))
 
+    existing_poy = {(o.team_id, o.user_id, o.year) for o in DutyPersonOvertimeYear.query.all()}
     for row in backup_data.get("duty_person_overtime_years") or []:
         tid = resolve_team_id(row.get("team_name"), team_map)
         uid = resolve_user_id(row.get("user_email"), user_map)
         year = row.get("year")
         if not tid or not uid or year is None:
             continue
-        if not DutyPersonOvertimeYear.query.filter_by(team_id=tid, user_id=uid, year=int(year)).first():
+        if (tid, uid, int(year)) not in existing_poy:
+            existing_poy.add((tid, uid, int(year)))
             db.session.add(DutyPersonOvertimeYear(
                 team_id=tid,
                 user_id=uid,
@@ -600,22 +630,25 @@ def import_duty_roster_bundle(
                 updated_at=parse_dt(row.get("updated_at")),
             ))
 
+    existing_planners = {(p.team_id, p.user_id) for p in DutyRosterPlanner.query.all()}
     for row in backup_data.get("duty_roster_planners") or []:
         tid = resolve_team_id(row.get("team_name"), team_map)
         uid = resolve_user_id(row.get("user_email"), user_map)
-        if tid and uid and not DutyRosterPlanner.query.filter_by(team_id=tid, user_id=uid).first():
+        if tid and uid and (tid, uid) not in existing_planners:
+            existing_planners.add((tid, uid))
             db.session.add(DutyRosterPlanner(
                 team_id=tid,
                 user_id=uid,
                 created_at=parse_dt(row.get("created_at")),
             ))
 
+    existing_rosters = {(r.team_id, r.year, r.month): r for r in DutyRoster.query.all()}
     for row in backup_data.get("duty_rosters") or []:
         tid = resolve_team_id(row.get("team_name"), team_map)
         if not tid:
             continue
         old_id = row.get("old_id")
-        roster = DutyRoster.query.filter_by(team_id=tid, year=row.get("year"), month=row.get("month")).first()
+        roster = existing_rosters.get((tid, row.get("year"), row.get("month")))
         if not roster:
             roster = DutyRoster(
                 team_id=tid,
@@ -635,13 +668,18 @@ def import_duty_roster_bundle(
     if backup_data.get("duty_rosters"):
         results["imported"].append("duty_rosters")
 
+    roster_ids = list(set(roster_map.values()))
+    existing_days = (
+        {(d.roster_id, d.date): d for d in DutyRosterDay.query.filter(DutyRosterDay.roster_id.in_(roster_ids)).all()}
+        if roster_ids else {}
+    )
     for row in backup_data.get("duty_roster_days") or []:
         rid = roster_map.get(row.get("old_roster_id"))
         dval = parse_date(row.get("date"))
         if not rid or not dval:
             continue
         old_id = row.get("old_id")
-        day = DutyRosterDay.query.filter_by(roster_id=rid, date=dval).first()
+        day = existing_days.get((rid, dval))
         if not day:
             day = DutyRosterDay(
                 roster_id=rid,
@@ -673,12 +711,18 @@ def import_duty_roster_bundle(
         if old_id is not None:
             col_map[old_id] = col.id
 
+    day_ids = list(set(day_map.values()))
+    existing_entries = (
+        {(e.day_id, e.column_id) for e in DutyRosterEntry.query.filter(DutyRosterEntry.day_id.in_(day_ids)).all()}
+        if day_ids else set()
+    )
     for row in backup_data.get("duty_roster_entries") or []:
         did = day_map.get(row.get("old_day_id"))
         cid = col_map.get(row.get("old_column_id"))
         if not did or not cid:
             continue
-        if not DutyRosterEntry.query.filter_by(day_id=did, column_id=cid).first():
+        if (did, cid) not in existing_entries:
+            existing_entries.add((did, cid))
             db.session.add(DutyRosterEntry(
                 day_id=did,
                 column_id=cid,
@@ -708,11 +752,12 @@ def import_duty_roster_bundle(
             updated_at=parse_dt(row.get("updated_at")),
         ))
 
+    existing_prefs = {p.user_id: p for p in DutyPrivatePreference.query.all()}
     for row in backup_data.get("duty_private_preferences") or []:
         uid = resolve_user_id(row.get("user_email"), user_map)
         if not uid:
             continue
-        pref = DutyPrivatePreference.query.filter_by(user_id=uid).first()
+        pref = existing_prefs.get(uid)
         if not pref:
             pref = DutyPrivatePreference(user_id=uid)
             db.session.add(pref)
@@ -742,10 +787,12 @@ def import_booking_personal_bundle(
     event_map: Dict[int, int] = {}
     entry_map: Dict[int, int] = {}
 
+    existing_bp_tmpls = {t.name for t in BookingPersonalTemplate.query.all()}
     for row in backup_data.get("booking_personal_templates") or []:
         name = row.get("name")
-        if not name or BookingPersonalTemplate.query.filter_by(name=name).first():
+        if not name or name in existing_bp_tmpls:
             continue
+        existing_bp_tmpls.add(name)
         db.session.add(BookingPersonalTemplate(
             name=name,
             description=row.get("description"),
@@ -756,10 +803,13 @@ def import_booking_personal_bundle(
             created_at=parse_dt(row.get("created_at")),
         ))
 
+    existing_bp_events = {
+        e.apply_token: e for e in BookingPersonalEvent.query.filter(BookingPersonalEvent.apply_token.isnot(None)).all()
+    }
     for row in backup_data.get("booking_personal_events") or []:
         old_id = row.get("old_id")
         apply_token = row.get("apply_token")
-        ev = BookingPersonalEvent.query.filter_by(apply_token=apply_token).first() if apply_token else None
+        ev = existing_bp_events.get(apply_token) if apply_token else None
         if not ev:
             ev = BookingPersonalEvent(
                 name=row.get("name") or "Event",
@@ -832,13 +882,17 @@ def import_booking_personal_bundle(
             help_text=row.get("help_text"),
         ))
 
+    existing_bp_entries = {
+        e.form_token: e for e in BookingPersonalEntry.query.filter(BookingPersonalEntry.form_token.isnot(None)).all()
+    }
+    entry_event_by_id: Dict[int, int] = {e.id: e.event_id for e in existing_bp_entries.values()}
     for row in backup_data.get("booking_personal_entries") or []:
         ev_id = event_map.get(row.get("old_event_id"))
         if not ev_id:
             continue
         old_id = row.get("old_id")
         form_token = row.get("form_token")
-        entry = BookingPersonalEntry.query.filter_by(form_token=form_token).first() if form_token else None
+        entry = existing_bp_entries.get(form_token) if form_token else None
         if not entry:
             entry = BookingPersonalEntry(
                 event_id=ev_id,
@@ -859,6 +913,7 @@ def import_booking_personal_bundle(
             )
             db.session.add(entry)
             db.session.flush()
+            entry_event_by_id[entry.id] = ev_id
         if old_id is not None:
             entry_map[old_id] = entry.id
 
@@ -866,8 +921,7 @@ def import_booking_personal_bundle(
         eid = entry_map.get(row.get("old_entry_id"))
         if not eid:
             continue
-        entry_obj = BookingPersonalEntry.query.get(eid)
-        ev_id = entry_obj.event_id if entry_obj else 0
+        ev_id = entry_event_by_id.get(eid, 0)
         file_path = row.get("file_path") or ""
         if row.get("file_content_base64"):
             saved = write_base64_file(
@@ -995,10 +1049,15 @@ def import_canvas_bundle(
     from app.utils.canvas import save_canvas_hyc_file, save_canvas_thumbnail
 
     fallback_uid = _fallback_user_id(user_map, current_user_id)
+    existing_hyc_ids = {
+        d.hycanvas_design_id for d in CanvasDocument.query.filter(CanvasDocument.hycanvas_design_id.isnot(None)).all()
+    }
     for row in docs_data:
         hyc_id = row.get("hycanvas_design_id")
-        if hyc_id and CanvasDocument.query.filter_by(hycanvas_design_id=hyc_id).first():
+        if hyc_id and hyc_id in existing_hyc_ids:
             continue
+        if hyc_id:
+            existing_hyc_ids.add(hyc_id)
         creator_id = resolve_user_id(row.get("created_by_email"), user_map, fallback_uid)
         if not creator_id:
             continue
@@ -1082,10 +1141,13 @@ def import_helpers_bundle(
 
     mb_by_name = {m.name: m.id for m in Mailbox.query.all()}
 
+    existing_helper_events = {
+        e.apply_token: e for e in HelperEvent.query.filter(HelperEvent.apply_token.isnot(None)).all()
+    }
     for row in backup_data.get("helper_events") or []:
         old_id = row.get("old_id")
         apply_token = row.get("apply_token")
-        ev = HelperEvent.query.filter_by(apply_token=apply_token).first() if apply_token else None
+        ev = existing_helper_events.get(apply_token) if apply_token else None
         if not ev:
             ev = HelperEvent(
                 name=row.get("name") or "Helfer-Event",
@@ -1108,13 +1170,14 @@ def import_helpers_bundle(
         if old_id is not None:
             event_map[old_id] = ev.id
 
+    existing_helper_areas = {(a.event_id, a.name): a for a in HelperArea.query.all()}
     for row in backup_data.get("helper_areas") or []:
         old_id = row.get("old_id")
         ev_id = event_map.get(row.get("old_event_id"))
         if not ev_id:
             continue
         name = row.get("name") or "Bereich"
-        area = HelperArea.query.filter_by(event_id=ev_id, name=name).first()
+        area = existing_helper_areas.get((ev_id, name))
         if not area:
             area = HelperArea(
                 event_id=ev_id,
@@ -1128,13 +1191,14 @@ def import_helpers_bundle(
         if old_id is not None:
             area_map[old_id] = area.id
 
+    existing_helpers = {(h.event_id, h.email): h for h in Helper.query.all() if h.email}
     for row in backup_data.get("helpers") or []:
         old_id = row.get("old_id")
         ev_id = event_map.get(row.get("old_event_id"))
         if not ev_id:
             continue
         email = row.get("email") or ""
-        helper = Helper.query.filter_by(event_id=ev_id, email=email).first() if email else None
+        helper = existing_helpers.get((ev_id, email)) if email else None
         if not helper:
             helper = Helper(
                 event_id=ev_id,
@@ -1158,12 +1222,14 @@ def import_helpers_bundle(
         if old_id is not None:
             helper_map[old_id] = helper.id
 
+    existing_wishes = {(w.helper_id, w.area_id) for w in HelperAreaWish.query.all()}
     for row in backup_data.get("helper_area_wishes") or []:
         h_id = helper_map.get(row.get("old_helper_id"))
         a_id = area_map.get(row.get("old_area_id"))
         if not (h_id and a_id):
             continue
-        if not HelperAreaWish.query.filter_by(helper_id=h_id, area_id=a_id).first():
+        if (h_id, a_id) not in existing_wishes:
+            existing_wishes.add((h_id, a_id))
             db.session.add(HelperAreaWish(
                 helper_id=h_id,
                 area_id=a_id,
@@ -1195,12 +1261,14 @@ def import_helpers_bundle(
             created_at=parse_dt(row.get("created_at")),
         ))
 
+    existing_hfc = {(c.event_id, c.field_key) for c in HelperFieldConfig.query.all()}
     for row in backup_data.get("helper_field_configs") or []:
         ev_id = event_map.get(row.get("old_event_id"))
         field_key = row.get("field_key")
         if not (ev_id and field_key):
             continue
-        if not HelperFieldConfig.query.filter_by(event_id=ev_id, field_key=field_key).first():
+        if (ev_id, field_key) not in existing_hfc:
+            existing_hfc.add((ev_id, field_key))
             db.session.add(HelperFieldConfig(
                 event_id=ev_id,
                 field_key=field_key,
@@ -1274,6 +1342,9 @@ def import_keys_bundle(
             folder.parent_id = parent_id
 
     person_map: Dict[int, int] = {}
+    all_key_persons = KeyPerson.query.all()
+    kp_by_uid = {p.user_id: p for p in all_key_persons if p.user_id is not None}
+    kp_by_name_phone = {(p.full_name, p.phone): p for p in all_key_persons}
     for row in backup_data.get("key_persons") or []:
         full_name = row.get("full_name")
         phone = row.get("phone")
@@ -1282,11 +1353,9 @@ def import_keys_bundle(
             continue
         old_id = row.get("old_id")
         uid = resolve_user_id(row.get("user_email"), user_map) if row.get("user_email") else None
-        existing = None
-        if uid is not None:
-            existing = KeyPerson.query.filter_by(user_id=uid).first()
+        existing = kp_by_uid.get(uid) if uid is not None else None
         if not existing:
-            existing = KeyPerson.query.filter_by(full_name=full_name, phone=phone).first()
+            existing = kp_by_name_phone.get((full_name, phone))
         if existing:
             person = existing
         else:
@@ -1307,13 +1376,14 @@ def import_keys_bundle(
             person_map[old_id] = person.id
 
     key_map: Dict[int, int] = {}
+    existing_keys = {k.serial_number: k for k in KeyItem.query.all()}
     for row in backup_data.get("key_items") or []:
         serial = row.get("serial_number")
         creator_id = resolve_user_id(row.get("created_by_email"), user_map, current_user_id)
         if not serial or not creator_id:
             continue
         old_id = row.get("old_id")
-        existing = KeyItem.query.filter_by(serial_number=serial).first()
+        existing = existing_keys.get(serial)
         if existing:
             key = existing
         else:
@@ -1340,6 +1410,7 @@ def import_keys_bundle(
             key_map[old_id] = key.id
 
     handover_map: Dict[int, int] = {}
+    existing_handovers = {h.protocol_number: h for h in KeyHandover.query.all()}
     for row in backup_data.get("key_handovers") or []:
         proto_num = row.get("protocol_number")
         pid = person_map.get(row.get("old_person_id"))
@@ -1347,7 +1418,7 @@ def import_keys_bundle(
         if not proto_num or not pid or not issuer_id:
             continue
         old_id = row.get("old_id")
-        existing = KeyHandover.query.filter_by(protocol_number=proto_num).first()
+        existing = existing_handovers.get(proto_num)
         if existing:
             handover = existing
         else:
@@ -1381,12 +1452,14 @@ def import_keys_bundle(
         if old_id is not None:
             handover_map[old_id] = handover.id
 
+    existing_khi = {(i.handover_id, i.key_item_id) for i in KeyHandoverItem.query.all()}
     for row in backup_data.get("key_handover_items") or []:
         hid = handover_map.get(row.get("old_handover_id"))
         kid = key_map.get(row.get("old_key_item_id"))
         if not hid or not kid:
             continue
-        if not KeyHandoverItem.query.filter_by(handover_id=hid, key_item_id=kid).first():
+        if (hid, kid) not in existing_khi:
+            existing_khi.add((hid, kid))
             db.session.add(KeyHandoverItem(
                 handover_id=hid,
                 key_item_id=kid,
