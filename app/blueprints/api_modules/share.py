@@ -35,6 +35,36 @@ def _derive_text_filename(title: str, text: str) -> str:
     return candidate
 
 
+def _is_redundant_file_text(text_val: str, staged_files: list[dict[str, Any]], raw_names: list[str]) -> bool:
+    """Return True when text_val only repeats the names/stems of already-staged files.
+
+    Apple Shortcuts coerces shared files/images to their filename or stem when
+    filling the ``text`` form field, which would otherwise create a bogus ``.txt``.
+    """
+    if not text_val or not staged_files:
+        return False
+
+    known_names: set[str] = set()
+    for candidate in [*(f['name'] for f in staged_files), *raw_names]:
+        cleaned = candidate.strip()
+        if not cleaned:
+            continue
+        known_names.add(cleaned.casefold())
+        stem = os.path.splitext(cleaned)[0].strip()
+        if stem:
+            known_names.add(stem.casefold())
+
+    lines = [ln.strip() for ln in text_val.splitlines() if ln.strip()]
+    if not lines:
+        return False
+
+    for line in lines:
+        sanitized = sanitize_files_item_name(line).strip()
+        if line.casefold() not in known_names and sanitized.casefold() not in known_names:
+            return False
+    return True
+
+
 def register_share_routes(api_bp, require_api_auth):
     """Register /api/share route on the API blueprint."""
 
@@ -60,9 +90,11 @@ def register_share_routes(api_bp, require_api_auth):
         max_file_size = int(limits.get('max_file_size') or 0)
 
         staged_files: list[dict[str, Any]] = []
+        raw_names: list[str] = []
         for idx, file_storage in enumerate(raw_files):
             if not file_storage or not (file_storage.filename or '').strip():
                 continue
+            raw_names.append(file_storage.filename)
             orig_name = sanitize_files_item_name(file_storage.filename) or f'shared-file-{idx + 1}'
             if not is_allowed_upload_filename(orig_name):
                 return jsonify({
@@ -93,6 +125,10 @@ def register_share_routes(api_bp, require_api_auth):
 
         # Pure text (not a link) is converted directly into a text file so it
         # behaves uniformly across Files, Kanban, Events, and Chat.
+        # Skip if the text is only the filename/stem echoed by Apple Shortcuts.
+        if text_val and _is_redundant_file_text(text_val, staged_files, raw_names):
+            text_val = ''
+
         if text_val:
             text_bytes = text_val.encode('utf-8')
             if max_file_size > 0 and len(text_bytes) > max_file_size:

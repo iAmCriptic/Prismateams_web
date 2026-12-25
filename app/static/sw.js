@@ -303,6 +303,7 @@ self.addEventListener('fetch', function(event) {
     acceptHeader.includes('text/event-stream') ||
     acceptHeader.includes('application/pdf') ||
     requestUrl.pathname.startsWith('/api/') ||
+    requestUrl.pathname.includes('/api/') ||
     requestUrl.pathname.startsWith('/sse/') ||
     requestUrl.pathname.startsWith('/socket.io/') ||
     requestUrl.pathname.startsWith('/webdav') ||

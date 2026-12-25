@@ -195,3 +195,69 @@ def test_about_shortcut_token_create_and_revoke(client, app):
     del_res = client.delete(f'/settings/about/apple-shortcut/tokens/{token_id}')
     assert del_res.status_code == 200
     assert del_res.get_json()['success'] is True
+
+
+def test_api_share_ignores_redundant_filename_text_from_apple_shortcuts(client, app, tmp_path, monkeypatch):
+    monkeypatch.setitem(app.config, 'SHARE_STAGING_FOLDER', str(tmp_path / 'staging'))
+    with app.app_context():
+        user = _create_user()
+        _, raw_token = ApiToken.create_token(user_id=user.id, name='Apple Kurzbefehl')
+
+    # Single file where Apple Shortcuts sends the stem in `text`
+    res_single = client.post(
+        '/api/share',
+        headers={'Authorization': f'Bearer {raw_token}'},
+        data={
+            'text': 'EarlyBird27',
+            'file': (io.BytesIO(b'\x89PNG\r\n\x1a\n'), 'EarlyBird27.png'),
+        },
+        content_type='multipart/form-data',
+    )
+    assert res_single.status_code == 200
+    sid_single = res_single.get_json()['share_id']
+    assert res_single.get_json()['file_count'] == 1
+
+    # Multiple files where Apple Shortcuts sends newline-separated names/stems
+    res_multi = client.post(
+        '/api/share',
+        headers={'Authorization': f'Bearer {raw_token}'},
+        data={
+            'text': 'EarlyBird27\nagenda.pdf',
+            'files': [
+                (io.BytesIO(b'\x89PNG\r\n\x1a\n'), 'EarlyBird27.png'),
+                (io.BytesIO(b'%PDF-1.4'), 'agenda.pdf'),
+            ],
+        },
+        content_type='multipart/form-data',
+    )
+    assert res_multi.status_code == 200
+    sid_multi = res_multi.get_json()['share_id']
+    assert res_multi.get_json()['file_count'] == 2
+
+    _login(client)
+    meta_single = client.get(f'/share-target/api/staged/{sid_single}').get_json()
+    assert [f['name'] for f in meta_single['files']] == ['EarlyBird27.png']
+    assert meta_single['text'] == ''
+
+    meta_multi = client.get(f'/share-target/api/staged/{sid_multi}').get_json()
+    assert [f['name'] for f in meta_multi['files']] == ['EarlyBird27.png', 'agenda.pdf']
+    assert meta_multi['text'] == ''
+
+
+def test_share_target_events_and_chats_apis(client, app):
+    with app.app_context():
+        _create_user()
+
+    _login(client)
+
+    ev_res = client.get('/share-target/api/events')
+    assert ev_res.status_code == 200
+    ev_data = ev_res.get_json()
+    assert ev_data['success'] is True
+    assert isinstance(ev_data['events'], list)
+
+    ch_res = client.get('/share-target/api/chats')
+    assert ch_res.status_code == 200
+    ch_data = ch_res.get_json()
+    assert ch_data['success'] is True
+    assert isinstance(ch_data['chats'], list)
