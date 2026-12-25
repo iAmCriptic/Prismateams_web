@@ -2234,7 +2234,7 @@
           "force_replace_label": "Discard local changes & overwrite (git reset --hard)",
           "force_replace_help": "Overwrites modified tracked files with the remote branch state. .env, uploads/ and instance/ remain untouched.",
           "optional_migrations_title": "Optional Updates",
-          "optional_migrations_help": "Collapsible optional setup migrations (e.g. HyCanvas or Rspamd) that can be run standalone or together with a portal update.",
+          "optional_migrations_help": "Collapsible optional setup migrations (e.g. HyCanvas or Rspamd) that are run separately via \"Run selected migrations\".",
           "optional_migrations_run_btn": "Run selected migrations",
           "optional_migrations_confirm": "Run the selected optional migrations now? Other users will see the maintenance screen during execution.",
           "optional_migrations": {

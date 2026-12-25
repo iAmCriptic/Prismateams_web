@@ -1918,7 +1918,7 @@
           "force_replace_label": "Lokale Änderungen verwerfen & überschreiben (git reset --hard)",
           "force_replace_help": "Überschreibt geänderte getrackte Dateien mit dem Stand vom Remote-Branch. .env, uploads/ und instance/ bleiben erhalten.",
           "optional_migrations_title": "Optionale Updates",
-          "optional_migrations_help": "Auf- und zuklappbare Zusatz-Migrationen (z. B. HyCanvas oder Rspamd), die separat oder gemeinsam mit einem Portal-Update ausgeführt werden können.",
+          "optional_migrations_help": "Auf- und zuklappbare Zusatz-Migrationen (z. B. HyCanvas oder Rspamd), die separat über „Ausgewählte Migrationen ausführen“ gestartet werden.",
           "optional_migrations_run_btn": "Ausgewählte Migrationen ausführen",
           "optional_migrations_confirm": "Ausgewählte optionale Migrationen jetzt ausführen? Währenddessen sehen andere Nutzer den Wartungsbildschirm.",
           "optional_migrations": {

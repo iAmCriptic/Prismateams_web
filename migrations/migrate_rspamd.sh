@@ -167,10 +167,25 @@ if [[ "${HOST_NGINX_UPDATED}" -eq 1 ]]; then
 fi
 
 echo "[3/4] Starte Rspamd-Docker-Container..."
+_dc() {
+    (
+        for _req_var in \
+            MYSQL_PASSWORD MYSQL_ROOT_PASSWORD \
+            ONLYOFFICE_SECRET_KEY \
+            MIROTALK_HOST_PASSWORD MIROTALK_API_KEY MIROTALK_JWT_SECRET \
+            HYCANVAS_DB_PASSWORD HYCANVAS_JWT_SECRET; do
+            _cur="${!_req_var:-}"
+            [[ -z "${_cur}" ]] && _cur="$(get_env "${_req_var}")"
+            [[ -z "${_cur}" ]] && export "${_req_var}=unused-for-rspamd-only"
+        done
+        docker compose "$@"
+    )
+}
+
 if command -v docker >/dev/null 2>&1; then
-    docker compose --profile rspamd up -d rspamd
-    if docker compose ps --services --status running | grep -q "^proxy$"; then
-        docker compose exec -T proxy nginx -s reload || true
+    _dc --profile rspamd up -d rspamd
+    if _dc ps --services --status running 2>/dev/null | grep -q "^proxy$"; then
+        _dc exec -T proxy nginx -s reload || true
     fi
 else
     echo "  -> WARNUNG: docker nicht gefunden, Container-Start übersprungen."
@@ -178,8 +193,8 @@ fi
 
 echo "[4/4] Prüfe Datenbank-Schema & Rspamd-Standardsettings..."
 DB_SYNC_PY="from app import create_app, db; from app.utils.schema_init import ensure_schema_ready; from app.utils.rspamd import _upsert_setting, SETTING_RSPAMD_ENABLED, SETTING_RSPAMD_MAIN_MAILBOX, SETTING_RSPAMD_URL, SETTING_RSPAMD_WEB_URL; app = create_app(); ctx = app.app_context(); ctx.push(); ensure_schema_ready(); _upsert_setting(SETTING_RSPAMD_ENABLED, 'True', 'Rspamd aktiviert'); _upsert_setting(SETTING_RSPAMD_MAIN_MAILBOX, 'True', 'Rspamd Hauptpostfach'); _upsert_setting(SETTING_RSPAMD_URL, '$(get_env RSPAMD_URL || echo http://rspamd:11334)', 'Rspamd API URL'); _upsert_setting(SETTING_RSPAMD_WEB_URL, '$(get_env RSPAMD_WEB_URL || echo /rspamd/)', 'Rspamd Web URL'); db.session.commit()"
-if command -v docker >/dev/null 2>&1 && docker compose ps --services --status running | grep -q "^app$"; then
-    docker compose exec -T app python -c "${DB_SYNC_PY}" || true
+if command -v docker >/dev/null 2>&1 && _dc ps --services --status running 2>/dev/null | grep -q "^app$"; then
+    _dc exec -T app python -c "${DB_SYNC_PY}" || true
 elif [[ -x "${PROJECT_ROOT}/.venv/bin/python" ]]; then
     "${PROJECT_ROOT}/.venv/bin/python" -c "${DB_SYNC_PY}" || true
 fi
