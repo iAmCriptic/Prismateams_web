@@ -650,3 +650,11 @@ def test_get_optional_migrations_filters_already_executed(tmp_path):
 
     # When both containers exist (or without docker check when recorded), both are hidden
     assert portal_updater.get_optional_migrations(str(project_root), str(instance_path)) == []
+
+    from app.utils.docker_manager import _is_relevant_sidecar_container
+    assert _is_relevant_sidecar_container({
+        'name': 'prismateams-rspamd-1',
+        'compose_service': 'rspamd',
+        'image': 'rspamd/rspamd:latest',
+        'state': 'running',
+    }) is True
