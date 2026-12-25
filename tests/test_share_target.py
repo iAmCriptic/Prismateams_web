@@ -73,6 +73,7 @@ def test_settings_about_renders_apple_shortcut_hint(client, app):
     assert 'appleShortcutShareUrl' in html
     assert '/api/share' in html
     assert 'createAppleShortcutTokenBtn' in html
+    assert 'value="Bearer ' in html
 
 
 def test_settings_about_renders_icloud_one_click_button_when_configured(client, app, monkeypatch):
