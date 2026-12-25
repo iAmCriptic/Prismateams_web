@@ -658,3 +658,47 @@ def test_get_optional_migrations_filters_already_executed(tmp_path):
         'image': 'rspamd/rspamd:latest',
         'state': 'running',
     }) is True
+
+
+def test_update_worker_runs_optional_migration_with_sudo_password(tmp_path, monkeypatch):
+    import subprocess
+    from types import SimpleNamespace
+    from app.utils import portal_updater
+
+    project_root = tmp_path / 'repo'
+    (project_root / 'migrations').mkdir(parents=True)
+    (project_root / 'migrations' / 'migrate_rspamd.sh').write_text('#!/usr/bin/env bash\necho ok\n', encoding='utf-8')
+    instance_path = tmp_path / 'instance'
+    instance_path.mkdir()
+
+    monkeypatch.setattr(portal_updater, '_find_bash_binary', lambda: '/bin/bash')
+    monkeypatch.setattr(portal_updater, '_find_sudo_binary', lambda: '/usr/bin/sudo')
+    monkeypatch.setattr(portal_updater.os, 'geteuid', lambda: 1000, raising=False)
+
+    recorded_calls = []
+
+    def _fake_run(cmd, **kwargs):
+        recorded_calls.append((cmd, kwargs.get('input')))
+        return SimpleNamespace(returncode=0, stdout='ok super_sudo_secret done\n', stderr='')
+
+    monkeypatch.setattr(subprocess, 'run', _fake_run)
+
+    portal_updater._run_update_worker(
+        str(project_root),
+        str(instance_path),
+        'main',
+        '/usr/bin/python3',
+        False,
+        False,
+        ['rspamd'],
+        True,
+        'super_sudo_secret',
+    )
+
+    assert len(recorded_calls) == 1
+    cmd, stdin_val = recorded_calls[0]
+    assert cmd[:4] == ['/usr/bin/sudo', '-S', '-p', '']
+    assert stdin_val == 'super_sudo_secret\n'
+    status = portal_updater.get_update_status(str(instance_path))
+    assert status['state'] == 'completed_restart_required'
+    assert all('super_sudo_secret' not in line for line in status.get('log', []))

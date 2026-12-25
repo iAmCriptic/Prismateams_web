@@ -3128,7 +3128,10 @@
           "password_label": "Password for confirmation",
           "password_placeholder": "Enter current password",
           "password_required": "Please enter your password.",
-          "invalid_password": "The entered password is incorrect."
+          "invalid_password": "The entered password is incorrect.",
+          "sudo_label": "Server sudo password (optional, for root privileges)",
+          "sudo_placeholder": "Enter sudo password (leave empty if not needed)",
+          "sudo_help": "Passed once to sudo via stdin (e.g. to update /etc/nginx/sites-available/teamportal) and never stored."
         }
       }
     },

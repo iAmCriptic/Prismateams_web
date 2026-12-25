@@ -844,6 +844,9 @@ def admin_system_update_start():
     run_rspamd_migration = bool(data.get('run_rspamd_migration')) or (request.form.get('run_rspamd_migration') == '1')
     optional_migrations = data.get('optional_migrations') if isinstance(data.get('optional_migrations'), list) else []
     migrations_only = bool(data.get('migrations_only'))
+    sudo_password = data.get('sudo_password')
+    if not isinstance(sudo_password, str) or not sudo_password:
+        sudo_password = None
     from app.utils.portal_updater import start_portal_update
     project_root = os.path.dirname(current_app.root_path)
     ok, msg = start_portal_update(
@@ -853,6 +856,7 @@ def admin_system_update_start():
         run_rspamd_migration=run_rspamd_migration,
         optional_migrations=optional_migrations,
         migrations_only=migrations_only,
+        sudo_password=sudo_password,
         user_id=current_user.id,
     )
     status_code = 200 if ok else (400 if msg == 'no_migrations_selected' else 409)

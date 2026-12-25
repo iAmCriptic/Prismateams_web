@@ -428,6 +428,18 @@ def _find_bash_binary() -> str | None:
     return None
 
 
+def _find_sudo_binary() -> str | None:
+    if os.name == 'nt':
+        return None
+    found = shutil.which('sudo')
+    if found:
+        return found
+    for candidate in ('/usr/bin/sudo', '/bin/sudo', '/usr/local/bin/sudo'):
+        if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+            return candidate
+    return None
+
+
 def _enriched_subprocess_env() -> dict[str, str]:
     env = os.environ.copy()
     if os.name != 'nt':
@@ -599,6 +611,7 @@ def start_portal_update(
     run_rspamd_migration: bool = False,
     optional_migrations: list[str] | tuple[str, ...] | None = None,
     migrations_only: bool = False,
+    sudo_password: str | None = None,
     user_id: int | None = None,
 ) -> tuple[bool, str]:
     """Startet das Portal-Update asynchron und aktiviert den Wartungsmodus."""
@@ -661,6 +674,7 @@ def start_portal_update(
                 env['can_restart'],
                 selected_migrations,
                 migrations_only,
+                sudo_password,
             ),
             daemon=True,
             name='portal-updater-worker',
@@ -680,6 +694,7 @@ def _run_update_worker(
     can_restart: bool,
     optional_migrations: list[str] | tuple[str, ...] | bool = False,
     migrations_only: bool = False,
+    sudo_password: str | None = None,
 ) -> None:
     if isinstance(optional_migrations, bool):
         selected_migrations = ['rspamd'] if optional_migrations else []
@@ -807,6 +822,21 @@ def _run_update_worker(
             if not bash_bin:
                 raise RuntimeError('Bash-Interpreter nicht gefunden (erforderlich für optionale Shell-Migrationen).')
             opt_env = _enriched_subprocess_env()
+            sudo_bin = _find_sudo_binary()
+            is_root = hasattr(os, 'geteuid') and os.geteuid() == 0
+            can_nopass_sudo = False
+            if sudo_bin and not is_root and not sudo_password:
+                try:
+                    nopass_res = subprocess.run(
+                        [sudo_bin, '-n', 'true'],
+                        env=opt_env,
+                        capture_output=True,
+                        timeout=5,
+                    )
+                    can_nopass_sudo = (nopass_res.returncode == 0)
+                except Exception:
+                    can_nopass_sudo = False
+
             total_opt = len(selected_migrations)
             for idx, mig_id in enumerate(selected_migrations, start=1):
                 item = mig_by_id.get(mig_id)
@@ -819,10 +849,23 @@ def _run_update_worker(
                 if not os.path.isfile(abs_script):
                     log_lines.append(f'{rel_script} nicht gefunden – übersprungen.')
                     continue
+
+                run_input = None
+                if is_root:
+                    cmd = [bash_bin, abs_script]
+                elif sudo_password and sudo_bin:
+                    cmd = [sudo_bin, '-S', '-p', '', bash_bin, abs_script]
+                    run_input = f'{sudo_password}\n'
+                elif can_nopass_sudo and sudo_bin:
+                    cmd = [sudo_bin, '-n', bash_bin, abs_script]
+                else:
+                    cmd = [bash_bin, abs_script]
+
                 opt_res = subprocess.run(
-                    [bash_bin, abs_script],
+                    cmd,
                     cwd=project_root,
                     env=opt_env,
+                    input=run_input,
                     capture_output=True,
                     text=True,
                     encoding='utf-8',
@@ -830,13 +873,15 @@ def _run_update_worker(
                     timeout=300,
                 )
                 raw_out = [
-                    ln.strip()
+                    (ln.strip().replace(sudo_password, '***') if sudo_password else ln.strip())
                     for ln in ((opt_res.stdout or '') + '\n' + (opt_res.stderr or '')).splitlines()
                     if ln.strip()
                 ]
                 log_lines.extend(raw_out[-25:])
                 if opt_res.returncode != 0:
                     err_out = (opt_res.stderr or opt_res.stdout or f'{rel_script} fehlgeschlagen').strip()
+                    if sudo_password:
+                        err_out = err_out.replace(sudo_password, '***')
                     raise RuntimeError(err_out[-1500:])
                 _mark_optional_migration_done(instance_path, mig_id)
 

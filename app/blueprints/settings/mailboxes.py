@@ -406,6 +406,58 @@ def admin_email_autodiscover_rspamd():
     return jsonify(res), (200 if res.get('success') else 404)
 
 
+rspamd_proxy_bp = Blueprint('rspamd_proxy', __name__)
+
+
+@rspamd_proxy_bp.route('/rspamd', defaults={'subpath': ''}, methods=['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'])
+@rspamd_proxy_bp.route('/rspamd/', defaults={'subpath': ''}, methods=['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'])
+@rspamd_proxy_bp.route('/rspamd/<path:subpath>', methods=['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'HEAD', 'OPTIONS'])
+@login_required
+def proxy_rspamd_ui(subpath: str):
+    """Fallback-Reverse-Proxy für das Rspamd Web-Portal, falls Host-Nginx /rspamd/ nicht abfängt."""
+    if not has_admin_card_access(current_user, 'admin_email'):
+        abort(403)
+    if request.path == '/rspamd':
+        return redirect('/rspamd/', code=302)
+
+    from flask import Response
+    import requests as http_requests
+    from app.utils.rspamd import get_rspamd_config
+
+    cfg = get_rspamd_config(include_secrets=True)
+    base_url = (cfg.get('url') or '').strip().rstrip('/')
+    if not base_url:
+        abort(503)
+
+    target_url = f'{base_url}/{subpath}' if subpath else f'{base_url}/'
+    if request.query_string:
+        target_url = f"{target_url}?{request.query_string.decode('utf-8', errors='replace')}"
+
+    fwd_headers = {}
+    for key, val in request.headers.items():
+        if key.lower() in ('host', 'cookie', 'content-length', 'connection', 'accept-encoding'):
+            continue
+        fwd_headers[key] = val
+    if cfg.get('password') and 'password' not in {k.lower() for k in fwd_headers}:
+        fwd_headers['Password'] = cfg['password']
+
+    try:
+        upstream = http_requests.request(
+            method=request.method,
+            url=target_url,
+            headers=fwd_headers,
+            data=request.get_data(),
+            timeout=15,
+            allow_redirects=False,
+        )
+    except Exception:
+        abort(502)
+
+    excluded = {'content-encoding', 'content-length', 'transfer-encoding', 'connection', 'x-frame-options'}
+    resp_headers = [(k, v) for k, v in upstream.headers.items() if k.lower() not in excluded]
+    return Response(upstream.content, status=upstream.status_code, headers=resp_headers)
+
+
 @settings_bp.route('/admin/email-module/test-smtp', methods=['POST'])
 @login_required
 def admin_email_test_smtp():
