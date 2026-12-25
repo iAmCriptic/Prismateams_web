@@ -44,6 +44,7 @@ def register_blueprints(app):
     from app.blueprints.keys import keys_bp
     from app.blueprints.ownership import ownership_bp
     from app.blueprints.ai_assistant import ai_assistant_bp
+    from app.blueprints.settings.mailboxes import rspamd_proxy_bp
     
     app.register_blueprint(setup_bp)
     app.register_blueprint(auth_bp)
@@ -89,6 +90,7 @@ def register_blueprints(app):
     app.register_blueprint(keys_bp)
     app.register_blueprint(ownership_bp, url_prefix='/ownership')
     app.register_blueprint(ai_assistant_bp)
+    app.register_blueprint(rspamd_proxy_bp)
 
     # Server-to-server callbacks ohne Browser-CSRF-Token.
     # Euro-Office: CSRF-Exempt nötig; kompensierendes Control ist JWT
@@ -107,6 +109,7 @@ def register_blueprints(app):
         'inventory.api_mobile_borrow',
         'inventory.api_mobile_return',
         'inventory.api_mobile_scan',
+        'rspamd_proxy.proxy_rspamd_ui',
     ):
         view = app.view_functions.get(endpoint)
         if view is not None:

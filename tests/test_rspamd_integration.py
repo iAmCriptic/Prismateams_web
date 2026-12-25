@@ -217,3 +217,27 @@ def test_mark_as_spam_and_not_spam_routes_learn_and_move(app, client):
     assert ham_res.get_json()['folder'] == 'INBOX'
     assert db.session.get(EmailMessage, msg.id).folder == 'INBOX'
     assert '/learnham' in mock_ham.call_args.args[0]
+
+
+def test_rspamd_fallback_proxy_requires_admin_and_forwards_ui(app, client):
+    user = _create_user('plain_rspamd@example.com', 'plain_rspamd@example.org', is_admin=False)
+    admin = _create_user('admin_rspamd_proxy@example.com', 'admin_rspamd_proxy@example.org', is_admin=True)
+    db.session.add(SystemSettings(key='rspamd_url', value='http://127.0.0.1:11334'))
+    db.session.commit()
+
+    _login(client, user)
+    assert client.get('/rspamd/').status_code == 403
+
+    client.post('/logout', follow_redirects=True)
+    _login(client, admin)
+    fake_upstream = SimpleNamespace(
+        status_code=200,
+        content=b'<html><title>Rspamd</title></html>',
+        headers={'Content-Type': 'text/html', 'X-Frame-Options': 'DENY'},
+    )
+    with patch('requests.request', return_value=fake_upstream) as mock_req:
+        resp = client.get('/rspamd/')
+    assert resp.status_code == 200
+    assert b'Rspamd' in resp.data
+    assert resp.headers.get('X-Frame-Options') != 'DENY'
+    assert mock_req.call_args.kwargs['url'] == 'http://127.0.0.1:11334/'

@@ -502,6 +502,16 @@
           </button>
           {% endif %}
         {% endif %}
+
+        <div id="updateAuthSudoWrap" class="d-none">
+          <label for="updateAuthSudoInput" class="form-label small fw-semibold mb-1">{{ _('settings.admin.updates.auth.sudo_label') }}</label>
+          <input type="password"
+                 class="form-control mod-pill-input"
+                 id="updateAuthSudoInput"
+                 autocomplete="off"
+                 placeholder="{{ _('settings.admin.updates.auth.sudo_placeholder') }}">
+          <div class="form-text small">{{ _('settings.admin.updates.auth.sudo_help') }}</div>
+        </div>
       </div>
       <div class="modal-footer border-0 pt-0">
         <button type="button" class="btn btn-outline-secondary rounded-pill mod-pill-btn" data-bs-dismiss="modal">{{ _('common.cancel') }}</button>
@@ -547,6 +557,8 @@ document.addEventListener('DOMContentLoaded', function () {
   var authErrorEl = document.getElementById('updateAuthError');
   var authTotpInput = document.getElementById('updateAuthTotpInput');
   var authPasswordInput = document.getElementById('updateAuthPasswordInput');
+  var authSudoWrapEl = document.getElementById('updateAuthSudoWrap');
+  var authSudoInput = document.getElementById('updateAuthSudoInput');
   var authConfirmBtn = document.getElementById('updateAuthConfirmBtn');
   var authPasskeyBtn = document.getElementById('updateAuthPasskeyBtn');
   var authPasskeyOptionsUrl = {{ url_for('settings.admin_updates_passkey_options')|tojson }};
@@ -597,8 +609,10 @@ document.addEventListener('DOMContentLoaded', function () {
     if (authModalTitleEl) authModalTitleEl.textContent = (opts && opts.title) || '';
     if (authModalMsgEl) authModalMsgEl.textContent = (opts && opts.message) || '';
     if (authBackupBoxEl) authBackupBoxEl.classList.toggle('d-none', !(opts && opts.showBackup));
+    if (authSudoWrapEl) authSudoWrapEl.classList.toggle('d-none', !(opts && opts.showSudo));
     if (authTotpInput) authTotpInput.value = '';
     if (authPasswordInput) authPasswordInput.value = '';
+    if (authSudoInput) authSudoInput.value = '';
     showAuthError('');
     setAuthBusy(false);
     authModalInstance = bootstrap.Modal.getOrCreateInstance(authModalEl);
@@ -614,7 +628,11 @@ document.addEventListener('DOMContentLoaded', function () {
     if (!activeAuthHandler) return;
     showAuthError('');
     setAuthBusy(true);
-    Promise.resolve(activeAuthHandler(payload))
+    var finalPayload = Object.assign({}, payload || {});
+    if (authSudoWrapEl && !authSudoWrapEl.classList.contains('d-none') && authSudoInput && authSudoInput.value) {
+      finalPayload.sudo_password = authSudoInput.value;
+    }
+    Promise.resolve(activeAuthHandler(finalPayload))
       .then(function (res) {
         if (res && res.ok) {
           if (authModalInstance) authModalInstance.hide();
@@ -1157,6 +1175,7 @@ document.addEventListener('DOMContentLoaded', function () {
           title: {{ _('settings.admin.system.updater.optional_migrations_title')|tojson }},
           message: {{ _('settings.admin.system.updater.optional_migrations_confirm')|tojson }},
           showBackup: true,
+          showSudo: true,
           onSubmit: function (authPayload) {
             var body = Object.assign({
               optional_migrations: selected,
