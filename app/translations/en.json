@@ -2232,6 +2232,8 @@
           "dirty_warning": "Local changes detected in the repository. Enable \"Discard local changes\" if needed.",
           "force_replace_label": "Discard local changes & overwrite (git reset --hard)",
           "force_replace_help": "Overwrites modified tracked files with the remote branch state. .env, uploads/ and instance/ remain untouched.",
+          "rspamd_migration_label": "Run Rspamd migration (spam filter)",
+          "rspamd_migration_help": "Additionally runs migrations/migrate_rspamd.sh during the update (updates .env, Nginx /rspamd/, starts the Rspamd container and applies default settings).",
           "start_btn": "Install update now",
           "confirm_start": "Start portal update now? All other users will see a maintenance screen during the update.",
           "updating_title": "System is updating",

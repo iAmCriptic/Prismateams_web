@@ -88,7 +88,57 @@ if "location / {" in text:
     print("  -> location /rspamd/ in docker/nginx/default.conf ergänzt.")
 PYEOF
 else
-    echo "  -> Nginx-Konfiguration bereits aktuell."
+    echo "  -> Docker-Nginx-Konfiguration bereits aktuell."
+fi
+
+HOST_RSPAMD_PORT="$(get_env RSPAMD_HOST_PORT)"
+HOST_RSPAMD_PORT="${HOST_RSPAMD_PORT:-11334}"
+HOST_NGINX_UPDATED=0
+for HOST_NGINX_CONF in "/etc/nginx/sites-available/teamportal" "/etc/nginx/sites-available/prismateams"; do
+    if [[ -f "${HOST_NGINX_CONF}" ]] && ! grep -q "location /rspamd/" "${HOST_NGINX_CONF}"; then
+        if [[ -w "${HOST_NGINX_CONF}" ]]; then
+            python3 - "${HOST_NGINX_CONF}" "${HOST_RSPAMD_PORT}" << 'PYEOF'
+import pathlib, re, sys
+p = pathlib.Path(sys.argv[1])
+port = sys.argv[2]
+text = p.read_text(encoding='utf-8')
+m = re.search(r'^([ \t]*)location\s+/\s*\{', text, flags=re.MULTILINE)
+if m:
+    indent = m.group(1)
+    inner = indent + '    '
+    block = (
+        f"{indent}# Rspamd Web-UI (Picture-in-Picture im Portal)\n"
+        f"{indent}location /rspamd/ {{\n"
+        f"{inner}proxy_pass http://127.0.0.1:{port}/;\n"
+        f"{inner}proxy_http_version 1.1;\n"
+        f"{inner}proxy_set_header Host $host;\n"
+        f"{inner}proxy_set_header X-Real-IP $remote_addr;\n"
+        f"{inner}proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;\n"
+        f"{inner}proxy_set_header X-Forwarded-Proto $scheme;\n"
+        f"{inner}proxy_hide_header X-Frame-Options;\n"
+        f"{inner}proxy_buffering off;\n"
+        f"{indent}}}\n\n"
+    )
+    text = text[:m.start()] + block + text[m.start():]
+    p.write_text(text, encoding='utf-8')
+    print(f"  -> location /rspamd/ in {p} ergänzt.")
+else:
+    print(f"  -> WARNUNG: Kein 'location / {{' in {p} gefunden – bitte manuell ergänzen.")
+PYEOF
+            HOST_NGINX_UPDATED=1
+        else
+            echo "  -> WARNUNG: ${HOST_NGINX_CONF} nicht beschreibbar (kein Root). Für Host-Nginx bitte 'sudo bash migrations/migrate_rspamd.sh' ausführen."
+        fi
+    fi
+done
+
+if [[ "${HOST_NGINX_UPDATED}" -eq 1 ]] && command -v nginx >/dev/null 2>&1; then
+    if nginx -t >/dev/null 2>&1; then
+        systemctl reload nginx 2>/dev/null || service nginx reload 2>/dev/null || true
+        echo "  -> Host-Nginx neu geladen."
+    else
+        echo "  -> WARNUNG: nginx -t fehlgeschlagen – bitte Host-Nginx-Konfiguration prüfen."
+    fi
 fi
 
 echo "[3/4] Starte Rspamd-Docker-Container..."

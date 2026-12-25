@@ -421,6 +421,7 @@ def start_portal_update(
     instance_path: str,
     *,
     force_replace: bool = False,
+    run_rspamd_migration: bool = False,
     user_id: int | None = None,
 ) -> tuple[bool, str]:
     """Startet das Portal-Update asynchron und aktiviert den Wartungsmodus."""
@@ -467,7 +468,7 @@ def start_portal_update(
 
         thread = threading.Thread(
             target=_run_update_worker,
-            args=(project_root, instance_path, branch, sys.executable, force_replace, env['can_restart']),
+            args=(project_root, instance_path, branch, sys.executable, force_replace, env['can_restart'], run_rspamd_migration),
             daemon=True,
             name='portal-updater-worker',
         )
@@ -484,6 +485,7 @@ def _run_update_worker(
     python_exec: str,
     force_replace: bool,
     can_restart: bool,
+    run_rspamd_migration: bool = False,
 ) -> None:
     lock_path = _maintenance_lock_path(instance_path)
     status_path = _status_file_path(instance_path)
@@ -597,6 +599,33 @@ def _run_update_worker(
                 raise RuntimeError(err_out[-1500:])
         else:
             log_lines.append('migrations/run_all.py nicht gefunden – übersprungen.')
+
+        # 4b. Optionale Rspamd-Migration (migrations/migrate_rspamd.sh)
+        if run_rspamd_migration:
+            _update_state('running', 85, 'migrations', 'Führe Rspamd-Migration (migrations/migrate_rspamd.sh) aus...')
+            rspamd_script = os.path.join(project_root, 'migrations', 'migrate_rspamd.sh')
+            if os.path.isfile(rspamd_script):
+                bash_bin = shutil.which('bash') or 'bash'
+                rspamd_res = subprocess.run(
+                    [bash_bin, rspamd_script],
+                    cwd=project_root,
+                    capture_output=True,
+                    text=True,
+                    encoding='utf-8',
+                    errors='replace',
+                    timeout=300,
+                )
+                raw_out = [
+                    ln.strip()
+                    for ln in ((rspamd_res.stdout or '') + '\n' + (rspamd_res.stderr or '')).splitlines()
+                    if ln.strip()
+                ]
+                log_lines.extend(raw_out[-25:])
+                if rspamd_res.returncode != 0:
+                    err_out = (rspamd_res.stderr or rspamd_res.stdout or 'Rspamd-Migration fehlgeschlagen').strip()
+                    raise RuntimeError(err_out[-1500:])
+            else:
+                log_lines.append('migrations/migrate_rspamd.sh nicht gefunden – übersprungen.')
 
         # 5. Server-Neustart
         if can_restart:

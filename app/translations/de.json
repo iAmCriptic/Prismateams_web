@@ -1916,6 +1916,8 @@
           "dirty_warning": "Lokale Änderungen im Repository erkannt. Aktiviere ggf. „Lokale Änderungen verwerfen“, um sauber zu aktualisieren.",
           "force_replace_label": "Lokale Änderungen verwerfen & überschreiben (git reset --hard)",
           "force_replace_help": "Überschreibt geänderte getrackte Dateien mit dem Stand vom Remote-Branch. .env, uploads/ und instance/ bleiben erhalten.",
+          "rspamd_migration_label": "Rspamd-Migration ausführen (Spamfilter)",
+          "rspamd_migration_help": "Führt beim Update zusätzlich migrations/migrate_rspamd.sh aus (ergänzt .env, Nginx /rspamd/, startet den Rspamd-Container und setzt die Standard-Einstellungen).",
           "start_btn": "Update jetzt installieren",
           "confirm_start": "Portal-Update jetzt starten? Alle anderen Nutzer sehen währenddessen einen Wartungsbildschirm.",
           "updating_title": "System wird aktualisiert",

@@ -507,3 +507,90 @@ def test_summarize_pip_error_prioritizes_error_lines_and_bounds_length():
     bounded = _summarize_pip_error(long_err, '', max_len=200)
     assert len(bounded) <= 200
     assert bounded.startswith('…')
+
+
+def test_admin_update_start_forwards_rspamd_migration_flag(app, client, monkeypatch):
+    from app.utils import portal_updater
+
+    admin = _make_user('rspamd_upd_admin@example.com', is_admin=True)
+    _login(client, admin)
+
+    monkeypatch.setattr(
+        portal_updater,
+        'get_updater_environment',
+        lambda root: {
+            'available': True,
+            'reason': None,
+            'in_docker': False,
+            'has_git_dir': True,
+            'has_git_binary': True,
+            'can_restart': False,
+            'branch': 'main',
+            'commit': 'abc1234',
+            'commit_date': '2026-01-01',
+            'dirty': False,
+            'remote_url': 'https://github.com/acme/prismateams.git',
+            'repo_slug': 'acme/prismateams',
+        },
+    )
+    page = client.get('/settings/admin/updates')
+    assert page.status_code == 200
+    assert 'id="updaterRunRspamdMigration"' in page.get_data(as_text=True)
+
+    captured = {}
+
+    def _fake_start(project_root, instance_path, **kwargs):
+        captured['kwargs'] = kwargs
+        return True, 'started'
+
+    monkeypatch.setattr(portal_updater, 'start_portal_update', _fake_start)
+
+    res = client.post(
+        '/settings/admin/updates/portal/start',
+        json={'password': 'secret123', 'run_rspamd_migration': True},
+    )
+    assert res.status_code == 200
+    assert res.get_json()['ok'] is True
+    assert captured['kwargs']['run_rspamd_migration'] is True
+
+
+def test_update_worker_runs_rspamd_migration_script(tmp_path, monkeypatch):
+    import subprocess
+    from types import SimpleNamespace
+    from app.utils import portal_updater
+
+    project_root = tmp_path / 'repo'
+    (project_root / 'migrations').mkdir(parents=True)
+    (project_root / 'migrations' / 'migrate_rspamd.sh').write_text('#!/usr/bin/env bash\necho ok\n', encoding='utf-8')
+    instance_path = tmp_path / 'instance'
+    instance_path.mkdir()
+
+    calls = []
+
+    monkeypatch.setattr(
+        portal_updater,
+        '_run_git',
+        lambda root, args, timeout=30: SimpleNamespace(returncode=0, stdout='abc1234\n', stderr=''),
+    )
+    monkeypatch.setattr(portal_updater.shutil, 'which', lambda name: '/bin/bash' if name == 'bash' else None)
+
+    def _fake_run(cmd, **kwargs):
+        calls.append(cmd)
+        return SimpleNamespace(returncode=0, stdout='Rspamd-Migration abgeschlossen.\n', stderr='')
+
+    monkeypatch.setattr(subprocess, 'run', _fake_run)
+
+    portal_updater._run_update_worker(
+        str(project_root),
+        str(instance_path),
+        'main',
+        '/usr/bin/python3',
+        False,
+        False,
+        True,
+    )
+
+    assert any('migrate_rspamd.sh' in str(part) for cmd in calls for part in cmd)
+    status = portal_updater.get_update_status(str(instance_path))
+    assert status['state'] == 'completed_restart_required'
+    assert any('Rspamd-Migration abgeschlossen.' in line for line in status.get('log', []))

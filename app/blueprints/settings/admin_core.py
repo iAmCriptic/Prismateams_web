@@ -830,12 +830,14 @@ def admin_system_update_start():
     if not auth_ok:
         return jsonify({'ok': False, 'error': auth_code, 'status': auth_err, 'message': auth_err}), auth_status
     force_replace = bool(data.get('force_replace')) or (request.form.get('force_replace') == '1')
+    run_rspamd_migration = bool(data.get('run_rspamd_migration')) or (request.form.get('run_rspamd_migration') == '1')
     from app.utils.portal_updater import start_portal_update
     project_root = os.path.dirname(current_app.root_path)
     ok, msg = start_portal_update(
         project_root,
         current_app.instance_path,
         force_replace=force_replace,
+        run_rspamd_migration=run_rspamd_migration,
         user_id=current_user.id,
     )
     return jsonify({'ok': ok, 'status': msg}), (200 if ok else 409)
