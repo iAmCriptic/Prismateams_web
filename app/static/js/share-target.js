@@ -361,24 +361,54 @@
     }
   }
 
+  function setSelectErrorState(selectEl, message) {
+    if (!selectEl) return;
+    selectEl.innerHTML = '';
+    const opt = document.createElement('option');
+    opt.value = '';
+    opt.textContent = message || ds.i18nErrorGeneric;
+    selectEl.appendChild(opt);
+    selectEl.disabled = true;
+  }
+
+  async function fetchJsonNoStore(url) {
+    const res = await fetch(url, {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: { 'X-Requested-With': 'XMLHttpRequest' }
+    });
+    let data = {};
+    try {
+      data = await res.json();
+    } catch (_) {
+      data = {};
+    }
+    return { res, data };
+  }
+
   async function loadFilesDestinations() {
     if (filesLoaded || !spaceSelect || !folderSelect) return;
     spaceSelect.innerHTML = '';
     folderSelect.innerHTML = '';
+    spaceSelect.disabled = true;
+    folderSelect.disabled = true;
     const opt = document.createElement('option');
     opt.textContent = ds.i18nLoading;
     spaceSelect.appendChild(opt);
 
     try {
-      const res = await fetch(ds.filesDestinationsUrl, { credentials: 'same-origin' });
-      const data = await res.json();
+      const { res, data } = await fetchJsonNoStore(ds.filesDestinationsUrl);
       if (!res.ok || !data.success) {
         throw new Error(data.error || ds.i18nErrorGeneric);
       }
       fileSpaces = data.spaces || [];
       filesLoaded = true;
+      spaceSelect.disabled = false;
+      folderSelect.disabled = false;
       renderSpaces();
     } catch (err) {
+      setSelectErrorState(spaceSelect, err.message || ds.i18nErrorGeneric);
+      setSelectErrorState(folderSelect, err.message || ds.i18nErrorGeneric);
       showAlert(err.message || ds.i18nErrorGeneric);
     }
   }
@@ -432,8 +462,13 @@
     boardSelect.appendChild(loadingOpt);
 
     try {
-      const res = await fetch(ds.kanbanBoardsUrl, { credentials: 'same-origin' });
-      const data = await res.json();
+      const res = await fetch(ds.kanbanBoardsUrl, {
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+      });
+      let data = {};
+      try { data = await res.json(); } catch (_) { data = {}; }
       if (!res.ok || !data.success) {
         throw new Error(data.error || ds.i18nErrorGeneric);
       }
@@ -441,6 +476,7 @@
       kanbanLoaded = true;
       renderBoards();
     } catch (err) {
+      setSelectErrorState(boardSelect, err.message || ds.i18nErrorGeneric);
       showAlert(err.message || ds.i18nErrorGeneric);
     }
   }
@@ -487,14 +523,20 @@
 
     try {
       const url = ds.kanbanBoardApiTpl.replace('__ID__', encodeURIComponent(boardId));
-      const res = await fetch(url, { credentials: 'same-origin' });
-      const data = await res.json();
+      const res = await fetch(url, {
+        credentials: 'same-origin',
+        cache: 'no-store',
+        headers: { 'X-Requested-With': 'XMLHttpRequest' }
+      });
+      let data = {};
+      try { data = await res.json(); } catch (_) { data = {}; }
       if (!res.ok || !data.lists) {
         throw new Error(data.error || ds.i18nErrorGeneric);
       }
       currentBoardData = data;
       renderLists();
     } catch (err) {
+      setSelectErrorState(listSelect, err.message || ds.i18nErrorGeneric);
       showAlert(err.message || ds.i18nErrorGeneric);
     }
   }
@@ -552,13 +594,13 @@
   async function loadEvents() {
     if (eventsLoaded || !eventSelect) return;
     eventSelect.innerHTML = '';
+    eventSelect.disabled = true;
     const loadOpt = document.createElement('option');
     loadOpt.textContent = ds.i18nLoading;
     eventSelect.appendChild(loadOpt);
 
     try {
-      const res = await fetch(ds.eventsUrl, { credentials: 'same-origin' });
-      const data = await res.json();
+      const { res, data } = await fetchJsonNoStore(ds.eventsUrl);
       if (!res.ok || !data.success) {
         throw new Error(data.error || ds.i18nErrorGeneric);
       }
@@ -566,6 +608,7 @@
       eventsLoaded = true;
       renderEvents();
     } catch (err) {
+      setSelectErrorState(eventSelect, err.message || ds.i18nErrorGeneric);
       showAlert(err.message || ds.i18nErrorGeneric);
     }
   }
@@ -627,13 +670,13 @@
   async function loadChats() {
     if (chatsLoaded || !chatSelect) return;
     chatSelect.innerHTML = '';
+    chatSelect.disabled = true;
     const loadOpt = document.createElement('option');
     loadOpt.textContent = ds.i18nLoading;
     chatSelect.appendChild(loadOpt);
 
     try {
-      const res = await fetch(ds.chatsUrl, { credentials: 'same-origin' });
-      const data = await res.json();
+      const { res, data } = await fetchJsonNoStore(ds.chatsUrl);
       if (!res.ok || !data.success) {
         throw new Error(data.error || ds.i18nErrorGeneric);
       }
@@ -641,6 +684,7 @@
       chatsLoaded = true;
       renderChats();
     } catch (err) {
+      setSelectErrorState(chatSelect, err.message || ds.i18nErrorGeneric);
       showAlert(err.message || ds.i18nErrorGeneric);
     }
   }
