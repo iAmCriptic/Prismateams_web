@@ -195,34 +195,42 @@
             </button>
           </div>
 
-          <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
-            {% if not current_user.is_guest %}
+          {% if not current_user.is_guest %}
+          <div class="input-group input-group-sm">
+            <input type="text"
+                   id="appleShortcutNewTokenInput"
+                   class="form-control mod-pill-input settings-about-meta-value--mono"
+                   value="{{ initial_shortcut_token }}"
+                   placeholder="{{ _('settings.about.apple_shortcut.token_placeholder') }}"
+                   readonly
+                   aria-label="{{ _('settings.about.apple_shortcut.token_label') }}">
             <button type="button"
-                    class="btn btn-accent rounded-pill mod-pill-btn"
+                    class="btn btn-outline-secondary rounded-pill mod-pill-btn ms-2{% if not initial_shortcut_token %} d-none{% endif %}"
+                    id="copyAppleShortcutTokenBtn"
+                    data-copied-label="{{ _('settings.about.apple_shortcut.copied') }}">
+              <i class="bi bi-clipboard me-1" aria-hidden="true"></i><span>{{ _('settings.about.apple_shortcut.copy_token_btn') }}</span>
+            </button>
+            <button type="button"
+                    class="btn btn-accent rounded-pill mod-pill-btn ms-2"
                     id="createAppleShortcutTokenBtn">
               <i class="bi bi-key me-1" aria-hidden="true"></i><span>{{ _('settings.about.apple_shortcut.create_token_btn') }}</span>
             </button>
-            {% endif %}
+          </div>
+          {% if initial_shortcut_token %}
+          <div id="appleShortcutNewTokenWrap" class="small text-body-secondary">
+            {{ _('settings.about.apple_shortcut.token_once_hint') }}
+          </div>
+          {% else %}
+          <div id="appleShortcutNewTokenWrap" class="small text-body-secondary d-none">
+            {{ _('settings.about.apple_shortcut.token_once_hint') }}
+          </div>
+          {% endif %}
+          {% endif %}
+
+          <div>
             <a href="{{ url_for('share_target.index') }}" class="btn btn-outline-secondary rounded-pill mod-pill-btn">
               <i class="bi bi-share me-1" aria-hidden="true"></i>{{ _('settings.about.apple_shortcut.open_share_screen') }}
             </a>
-          </div>
-
-          <div id="appleShortcutNewTokenWrap" class="alert alert-success py-2 px-3 mt-2 mb-0 d-none" role="status">
-            <div class="small fw-semibold mb-1">{{ _('settings.about.apple_shortcut.token_once_hint') }}</div>
-            <div class="input-group input-group-sm">
-              <input type="text"
-                     id="appleShortcutNewTokenInput"
-                     class="form-control mod-pill-input settings-about-meta-value--mono"
-                     readonly
-                     aria-label="{{ _('settings.about.apple_shortcut.token_label') }}">
-              <button type="button"
-                      class="btn btn-outline-secondary rounded-pill mod-pill-btn ms-2"
-                      id="copyAppleShortcutTokenBtn"
-                      data-copied-label="{{ _('settings.about.apple_shortcut.copied') }}">
-                <i class="bi bi-clipboard me-1" aria-hidden="true"></i><span>{{ _('settings.about.apple_shortcut.copy_token_btn') }}</span>
-              </button>
-            </div>
           </div>
 
           <div id="appleShortcutTokenError" class="alert alert-danger py-2 px-3 mt-2 mb-0 small d-none" role="alert"></div>
@@ -297,6 +305,7 @@
   var createBtn = document.getElementById('createAppleShortcutTokenBtn');
   var newTokenWrap = document.getElementById('appleShortcutNewTokenWrap');
   var newTokenInput = document.getElementById('appleShortcutNewTokenInput');
+  var copyTokenBtn = document.getElementById('copyAppleShortcutTokenBtn');
   var tokenError = document.getElementById('appleShortcutTokenError');
   var tokenList = document.getElementById('appleShortcutTokenList');
 
@@ -362,6 +371,7 @@
         if (newTokenInput && newTokenWrap) {
           newTokenInput.value = 'Bearer ' + data.token;
           newTokenWrap.classList.remove('d-none');
+          if (copyTokenBtn) copyTokenBtn.classList.remove('d-none');
         }
         if (tokenList && data.item) {
           var row = document.createElement('div');

@@ -560,6 +560,14 @@ def about():
         .order_by(ApiToken.created_at.desc())
         .all()
     )
+    initial_shortcut_token = ''
+    if not shortcut_tokens and not getattr(current_user, 'is_guest', False):
+        tok_obj, raw_tok = ApiToken.create_token(
+            user_id=current_user.id,
+            name='Apple Kurzbefehl',
+        )
+        shortcut_tokens = [tok_obj]
+        initial_shortcut_token = f'Bearer {raw_tok}'
 
     return render_template(
         'settings/about.html',
@@ -580,6 +588,7 @@ def about():
         hycanvas_version=hycanvas_version,
         apple_shortcut_icloud_url=apple_shortcut_icloud_url,
         shortcut_tokens=shortcut_tokens,
+        initial_shortcut_token=initial_shortcut_token,
     )
 
 
