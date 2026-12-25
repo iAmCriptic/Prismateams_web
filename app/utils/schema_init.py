@@ -791,6 +791,13 @@ def ensure_critical_columns(db) -> None:
                     logger.info("[OK] kanban_cards.is_template ergänzt")
                 except Exception as err:
                     logger.warning("Konnte kanban_cards.is_template nicht ergänzen: %s", err)
+            if "group_id" not in kc_cols:
+                try:
+                    with db.engine.begin() as conn:
+                        conn.execute(text("ALTER TABLE kanban_cards ADD COLUMN group_id INTEGER NULL"))
+                    logger.info("[OK] kanban_cards.group_id ergänzt")
+                except Exception as err:
+                    logger.warning("Konnte kanban_cards.group_id nicht ergänzen: %s", err)
 
         if inspector.has_table("folders"):
             folder_cols = {col["name"] for col in inspector.get_columns("folders")}
@@ -866,6 +873,30 @@ def ensure_critical_columns(db) -> None:
                     logger.info("[OK] credentials.entry_type ergänzt")
                 except Exception as err:
                     logger.warning("Konnte credentials.entry_type nicht ergänzen: %s", err)
+
+        if inspector.has_table("mailboxes"):
+            mb_cols = {col["name"] for col in inspector.get_columns("mailboxes")}
+            if "rspamd_enabled" not in mb_cols:
+                try:
+                    with db.engine.begin() as conn:
+                        conn.execute(text(f"ALTER TABLE mailboxes ADD COLUMN rspamd_enabled {bool_false}"))
+                    logger.info("[OK] mailboxes.rspamd_enabled ergänzt")
+                except Exception as err:
+                    logger.warning("Konnte mailboxes.rspamd_enabled nicht ergänzen: %s", err)
+
+        if inspector.has_table("email_messages"):
+            em_cols = {col["name"] for col in inspector.get_columns("email_messages")}
+            for col_name, ddl in (
+                ("ai_trust_score", "INTEGER NULL"),
+                ("ai_trust_result_json", "TEXT NULL"),
+            ):
+                if col_name not in em_cols:
+                    try:
+                        with db.engine.begin() as conn:
+                            conn.execute(text(f"ALTER TABLE email_messages ADD COLUMN {col_name} {ddl}"))
+                        logger.info("[OK] email_messages.%s ergänzt", col_name)
+                    except Exception as err:
+                        logger.warning("Konnte email_messages.%s nicht ergänzen: %s", col_name, err)
 
     except Exception as exc:
         logger.warning("ensure_critical_columns fehlgeschlagen: %s", exc)

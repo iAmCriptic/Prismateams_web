@@ -2,12 +2,14 @@ from datetime import datetime, timedelta
 
 from flask import jsonify, request
 from flask_login import current_user, login_required
+from sqlalchemy.orm import joinedload
 
 from app.models.calendar import CalendarEvent, EventParticipant
 from app.utils.access_control import has_module_access
 from app.utils.common import portal_now_naive
 from app.utils.multi_calendars import (
     can_view_calendar,
+    can_view_event,
     default_calendar_for_user,
     events_query_for_calendars,
     is_calendar_multi_enabled,
@@ -30,9 +32,18 @@ def register_calendar_routes(api_bp, require_api_auth):
                 request.args.get('calendars'),
                 default_ids=default_ids,
             ) or default_ids
-            events = events_query_for_calendars(current_user, selected).order_by(CalendarEvent.start_time).all()
+            events = (
+                events_query_for_calendars(current_user, selected)
+                .options(joinedload(CalendarEvent.creator))
+                .order_by(CalendarEvent.start_time)
+                .all()
+            )
         else:
-            events = CalendarEvent.query.order_by(CalendarEvent.start_time).all()
+            events = (
+                CalendarEvent.query.options(joinedload(CalendarEvent.creator))
+                .order_by(CalendarEvent.start_time)
+                .all()
+            )
         by_id = participations_for_user([event.id for event in events], current_user.id)
         result = []
         for event in events:
@@ -57,15 +68,8 @@ def register_calendar_routes(api_bp, require_api_auth):
         if not has_module_access(current_user, "module_calendar"):
             return jsonify({"error": "Keine Berechtigung"}), 403
         event = CalendarEvent.query.get_or_404(event_id)
-        if is_calendar_multi_enabled() and event.calendar:
-            is_participant = (
-                EventParticipant.query.filter_by(
-                    event_id=event.id, user_id=current_user.id
-                ).first()
-                is not None
-            )
-            if not is_participant and not can_view_calendar(current_user, event.calendar):
-                return jsonify({"error": "Keine Berechtigung"}), 403
+        if not can_view_event(current_user, event):
+            return jsonify({"error": "Keine Berechtigung"}), 403
         participants = EventParticipant.query.filter_by(event_id=event_id).all()
         return jsonify({
             "id": event.id,

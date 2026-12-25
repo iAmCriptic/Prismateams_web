@@ -94,6 +94,7 @@ SETTING_AI_NAME = 'ai_assistant_name'
 SETTING_AI_AVATAR = 'ai_assistant_avatar'
 SETTING_AI_FALLBACK_ORDER = 'ai_fallback_order'
 SETTING_AI_FALLBACK_MODELS = 'ai_fallback_models'
+SETTING_AI_EMAIL_BATCH_LIMIT = 'ai_email_batch_limit'
 
 
 @dataclass
@@ -217,6 +218,7 @@ def get_ai_config(include_secrets: bool = False) -> dict[str, Any]:
         SETTING_AI_AVATAR,
         SETTING_AI_FALLBACK_ORDER,
         SETTING_AI_FALLBACK_MODELS,
+        SETTING_AI_EMAIL_BATCH_LIMIT,
     ]
     raw = _read_settings_map(keys)
     provider = (raw.get(SETTING_AI_PROVIDER) or 'groq').strip().lower()
@@ -257,6 +259,11 @@ def get_ai_config(include_secrets: bool = False) -> dict[str, Any]:
     except (TypeError, ValueError):
         limit_value = 0
 
+    try:
+        email_batch_limit = max(1, min(200, int(raw.get(SETTING_AI_EMAIL_BATCH_LIMIT) or 20)))
+    except (TypeError, ValueError):
+        email_batch_limit = 20
+
     plain_keys = load_encrypted_api_keys(raw.get(SETTING_AI_API_KEYS, ''))
     active_key = plain_keys.get(provider, '')
     if provider == 'custom':
@@ -276,6 +283,7 @@ def get_ai_config(include_secrets: bool = False) -> dict[str, Any]:
         'assistant_avatar': assistant_avatar,
         'limit_metric': limit_metric,
         'limit_value': limit_value,
+        'email_batch_limit': email_batch_limit,
         'provider_limits': provider_limits,
         'fallback_order': fallback_order,
         'fallback_models': fallback_models,

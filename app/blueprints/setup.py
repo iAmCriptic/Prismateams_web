@@ -1,4 +1,4 @@
-from flask import Blueprint, render_template, request, redirect, url_for, flash, session, current_app, jsonify
+from flask import Blueprint, render_template, request, redirect, url_for, flash, session, current_app, jsonify, abort
 from flask_login import login_user, current_user, login_required
 from app import db
 from app.models.user import User
@@ -178,6 +178,22 @@ def _require_setup():
     return None
 
 
+def _require_setup_admin_if_initialized(next_endpoint=None, json_response=False):
+    """Once an admin user exists, require an authenticated admin for setup actions."""
+    if not _has_admin_user():
+        return None
+    if not current_user.is_authenticated:
+        if json_response:
+            return jsonify({'success': False, 'error': 'Authentication required'}), 401
+        next_url = url_for(next_endpoint) if next_endpoint else request.url
+        return redirect(url_for('auth.login', next=next_url))
+    if not getattr(current_user, 'is_admin', False):
+        if json_response:
+            return jsonify({'success': False, 'error': 'Forbidden'}), 403
+        abort(403)
+    return None
+
+
 def _require_step_access(step_num):
     """Redirect falls Step noch gesperrt."""
     blocked = _require_setup()
@@ -189,8 +205,9 @@ def _require_step_access(step_num):
         if step_num >= 2 and not _has_portal_org():
             return redirect(url_for('setup.setup_step1'))
         return redirect(url_for('setup.setup_step1'))
-    if step_num >= 3 and _has_admin_user() and not current_user.is_authenticated:
-        return redirect(url_for('auth.login', next=url_for(f'setup.setup_step{step_num}')))
+    admin_blocked = _require_setup_admin_if_initialized(next_endpoint=f'setup.setup_step{step_num}')
+    if admin_blocked:
+        return admin_blocked
     return None
 
 
@@ -270,6 +287,9 @@ def setup_import_backup():
     blocked = _require_setup()
     if blocked:
         return blocked
+    admin_blocked = _require_setup_admin_if_initialized(next_endpoint='setup.setup_import_backup')
+    if admin_blocked:
+        return admin_blocked
 
     ensure_setup_flag_started()
 
@@ -329,6 +349,123 @@ def setup_import_backup():
                         pass
 
     return render_template('setup/import_backup.html', **backup_ctx)
+
+
+@setup_bp.route('/setup/import-backup/upload/init', methods=['POST'])
+def setup_backup_upload_init():
+    """Startet einen chunked Upload für große .prismateams-Backups im Setup."""
+    blocked = _require_setup()
+    if blocked:
+        return jsonify({'success': False, 'error': 'Setup already completed'}), 403
+    admin_blocked = _require_setup_admin_if_initialized(json_response=True)
+    if admin_blocked:
+        return admin_blocked
+    data = request.get_json(silent=True) or {}
+    try:
+        from app.utils.backup.import_jobs import init_chunked_upload
+        res = init_chunked_upload(
+            filename=data.get('filename', ''),
+            total_size=int(data.get('total_size') or 0),
+            total_chunks=int(data.get('total_chunks') or 0),
+            scope='setup',
+            user_id=None,
+        )
+        return jsonify({'success': True, **res})
+    except ValueError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+    except Exception as exc:
+        current_app.logger.error('Setup backup upload init failed: %s', exc)
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+
+@setup_bp.route('/setup/import-backup/upload/chunk', methods=['POST'])
+def setup_backup_upload_chunk():
+    """Nimmt einen einzelnen Chunk eines .prismateams-Backups im Setup entgegen."""
+    blocked = _require_setup()
+    if blocked:
+        return jsonify({'success': False, 'error': 'Setup already completed'}), 403
+    admin_blocked = _require_setup_admin_if_initialized(json_response=True)
+    if admin_blocked:
+        return admin_blocked
+    upload_id = request.form.get('upload_id', '')
+    chunk_file = request.files.get('chunk')
+    if not chunk_file:
+        return jsonify({'success': False, 'error': translate('setup.flash.select_backup_file')}), 400
+    try:
+        chunk_index = int(request.form.get('chunk_index', -1))
+        from app.utils.backup.import_jobs import save_upload_chunk
+        res = save_upload_chunk(upload_id, chunk_index, chunk_file, scope='setup', user_id=None)
+        return jsonify({'success': True, **res})
+    except FileNotFoundError:
+        return jsonify({'success': False, 'error': 'Upload session not found'}), 404
+    except PermissionError:
+        return jsonify({'success': False, 'error': 'Forbidden'}), 403
+    except ValueError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+    except Exception as exc:
+        current_app.logger.error('Setup backup chunk upload failed: %s', exc)
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+
+@setup_bp.route('/setup/import-backup/upload/complete', methods=['POST'])
+def setup_backup_upload_complete():
+    """Fügt Chunks im Setup zusammen und startet den Backup-Import im Hintergrund."""
+    blocked = _require_setup()
+    if blocked:
+        return jsonify({'success': False, 'error': 'Setup already completed'}), 403
+    admin_blocked = _require_setup_admin_if_initialized(json_response=True)
+    if admin_blocked:
+        return admin_blocked
+    data = request.get_json(silent=True) or {}
+    upload_id = data.get('upload_id', '')
+    import_categories = data.get('import_categories') or ['all']
+    reset_2fa = bool(data.get('reset_2fa', True))
+    try:
+        from app.utils.backup.import_jobs import complete_chunked_upload, start_backup_import_job
+        assembled_path = complete_chunked_upload(upload_id, scope='setup', user_id=None)
+        job_id = start_backup_import_job(
+            current_app._get_current_object(),
+            assembled_path,
+            import_categories,
+            None,
+            reset_2fa=reset_2fa,
+            scope='setup',
+        )
+        return jsonify({'success': True, 'job_id': job_id})
+    except FileNotFoundError:
+        return jsonify({'success': False, 'error': 'Upload session not found'}), 404
+    except PermissionError:
+        return jsonify({'success': False, 'error': 'Forbidden'}), 403
+    except ValueError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+    except Exception as exc:
+        current_app.logger.error('Setup backup upload complete failed: %s', exc)
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+
+@setup_bp.route('/setup/import-backup/status/<job_id>', methods=['GET'])
+def setup_backup_import_status(job_id):
+    """Gibt den Status eines laufenden Setup-Backup-Imports zurück."""
+    blocked = _require_setup()
+    if blocked:
+        return jsonify({'success': False, 'error': 'Setup already completed'}), 403
+    admin_blocked = _require_setup_admin_if_initialized(json_response=True)
+    if admin_blocked:
+        return admin_blocked
+    try:
+        from app.utils.backup.import_jobs import get_backup_import_job
+        job = get_backup_import_job(job_id, scope='setup', user_id=None)
+    except ValueError:
+        return jsonify({'success': False, 'error': 'Invalid job id'}), 400
+    except PermissionError:
+        return jsonify({'success': False, 'error': 'Forbidden'}), 403
+    if not job:
+        return jsonify({'success': False, 'error': 'Job not found'}), 404
+
+    if request.args.get('flash') == '1' and job.get('status') == 'completed':
+        imported = ', '.join(job.get('imported') or [])
+        flash(f'Backup erfolgreich importiert! Importierte Kategorien: {imported}', 'success')
+    return jsonify({'success': True, **job})
 
 
 @setup_bp.route('/setup/complete', methods=['GET', 'POST'])
@@ -696,18 +833,32 @@ def setup_step3():
 
         try:
             admin_id = current_user.id
+            normalized_entries = []
             for entry_data in whitelist_entries:
                 entry = entry_data['entry']
                 entry_type = entry_data['type']
                 if entry_type == 'domain' and not entry.startswith('@'):
                     entry = '@' + entry
-                if not WhitelistEntry.query.filter_by(entry=entry).first():
+                normalized_entries.append((entry, entry_type))
+            entry_values = [e for e, _ in normalized_entries]
+            existing_entries = (
+                {
+                    row[0]
+                    for row in db.session.query(WhitelistEntry.entry)
+                    .filter(WhitelistEntry.entry.in_(entry_values))
+                    .all()
+                }
+                if entry_values else set()
+            )
+            for entry, entry_type in normalized_entries:
+                if entry not in existing_entries:
                     db.session.add(WhitelistEntry(
                         entry=entry,
                         entry_type=entry_type,
                         description='Hinzugefügt beim Setup',
                         created_by=admin_id,
                     ))
+                    existing_entries.add(entry)
 
             upsert_setting('default_module_roles', json.dumps(default_roles), 'Standardrollen für neue Benutzer')
             apply_bot_protection_settings(bot_data)
@@ -781,6 +932,27 @@ def setup_step4():
 
         try:
             save_main_mail_config(parsed, commit=True)
+            if request.form.get('setup_rspamd_enabled') == 'on' or (request.form.get('setup_rspamd_url') or '').strip():
+                from app.utils.rspamd import (
+                    SETTING_RSPAMD_ENABLED,
+                    SETTING_RSPAMD_MAIN_MAILBOX,
+                    SETTING_RSPAMD_URL,
+                    _upsert_setting,
+                )
+                _upsert_setting(
+                    SETTING_RSPAMD_ENABLED,
+                    'True' if request.form.get('setup_rspamd_enabled') == 'on' else 'False',
+                    'Rspamd Spamfilter aktiviert',
+                )
+                _upsert_setting(
+                    SETTING_RSPAMD_MAIN_MAILBOX,
+                    'True' if request.form.get('setup_rspamd_enabled') == 'on' else 'False',
+                    'Rspamd für Hauptpostfach aktiviert',
+                )
+                r_url = (request.form.get('setup_rspamd_url') or '').strip()
+                if r_url:
+                    _upsert_setting(SETTING_RSPAMD_URL, r_url.rstrip('/'), 'Rspamd Controller/Worker URL')
+                db.session.commit()
             session['setup_mail_completed'] = True
             flash(translate('setup.email.flash_saved'), 'success')
             return redirect(url_for('setup.setup_step5'))
@@ -797,12 +969,15 @@ def setup_step4():
                 ),
             )
 
+    from app.utils.rspamd import get_rspamd_config
+
     return render_template(
         'setup/step4_email.html',
         **_setup_template_kwargs(
             4,
             mail_cfg=get_main_mail_config(),
             provider_presets=MAILBOX_PROVIDER_PRESETS,
+            rspamd_cfg=get_rspamd_config(include_secrets=False),
         ),
     )
 

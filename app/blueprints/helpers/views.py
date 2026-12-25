@@ -16,6 +16,7 @@ from flask import (
     url_for,
 )
 from flask_login import current_user
+from sqlalchemy.orm import joinedload, selectinload
 
 from app import db
 from app.models.helpers import (
@@ -68,13 +69,28 @@ def _resolve_event_context(event_id=None):
     ensure_helper_schema()
     events = HelperEvent.query.filter_by(is_active=True).order_by(HelperEvent.created_at.desc()).all()
 
+    eager_opts = (
+        selectinload(HelperEvent.helpers).selectinload(Helper.wishes).joinedload(HelperAreaWish.area),
+        selectinload(HelperEvent.helpers).selectinload(Helper.shifts).joinedload(HelperShift.area),
+        selectinload(HelperEvent.areas).selectinload(HelperArea.shifts).joinedload(HelperShift.helper),
+        selectinload(HelperEvent.areas).selectinload(HelperArea.wishes),
+        selectinload(HelperEvent.field_configs),
+    )
     current_event = None
     if event_id is not None:
-        current_event = HelperEvent.query.filter_by(id=event_id, is_active=True).first()
+        current_event = (
+            HelperEvent.query.options(*eager_opts)
+            .filter_by(id=event_id, is_active=True)
+            .first()
+        )
         if current_event is None:
             abort(404)
     elif events:
-        current_event = events[0]
+        current_event = (
+            HelperEvent.query.options(*eager_opts)
+            .filter_by(id=events[0].id, is_active=True)
+            .first()
+        )
     return events, current_event
 
 

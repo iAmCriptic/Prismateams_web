@@ -1556,15 +1556,26 @@
       "hycanvas_active": "Activo",
       "hycanvas_inactive": "Inactivo",
       "apple_shortcut": {
-        "title": "Atajo para compartir en Apple (iOS / iPadOS)",
-        "info": "Safari en iOS/iPadOS no admite de forma nativa el destino para compartir de PWA. Con un atajo de Apple puedes enviar enlaces directamente desde el menú compartir a Prismateams.",
-        "description": "Cómo configurar el envío para iPhone y iPad en el menú compartir de Apple:",
-        "step_1": "Abre la app «Atajos» de Apple, pulsa «+» y activa «Mostrar en hoja para compartir» en Info (i) (para URL y texto).",
-        "step_2": "Añade la acción «URL», copia la dirección de abajo y añade la entrada del atajo justo después de «?url=».",
-        "step_3": "Añade después la acción «Abrir URL» y listo.",
-        "url_label": "URL de destino del atajo",
+        "title": "Atajo para compartir en Apple (iOS / iPadOS / macOS)",
+        "info": "Safari en iOS/iPadOS no admite de forma nativa el destino para compartir de PWA. Con un atajo de Apple puedes enviar archivos, fotos, enlaces y texto directamente desde el menú compartir al menú de Prismateams.",
+        "one_click_title": "Instalar plantilla de atajo",
+        "one_click_hint": "Instala la plantilla lista con icono e introduce abajo la URL del servidor y tu token al importar.",
+        "one_click_btn": "Instalar atajo",
+        "description": "Cómo configurar el atajo para archivos, enlaces y texto en Atajos de Apple:",
+        "step_1": "Abre Atajos de Apple, crea un atajo nuevo y activa «Mostrar en hoja para compartir» en Info (i) (Entrada: Cualquiera).",
+        "step_2": "Añade «Obtener contenido de URL» con la URL de la API de abajo: Método POST, Cuerpo «Formulario» (campo Archivo «file» = Entrada del atajo, campo Texto «text» = Entrada del atajo).",
+        "step_3": "Copia abajo tu valor personal de la cabecera Authorization (incluido «Bearer ») y añádelo en «Cabeceras» con la clave «Authorization».",
+        "step_4": "Añade después «Obtener valor del diccionario» para «share_url» → «Abrir URL» para abrir directamente el menú de compartir de Prismateams.",
+        "url_label": "URL de la API del atajo",
         "copy_btn": "Copiar URL",
         "copied": "Copiado",
+        "create_token_btn": "Generar nuevo token",
+        "token_placeholder": "Ya activo — pulsa «Generar nuevo token» para mostrar una nueva cabecera Bearer",
+        "token_once_hint": "Por seguridad, esta cabecera Authorization personal solo se muestra en texto plano ahora.",
+        "token_label": "Cabecera Authorization del atajo",
+        "copy_token_btn": "Copiar token",
+        "revoke_btn": "Revocar",
+        "token_error": "Error en la acción del token.",
         "open_share_screen": "Abrir pantalla de compartir"
       }
     },
@@ -2021,7 +2032,7 @@
         "webdav_label": "WebDAV / acceso al Explorador",
         "webdav_help": "Permite acceder a los archivos mediante el Explorador de Windows, el Finder de macOS y Linux como unidad de red (WebDAV en /webdav).",
         "webdav_url_label": "URL de conexión",
-        "webdav_connect_help": "Recomendado: conectar unidad de red con la URL de arriba y un nombre corto (p. ej. su dominio). Windows puede mostrar internamente host@SSL\\DavWWWRoot — es normal. macOS: Ir → Conectar al servidor. Linux: davs://host/webdav.",
+        "webdav_connect_help": "Windows: Conectar unidad de red → Carpeta: {url} (iniciar sesión en «Usar otra cuenta» con correo + contraseña de aplicación; internamente puede mostrar host@SSL\\DavWWWRoot — es normal). Apple (macOS): Finder → Ir → Conectar al servidor (⌘K) → Dirección del servidor: {url} (Usuario registrado: correo + contraseña de aplicación). Linux: davs://host/webdav.",
         "webdav_2fa_warning": "Nota: WebDAV usa correo + contraseña de aplicación (no la contraseña de inicio de sesión/2FA). Cree contraseñas de aplicación en Seguridad o en el diálogo WebDAV. Los archivos abiertos en Euro-Office están bloqueados para WebDAV (y viceversa).",
         "private_folders_label": "Activar carpetas privadas",
         "private_folders_help": "Activa Mi unidad, Compartido, Público y Papelera (vista tipo Drive). Los archivos existentes permanecen en Público.",
@@ -2500,6 +2511,28 @@
         "auto_reply": {
           "title": "Respuesta automática (buzón principal)",
           "hint": "Respuesta de ausencia del servidor para el buzón principal. Independiente del proveedor de correo."
+        },
+        "rspamd": {
+          "title": "Rspamd Spam Filter",
+          "lead": "Provider-independent spam filtering via Rspamd with Picture-in-Picture portal.",
+          "enabled_label": "Enable Rspamd spam filter",
+          "enabled_help": "Enables global Rspamd scanning for all opted-in mailboxes.",
+          "main_mailbox_label": "Enable for main mailbox",
+          "main_mailbox_help": "Automatically scan incoming main mailbox emails with Rspamd.",
+          "auto_move_label": "Auto-move detected spam",
+          "auto_move_help": "Automatically moves detected spam into the Spam folder during sync.",
+          "url_label": "Rspamd API URL (Server)",
+          "url_help": "Internal address of the Rspamd worker (e.g. http://rspamd:11334 in Docker).",
+          "web_url_label": "Rspamd Portal URL (Browser)",
+          "web_url_help": "Path or URL for the Picture-in-Picture web UI (default: /rspamd/).",
+          "password_label": "Controller password (optional)",
+          "threshold_label": "Spam score threshold",
+          "test_btn": "Test connection",
+          "open_pip_btn": "Open Rspamd Portal (Picture-in-Picture)",
+          "pip_title": "Rspamd Web Portal",
+          "pip_reload": "Reload",
+          "pip_fullscreen": "Toggle fullscreen",
+          "autodiscover_btn": "Auto-detect"
         }
       },
       "backup": {
@@ -2579,6 +2612,9 @@
         "estimated_size_none": "Ninguna categoría seleccionada",
         "importing_title": "Restaurando copia de seguridad…",
         "importing_hint": "Espere y no cierre esta ventana. Según el tamaño, este proceso puede tardar unos momentos.",
+        "uploading_progress": "Subiendo copia de seguridad ({percent}%)…",
+        "importing_phase": "Restaurando copia de seguridad ({percent}%)…",
+        "upload_error": "Error al importar la copia de seguridad: {error}",
         "reset_2fa_label": "Restablecer 2FA (TOTP) al importar (recomendado para un servidor nuevo)",
         "reset_2fa_help": "Las passkeys no se incluyen en la copia de seguridad y están vinculadas a la URL anterior. Si está activado, también se restablece 2FA (TOTP) para evitar bloqueos por otra clave de cifrado y permitir configurar 2FA/passkeys de nuevo."
       },
@@ -3040,7 +3076,9 @@
       "autodiscover_incomplete": "Introduce tu dirección de correo y contraseña.",
       "autodiscover_ok": "Configuración del servidor detectada automáticamente ({imap} / {smtp}).",
       "autodiscover_auth_failed": "Servidor encontrado, pero falló el inicio de sesión. Verifica tu correo y contraseña o configura el servidor manualmente.",
-      "autodiscover_failed": "No se pudo detectar la configuración del servidor automáticamente. Configura SMTP e IMAP manualmente."
+      "autodiscover_failed": "No se pudo detectar la configuración del servidor automáticamente. Configura SMTP e IMAP manualmente.",
+      "rspamd_enabled": "Enable Rspamd spam filter for this mailbox",
+      "rspamd_enabled_help": "Scans incoming emails for this mailbox via Rspamd regardless of the mail provider."
     },
     "integrations": {
       "page_title": "Integraciones",
@@ -5045,7 +5083,9 @@
         "collapse_close": "Mostrar u ocultar adjuntos",
         "inline_badge": "Inline",
         "preview": "Vista previa",
-        "download": "Descargar"
+        "download": "Descargar",
+        "blocked_virus_notice": "No se puede mostrar ni descargar un archivo adjunto en este portal por sospecha de virus.",
+        "blocked_badge": "Sospecha de virus – bloqueado"
       },
       "content": {
         "toggle_label": "Cambiar vista",
@@ -5099,6 +5139,70 @@
       "use_team_logo": "Usar logo del equipo",
       "use_team_logo_help": "Si está desactivado: logo del portal en lugar del logo del equipo en el diseño HTML.",
       "mailbox_label": "Enviar como"
+    },
+    "ai": {
+      "trust_check": {
+        "title": "AI Trust Check",
+        "run_btn": "Check trustworthiness",
+        "checking": "Checking...",
+        "rerun": "Re-check",
+        "toggle_info": "Show trust check details",
+        "verdict_trusted": "Trustworthy",
+        "verdict_caution": "Review with caution",
+        "verdict_suspicious": "Suspicious / Likely spam",
+        "spam_signals": "Spam / phishing indicators",
+        "trust_signals": "Legitimacy indicators",
+        "none_found": "No specific indicators found",
+        "error": "AI check could not be completed.",
+        "disclaimer": "Note: This is an AI-assisted analysis. AI can make mistakes – always verify senders, links, and attachments yourself when in doubt."
+      },
+      "spam_scan": {
+        "button": "AI Spam Check",
+        "modal_title": "AI Spam Analysis (max. {limit} emails)",
+        "privacy_notice": "Privacy notice: Only after your confirmation will subjects, senders, and short excerpts of up to {limit} emails from \"{folder}\" be sent to the AI. Detected spam is automatically moved to the Spam folder.",
+        "batch_limit_info": "Maximum {limit} unchecked emails per batch.",
+        "confirm_start": "Confirm & analyze (max. {limit})",
+        "next_batch": "Check next {limit}",
+        "reset_history": "Reset check history",
+        "all_checked": "All emails in this folder have already been checked.",
+        "auto_moved_badge": "Moved to Spam automatically",
+        "move_selected": "Move selected to Spam",
+        "no_spam_found": "No suspected spam emails found in this batch.",
+        "spam_badge": "Suspected spam",
+        "ok_badge": "Looks safe"
+      },
+      "actions": {
+        "read_headers": "Read subjects & addresses",
+        "read_message": "Read single email",
+        "trust_check": "Trust check",
+        "spam_scan": "Spam analysis (max. 20)",
+        "move_messages": "Move emails"
+      },
+      "risk": {
+        "read_headers": "Privacy: The AI will only read subjects and email addresses after your confirmation.",
+        "read_message": "Privacy: The AI will only read this single email after your confirmation.",
+        "trust_check": "Privacy: This single email will be analyzed for trustworthiness after your confirmation.",
+        "spam_scan": "Privacy: Subjects, senders, and short excerpts of up to {count} emails will be sent to the AI.",
+        "move_messages": "{count} email(s) will be moved to folder \"{folder}\"."
+      },
+      "confirmed": {
+        "headers_loaded": "Loaded {count} email header(s) after confirmation.",
+        "message_loaded": "Read email #{id} after confirmation.",
+        "trust_checked": "Trust check completed: {score}%",
+        "spam_scanned": "Analyzed {count} email(s) for spam.",
+        "moved": "Moved {count} email(s) to \"{folder}\"."
+      },
+      "errors": {
+        "confirmation_required": "Please confirm AI access first.",
+        "no_spam_folder": "No Spam folder found in this mailbox.",
+        "no_emails_selected": "No emails selected."
+      }
+    },
+    "spam": {
+      "mark_spam_btn": "Mark as spam",
+      "not_spam_btn": "Not spam",
+      "marked_spam": "Email marked as spam and moved to \"{folder}\".",
+      "marked_not_spam": "Email marked as not spam and moved to \"{folder}\"."
     }
   },
   "credentials": {
@@ -6998,7 +7102,9 @@
       "skip_btn": "Set up later",
       "save_continue_btn": "Save & Continue",
       "flash_saved": "Main email configuration saved.",
-      "flash_incomplete": "Please enter at least SMTP server, email address, and password."
+      "flash_incomplete": "Please enter at least SMTP server, email address, and password.",
+      "rspamd_enable_label": "Enable Rspamd spam filter for incoming emails (optional)",
+      "rspamd_enable_help": "Reduces inbox spam regardless of mail provider (requires running Rspamd container)."
     },
     "step1": {
       "import_backup_instead": "¿Importar copia de seguridad en su lugar?"
@@ -7637,6 +7743,9 @@
       "attach_portal_file": "Archivo del portal",
       "portal_file_search": "Buscar archivo…",
       "portal_file_empty": "No se encontraron archivos",
+      "portal_file_open": "Abrir",
+      "portal_file_attach": "Adjuntar",
+      "portal_file_root": "Todos los archivos",
       "poll_text": "Texto de la votación",
       "poll_ph": "¿Sobre qué se debe votar?",
       "vote_agree": "De acuerdo",
@@ -7733,6 +7842,16 @@
       "copy_board": "Copy board…",
       "move_board": "Move board…",
       "success": "Completed successfully"
+    },
+    "group": {
+      "create": "Crear grupo",
+      "assign": "Asignar a grupo…",
+      "name_prompt": "Nombre del grupo",
+      "delete": "Desagrupar y eliminar",
+      "delete_confirm": "¿Eliminar este grupo? Las tarjetas permanecerán en la lista.",
+      "none": "Sin grupo",
+      "collapse": "Contraer grupo",
+      "expand": "Expandir grupo"
     }
   },
   "visibility": {
@@ -9229,7 +9348,9 @@
       "fallback_heading": "AI priority order & models",
       "fallback_help": "The first enabled provider is used primarily; subsequent enabled providers act as fallbacks in order.",
       "no_configured_providers": "Please configure at least one API key (or custom base URL) first.",
-      "primary_badge": "Primary"
+      "primary_badge": "Primary",
+      "email_batch_limit_label": "Max. emails per AI spam check",
+      "email_batch_limit_help": "Default: 20. Can be adjusted between 1 and 200."
     },
     "confirm_all": "Confirm all",
     "suggestions": {

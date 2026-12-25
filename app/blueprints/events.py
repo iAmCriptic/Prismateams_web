@@ -3,10 +3,10 @@ from datetime import datetime, time, timedelta
 from io import BytesIO
 import json
 
-from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, send_file, session, url_for
+from flask import Blueprint, abort, current_app, flash, jsonify, redirect, render_template, request, send_file, session, url_for
 from flask_login import current_user, login_required
 from sqlalchemy import or_
-from sqlalchemy.orm import joinedload
+from sqlalchemy.orm import joinedload, selectinload
 
 from app import db
 from app.models.calendar import CalendarEvent
@@ -241,48 +241,86 @@ def _serialize_conflicts(event_obj):
     person_conflicts = []
     inventory_conflicts = []
 
+    appointments = list(event_obj.appointments or [])
+    if not appointments:
+        return {'person_conflicts': person_conflicts, 'inventory_conflicts': inventory_conflicts}
+
     assigned_user_ids = {a.user_id for a in event_obj.assignments if a.user_id}
-    for appointment in event_obj.appointments:
-        overlapping_appointments = (
+    min_start = min(a.start_time for a in appointments)
+    max_end = max(a.end_time for a in appointments)
+    own_appt_ids = {a.id for a in appointments}
+
+    if assigned_user_ids:
+        candidate_appts = (
             EventAppointment.query.join(Event)
             .filter(
-                EventAppointment.id != appointment.id,
-                EventAppointment.start_time < appointment.end_time,
-                EventAppointment.end_time > appointment.start_time,
+                EventAppointment.id.notin_(own_appt_ids),
+                EventAppointment.start_time < max_end,
+                EventAppointment.end_time > min_start,
             )
             .all()
         )
-        if overlapping_appointments:
-            overlap_event_ids = {a.event_id for a in overlapping_appointments}
-            overlap_assignments = EventAssignment.query.filter(
-                EventAssignment.event_id.in_(overlap_event_ids),
-                EventAssignment.user_id.in_(assigned_user_ids),
-            ).all()
-            for assignment in overlap_assignments:
-                person_conflicts.append({
-                    'appointment': appointment.label,
-                    'user': assignment.user.full_name if assignment.user else assignment.display_name,
-                    'other_event_id': assignment.event_id,
-                })
-
-        for need in appointment.inventory_needs:
-            concurrent_needs = (
-                EventInventoryNeed.query.join(EventAppointment)
+        candidate_event_ids = {a.event_id for a in candidate_appts}
+        assignments_by_event = defaultdict(list)
+        if candidate_event_ids:
+            for asgn in (
+                EventAssignment.query.options(joinedload(EventAssignment.user))
                 .filter(
-                    EventInventoryNeed.id != need.id,
-                    EventInventoryNeed.product_id == need.product_id,
-                    EventAppointment.start_time < appointment.end_time,
-                    EventAppointment.end_time > appointment.start_time,
+                    EventAssignment.event_id.in_(candidate_event_ids),
+                    EventAssignment.user_id.in_(assigned_user_ids),
                 )
                 .all()
+            ):
+                assignments_by_event[asgn.event_id].append(asgn)
+
+        for appointment in appointments:
+            overlap_event_ids = {
+                a.event_id for a in candidate_appts
+                if a.id != appointment.id and a.start_time < appointment.end_time and a.end_time > appointment.start_time
+            }
+            for ev_id in overlap_event_ids:
+                for assignment in assignments_by_event.get(ev_id, ()):
+                    person_conflicts.append({
+                        'appointment': appointment.label,
+                        'user': assignment.user.full_name if assignment.user else assignment.display_name,
+                        'other_event_id': assignment.event_id,
+                    })
+
+    all_needs = [need for appt in appointments for need in (appt.inventory_needs or [])]
+    if all_needs:
+        need_product_ids = {need.product_id for need in all_needs if need.product_id is not None}
+        own_need_ids = {need.id for need in all_needs}
+        concurrent_rows = (
+            EventInventoryNeed.query.options(joinedload(EventInventoryNeed.appointment))
+            .join(EventAppointment)
+            .filter(
+                EventInventoryNeed.id.notin_(own_need_ids),
+                EventInventoryNeed.product_id.in_(need_product_ids),
+                EventAppointment.start_time < max_end,
+                EventAppointment.end_time > min_start,
             )
-            if concurrent_needs:
-                inventory_conflicts.append({
-                    'appointment': appointment.label,
-                    'product': need.product.name if need.product else f'Produkt {need.product_id}',
-                    'requested_quantity': need.quantity,
-                    'parallel_uses': len(concurrent_needs),
-                })
+            .all()
+        ) if need_product_ids else []
+        by_product = defaultdict(list)
+        for row in concurrent_rows:
+            by_product[row.product_id].append(row)
+
+        for appointment in appointments:
+            for need in appointment.inventory_needs or []:
+                parallel_count = sum(
+                    1 for row in by_product.get(need.product_id, ())
+                    if row.id != need.id
+                    and row.appointment is not None
+                    and row.appointment.start_time < appointment.end_time
+                    and row.appointment.end_time > appointment.start_time
+                )
+                if parallel_count:
+                    inventory_conflicts.append({
+                        'appointment': appointment.label,
+                        'product': need.product.name if need.product else f'Produkt {need.product_id}',
+                        'requested_quantity': need.quantity,
+                        'parallel_uses': parallel_count,
+                    })
 
     return {
         'person_conflicts': person_conflicts,
@@ -291,7 +329,11 @@ def _serialize_conflicts(event_obj):
 
 
 def _query_events(archived=False, q='', mode='', location='', sort='date_asc', assigned_user_id=None):
-    query = Event.query.filter(Event.is_archived.is_(archived))
+    query = Event.query.options(
+        selectinload(Event.days),
+        selectinload(Event.appointments),
+        selectinload(Event.assignments),
+    ).filter(Event.is_archived.is_(archived))
     if assigned_user_id is not None:
         assigned_event_ids = (
             db.session.query(EventAssignment.event_id)
@@ -1027,11 +1069,36 @@ def _sync_event_kanban_todos(event_obj, user_id=None):
     synced_count = 0
     fallback_creator_id = user_id or event_obj.owner_id or event_obj.created_by
 
+    board_ids = [b.id for b in boards]
+    existing_todo_lists = {
+        tl.kanban_board_id: tl
+        for tl in EventTodoList.query.options(selectinload(EventTodoList.items)).filter(
+            EventTodoList.event_id == event_obj.id,
+            EventTodoList.kanban_board_id.in_(board_ids),
+        ).all()
+    }
+    all_active_cards = (
+        KanbanCard.query.options(
+            joinedload(KanbanCard.list),
+            selectinload(KanbanCard.assignees),
+        )
+        .join(KanbanList)
+        .filter(
+            KanbanList.board_id.in_(board_ids),
+            KanbanList.archived_at.is_(None),
+            KanbanCard.archived_at.is_(None),
+            KanbanCard.is_template.is_(False),
+        )
+        .order_by(KanbanList.position, KanbanCard.position, KanbanCard.id)
+        .all()
+    )
+    cards_by_board = defaultdict(list)
+    for c in all_active_cards:
+        if c.list is not None:
+            cards_by_board[c.list.board_id].append(c)
+
     for board in boards:
-        todo_list = EventTodoList.query.filter_by(
-            event_id=event_obj.id,
-            kanban_board_id=board.id,
-        ).first()
+        todo_list = existing_todo_lists.get(board.id)
         expected_title = f'Kanban: {board.title}'
         if not todo_list:
             todo_list = EventTodoList(
@@ -1045,17 +1112,7 @@ def _sync_event_kanban_todos(event_obj, user_id=None):
         elif todo_list.title != expected_title[:200]:
             todo_list.title = expected_title[:200]
 
-        active_cards = (
-            KanbanCard.query.join(KanbanList)
-            .filter(
-                KanbanList.board_id == board.id,
-                KanbanList.archived_at.is_(None),
-                KanbanCard.archived_at.is_(None),
-                KanbanCard.is_template.is_(False),
-            )
-            .order_by(KanbanList.position, KanbanCard.position, KanbanCard.id)
-            .all()
-        )
+        active_cards = cards_by_board.get(board.id, [])
         active_card_ids = {c.id for c in active_cards}
 
         existing_by_card = {
@@ -1113,7 +1170,17 @@ def _sync_event_kanban_todos(event_obj, user_id=None):
 @check_module_access('module_events')
 def view_event(event_id):
     _refresh_archive_state()
-    event_obj = Event.query.get_or_404(event_id)
+    event_obj = (
+        Event.query.options(
+            selectinload(Event.days).selectinload(EventDay.timeline_items),
+            selectinload(Event.todo_lists).selectinload(EventTodoList.items).joinedload(EventTodoItem.assigned_to),
+            selectinload(Event.assignments).joinedload(EventAssignment.user),
+            selectinload(Event.material_categories).selectinload(EventMaterialCategory.items),
+            selectinload(Event.appointments).selectinload(EventAppointment.inventory_needs).joinedload(EventInventoryNeed.product),
+        )
+        .filter_by(id=event_id)
+        .first_or_404()
+    )
     if event_obj.folder:
         Folder.prefetch_paths([event_obj.folder])
     if is_module_enabled('module_kanban') and has_module_access(current_user, 'module_kanban'):
@@ -1543,10 +1610,16 @@ def link_kanban(event_id):
         return redirect(url_for('events.view_event', event_id=event_obj.id))
 
     if card_id and card_id.strip():
+        if not (is_module_enabled('module_kanban') and has_module_access(current_user, 'module_kanban')):
+            abort(403)
         try:
             card = KanbanCard.query.get(int(card_id))
             if card:
-                b_id = card.list.board_id if card.list else None
+                from app.utils.kanban_access import can_view_board
+                board = card.list.board if card.list else None
+                if not board or not can_view_board(current_user, board):
+                    abort(403)
+                b_id = board.id
                 existing = EventKanbanLink.query.filter_by(
                     event_id=event_obj.id,
                     kanban_board_id=b_id,
@@ -1568,9 +1641,14 @@ def link_kanban(event_id):
             pass
 
     if board_id and board_id.strip():
+        if not (is_module_enabled('module_kanban') and has_module_access(current_user, 'module_kanban')):
+            abort(403)
         try:
             board = KanbanBoard.query.get(int(board_id))
             if board:
+                from app.utils.kanban_access import can_view_board
+                if not can_view_board(current_user, board):
+                    abort(403)
                 existing = EventKanbanLink.query.filter_by(
                     event_id=event_obj.id,
                     kanban_board_id=board.id,
@@ -1614,7 +1692,11 @@ def sync_kanban_todos(event_id):
 @login_required
 @check_module_access('module_kanban')
 def get_board_cards(board_id):
-    from app.models.kanban import KanbanCard, KanbanList
+    from app.models.kanban import KanbanBoard, KanbanCard, KanbanList
+    from app.utils.kanban_access import can_view_board
+    board = KanbanBoard.query.get_or_404(board_id)
+    if not can_view_board(current_user, board):
+        abort(403)
     cards = (
         KanbanCard.query.join(KanbanList)
         .filter(KanbanList.board_id == board_id, KanbanCard.archived_at.is_(None))
@@ -1693,27 +1775,30 @@ def create_todo_item(event_id):
     due_time = _parse_time(due_time_raw) if due_time_raw else None
 
     kanban_card_id = None
-    if todo_list.kanban_board_id and is_module_enabled('module_kanban'):
-        from app.models.kanban import KanbanCard, KanbanList
-        first_list = (
-            KanbanList.query
-            .filter_by(board_id=todo_list.kanban_board_id)
-            .filter(KanbanList.archived_at.is_(None))
-            .order_by(KanbanList.position.asc(), KanbanList.id.asc())
-            .first()
-        )
-        if first_list:
-            due_dt = datetime.combine(due_date, due_time or time(0, 0)) if due_date else None
-            card = KanbanCard(
-                list_id=first_list.id,
-                title=title[:300],
-                due_date=due_dt,
-                position=len(first_list.cards) + 1,
-                created_by=current_user.id,
+    if todo_list.kanban_board_id and is_module_enabled('module_kanban') and has_module_access(current_user, 'module_kanban'):
+        from app.models.kanban import KanbanBoard, KanbanCard, KanbanList
+        from app.utils.kanban_access import can_edit_board
+        board = KanbanBoard.query.get(todo_list.kanban_board_id)
+        if board and can_edit_board(current_user, board):
+            first_list = (
+                KanbanList.query
+                .filter_by(board_id=todo_list.kanban_board_id)
+                .filter(KanbanList.archived_at.is_(None))
+                .order_by(KanbanList.position.asc(), KanbanList.id.asc())
+                .first()
             )
-            db.session.add(card)
-            db.session.flush()
-            kanban_card_id = card.id
+            if first_list:
+                due_dt = datetime.combine(due_date, due_time or time(0, 0)) if due_date else None
+                card = KanbanCard(
+                    list_id=first_list.id,
+                    title=title[:300],
+                    due_date=due_dt,
+                    position=len(first_list.cards) + 1,
+                    created_by=current_user.id,
+                )
+                db.session.add(card)
+                db.session.flush()
+                kanban_card_id = card.id
 
     item = EventTodoItem(
         todo_list_id=todo_list.id,
@@ -1757,10 +1842,12 @@ def toggle_todo_item(item_id):
         item.completed_at = None
         item.completed_by_id = None
 
-    if item.kanban_card_id and is_module_enabled('module_kanban'):
+    if item.kanban_card_id and is_module_enabled('module_kanban') and has_module_access(current_user, 'module_kanban'):
         from app.models.kanban import KanbanCard
+        from app.utils.kanban_access import can_edit_board
         card = KanbanCard.query.get(item.kanban_card_id)
-        if card:
+        board = card.list.board if card and card.list else None
+        if card and board and can_edit_board(current_user, board):
             card.completed_at = item.completed_at
 
     db.session.commit()
@@ -2002,16 +2089,32 @@ def update_days(event_id):
     labels = request.form.getlist('day_label[]')
     notes = request.form.getlist('day_notes[]')
 
-    for idx, d_id in enumerate(day_ids):
+    parsed_ids = []
+    for d_id in day_ids:
         try:
-            day = EventDay.query.filter_by(id=int(d_id), event_id=event_obj.id).first()
-            if day:
-                if idx < len(labels) and labels[idx].strip():
-                    day.label = labels[idx].strip()
-                if idx < len(notes):
-                    day.notes = notes[idx].strip() or None
+            parsed_ids.append(int(d_id))
         except (ValueError, TypeError):
+            parsed_ids.append(None)
+    valid_ids = [did for did in parsed_ids if did is not None]
+    days_by_id = (
+        {
+            d.id: d
+            for d in EventDay.query.filter(
+                EventDay.event_id == event_obj.id,
+                EventDay.id.in_(valid_ids),
+            ).all()
+        }
+        if valid_ids else {}
+    )
+    for idx, did in enumerate(parsed_ids):
+        if did is None:
             continue
+        day = days_by_id.get(did)
+        if day:
+            if idx < len(labels) and labels[idx].strip():
+                day.label = labels[idx].strip()
+            if idx < len(notes):
+                day.notes = notes[idx].strip() or None
 
     db.session.commit()
     flash('Tagesdetails aktualisiert.', 'success')
@@ -2179,8 +2282,14 @@ def appointment_scanner(appointment_id):
     # Materialbedarf in den Warenkorb legen (nur verfügbare Artikel)
     cart = list(session.get('borrow_cart', []) or [])
     added = 0
-    for need in appointment.inventory_needs or []:
-        product = Product.query.get(need.product_id)
+    needs = list(appointment.inventory_needs or [])
+    need_product_ids = [n.product_id for n in needs if n.product_id is not None]
+    products_by_id = (
+        {p.id: p for p in Product.query.filter(Product.id.in_(need_product_ids)).all()}
+        if need_product_ids else {}
+    )
+    for need in needs:
+        product = products_by_id.get(need.product_id)
         if not product or product.status != 'available':
             continue
         if product.id not in cart:
@@ -2236,6 +2345,13 @@ def import_booking_timetable(event_id):
     days_by_date = {d.date: d for d in event_obj.days if d.date}
     sorted_days = sorted(event_obj.days, key=lambda d: (d.day_number, d.date or datetime.utcnow().date()))
 
+    existing_timeline_by_key = {
+        (item.day_id, item.booking_slot_id): item
+        for item in EventTimelineItem.query.filter(
+            EventTimelineItem.event_id == event_obj.id,
+            EventTimelineItem.booking_slot_id.isnot(None),
+        ).all()
+    }
     imported = 0
     updated = 0
     for link in links:
@@ -2268,11 +2384,7 @@ def import_booking_timetable(event_id):
                 starts_at = base_dt + timedelta(minutes=int(slot.start_minute or 0))
                 ends_at = base_dt + timedelta(minutes=int(slot.end_minute or 0))
 
-                existing_item = EventTimelineItem.query.filter_by(
-                    event_id=event_obj.id,
-                    day_id=matched_day.id,
-                    booking_slot_id=slot.id,
-                ).first()
+                existing_item = existing_timeline_by_key.get((matched_day.id, slot.id))
                 if existing_item:
                     existing_item.title = title[:200]
                     existing_item.stage_name = stage_name[:120] if stage_name else None

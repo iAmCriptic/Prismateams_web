@@ -2057,6 +2057,40 @@ a.bp-file-count-badge:hover {
     overflow: hidden;
 }
 
+#bpStagesTable,
+#bpStageHoursTable {
+    --bs-table-bg: transparent;
+    --bs-table-accent-bg: transparent;
+    --bs-table-hover-bg: color-mix(in srgb, var(--bs-body-color) 4%, transparent);
+}
+
+#bpStagesTable > :not(caption) > * > *,
+#bpStageHoursTable > :not(caption) > * > * {
+    background-color: transparent;
+    border-bottom-color: var(--bs-border-color-translucent, rgba(127, 127, 127, 0.16));
+}
+
+[data-bs-theme="dark"] .bp-stages-card {
+    background-color: #242424 !important;
+    border-color: rgba(255, 255, 255, 0.15) !important;
+}
+
+[data-oled-mode="true"] .bp-stages-card {
+    background-color: #000000 !important;
+    border-color: #1f1f1f !important;
+    box-shadow: none !important;
+}
+
+[data-bs-theme="dark"] .booking-personal-shell .bp-settings-thead th {
+    background-color: color-mix(in srgb, var(--bs-body-color) 5%, #242424);
+    border-bottom-color: rgba(255, 255, 255, 0.12);
+}
+
+[data-oled-mode="true"] .booking-personal-shell .bp-settings-thead th {
+    background-color: #0c0c0c;
+    border-bottom-color: #1f1f1f;
+}
+
 @media (min-width: 992px) {
     #bpStagesTable {
         table-layout: fixed;
@@ -2174,19 +2208,85 @@ a.bp-file-count-badge:hover {
     }
 }
 
-.bp-stage-inline-input:hover {
-    border-color: var(--bs-border-color);
-    background-color: var(--bs-tertiary-bg);
+#bpStagesTable .bp-stage-inline-input:hover {
+    border-color: var(--bs-border-color) !important;
+    background-color: color-mix(in srgb, var(--bs-body-color) 5%, transparent) !important;
 }
 
-.bp-stage-inline-input:focus {
-    border-color: var(--accent-color, var(--bs-primary));
-    background-color: var(--bs-body-bg);
-    box-shadow: none;
+#bpStagesTable .bp-stage-inline-input:focus {
+    border-color: var(--accent-color, var(--bs-primary)) !important;
+    background-color: var(--bs-body-bg) !important;
+    box-shadow: 0 0 0 0.15rem color-mix(in srgb, var(--accent-color, var(--bs-primary)) 18%, transparent) !important;
+}
+
+[data-bs-theme="dark"] #bpStagesTable .bp-stage-inline-input,
+[data-oled-mode="true"] #bpStagesTable .bp-stage-inline-input {
+    background-color: transparent !important;
+    border-color: transparent !important;
+    color: var(--bs-body-color) !important;
+}
+
+[data-bs-theme="dark"] #bpStagesTable .bp-stage-inline-input:hover,
+[data-oled-mode="true"] #bpStagesTable .bp-stage-inline-input:hover {
+    background-color: rgba(255, 255, 255, 0.05) !important;
+    border-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+[data-bs-theme="dark"] #bpStagesTable .bp-stage-inline-input:focus {
+    background-color: #1a1a1a !important;
+    border-color: var(--accent-color, var(--bs-primary)) !important;
+}
+
+[data-oled-mode="true"] #bpStagesTable .bp-stage-inline-input:focus {
+    background-color: #0a0a0a !important;
+    border-color: var(--accent-color, var(--bs-primary)) !important;
 }
 
 .bp-stage-new-row {
-    background-color: var(--bs-tertiary-bg);
+    background-color: color-mix(in srgb, var(--accent-color, var(--bs-primary)) 4%, transparent);
+}
+
+#bpStagesTable .bp-stage-new-row .bp-stage-inline-input {
+    background-color: color-mix(in srgb, var(--bs-body-color) 4%, transparent) !important;
+    border-color: var(--bs-border-color-translucent, rgba(127, 127, 127, 0.25)) !important;
+}
+
+[data-oled-mode="true"] #bpStagesTable .bp-stage-new-row {
+    background-color: #090909;
+}
+
+[data-oled-mode="true"] #bpStagesTable .bp-stage-new-row .bp-stage-inline-input {
+    background-color: #000000 !important;
+    border-color: #242424 !important;
+}
+
+#bpStageHoursTable .mod-pill-datetime {
+    width: auto;
+}
+
+#bpStageHoursTable .mod-pill-datetime__trigger {
+    padding: 0.26rem 0.55rem;
+    font-size: 0.82rem;
+    min-height: 1.95rem;
+    gap: 0.35rem;
+    background: color-mix(in srgb, var(--bs-body-color) 4%, transparent);
+    border-color: var(--bs-border-color-translucent, rgba(127, 127, 127, 0.24));
+}
+
+#bpStageHoursTable .mod-pill-datetime__clear {
+    width: 1.15rem;
+    height: 1.15rem;
+    font-size: 0.75rem;
+    background: color-mix(in srgb, var(--bs-body-color) 10%, transparent);
+}
+
+[data-oled-mode="true"] #bpStageHoursTable .mod-pill-datetime__trigger {
+    background: #0a0a0a;
+    border-color: #262626;
+}
+
+[data-oled-mode="true"] #bpStageHoursTable .mod-pill-datetime__trigger:hover {
+    border-color: color-mix(in srgb, var(--accent-color, var(--bs-primary)) 45%, #262626);
 }
 
 .bp-sidebar-subnav .bp-subnav-link {
@@ -2867,4 +2967,74 @@ a.bp-file-count-badge:hover {
     background-color: var(--accent-color, var(--bs-primary)) !important;
     border-color: var(--accent-color, var(--bs-primary)) !important;
     color: #fff !important;
+}
+
+/* ==========================================================================
+   Timetable Dark & OLED Mode Harmonisierung
+   ========================================================================== */
+.bp-tt-stage-col.is-internal-2col .bp-tt-subcol:last-child .bp-tt-col-body {
+    background-color: color-mix(in srgb, var(--bs-warning) 2.5%, transparent);
+}
+
+[data-bs-theme="dark"] .bp-tt-canvas-wrap {
+    background-color: #1e1e1e !important;
+    border-color: rgba(255, 255, 255, 0.14) !important;
+}
+
+[data-bs-theme="dark"] .bp-tt-time-axis,
+[data-bs-theme="dark"] .bp-tt-col-header,
+[data-bs-theme="dark"] .bp-tt-subcol-head {
+    background-color: #25272b !important;
+}
+
+[data-bs-theme="dark"] .bp-tt-time-axis,
+[data-bs-theme="dark"] .bp-tt-col-header,
+[data-bs-theme="dark"] .bp-tt-subcol-head,
+[data-bs-theme="dark"] .bp-tt-stage-col,
+[data-bs-theme="dark"] .bp-tt-subcol {
+    border-color: rgba(255, 255, 255, 0.1) !important;
+}
+
+[data-bs-theme="dark"] .bp-tt-hour-line {
+    border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+[data-bs-theme="dark"] .bp-tt-pool-item {
+    background-color: color-mix(in srgb, var(--bs-body-color) 4%, #242424) !important;
+    border-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+[data-oled-mode="true"] .bp-tt-canvas-wrap {
+    background-color: #050505 !important;
+    border-color: #1f1f1f !important;
+}
+
+[data-oled-mode="true"] .bp-tt-time-axis,
+[data-oled-mode="true"] .bp-tt-col-header {
+    background-color: #0d0d0d !important;
+}
+
+[data-oled-mode="true"] .bp-tt-subcol-head {
+    background-color: #090909 !important;
+}
+
+[data-oled-mode="true"] .bp-tt-time-axis,
+[data-oled-mode="true"] .bp-tt-col-header,
+[data-oled-mode="true"] .bp-tt-subcol-head,
+[data-oled-mode="true"] .bp-tt-stage-col,
+[data-oled-mode="true"] .bp-tt-subcol {
+    border-color: #1c1c1c !important;
+}
+
+[data-oled-mode="true"] .bp-tt-hour-line {
+    border-bottom-color: rgba(255, 255, 255, 0.07);
+}
+
+[data-oled-mode="true"] .bp-tt-pool-item {
+    background-color: #0b0b0b !important;
+    border-color: #222222 !important;
+}
+
+[data-oled-mode="true"] .bp-tt-pool-item:hover {
+    background-color: color-mix(in srgb, var(--accent-color, var(--bs-primary)) 8%, #0b0b0b) !important;
 }

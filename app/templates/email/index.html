@@ -98,6 +98,21 @@
         </button>
     </li>
     <li class="email-action-primary">
+        {% if is_spam_folder %}
+        <button type="button" class="dropdown-item" data-action="mark-not-spam" data-email-id="{{ email.id }}"
+                title="{{ _('email.spam.not_spam_btn') }}" aria-label="{{ _('email.spam.not_spam_btn') }}">
+            <i class="bi bi-shield-check" aria-hidden="true"></i>
+            <span class="email-action-label">{{ _('email.spam.not_spam_btn') }}</span>
+        </button>
+        {% else %}
+        <button type="button" class="dropdown-item text-warning" data-action="mark-spam" data-email-id="{{ email.id }}"
+                title="{{ _('email.spam.mark_spam_btn') }}" aria-label="{{ _('email.spam.mark_spam_btn') }}">
+            <i class="bi bi-shield-exclamation" aria-hidden="true"></i>
+            <span class="email-action-label">{{ _('email.spam.mark_spam_btn') }}</span>
+        </button>
+        {% endif %}
+    </li>
+    <li class="email-action-primary">
         <button type="button" class="dropdown-item text-danger" data-action="delete-email" data-email-id="{{ email.id }}"
                 title="{{ _('email.index.actions.delete') }}" aria-label="{{ _('email.index.actions.delete') }}">
             <i class="bi bi-trash" aria-hidden="true"></i>
@@ -580,11 +595,21 @@
                 <a href="{{ url_for('email.compose') }}" class="btn btn-accent mod-pill-btn">
                     <i class="bi bi-pencil-square"></i> {{ _('email.index.buttons.compose') }}
                 </a>
+                {% if ai_email_available %}
+                <button type="button" class="btn mod-pill-btn mod-pill-btn--outline ms-2 js-email-ai-spam-open" data-bs-toggle="modal" data-bs-target="#emailAiSpamModal">
+                    <i class="bi bi-shield-exclamation me-1" aria-hidden="true"></i>{{ _('email.ai.spam_scan.button') }}
+                </button>
+                {% endif %}
             </div>
         </div>
 
-        <div class="d-none d-xl-block mod-toolbar email-list-toolbar mb-3">
+        <div class="d-none d-xl-flex justify-content-between align-items-center mod-toolbar email-list-toolbar mb-3">
             <h4 class="mb-0 email-list-toolbar-title"><span class="me-2">{% if current_folder_obj %}{{ folder_icon(current_folder_obj) }}{% else %}<i class="bi bi-folder"></i>{% endif %}</span>{{ folder_display_name or _('email.index.folder_default') }}</h4>
+            {% if ai_email_available %}
+            <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--outline js-email-ai-spam-open" data-bs-toggle="modal" data-bs-target="#emailAiSpamModal">
+                <i class="bi bi-shield-exclamation me-1" aria-hidden="true"></i>{{ _('email.ai.spam_scan.button') }}
+            </button>
+            {% endif %}
         </div>
 
         <div class="mod-toolbar d-lg-none mb-3">
@@ -607,6 +632,74 @@
         {{ email_list_load_more() }}
     </div>
 </div>
+{% if ai_email_available %}
+{% set scan_limit = ai_email_batch_limit|default(20) %}
+<div class="modal fade" id="emailAiSpamModal" tabindex="-1" aria-labelledby="emailAiSpamModalLabel" aria-hidden="true"
+     data-scan-url="{{ url_for('email.ai_spam_scan') }}"
+     data-move-url="{{ url_for('email.ai_move_to_spam') }}"
+     data-not-spam-url="{{ url_for('email.mark_email_not_spam', email_id=0) }}"
+     data-folder="{{ current_folder }}"
+     data-mailbox-id="{{ active_mailbox_id or '' }}"
+     data-spam-folder="{{ ai_spam_folder or '' }}"
+     data-limit="{{ scan_limit }}"
+     data-i18n-no-spam="{{ _('email.ai.spam_scan.no_spam_found') }}"
+     data-i18n-all-checked="{{ _('email.ai.spam_scan.all_checked') }}"
+     data-i18n-auto-moved="{{ _('email.ai.spam_scan.auto_moved_badge') }}"
+     data-i18n-not-spam="{{ _('email.spam.not_spam_btn') }}"
+     data-i18n-spam-badge="{{ _('email.ai.spam_scan.spam_badge') }}"
+     data-i18n-ok-badge="{{ _('email.ai.spam_scan.ok_badge') }}"
+     data-i18n-error="{{ _('email.ai.trust_check.error') }}"
+     data-i18n-no-spam-folder="{{ _('email.ai.errors.no_spam_folder') }}">
+    <div class="modal-dialog modal-lg modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5 class="modal-title" id="emailAiSpamModalLabel">
+                    <i class="bi bi-shield-exclamation me-2" aria-hidden="true"></i>{{ _('email.ai.spam_scan.modal_title', limit=scan_limit) }}
+                </h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('email.index.mobile.close') }}"></button>
+            </div>
+            <div class="modal-body">
+                <div class="alert portal-msg portal-msg--info mb-3" role="note">
+                    <div class="portal-msg__body">
+                        <div class="portal-msg__icon" aria-hidden="true"><i class="bi bi-shield-lock"></i></div>
+                        <div class="portal-msg__content">
+                            <p class="portal-msg__text mb-0">{{ _('email.ai.spam_scan.privacy_notice', folder=folder_display_name or current_folder, limit=scan_limit) }}</p>
+                        </div>
+                    </div>
+                </div>
+                <div id="emailAiSpamStartWrap" class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                    <span class="small text-body-secondary" id="emailAiSpamBatchInfo">{{ _('email.ai.spam_scan.batch_limit_info', limit=scan_limit) }}</span>
+                    <div class="d-flex align-items-center gap-2">
+                        <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--outline-muted" id="emailAiSpamResetBtn" hidden>
+                            <i class="bi bi-arrow-counterclockwise me-1" aria-hidden="true"></i>{{ _('email.ai.spam_scan.reset_history') }}
+                        </button>
+                        <button type="button" class="btn btn-accent mod-pill-btn" id="emailAiSpamStartBtn">
+                            <span class="spinner-border spinner-border-sm me-1 d-none" id="emailAiSpamSpinner" role="status" aria-hidden="true"></span>
+                            <i class="bi bi-stars me-1" id="emailAiSpamIcon" aria-hidden="true"></i>
+                            <span>{{ _('email.ai.spam_scan.confirm_start', limit=scan_limit) }}</span>
+                        </button>
+                    </div>
+                </div>
+                <div id="emailAiSpamError" class="alert alert-danger small" hidden role="alert"></div>
+                <div id="emailAiSpamResultsWrap" hidden>
+                    <div class="list-group mb-3" id="emailAiSpamResultsList"></div>
+                    <div class="small text-body-secondary mb-2">
+                        <i class="bi bi-info-circle me-1" aria-hidden="true"></i>{{ _('email.ai.trust_check.disclaimer') }}
+                    </div>
+                </div>
+            </div>
+            <div class="modal-footer justify-content-between">
+                <button type="button" class="btn mod-pill-btn mod-pill-btn--outline" id="emailAiSpamNextBtn" hidden>
+                    {{ _('email.ai.spam_scan.next_batch', limit=scan_limit) }}
+                </button>
+                <div class="d-flex gap-2 ms-auto">
+                    <button type="button" class="btn mod-pill-btn mod-pill-btn--outline-muted" data-bs-dismiss="modal">{{ _('email.index.buttons.cancel') }}</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+{% endif %}
 </div>
 {% endblock %}
 
@@ -624,6 +717,8 @@ const EMAIL_FOLDER_URLS = {
     colorDot: "{{ url_for('email.set_email_color_dot', email_id=0) }}".replace('/0/', '/EMAIL_ID/'),
     delete: "{{ url_for('email.delete_email', email_id=0) }}".replace('/0', ''),
     move: "{{ url_for('email.move_email', email_id=0) }}".replace('/0', ''),
+    markSpam: "{{ url_for('email.mark_email_spam', email_id=0) }}".replace('/0', ''),
+    markNotSpam: "{{ url_for('email.mark_email_not_spam', email_id=0) }}".replace('/0', ''),
     folderCreate: "{{ url_for('email.create_folder') }}",
     folderDelete: "{{ url_for('email.delete_folder') }}",
 };
@@ -960,6 +1055,16 @@ document.addEventListener('click', (e) => {
     } else if (name === 'delete-email') {
         e.preventDefault();
         handleDeleteEmail(emailId);
+    } else if (name === 'mark-spam' || name === 'mark-not-spam') {
+        e.preventDefault();
+        const url = (name === 'mark-spam' ? EMAIL_FOLDER_URLS.markSpam : EMAIL_FOLDER_URLS.markNotSpam) + '/' + emailId;
+        emailApi(url, { method: 'POST', body: {} })
+            .then((data) => {
+                const row = document.querySelector(`.email-item[data-email-id="${emailId}"]`);
+                if (row) row.remove();
+                emailAlert(data.message || '', 'success');
+            })
+            .catch((err) => emailAlert(err.message || 'Error', 'danger'));
     } else if (name === 'open-folder-create') {
         e.preventDefault();
         const targetId = action.dataset.folderInline || 'emailFolderCreateSidebar';
@@ -1124,8 +1229,11 @@ function handleSyncSubmit(event, form) {
         const level = (job && job.level) || (status === 'success' ? 'success' : status === 'warning' ? 'warning' : 'danger');
         const msg = (job && job.message) || EMAIL_MESSAGES.sync_failed;
         emailAlert(msg, level);
-        if (status === 'success' && job && job.shouldRefresh !== false) {
-            setTimeout(() => window.location.reload(), 800);
+        const shouldRefresh = Boolean(
+            job && (job.shouldRefresh === true || (status === 'success' && job.shouldRefresh !== false))
+        );
+        if (shouldRefresh) {
+            setTimeout(() => window.location.reload(), 600);
             return;
         }
         setSyncButtonsState(false);
@@ -1228,6 +1336,204 @@ function handleSyncSubmit(event, form) {
     document.addEventListener('dragover', onDragOver);
     document.addEventListener('dragleave', onDragLeave);
     document.addEventListener('drop', onDrop);
+})();
+
+(function () {
+    const modalEl = document.getElementById('emailAiSpamModal');
+    if (!modalEl) return;
+    const startBtn = document.getElementById('emailAiSpamStartBtn');
+    const nextBtn = document.getElementById('emailAiSpamNextBtn');
+    const resetBtn = document.getElementById('emailAiSpamResetBtn');
+    const spinner = document.getElementById('emailAiSpamSpinner');
+    const icon = document.getElementById('emailAiSpamIcon');
+    const errEl = document.getElementById('emailAiSpamError');
+    const resultsWrap = document.getElementById('emailAiSpamResultsWrap');
+    const resultsList = document.getElementById('emailAiSpamResultsList');
+    const scanLimit = parseInt(modalEl.dataset.limit || '20', 10) || 20;
+    const storageKey = `pt_ai_spam_checked_${modalEl.dataset.mailboxId || 'main'}_${modalEl.dataset.folder || 'INBOX'}`;
+
+    function getCheckedIds() {
+        try {
+            const raw = sessionStorage.getItem(storageKey);
+            const arr = raw ? JSON.parse(raw) : [];
+            return Array.isArray(arr) ? arr : [];
+        } catch (_e) {
+            return [];
+        }
+    }
+
+    function addCheckedIds(ids) {
+        try {
+            const merged = Array.from(new Set(getCheckedIds().concat(ids)));
+            sessionStorage.setItem(storageKey, JSON.stringify(merged));
+        } catch (_e) {}
+        updateResetBtn();
+    }
+
+    function updateResetBtn() {
+        if (resetBtn) {
+            resetBtn.hidden = getCheckedIds().length === 0;
+        }
+    }
+
+    function getCsrf() {
+        const m = document.querySelector('meta[name="csrf-token"]');
+        return m ? m.getAttribute('content') : '';
+    }
+
+    function setBusy(busy) {
+        startBtn.disabled = busy;
+        nextBtn.disabled = busy;
+        if (resetBtn) resetBtn.disabled = busy;
+        spinner.classList.toggle('d-none', !busy);
+        icon.classList.toggle('d-none', busy);
+    }
+
+    function renderScanResults(data) {
+        resultsList.innerHTML = '';
+        const items = Array.isArray(data.items) ? data.items : [];
+        const autoMovedIds = new Set(Array.isArray(data.auto_moved_ids) ? data.auto_moved_ids : []);
+        let hasSpam = false;
+
+        items.forEach((item) => {
+            if (item.is_spam) hasSpam = true;
+            if (autoMovedIds.has(item.id)) {
+                const domRow = document.querySelector(`.email-item[data-email-id="${item.id}"]`);
+                if (domRow) domRow.remove();
+            }
+
+            const row = document.createElement('div');
+            row.className = 'list-group-item d-flex align-items-start justify-content-between gap-2';
+
+            const body = document.createElement('div');
+            body.className = 'min-width-0 flex-grow-1';
+
+            const top = document.createElement('div');
+            top.className = 'd-flex align-items-center gap-2 flex-wrap';
+
+            const subj = document.createElement('strong');
+            subj.className = 'text-truncate';
+            subj.textContent = item.subject || '(ohne Betreff)';
+
+            const badge = document.createElement('span');
+            badge.className = item.is_spam ? 'badge bg-danger' : 'badge bg-secondary';
+            const badgeText = item.is_spam
+                ? (modalEl.dataset.i18nSpamBadge || 'Spam')
+                : (modalEl.dataset.i18nOkBadge || 'Unauffällig');
+            badge.textContent = badgeText + ' (' + (item.confidence || 0) + '%)';
+
+            top.appendChild(subj);
+            top.appendChild(badge);
+
+            if (autoMovedIds.has(item.id)) {
+                const movedBadge = document.createElement('span');
+                movedBadge.className = 'badge bg-warning text-dark';
+                movedBadge.textContent = modalEl.dataset.i18nAutoMoved || 'In Spam verschoben';
+                top.appendChild(movedBadge);
+            }
+
+            const sender = document.createElement('div');
+            sender.className = 'small text-body-secondary text-truncate';
+            sender.textContent = item.sender || '';
+
+            body.appendChild(top);
+            body.appendChild(sender);
+            if (item.reason) {
+                const reason = document.createElement('div');
+                reason.className = 'small mt-1';
+                reason.textContent = item.reason;
+                body.appendChild(reason);
+            }
+            row.appendChild(body);
+
+            if (autoMovedIds.has(item.id)) {
+                const undoBtn = document.createElement('button');
+                undoBtn.type = 'button';
+                undoBtn.className = 'btn btn-sm mod-pill-btn mod-pill-btn--outline flex-shrink-0';
+                undoBtn.textContent = modalEl.dataset.i18nNotSpam || 'Kein Spam';
+                undoBtn.addEventListener('click', async () => {
+                    undoBtn.disabled = true;
+                    const url = (modalEl.dataset.notSpamUrl || '/email/not-spam/0').replace('/0', '/' + item.id);
+                    try {
+                        const r = await emailApi(url, { method: 'POST', body: {} });
+                        undoBtn.remove();
+                        emailAlert(r.message || '', 'success');
+                    } catch (e) {
+                        undoBtn.disabled = false;
+                        emailAlert(e.message || 'Error', 'danger');
+                    }
+                });
+                row.appendChild(undoBtn);
+            }
+
+            resultsList.appendChild(row);
+        });
+
+        resultsWrap.hidden = false;
+        if (!items.length) {
+            const emptyInfo = document.createElement('div');
+            emptyInfo.className = 'small text-body-secondary';
+            emptyInfo.textContent = modalEl.dataset.i18nAllChecked || '';
+            resultsList.appendChild(emptyInfo);
+        } else if (!hasSpam) {
+            const info = document.createElement('div');
+            info.className = 'small text-success mb-2';
+            info.textContent = modalEl.dataset.i18nNoSpam || '';
+            resultsList.prepend(info);
+        }
+        nextBtn.hidden = !data.has_more;
+    }
+
+    async function runScan() {
+        errEl.hidden = true;
+        setBusy(true);
+        try {
+            const res = await fetch(modalEl.dataset.scanUrl, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': getCsrf(),
+                    'X-Requested-With': 'XMLHttpRequest',
+                },
+                body: JSON.stringify({
+                    confirmed: true,
+                    folder: modalEl.dataset.folder || 'INBOX',
+                    mailbox_id: modalEl.dataset.mailboxId || null,
+                    limit: scanLimit,
+                    exclude_ids: getCheckedIds(),
+                }),
+            });
+            const data = await res.json();
+            if (!res.ok || !data.success) {
+                throw new Error(data.error || modalEl.dataset.i18nError || 'Error');
+            }
+            if (data.spam_folder) {
+                modalEl.dataset.spamFolder = data.spam_folder;
+            }
+            const scannedIds = (data.items || []).map((it) => it.id).filter(Boolean);
+            if (scannedIds.length) {
+                addCheckedIds(scannedIds);
+            }
+            renderScanResults(data);
+        } catch (err) {
+            errEl.textContent = err.message || modalEl.dataset.i18nError || 'Error';
+            errEl.hidden = false;
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    updateResetBtn();
+    startBtn.addEventListener('click', runScan);
+    nextBtn.addEventListener('click', runScan);
+    if (resetBtn) {
+        resetBtn.addEventListener('click', () => {
+            try { sessionStorage.removeItem(storageKey); } catch (_e) {}
+            updateResetBtn();
+            resultsWrap.hidden = true;
+            resultsList.innerHTML = '';
+        });
+    }
 })();
 </script>
 {% endblock %}

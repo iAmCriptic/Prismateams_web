@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from app import db
 from app.models.user import User
 from app.utils.common import portal_now_naive
-from app.utils.session_manager import revoke_all_sessions
+from app.utils.session_manager import revoke_all_sessions, revoke_all_sessions_for_users
 
 logger = logging.getLogger(__name__)
 
@@ -33,25 +33,24 @@ def cleanup_expired_invite_accounts():
         ).all()
 
         deactivated_count = 0
-        for user in expired_active_users:
+        if expired_active_users:
             try:
-                user.is_active = False
-                user.auto_deactivated_at = now_utc
-                revoke_all_sessions(user.id, exclude_current=False)
-                deactivated_count += 1
-                logger.info(
-                    "Befristeter Account deaktiviert: %s (id=%s, active_until=%s)",
-                    user.email,
-                    user.id,
-                    user.account_active_until,
-                )
+                for user in expired_active_users:
+                    user.is_active = False
+                    user.auto_deactivated_at = now_utc
+                    deactivated_count += 1
+                    logger.info(
+                        "Befristeter Account deaktiviert: %s (id=%s, active_until=%s)",
+                        user.email,
+                        user.id,
+                        user.account_active_until,
+                    )
+                revoke_all_sessions_for_users([u.id for u in expired_active_users])
+                db.session.commit()
             except Exception as e:
-                logger.error("Fehler beim Deaktivieren des Accounts %s: %s", user.id, e)
+                logger.error("Fehler beim Deaktivieren befristeter Accounts: %s", e)
                 db.session.rollback()
-                continue
-
-        if deactivated_count > 0:
-            db.session.commit()
+                deactivated_count = 0
 
         # 2) Automatisch deaktivierte Accounts nach 7 Tagen endgültig löschen (wenn nicht reaktiviert).
         deletable_users = User.query.filter(

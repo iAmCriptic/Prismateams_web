@@ -1,0 +1,514 @@
+/* Shared Micro-Interactions (01–11) — zero design-change feel upgrades.
+ * Respects Light / Dark / OLED tokens and prefers-reduced-motion.
+ */
+
+/* ==========================================================================
+   01. Animated Theme Switching (View Transitions API + CSS fallback)
+   ========================================================================== */
+
+::view-transition-old(root),
+::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+    z-index: 1;
+}
+
+::view-transition-new(root) {
+    z-index: 9999;
+    animation: ptThemeReveal 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes ptThemeReveal {
+    from {
+        clip-path: circle(0% at var(--pt-theme-x, 50%) var(--pt-theme-y, 50%));
+    }
+    to {
+        clip-path: circle(150% at var(--pt-theme-x, 50%) var(--pt-theme-y, 50%));
+    }
+}
+
+html.pt-theme-transitioning,
+html.pt-theme-transitioning body,
+html.pt-theme-transitioning .card,
+html.pt-theme-transitioning .mod-sidebar,
+html.pt-theme-transitioning .top-navbar-portal,
+html.pt-theme-transitioning .modal-content,
+html.pt-theme-transitioning .mod-bulk-bar {
+    transition: background-color 0.28s ease, color 0.24s ease, border-color 0.28s ease !important;
+}
+
+
+/* ==========================================================================
+   02. Connected Progress Indicators (Steppers & Wizard Lines)
+   ========================================================================== */
+
+.setup-stepper__line,
+.mod-stepper__line {
+    position: relative;
+    overflow: hidden;
+}
+
+.setup-stepper__line::after,
+.mod-stepper__line::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: color-mix(in srgb, var(--accent-color, var(--bs-primary)) 65%, transparent);
+    transform: scaleX(0);
+    transform-origin: left center;
+    transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.setup-stepper__line.is-done::after,
+.mod-stepper__line.is-done::after {
+    transform: scaleX(1);
+}
+
+.setup-stepper__btn.is-active,
+.mod-stepper__btn.is-active {
+    animation: ptStepperPulse 2.4s ease-in-out infinite;
+}
+
+@keyframes ptStepperPulse {
+    0%, 100% {
+        box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-color, var(--bs-primary)) 32%, transparent);
+    }
+    50% {
+        box-shadow: 0 0 0 6px color-mix(in srgb, var(--accent-color, var(--bs-primary)) 0%, transparent);
+    }
+}
+
+.mod-stepper {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem;
+}
+
+.mod-stepper__item {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+}
+
+.mod-stepper__btn {
+    width: 2.35rem;
+    height: 2.35rem;
+    border-radius: var(--mod-radius-pill, 1.5rem);
+    border: 1.5px solid var(--bs-border-color);
+    background: var(--bs-body-bg);
+    color: var(--bs-secondary-color);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.95rem;
+    transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease, transform 0.2s ease;
+}
+
+.mod-stepper__btn.is-done {
+    border-color: color-mix(in srgb, var(--accent-color, var(--bs-primary)) 50%, transparent);
+    color: var(--accent-color, var(--bs-primary));
+    background: color-mix(in srgb, var(--accent-color, var(--bs-primary)) 10%, transparent);
+}
+
+.mod-stepper__btn.is-active {
+    background: var(--accent-style, var(--accent-color, var(--bs-primary)));
+    border-color: transparent;
+    color: var(--bs-white, #fff);
+}
+
+.mod-stepper__line {
+    width: 1.75rem;
+    height: 2px;
+    border-radius: var(--mod-radius-pill, 1.5rem);
+    background: var(--bs-border-color);
+    flex-shrink: 0;
+}
+
+
+/* ==========================================================================
+   03. Skeleton-to-Content Transition
+   ========================================================================== */
+
+.mod-skeleton {
+    position: relative;
+    overflow: hidden;
+    border-radius: 0.65rem;
+    background: color-mix(in srgb, var(--bs-body-color) 7%, transparent);
+    min-height: 1rem;
+}
+
+.mod-skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(
+        90deg,
+        transparent 0%,
+        color-mix(in srgb, var(--bs-body-color) 8%, transparent) 50%,
+        transparent 100%
+    );
+    animation: ptSkeletonShimmer 1.35s ease-in-out infinite;
+}
+
+@keyframes ptSkeletonShimmer {
+    100% {
+        transform: translateX(100%);
+    }
+}
+
+.mod-skeleton-content,
+[data-skeleton-target] {
+    transition: opacity 0.24s cubic-bezier(0.22, 1, 0.36, 1), transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mod-skeleton-content.is-revealing,
+[data-skeleton-target].is-revealing {
+    animation: ptSkeletonReveal 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes ptSkeletonReveal {
+    from {
+        opacity: 0;
+        transform: translateY(5px);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0);
+    }
+}
+
+
+/* ==========================================================================
+   04. Real-Time Input Feedback
+   ========================================================================== */
+
+.mod-pill-input,
+.form-control,
+.form-select {
+    transition: border-color 0.18s ease, box-shadow 0.2s ease, background-color 0.18s ease;
+}
+
+.mod-pill-input:focus,
+.form-control:focus {
+    border-color: color-mix(in srgb, var(--accent-color, var(--bs-primary)) 55%, var(--bs-border-color));
+    box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--accent-color, var(--bs-primary)) 16%, transparent);
+}
+
+.form-control.is-valid,
+.mod-pill-input.is-valid {
+    animation: ptInputPop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pt-input-shake {
+    animation: ptInputShake 0.32s cubic-bezier(0.36, 0.07, 0.19, 0.97) both;
+}
+
+@keyframes ptInputPop {
+    0% { transform: scale(1); }
+    45% { transform: scale(1.008); }
+    100% { transform: scale(1); }
+}
+
+@keyframes ptInputShake {
+    0%, 100% { transform: translateX(0); }
+    20% { transform: translateX(-4px); }
+    45% { transform: translateX(4px); }
+    70% { transform: translateX(-2px); }
+    85% { transform: translateX(2px); }
+}
+
+.pt-char-counter {
+    display: inline-flex;
+    align-items: center;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--bs-secondary-color);
+    font-variant-numeric: tabular-nums;
+    transition: color 0.18s ease, transform 0.18s ease;
+}
+
+.pt-char-counter.is-warn {
+    color: var(--bs-warning-text-emphasis, var(--bs-warning));
+}
+
+.pt-char-counter.is-limit {
+    color: var(--bs-danger);
+    transform: scale(1.04);
+}
+
+
+/* ==========================================================================
+   05. Elastic Overscroll
+   ========================================================================== */
+
+.mod-main,
+.mod-list-table-wrap,
+.side-menu,
+[data-elastic-scroll] {
+    overscroll-behavior-y: contain;
+}
+
+.pt-elastic-target {
+    will-change: transform;
+    transform: translate3d(0, var(--pt-overscroll-y, 0px), 0);
+}
+
+.pt-elastic-target.is-snapping {
+    transition: transform 0.38s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+
+/* ==========================================================================
+   06. Swipe-to-Action
+   ========================================================================== */
+
+[data-swipe-actions] {
+    position: relative;
+    overflow: hidden;
+    touch-action: pan-y;
+}
+
+.pt-swipe-surface {
+    position: relative;
+    z-index: 1;
+    background: var(--bs-body-bg);
+    will-change: transform;
+}
+
+.pt-swipe-surface.is-snapping {
+    transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pt-swipe-backdrop {
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 1rem;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 0.14s ease;
+}
+
+.pt-swipe-backdrop.is-active {
+    opacity: 1;
+}
+
+.pt-swipe-backdrop--right {
+    background: color-mix(in srgb, var(--bs-success) 16%, transparent);
+    color: var(--bs-success);
+}
+
+.pt-swipe-backdrop--left {
+    background: color-mix(in srgb, var(--bs-danger) 16%, transparent);
+    color: var(--bs-danger);
+}
+
+.pt-swipe-icon {
+    font-size: 1.15rem;
+    transition: transform 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.pt-swipe-backdrop.is-armed .pt-swipe-icon {
+    transform: scale(1.22);
+}
+
+
+/* ==========================================================================
+   07. Hold-to-Confirm
+   ========================================================================== */
+
+[data-hold-confirm] {
+    position: relative;
+    overflow: hidden;
+    user-select: none;
+    -webkit-user-select: none;
+    touch-action: none;
+}
+
+[data-hold-confirm]::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 0;
+    background: currentColor;
+    opacity: 0.18;
+    transform-origin: left center;
+    transform: scaleX(var(--pt-hold-progress, 0));
+    pointer-events: none;
+    transition: transform 0.05s linear;
+}
+
+[data-hold-confirm] > * {
+    position: relative;
+    z-index: 1;
+}
+
+[data-hold-confirm].is-holding {
+    transform: scale(0.985);
+}
+
+[data-hold-confirm].is-confirmed {
+    animation: ptInputPop 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+
+/* ==========================================================================
+   08. Selection-Aware Floating Toolbar & 10. Multi-Selection Stacking
+   ========================================================================== */
+
+.mod-bulk-bar {
+    position: relative;
+    transition: box-shadow 0.24s ease, transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), border-color 0.2s ease;
+}
+
+.mod-bulk-bar.is-floating {
+    position: sticky;
+    top: calc(var(--top-navbar-height, 64px) + 0.5rem);
+    z-index: 1020;
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    background: color-mix(in srgb, var(--bs-tertiary-bg) 90%, transparent);
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.14);
+}
+
+html[data-oled-mode="true"] .mod-bulk-bar.is-floating {
+    box-shadow: 0 0 0 1px var(--bs-border-color);
+}
+
+/* Multi-selection stacking depth when 2+ items selected */
+.mod-bulk-bar.is-multi-stacked::before,
+.mod-bulk-bar.is-multi-stacked::after {
+    content: "";
+    position: absolute;
+    left: 0.85rem;
+    right: 0.85rem;
+    height: 0.55rem;
+    border-radius: 0 0 var(--mod-radius-pill, 1.5rem) var(--mod-radius-pill, 1.5rem);
+    border: 1px solid var(--bs-border-color);
+    border-top: none;
+    background: var(--bs-tertiary-bg);
+    pointer-events: none;
+    transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.2s ease;
+}
+
+.mod-bulk-bar.is-multi-stacked::before {
+    bottom: -5px;
+    z-index: -1;
+    opacity: 0.85;
+}
+
+.mod-bulk-bar.is-multi-stacked::after {
+    left: 1.55rem;
+    right: 1.55rem;
+    bottom: -9px;
+    z-index: -2;
+    opacity: 0.55;
+}
+
+.pt-count-pop {
+    display: inline-block;
+    animation: ptCountPop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes ptCountPop {
+    0% { transform: scale(0.82); opacity: 0.65; }
+    55% { transform: scale(1.16); }
+    100% { transform: scale(1); opacity: 1; }
+}
+
+.card.file-item,
+.card.folder-item,
+tr.mod-list-row {
+    transition: outline-color 0.16s ease, background-color 0.16s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.card.file-item.is-selected,
+.card.folder-item.is-selected {
+    transform: translateY(-1px);
+}
+
+
+/* ==========================================================================
+   09. Particle Burst Feedback
+   ========================================================================== */
+
+.pt-particle {
+    position: fixed;
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    pointer-events: none;
+    z-index: 9998;
+    will-change: transform, opacity;
+}
+
+
+/* ==========================================================================
+   11. Animated Empty-State Transition
+   ========================================================================== */
+
+.mod-empty-state,
+.pt-empty-animated {
+    animation: ptEmptyFadeIn 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.mod-empty-state .bi {
+    display: inline-block;
+    animation: ptEmptyIconFloat 3.4s ease-in-out infinite;
+}
+
+@keyframes ptEmptyFadeIn {
+    from {
+        opacity: 0;
+        transform: translateY(8px) scale(0.985);
+    }
+    to {
+        opacity: 1;
+        transform: translateY(0) scale(1);
+    }
+}
+
+@keyframes ptEmptyIconFloat {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-3px); }
+}
+
+
+/* ==========================================================================
+   Reduced Motion Accessibility
+   ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+    ::view-transition-new(root),
+    .setup-stepper__btn.is-active,
+    .mod-stepper__btn.is-active,
+    .mod-skeleton::after,
+    .mod-skeleton-content.is-revealing,
+    [data-skeleton-target].is-revealing,
+    .form-control.is-valid,
+    .pt-input-shake,
+    .pt-count-pop,
+    .mod-empty-state,
+    .mod-empty-state .bi,
+    [data-hold-confirm].is-confirmed {
+        animation: none !important;
+    }
+
+    .setup-stepper__line::after,
+    .mod-stepper__line::after,
+    .pt-elastic-target.is-snapping,
+    .pt-swipe-surface.is-snapping,
+    .mod-bulk-bar,
+    .mod-bulk-bar.is-multi-stacked::before,
+    .mod-bulk-bar.is-multi-stacked::after {
+        transition: none !important;
+    }
+}

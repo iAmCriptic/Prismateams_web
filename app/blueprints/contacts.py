@@ -3,7 +3,7 @@ from flask_login import login_required, current_user
 from app import db
 from app.models.contact import Contact, ContactFavorite, ContactFolder
 from app.models.email import EmailMessage
-from app.utils.access_control import check_module_access
+from app.utils.access_control import check_module_access, has_module_access
 from app.utils.i18n import translate
 from app.utils.module_visibility import (
     VISIBILITY_PRIVATE,
@@ -667,17 +667,26 @@ def api_bulk_delete():
 
     deleted = 0
     skipped = 0
+    to_delete = []
     for contact in Contact.query.filter(Contact.id.in_(ids)).all():
         if not can_view_item(current_user, contact, 'contacts') or not can_edit_item(current_user, contact, 'contacts'):
             skipped += 1
             continue
+        to_delete.append(contact)
+
+    if to_delete:
+        delete_ids = [c.id for c in to_delete]
         try:
-            ContactFavorite.query.filter_by(contact_id=contact.id).delete()
-            db.session.delete(contact)
-            deleted += 1
+            ContactFavorite.query.filter(ContactFavorite.contact_id.in_(delete_ids)).delete(
+                synchronize_session=False
+            )
+            for contact in to_delete:
+                db.session.delete(contact)
+                deleted += 1
         except Exception as exc:
-            logging.error(f"Bulk-Delete Kontakt {contact.id}: {exc}")
-            skipped += 1
+            logging.error(f"Bulk-Delete Kontakte {delete_ids}: {exc}")
+            skipped += len(to_delete)
+            deleted = 0
 
     try:
         db.session.commit()
@@ -754,15 +763,32 @@ def search():
                 'display': f"{((contact.salutation + ' ') if contact.salutation else '') + contact.name} <{contact.email}>"
             })
     
-    # 2. Suche in E-Mail-Adressen aus empfangenen E-Mails
-    # Extrahiere E-Mail-Adressen aus sender, recipients und cc Feldern
-    email_messages = EmailMessage.query.filter(
-        or_(
-            EmailMessage.sender.ilike(f'%{query}%'),
-            EmailMessage.recipients.ilike(f'%{query}%'),
-            EmailMessage.cc.ilike(f'%{query}%')
-        )
-    ).limit(50).all()
+    # 2. Suche in E-Mail-Adressen aus empfangenen E-Mails (nur mit E-Mail-Berechtigung & Mailbox-Zugriff)
+    email_messages = []
+    if has_module_access(current_user, 'module_email'):
+        from app.blueprints.email.mailbox import check_email_permission
+        from app.utils.multi_mailboxes import get_accessible_mailboxes, is_email_multi_enabled
+
+        if check_email_permission('read'):
+            msg_filter = or_(
+                EmailMessage.sender.ilike(f'%{query}%'),
+                EmailMessage.recipients.ilike(f'%{query}%'),
+                EmailMessage.cc.ilike(f'%{query}%'),
+            )
+            if is_email_multi_enabled():
+                accessible_mb_ids = [
+                    mb.id for mb in get_accessible_mailboxes(current_user, permission='read')
+                ]
+                if accessible_mb_ids:
+                    email_messages = EmailMessage.query.filter(
+                        msg_filter,
+                        EmailMessage.mailbox_id.in_(accessible_mb_ids),
+                    ).limit(50).all()
+            else:
+                email_messages = EmailMessage.query.filter(
+                    msg_filter,
+                    EmailMessage.mailbox_id.is_(None),
+                ).limit(50).all()
     
     # Sammle alle eindeutigen E-Mail-Adressen
     email_addresses = set()

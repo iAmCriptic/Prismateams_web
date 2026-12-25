@@ -165,71 +165,206 @@ def api_fetch_url_title():
 def api_portal_files():
     if not is_kanban_module_enabled():
         return jsonify({'error': 'Forbidden', 'code': 'module_disabled'}), 403
+    from sqlalchemy import or_
     from sqlalchemy.orm import joinedload
     from app.models.file import File, Folder
     from app.utils.nextcloud_settings import is_nextcloud_active
     from app.utils.private_files import can_view_file, can_view_folder
 
+    q = (request.args.get('q') or '').strip()
+    folder_id_raw = request.args.get('folder_id')
+    folder_id = None
+    if folder_id_raw is not None and str(folder_id_raw).strip() != '':
+        try:
+            folder_id = int(folder_id_raw)
+        except (TypeError, ValueError):
+            return jsonify({'error': 'Invalid folder_id'}), 400
+
+    current_folder = None
+    if not q and folder_id is not None:
+        current_folder = Folder.query.options(joinedload(Folder.parent)).filter_by(
+            id=folder_id,
+            deleted_at=None,
+        ).first()
+        if not current_folder or current_folder.is_personal_root or current_folder.is_team_root:
+            return jsonify({'error': 'Folder not found'}), 404
+        if not can_view_folder(current_folder, current_user):
+            return jsonify({'error': 'Forbidden'}), 403
+
     if is_nextcloud_active():
         try:
-            from app.utils.nextcloud_storage import sync_accessible_nextcloud_files
-            sync_accessible_nextcloud_files(current_user, max_seconds=2.5)
+            if current_folder is not None and getattr(current_folder, 'storage_backend', 'local') == 'nextcloud':
+                from app.utils.nextcloud_storage import sync_folder_children
+                sync_folder_children(current_folder, user_id=current_user.id)
+            else:
+                from app.utils.nextcloud_storage import sync_accessible_nextcloud_files
+                sync_accessible_nextcloud_files(current_user, max_seconds=2.5)
         except Exception:
             pass
 
-    q = (request.args.get('q') or '').strip()
-    folder_query = (
-        Folder.query
-        .options(joinedload(Folder.parent))
-        .filter(
-            Folder.deleted_at.is_(None),
-            Folder.is_personal_root.is_(False),
-            Folder.is_team_root.is_(False),
-        )
-    )
-    if q:
-        folder_query = folder_query.filter(Folder.name.ilike(f'%{q}%'))
-    folder_candidates = folder_query.order_by(Folder.updated_at.desc(), Folder.id.desc()).limit(100).all()
-    folder_results = []
-    for fld in folder_candidates:
-        if not can_view_folder(fld, current_user):
-            continue
-        parent_name = (
-            fld.parent.name
-            if fld.parent and not fld.parent.is_personal_root and not fld.parent.is_team_root
-            else None
-        )
-        folder_results.append({
+    def _serialize_folder(fld):
+        parent_name = None
+        if fld.parent and not fld.parent.is_personal_root:
+            if not fld.parent.is_team_root or q or folder_id is None:
+                parent_name = fld.parent.name
+        return {
             'id': fld.id,
             'name': fld.name,
             'space': fld.space,
             'parent_name': parent_name,
-        })
-        if len(folder_results) >= 25:
-            break
+            'color': fld.color,
+        }
 
-    query = (
-        File.query
-        .options(joinedload(File.folder))
-        .filter(File.deleted_at.is_(None), File.is_current.is_(True))
-    )
-    if q:
-        query = query.filter(File.name.ilike(f'%{q}%'))
-    candidates = query.order_by(File.updated_at.desc(), File.id.desc()).limit(200).all()
-    results = []
-    for f in candidates:
-        if not can_view_file(f, current_user):
-            continue
-        folder_name = f.folder.name if f.folder else None
-        results.append({
+    def _serialize_file(f):
+        folder_name = None
+        if f.folder and not f.folder.is_personal_root and not f.folder.is_team_root:
+            folder_name = f.folder.name
+        elif f.folder and f.folder.is_team_root:
+            folder_name = f.folder.name
+        return {
             'id': f.id,
             'name': f.name,
             'space': f.space,
             'folder_name': folder_name,
-        })
-        if len(results) >= 50:
+        }
+
+    breadcrumbs = []
+    parent_folder_id = None
+    current_folder_payload = None
+
+    if q:
+        folder_candidates = (
+            Folder.query
+            .options(joinedload(Folder.parent))
+            .filter(
+                Folder.deleted_at.is_(None),
+                Folder.is_personal_root.is_(False),
+                Folder.is_team_root.is_(False),
+                Folder.name.ilike(f'%{q}%'),
+            )
+            .order_by(Folder.updated_at.desc(), Folder.id.desc())
+            .limit(100)
+            .all()
+        )
+        candidates = (
+            File.query
+            .options(joinedload(File.folder))
+            .filter(
+                File.deleted_at.is_(None),
+                File.is_current.is_(True),
+                File.name.ilike(f'%{q}%'),
+            )
+            .order_by(File.updated_at.desc(), File.id.desc())
+            .limit(200)
+            .all()
+        )
+        folder_limit = 25
+        file_limit = 50
+    elif current_folder is not None:
+        current_folder_payload = _serialize_folder(current_folder)
+        node = current_folder
+        seen = set()
+        chain = []
+        while node is not None and node.id not in seen:
+            seen.add(node.id)
+            if node.deleted_at is not None or node.is_personal_root or node.is_team_root:
+                break
+            if not can_view_folder(node, current_user):
+                break
+            chain.append({'id': node.id, 'name': node.name})
+            node = node.parent
+        chain.reverse()
+        breadcrumbs = chain
+        if len(chain) >= 2:
+            parent_folder_id = chain[-2]['id']
+
+        folder_candidates = (
+            Folder.query
+            .options(joinedload(Folder.parent))
+            .filter(
+                Folder.deleted_at.is_(None),
+                Folder.is_personal_root.is_(False),
+                Folder.is_team_root.is_(False),
+                Folder.parent_id == current_folder.id,
+            )
+            .order_by(Folder.name.asc(), Folder.id.asc())
+            .limit(200)
+            .all()
+        )
+        candidates = (
+            File.query
+            .options(joinedload(File.folder))
+            .filter(
+                File.deleted_at.is_(None),
+                File.is_current.is_(True),
+                File.folder_id == current_folder.id,
+            )
+            .order_by(File.name.asc(), File.id.asc())
+            .limit(200)
+            .all()
+        )
+        folder_limit = 100
+        file_limit = 100
+    else:
+        folder_candidates = (
+            Folder.query
+            .options(joinedload(Folder.parent))
+            .filter(
+                Folder.deleted_at.is_(None),
+                Folder.is_personal_root.is_(False),
+                Folder.is_team_root.is_(False),
+                or_(
+                    Folder.parent_id.is_(None),
+                    Folder.parent.has(or_(Folder.is_personal_root.is_(True), Folder.is_team_root.is_(True))),
+                ),
+            )
+            .order_by(Folder.name.asc(), Folder.id.asc())
+            .limit(200)
+            .all()
+        )
+        candidates = (
+            File.query
+            .options(joinedload(File.folder))
+            .filter(
+                File.deleted_at.is_(None),
+                File.is_current.is_(True),
+                or_(
+                    File.folder_id.is_(None),
+                    File.folder.has(or_(Folder.is_personal_root.is_(True), Folder.is_team_root.is_(True))),
+                ),
+            )
+            .order_by(File.name.asc(), File.id.asc())
+            .limit(200)
+            .all()
+        )
+        folder_limit = 100
+        file_limit = 100
+
+    folder_results = []
+    for fld in folder_candidates:
+        if not can_view_folder(fld, current_user):
+            continue
+        folder_results.append(_serialize_folder(fld))
+        if len(folder_results) >= folder_limit:
             break
-    return jsonify({'success': True, 'files': results, 'folders': folder_results})
+
+    results = []
+    for f in candidates:
+        if not can_view_file(f, current_user):
+            continue
+        results.append(_serialize_file(f))
+        if len(results) >= file_limit:
+            break
+
+    return jsonify({
+        'success': True,
+        'files': results,
+        'folders': folder_results,
+        'current_folder': current_folder_payload,
+        'parent_folder_id': parent_folder_id,
+        'breadcrumbs': breadcrumbs,
+        'is_search': bool(q),
+    })
 
 
 @kanban_bp.route('/api/cards/<int:card_id>/attachments', methods=['POST'])

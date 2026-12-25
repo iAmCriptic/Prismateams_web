@@ -49,6 +49,7 @@ body {
 
 [data-bs-theme="dark"] {
     --bs-body-bg: #1a1a1a;
+    --bs-body-bg-rgb: 26, 26, 26;
     --portal-bg: #1a1a1a;
 }
 
@@ -63,6 +64,11 @@ body {
 /* OLED Mode - echtes Schwarz für OLED-Displays */
 [data-oled-mode="true"] {
     --bs-body-bg: #000000;
+    --bs-body-bg-rgb: 0, 0, 0;
+    --bs-tertiary-bg: #111111;
+    --bs-tertiary-bg-rgb: 17, 17, 17;
+    --bs-secondary-bg: #161616;
+    --bs-secondary-bg-rgb: 22, 22, 22;
     --portal-bg: #000000;
 }
 
@@ -1913,17 +1919,71 @@ a.more-menu-link.active,
     left: 0.75rem;
     right: 0.75rem;
     width: auto;
-    max-width: 30rem;
+    max-width: 32.7rem;
     margin-inline: auto;
-    z-index: 1030;
+    margin-top: -1.25rem;
+    padding: 1.25rem 1.35rem 1.6rem;
+    z-index: 2000;
     display: flex;
     flex-direction: column;
     gap: 0.65rem;
     pointer-events: none;
     box-sizing: border-box;
+    max-height: calc(100vh - 3.5rem);
+    overflow: visible;
 }
 .app-flash-banner:not(:has(.portal-msg, .alert)) {
     display: none;
+}
+.app-flash-banner .portal-msg {
+    transition:
+        transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+        opacity 0.24s ease,
+        margin-top 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+        max-height 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+    transform-origin: top center;
+}
+.app-flash-banner:not(:hover):not(:focus-within) .portal-msg:nth-child(1) {
+    z-index: 10;
+    transform: translateY(0) scale(1);
+    opacity: 1;
+}
+.app-flash-banner:not(:hover):not(:focus-within) .portal-msg:nth-child(2) {
+    z-index: 9;
+    max-height: var(--toast-stack-h, 4.75rem);
+    overflow: hidden;
+    margin-top: calc(-1 * var(--toast-stack-h, 4.75rem) + 0.55rem);
+    transform: scale(0.96);
+    opacity: 0.92;
+}
+.app-flash-banner:not(:hover):not(:focus-within) .portal-msg:nth-child(3) {
+    z-index: 8;
+    max-height: var(--toast-stack-h, 4.75rem);
+    overflow: hidden;
+    margin-top: calc(-1 * var(--toast-stack-h, 4.75rem) + 0.55rem);
+    transform: scale(0.92);
+    opacity: 0.82;
+}
+.app-flash-banner:not(:hover):not(:focus-within) .portal-msg:nth-child(n+4) {
+    z-index: 7;
+    max-height: var(--toast-stack-h, 4.75rem);
+    overflow: hidden;
+    margin-top: calc(-1 * var(--toast-stack-h, 4.75rem));
+    transform: scale(0.88);
+    opacity: 0;
+    pointer-events: none;
+}
+.app-flash-banner:has(.portal-msg:nth-child(5)):hover,
+.app-flash-banner:has(.portal-msg:nth-child(5)):focus-within {
+    overflow-y: auto;
+}
+.app-flash-banner:hover .portal-msg,
+.app-flash-banner:focus-within .portal-msg {
+    margin-top: 0;
+    max-height: 32rem;
+    transform: translateY(0) scale(1);
+    opacity: 1;
+    pointer-events: auto;
 }
 @media (min-width: 992px) {
     body:has(#desktopTopNav) .app-flash-banner,
@@ -1931,7 +1991,7 @@ a.more-menu-link.active,
         left: 0.75rem;
         right: calc(var(--favorites-rail-width, 56px) + 0.75rem);
         top: calc(var(--top-navbar-height, 64px) + 0.75rem);
-        max-width: 30rem;
+        max-width: 32.7rem;
     }
     body:has(.wiki-file-viewer) .app-flash-banner,
     body:has(.markdown-editor-fullscreen) .app-flash-banner,
@@ -2000,4 +2060,26 @@ a.more-menu-link.active,
     font-size: 0.875rem;
     color: var(--bs-secondary-color);
     line-height: 1.45;
+}
+
+.pt-backup-import-progress {
+    width: 100%;
+    height: 0.6rem;
+    border-radius: 999px;
+    background: var(--bs-tertiary-bg);
+    overflow: hidden;
+}
+
+.pt-backup-import-progress-bar {
+    width: 0%;
+    background-color: var(--accent-color, var(--bs-primary));
+    transition: width 0.2s ease;
+}
+
+.pt-backup-import-error {
+    width: 100%;
+    margin: 0;
+    font-size: 0.875rem;
+    text-align: left;
+    word-break: break-word;
 }

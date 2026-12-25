@@ -347,6 +347,16 @@
                     </div>
                 </div>
                 {% endif %}
+                <div class="settings-admin-email-field mailbox-wizard-field--full">
+                    <input type="hidden" name="rspamd_field_present" value="1">
+                    <div class="mailbox-wizard-switches">
+                        <div class="form-check form-switch mailbox-wizard-switch">
+                            <input class="form-check-input" type="checkbox" id="rspamd_enabled" name="rspamd_enabled" role="switch" {% if mb and mb.rspamd_enabled %}checked{% endif %}>
+                            <label class="form-check-label" for="rspamd_enabled">{{ _('settings.mailboxes.rspamd_enabled') }}</label>
+                        </div>
+                    </div>
+                    <div class="form-text">{{ _('settings.mailboxes.rspamd_enabled_help') }}</div>
+                </div>
                 {% if show_auto_reply and is_edit %}
                 <div class="settings-admin-email-field mailbox-wizard-field--full mt-3">
                     <h3 class="h6 mb-2">{{ _('settings.mailboxes.auto_reply.title') }}</h3>

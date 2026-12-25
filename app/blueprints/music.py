@@ -167,6 +167,9 @@ def public_wishlist():
         if not all([provider, track_id, title]):
             return jsonify({'error': translate('music.flash.missing_data')}), 400
 
+        if provider not in ('spotify', 'youtube'):
+            return jsonify({'error': translate('music.flash.missing_data')}), 400
+
         # Max. 5 Wünsche / 10 Min. pro Geräte-Fingerabdruck (WLAN-tauglich)
         device_key = _wishlist_device_key()
         allowed, retry_after = _wishlist_submit_allowed(device_key)

@@ -698,13 +698,14 @@ def send_file_notification(
     ).all()
     sent_count = 0
     excluded_user_id = actor_id if actor_id is not None else getattr(file, 'uploaded_by', None)
+    settings_map = get_notification_settings_map([u.id for u in users])
 
     for user in users:
         if not user.notifications_enabled:
             continue
         if not has_module_access(user, 'module_files'):
             continue
-        settings = get_or_create_notification_settings(user.id)
+        settings = settings_map.get(user.id) or get_or_create_notification_settings(user.id)
         if notification_type == 'new' and not settings.file_new_notifications:
             continue
         if notification_type == 'modified' and not settings.file_modified_notifications:
@@ -810,17 +811,21 @@ def send_kanban_notification(
 
     title_key = f'notifications.kanban.{event_kind}_title'
     body_key = f'notifications.kanban.{event_kind}_body'
+    target_ids = [uid for uid in member_roles if uid != actor_id]
+    users_by_id = (
+        {u.id: u for u in User.query.filter(User.id.in_(target_ids)).all()}
+        if target_ids else {}
+    )
+    settings_map = get_notification_settings_map(target_ids)
 
-    for user_id in member_roles:
-        if user_id == actor_id:
-            continue
-        user = User.query.get(user_id)
+    for user_id in target_ids:
+        user = users_by_id.get(user_id)
         if not user or not user.is_active or not user.notifications_enabled:
             continue
         if not can_view_board(user, board):
             continue
 
-        settings = get_or_create_notification_settings(user.id)
+        settings = settings_map.get(user.id) or get_or_create_notification_settings(user.id)
         if not settings.kanban_notifications_enabled:
             continue
         if not getattr(settings, toggle_attr, True):
@@ -1013,6 +1018,11 @@ def send_calendar_notification(event_id: int, reminder_minutes: int = 30) -> int
         NotificationSettings.calendar_notifications_enabled == True
     ).all()
     sent_count = 0
+    settings_map = get_notification_settings_map([u.id for u in users])
+    participants_by_user = {
+        p.user_id: p
+        for p in EventParticipant.query.filter_by(event_id=event_id).all()
+    }
 
     for user in users:
         if not user.notifications_enabled:
@@ -1022,7 +1032,7 @@ def send_calendar_notification(event_id: int, reminder_minutes: int = 30) -> int
         if not has_module_access(user, 'module_calendar'):
             continue
 
-        settings = get_or_create_notification_settings(user.id)
+        settings = settings_map.get(user.id) or get_or_create_notification_settings(user.id)
         user_reminder_times = set()
         for t in (settings.get_reminder_times() or []):
             try:
@@ -1035,9 +1045,7 @@ def send_calendar_notification(event_id: int, reminder_minutes: int = 30) -> int
         except (TypeError, ValueError):
             continue
 
-        participation = EventParticipant.query.filter_by(
-            event_id=event_id, user_id=user.id
-        ).first()
+        participation = participants_by_user.get(user.id)
 
         should_notify = False
         if settings.calendar_all_events:
@@ -1105,6 +1113,7 @@ def _iter_module_notification_recipients(module_key: str, preference_attr: str):
     from app.utils.access_control import has_module_access
 
     users = User.query.filter_by(is_active=True).all()
+    settings_map = get_notification_settings_map([u.id for u in users])
     for user in users:
         if getattr(user, 'is_guest', False):
             continue
@@ -1112,7 +1121,7 @@ def _iter_module_notification_recipients(module_key: str, preference_attr: str):
             continue
         if not has_module_access(user, module_key):
             continue
-        settings = get_or_create_notification_settings(user.id)
+        settings = settings_map.get(user.id) or get_or_create_notification_settings(user.id)
         if not getattr(settings, preference_attr, True):
             continue
         yield user
@@ -1484,6 +1493,7 @@ def send_survey_notification(
     sent_count = 0
     creator_id = getattr(survey, 'created_by', None)
     users = User.query.filter_by(is_active=True).all()
+    settings_map = get_notification_settings_map([u.id for u in users])
     for user in users:
         if user.id == creator_id:
             continue
@@ -1491,7 +1501,7 @@ def send_survey_notification(
             continue
         if not has_module_access(user, 'module_surveys'):
             continue
-        settings = get_or_create_notification_settings(user.id)
+        settings = settings_map.get(user.id) or get_or_create_notification_settings(user.id)
         if not getattr(settings, 'survey_new_notifications', True):
             continue
 
@@ -1558,6 +1568,7 @@ def send_room_booking_notification(
     sent_count = 0
     from app.utils.access_control import has_module_access
     users = User.query.filter_by(is_active=True).all()
+    settings_map = get_notification_settings_map([u.id for u in users])
     creator_id = getattr(booking_request, 'booked_by_user_id', None)
     for user in users:
         if creator_id and user.id == creator_id:
@@ -1566,7 +1577,7 @@ def send_room_booking_notification(
             continue
         if not has_module_access(user, 'module_booking'):
             continue
-        settings = get_or_create_notification_settings(user.id)
+        settings = settings_map.get(user.id) or get_or_create_notification_settings(user.id)
         if not getattr(settings, 'room_booking_new_notifications', True):
             continue
 

@@ -93,12 +93,14 @@ Gesendet von <user> (<email>)
     ar_vars = _auto_reply_template_vars(None)
     company_server_cfg = get_company_mail_server_config()
     from app.utils.main_mail_config import get_main_mail_config, is_main_mail_configured
+    from app.utils.rspamd import get_rspamd_config
 
     now = now_in_portal_timezone()
     return render_template(
         'settings/admin_email_module.html',
         main_mail_cfg=get_main_mail_config(),
         main_mail_configured=is_main_mail_configured(),
+        rspamd_cfg=get_rspamd_config(include_secrets=False),
         footer_template=current_footer,
         storage_days=storage_days,
         sync_interval=sync_interval,
@@ -348,7 +350,12 @@ def admin_email_settings():
             _upsert_comp_setting('company_mail_smtp_server', request.form.get('company_mail_smtp_server', '').strip(), 'SMTP-Server für Mitarbeiterpostfächer')
             _upsert_comp_setting('company_mail_smtp_port', request.form.get('company_mail_smtp_port', '').strip(), 'SMTP-Port für Mitarbeiterpostfächer')
             _upsert_comp_setting('company_mail_smtp_tls', 'True' if request.form.get('company_mail_smtp_tls') == 'on' else 'False', 'SMTP TLS für Mitarbeiterpostfächer')
-        
+
+        # Rspamd Spamfilter-Einstellungen
+        if 'rspamd_url' in request.form or 'rspamd_enabled' in request.form or request.form.get('save_rspamd') == '1' or request.form.get('save_multi') == '1':
+            from app.utils.rspamd import save_rspamd_config_from_form
+            save_rspamd_config_from_form(request.form)
+
         db.session.commit()
         try:
             from app.blueprints.email.scheduler import wake_email_sync_scheduler
@@ -364,10 +371,39 @@ def admin_email_settings():
     
     sync_setting = SystemSettings.query.filter_by(key='email_sync_interval_minutes').first()
     sync_interval = int(sync_setting.value) if sync_setting and sync_setting.value else 30
-    
+    from app.utils.rspamd import get_rspamd_config
+
     return render_template('settings/admin_email_settings.html', 
                          storage_days=storage_days, 
-                         sync_interval=sync_interval)
+                         sync_interval=sync_interval,
+                         rspamd_cfg=get_rspamd_config(include_secrets=False))
+
+
+@settings_bp.route('/admin/email-module/test-rspamd', methods=['POST'])
+@login_required
+def admin_email_test_rspamd():
+    """Rspamd-Verbindungstest (JSON)."""
+    if not has_admin_card_access(current_user, 'admin_email'):
+        return jsonify({'success': False, 'message': translate('settings.admin.flash_unauthorized')}), 403
+    from app.utils.rspamd import probe_rspamd_connection
+    payload = request.get_json(silent=True) or {}
+    url = (payload.get('url') or '').strip() or None
+    pw = payload.get('password')
+    ok, msg = probe_rspamd_connection(url=url, password=pw if pw else None)
+    return jsonify({'success': ok, 'message': msg}), (200 if ok else 400)
+
+
+@settings_bp.route('/admin/email-module/autodiscover-rspamd', methods=['POST'])
+@login_required
+def admin_email_autodiscover_rspamd():
+    """Rspamd-Endpunkt automatisch erkennen (Docker/Localhost/Env)."""
+    if not has_admin_card_access(current_user, 'admin_email'):
+        return jsonify({'success': False, 'message': translate('settings.admin.flash_unauthorized')}), 403
+    from app.utils.rspamd import autodiscover_rspamd
+    payload = request.get_json(silent=True) or {}
+    pw = payload.get('password')
+    res = autodiscover_rspamd(password=pw if pw else None)
+    return jsonify(res), (200 if res.get('success') else 404)
 
 
 @settings_bp.route('/admin/email-module/test-smtp', methods=['POST'])
@@ -901,8 +937,13 @@ def admin_mailboxes():
     if not _require_email_multi_or_redirect():
         return redirect(url_for('settings.admin_email_module'))
 
+    from sqlalchemy.orm import joinedload
     from app.models.email import Mailbox
-    mailboxes = Mailbox.query.order_by(Mailbox.mailbox_type, Mailbox.display_name).all()
+    mailboxes = (
+        Mailbox.query.options(joinedload(Mailbox.team), joinedload(Mailbox.owner))
+        .order_by(Mailbox.mailbox_type, Mailbox.display_name)
+        .all()
+    )
     return render_template('settings/admin_mailboxes.html', mailboxes=mailboxes)
 
 

@@ -166,8 +166,10 @@ def register_cloud_import_routes(bp):
                 .order_by(CloudImportConnection.created_at.desc())
                 .all()
             )
+            from sqlalchemy.orm import joinedload
             jobs = (
-                CloudImportJob.query.filter_by(user_id=current_user.id)
+                CloudImportJob.query.options(joinedload(CloudImportJob.connection))
+                .filter_by(user_id=current_user.id)
                 .order_by(CloudImportJob.created_at.desc())
                 .limit(30)
                 .all()
@@ -341,11 +343,15 @@ def register_cloud_import_routes(bp):
     @bp.route('/cloud-import/dest-folders')
     @login_required
     def cloud_import_dest_folders():
+        if not _require_files_module():
+            return jsonify({'ok': False, 'error': 'module_disabled'}), 403
         space = (request.args.get('space') or 'personal').strip().lower()
         team_id = request.args.get('team_id', type=int)
         parent_id = request.args.get('parent_id', type=int)
         try:
             assert_can_import_to_space(current_user, space, team_id)
+            if parent_id is not None:
+                resolve_import_target_folder(current_user, space, team_id, parent_id)
         except CloudImportPermissionError:
             return jsonify({'ok': False, 'error': 'forbidden'}), 403
         try:
@@ -434,8 +440,10 @@ def register_cloud_import_routes(bp):
     @bp.route('/cloud-import/jobs')
     @login_required
     def cloud_import_list_jobs():
+        from sqlalchemy.orm import joinedload
         jobs = (
-            CloudImportJob.query.filter_by(user_id=current_user.id)
+            CloudImportJob.query.options(joinedload(CloudImportJob.connection))
+            .filter_by(user_id=current_user.id)
             .order_by(CloudImportJob.created_at.desc())
             .limit(30)
             .all()

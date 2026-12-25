@@ -121,15 +121,16 @@ def admin_roles_user(user_id):
             module_roles[role.module_key] = role.has_access
         
         # Lade Buchungsrollen
+        from sqlalchemy.orm import joinedload
         booking_roles = []
-        all_booking_roles = BookingFormRole.query.join(BookingForm).all()
+        all_booking_roles = BookingFormRole.query.options(joinedload(BookingFormRole.form)).join(BookingForm).all()
+        assigned_role_ids = {
+            row[0]
+            for row in db.session.query(BookingFormRoleUser.role_id)
+            .filter_by(user_id=user.id)
+            .all()
+        }
         for role in all_booking_roles:
-            # Prüfe ob Benutzer dieser Rolle zugeordnet ist
-            assignment = BookingFormRoleUser.query.filter_by(
-                role_id=role.id,
-                user_id=user.id
-            ).first()
-            
             booking_roles.append({
                 'role_id': role.id,
                 'role_name': role.role_name,
@@ -137,7 +138,7 @@ def admin_roles_user(user_id):
                 'form_title': role.form.title,
                 'form_is_active': role.form.is_active,
                 'is_required': role.is_required,
-                'is_assigned': assignment is not None
+                'is_assigned': role.id in assigned_role_ids
             })
         
         # Lade E-Mail-Berechtigungen
@@ -979,12 +980,19 @@ def booking_role_user_add(form_id, role_id):
     BookingFormRoleUser.query.filter_by(role_id=role_id).delete()
     
     # Add selected users
-    for user_id in user_ids:
-        # Check if user exists and is active
-        user = User.query.filter_by(id=user_id, is_active=True).first()
-        if user:
-            role_user = BookingFormRoleUser(role_id=role_id, user_id=user_id)
-            db.session.add(role_user)
+    valid_user_ids = (
+        {
+            u.id
+            for u in User.query.filter(
+                User.id.in_(user_ids),
+                User.is_active.is_(True),
+            ).all()
+        }
+        if user_ids else set()
+    )
+    for user_id in dict.fromkeys(user_ids):
+        if user_id in valid_user_ids:
+            db.session.add(BookingFormRoleUser(role_id=role_id, user_id=user_id))
     
     db.session.commit()
     
@@ -1438,6 +1446,7 @@ def admin_ai_settings():
         SETTING_AI_FEEDBACK_EMAIL,
         SETTING_AI_LIMIT_METRIC,
         SETTING_AI_LIMIT_VALUE,
+        SETTING_AI_EMAIL_BATCH_LIMIT,
         SETTING_AI_PROVIDER_LIMITS,
         SETTING_AI_MODEL,
         SETTING_AI_NAME,
@@ -1563,8 +1572,13 @@ def admin_ai_settings():
 
         upsert_setting(SETTING_AI_NOTICE_TEXT, notice_text, 'Hinweistext im KI-Assistenten')
         upsert_setting(SETTING_AI_FEEDBACK_EMAIL, feedback_email, 'Ziel-E-Mail für KI-Problem-Reports')
+        try:
+            email_batch_limit = max(1, min(200, int(request.form.get('ai_email_batch_limit') or 20)))
+        except (TypeError, ValueError):
+            email_batch_limit = 20
         upsert_setting(SETTING_AI_LIMIT_METRIC, limit_metric, 'KI-Tracking-Metrik')
         upsert_setting(SETTING_AI_LIMIT_VALUE, str(limit_value), 'KI-Limit-Wert')
+        upsert_setting(SETTING_AI_EMAIL_BATCH_LIMIT, str(email_batch_limit), 'Max. E-Mails pro KI-Prüfung')
         if provider_limits_map:
             upsert_setting(SETTING_AI_PROVIDER_LIMITS, _json.dumps(provider_limits_map), 'KI-Limits pro Anbieter')
         upsert_setting(SETTING_AI_NAME, assistant_name, 'Name des KI-Assistenten')

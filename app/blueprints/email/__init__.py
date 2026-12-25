@@ -11,6 +11,7 @@ from app.blueprints.email.sync import cleanup_old_emails, sync_all_configured_ma
 
 # Register routes on email_bp
 from app.blueprints.email import actions as _actions  # noqa: F401
+from app.blueprints.email import ai_routes as _ai_routes  # noqa: F401
 from app.blueprints.email import compose as _compose  # noqa: F401
 from app.blueprints.email import views as _views  # noqa: F401
 

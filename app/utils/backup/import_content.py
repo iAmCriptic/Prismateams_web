@@ -11,7 +11,8 @@ from flask import current_app
 from app import db
 from app.models import (
     User,
-    File, FileVersion, Folder, ResourceACL, FolderFavorite,
+    File, FileVersion, Folder, ResourceACL, FolderFavorite, FileStorageException, UserFolderAccess,
+    GuestShareAccess,
     Calendar, CalendarEvent, EventParticipant, PublicCalendarFeed, CalendarSyncSource,
     EmailMessage, EmailPermission, EmailAttachment,
     Credential, SystemSettings, WhitelistEntry,
@@ -74,6 +75,7 @@ def import_folders(folders_data: List[Dict], user_map: Dict[str, int], current_u
     
     # Sortiere nach Hierarchie (Root-Ordner zuerst)
     sorted_folders = sorted(folders_data, key=lambda x: (x.get('parent_name') is not None, x.get('name', '')))
+    existing_folders = {(fl.name, fl.parent_id, fl.created_by): fl for fl in Folder.query.all()}
     
     for f_data in sorted_folders:
         created_by_email = f_data.get('created_by_email')
@@ -95,11 +97,7 @@ def import_folders(folders_data: List[Dict], user_map: Dict[str, int], current_u
             parent_id = folder_map[f_data['parent_name']]
         
         # Prüfe ob Ordner bereits existiert (nach Name, Parent und Ersteller)
-        existing = Folder.query.filter_by(
-            name=f_data.get('name'),
-            parent_id=parent_id,
-            created_by=created_by_id
-        ).first()
+        existing = existing_folders.get((f_data.get('name'), parent_id, created_by_id))
         if existing:
             folder_map[f_data['name']] = existing.id
         else:
@@ -186,6 +184,7 @@ def import_public_shares(shares_data: List[Dict], user_map: Dict[str, int], curr
 
 def import_files(files_data: List[Dict], folder_map: Dict[str, int], user_map: Dict[str, int], current_user_id: Optional[int] = None):
     """Importiert Dateien."""
+    existing_files = {(f.name, f.folder_id, f.uploaded_by): f for f in File.query.all()}
     for f_data in files_data:
         uploaded_by_email = f_data.get('uploaded_by_email')
         if not uploaded_by_email:
@@ -206,11 +205,7 @@ def import_files(files_data: List[Dict], folder_map: Dict[str, int], user_map: D
             folder_id = folder_map[f_data['folder_name']]
         
         # Prüfe ob Datei bereits existiert (nach Name, Ordner und Uploader)
-        existing = File.query.filter_by(
-            name=f_data.get('name'),
-            folder_id=folder_id,
-            uploaded_by=uploaded_by_id
-        ).first()
+        existing = existing_files.get((f_data.get('name'), folder_id, uploaded_by_id))
         
         if existing:
             # Aktualisiere bestehende Datei
@@ -242,10 +237,12 @@ def import_files(files_data: List[Dict], folder_map: Dict[str, int], user_map: D
                 file.share_expires_at = datetime.fromisoformat(f_data['share_expires_at'])
             
             # Dateiinhalt speichern wenn vorhanden
-            if f_data.get('content_base64'):
+            b64_content = f_data.pop('content_base64', None)
+            if b64_content:
                 try:
                     import base64
-                    content = base64.b64decode(f_data['content_base64'])
+                    content = base64.b64decode(b64_content)
+                    del b64_content
                     # Speichere Datei im Upload-Verzeichnis
                     from werkzeug.utils import secure_filename
                     filename = secure_filename(file.name)
@@ -302,10 +299,12 @@ def import_file_versions(versions_data: List[Dict], user_map: Dict[str, int], cu
         )
         
         # Dateiinhalt speichern wenn vorhanden
-        if v_data.get('content_base64'):
+        b64_content = v_data.pop('content_base64', None)
+        if b64_content:
             try:
                 import base64
-                content = base64.b64decode(v_data['content_base64'])
+                content = base64.b64decode(b64_content)
+                del b64_content
                 from werkzeug.utils import secure_filename
                 filename = secure_filename(f"{file.name}_v{v_data['version_number']}")
                 timestamp = datetime.utcnow().strftime('%Y%m%d_%H%M%S')
@@ -377,6 +376,8 @@ def import_wiki_pages(pages_data: List[Dict], category_map: Dict[str, int], tag_
     from app.utils.backup.file_io import resolve_team_id
 
     page_map = {}  # slug -> neue_id
+    existing_pages_by_slug = {p.slug: p for p in WikiPage.query.all()}
+    tags_by_id = {t.id: t for t in WikiTag.query.all()} if tag_map else {}
     
     for p_data in pages_data:
         created_by_email = p_data.get('created_by_email')
@@ -398,7 +399,7 @@ def import_wiki_pages(pages_data: List[Dict], category_map: Dict[str, int], tag_
             category_id = category_map[p_data['category_name']]
         
         # Prüfe ob Seite bereits existiert
-        existing = WikiPage.query.filter_by(slug=p_data['slug']).first()
+        existing = existing_pages_by_slug.get(p_data['slug'])
         if existing:
             # Aktualisiere bestehende Seite
             existing.title = p_data['title']
@@ -456,8 +457,7 @@ def import_wiki_pages(pages_data: List[Dict], category_map: Dict[str, int], tag_
             if p_data.get('tags'):
                 for tag_name in p_data['tags']:
                     if tag_name in tag_map:
-                        tag_id = tag_map[tag_name]
-                        tag = WikiTag.query.get(tag_id)
+                        tag = tags_by_id.get(tag_map[tag_name])
                         if tag:
                             page.tags.append(tag)
             
@@ -468,6 +468,14 @@ def import_wiki_pages(pages_data: List[Dict], category_map: Dict[str, int], tag_
 
 def import_wiki_page_versions(versions_data: List[Dict], page_map: Dict[str, int], user_map: Dict[str, int], current_user_id: Optional[int] = None):
     """Importiert Wiki-Seiten-Versionen."""
+    page_ids = list(set(page_map.values()))
+    existing_versions = (
+        {
+            (v.wiki_page_id, v.version_number): v
+            for v in WikiPageVersion.query.filter(WikiPageVersion.wiki_page_id.in_(page_ids)).all()
+        }
+        if page_ids else {}
+    )
     for v_data in versions_data:
         page_slug = v_data.get('page_slug')
         if not page_slug or page_slug not in page_map:
@@ -492,10 +500,7 @@ def import_wiki_page_versions(versions_data: List[Dict], page_map: Dict[str, int
         content = v_data.get('content') or v_data.get('file_content', '')
         
         # Prüfe ob Version bereits existiert
-        existing = WikiPageVersion.query.filter_by(
-            wiki_page_id=page_id,
-            version_number=v_data['version_number']
-        ).first()
+        existing = existing_versions.get((page_id, v_data['version_number']))
         
         if existing:
             continue
@@ -609,6 +614,11 @@ def import_comments(comments_data: List[Dict], user_map: Dict[str, int], current
         comment_map[content_ref_key] = comment.id
     
     # Zweite Runde: Setze Parent-Referenzen
+    comment_ids = list(set(comment_map.values()))
+    comments_by_id = (
+        {c.id: c for c in Comment.query.filter(Comment.id.in_(comment_ids)).all()}
+        if comment_ids else {}
+    )
     for idx, c_data in enumerate(comments_data):
         parent_content_ref = c_data.get('parent_content_ref')
         if not parent_content_ref:
@@ -620,7 +630,7 @@ def import_comments(comments_data: List[Dict], user_map: Dict[str, int], current
         if content_ref_key not in comment_map:
             continue
         
-        comment = Comment.query.get(comment_map[content_ref_key])
+        comment = comments_by_id.get(comment_map[content_ref_key])
         if not comment:
             continue
         
@@ -633,6 +643,14 @@ def import_comments(comments_data: List[Dict], user_map: Dict[str, int], current
 
 def import_comment_mentions(mentions_data: List[Dict], comment_map: Dict[str, int], user_map: Dict[str, int], current_user_id: Optional[int] = None):
     """Importiert Kommentar-Mentions."""
+    cids = list(set(comment_map.values()))
+    existing_mentions = (
+        {
+            (m.comment_id, m.user_id)
+            for m in CommentMention.query.filter(CommentMention.comment_id.in_(cids)).all()
+        }
+        if cids else set()
+    )
     for m_data in mentions_data:
         comment_content_ref = m_data.get('comment_content_ref')
         if not comment_content_ref or comment_content_ref not in comment_map:
@@ -654,13 +672,9 @@ def import_comment_mentions(mentions_data: List[Dict], comment_map: Dict[str, in
             user_id = user_map[user_email]
         
         # Prüfe ob Mention bereits existiert
-        existing = CommentMention.query.filter_by(
-            comment_id=comment_id,
-            user_id=user_id
-        ).first()
-        
-        if existing:
+        if (comment_id, user_id) in existing_mentions:
             continue
+        existing_mentions.add((comment_id, user_id))
         
         mention = CommentMention(
             comment_id=comment_id,
@@ -673,3 +687,61 @@ def import_comment_mentions(mentions_data: List[Dict], comment_map: Dict[str, in
             mention.notification_sent_at = datetime.fromisoformat(m_data['notification_sent_at'])
         
         db.session.add(mention)
+
+
+def import_user_folder_access(
+    rows: List[Dict],
+    folder_map: Dict[str, int],
+    user_map: Dict[str, int],
+    current_user_id: Optional[int] = None,
+):
+    """Importiert benutzerspezifische Ordner-Zugriffsrechte."""
+    existing_access = {(a.user_id, a.folder_id) for a in UserFolderAccess.query.all()}
+    for row in rows:
+        uid = user_map.get(row.get('user_email'))
+        fid = folder_map.get(row.get('folder_name'))
+        if not uid or not fid:
+            continue
+        if (uid, fid) in existing_access:
+            continue
+        existing_access.add((uid, fid))
+        created_by = user_map.get(row.get('created_by_email')) if row.get('created_by_email') else current_user_id
+        db.session.add(UserFolderAccess(
+            user_id=uid,
+            folder_id=fid,
+            permission=row.get('permission') or 'view',
+            created_by=created_by,
+        ))
+
+
+def import_file_storage_exceptions(rows: List[Dict], user_map: Dict[str, int]):
+    """Importiert Speicher- und Dateigrößen-Ausnahmen pro Benutzer."""
+    existing_uids = {e.user_id for e in FileStorageException.query.all()}
+    for row in rows:
+        uid = user_map.get(row.get('user_email'))
+        if not uid or uid in existing_uids:
+            continue
+        existing_uids.add(uid)
+        db.session.add(FileStorageException(
+            user_id=uid,
+            max_file_size_bytes=row.get('max_file_size_bytes'),
+            quota_bytes=row.get('quota_bytes'),
+        ))
+
+
+def import_guest_share_access(rows: List[Dict], user_map: Dict[str, int]):
+    """Importiert Gast-Freigabezugriffe."""
+    existing_shares = {(g.user_id, g.share_token) for g in GuestShareAccess.query.all()}
+    for row in rows:
+        uid = user_map.get(row.get('user_email'))
+        token = row.get('share_token')
+        if not uid or not token:
+            continue
+        if (uid, token) in existing_shares:
+            continue
+        existing_shares.add((uid, token))
+        db.session.add(GuestShareAccess(
+            user_id=uid,
+            share_token=token,
+            share_type=row.get('share_type') or 'file',
+        ))

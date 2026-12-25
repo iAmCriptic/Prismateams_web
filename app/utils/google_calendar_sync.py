@@ -481,6 +481,11 @@ def sync_google_calendar_source(source: CalendarSyncSource, user_id=None, calend
             if not page_token:
                 break
 
+        existing_by_uid = {
+            ev.ical_uid: ev
+            for ev in CalendarEvent.query.filter_by(sync_source_id=source.id).all()
+            if ev.ical_uid
+        }
         seen_uids: set[str] = set()
         created = 0
         updated = 0
@@ -495,10 +500,7 @@ def sync_google_calendar_source(source: CalendarSyncSource, user_id=None, calend
                 continue
             seen_uids.add(uid)
 
-            existing = CalendarEvent.query.filter_by(
-                sync_source_id=source.id,
-                ical_uid=uid,
-            ).first()
+            existing = existing_by_uid.get(uid)
 
             if existing:
                 existing.title = parsed['title']

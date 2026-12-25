@@ -633,6 +633,8 @@ def apply_mailbox_credentials(mailbox: Mailbox, form, *, password_fields=('smtp_
     mailbox.imap_username = (form.get('imap_username') or '').strip() or None
     if form.get('footer_html') is not None:
         mailbox.footer_html = form.get('footer_html')
+    if ('rspamd_field_present' in form) or ('rspamd_enabled' in form):
+        mailbox.rspamd_enabled = form.get('rspamd_enabled') in ('on', 'true', True, '1')
     color = (form.get('color') or '').strip()
     if color and color.startswith('#') and len(color) in (4, 7):
         mailbox.color = color

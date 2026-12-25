@@ -10,6 +10,7 @@ from app.utils.access_control import check_module_access
 from app.utils.file_storage_limits import get_global_max_file_size, resolve_limits_for_user
 from app.utils.private_files import (
     can_edit_folder,
+    can_view_folder,
     ensure_personal_root,
     ensure_team_root,
     folder_is_under_personal_root,
@@ -235,7 +236,11 @@ def register_browse_routes(files_bp):
                     if current_folder.deleted_at is not None:
                         flash('Dieser Ordner wurde gelöscht.', 'warning')
                         return redirect(url_for('files.index', view=files_view or 'public'))
-                    if (getattr(current_folder, 'space', None) or '') == 'team' or getattr(current_folder, 'is_team_root', False):
+                    if (
+                        (getattr(current_folder, 'space', None) or '') == 'team'
+                        or getattr(current_folder, 'is_team_root', False)
+                        or not can_view_folder(current_folder, current_user)
+                    ):
                         flash('Sie haben keinen Zugriff auf diesen Ordner.', 'danger')
                         return redirect(url_for('files.index', view='public'))
 

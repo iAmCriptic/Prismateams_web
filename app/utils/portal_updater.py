@@ -28,6 +28,151 @@ _active_update_thread: threading.Thread | None = None
 
 _GIT_CREDENTIAL_RE = re.compile(r'(https?://)[^/@\s]+@')
 
+OPTIONAL_MIGRATIONS_DONE_FILE = 'optional_migrations_done.json'
+
+OPTIONAL_MIGRATIONS: tuple[dict[str, str], ...] = (
+    {
+        'id': 'hycanvas',
+        'script': 'migrations/migrate_hycanvas.sh',
+        'env_profile': 'hycanvas',
+        'env_flag': 'HYCANVAS_ENABLED',
+        'label_key': 'settings.admin.system.updater.optional_migrations.hycanvas_label',
+        'help_key': 'settings.admin.system.updater.optional_migrations.hycanvas_help',
+    },
+    {
+        'id': 'rspamd',
+        'script': 'migrations/migrate_rspamd.sh',
+        'env_profile': 'rspamd',
+        'env_flag': 'RSPAMD_ENABLED',
+        'label_key': 'settings.admin.system.updater.optional_migrations.rspamd_label',
+        'help_key': 'settings.admin.system.updater.optional_migrations.rspamd_help',
+    },
+)
+
+
+def _read_dotenv_values(project_root: str) -> dict[str, str]:
+    env_path = os.path.join(project_root, '.env')
+    values: dict[str, str] = {}
+    if not os.path.isfile(env_path):
+        return values
+    try:
+        with open(env_path, 'r', encoding='utf-8', errors='replace') as fh:
+            for raw_line in fh:
+                line = raw_line.strip()
+                if not line or line.startswith('#') or '=' not in line:
+                    continue
+                k, v = line.split('=', 1)
+                values[k.strip()] = v.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return values
+
+
+def _optional_migrations_done_path(instance_path: str) -> str:
+    return os.path.join(instance_path, OPTIONAL_MIGRATIONS_DONE_FILE)
+
+
+def _get_recorded_optional_migrations(instance_path: str | None) -> set[str]:
+    if not instance_path:
+        return set()
+    data = _read_json_file(_optional_migrations_done_path(instance_path))
+    if not data:
+        return set()
+    completed = data.get('completed')
+    if isinstance(completed, list):
+        return {str(item).strip() for item in completed if str(item).strip()}
+    return set()
+
+
+def _mark_optional_migration_done(instance_path: str, mig_id: str) -> None:
+    path = _optional_migrations_done_path(instance_path)
+    recorded = _get_recorded_optional_migrations(instance_path)
+    recorded.add(mig_id)
+    try:
+        _write_json_atomic(path, {
+            'completed': sorted(recorded),
+            'updated_at': _utc_iso(),
+        })
+    except OSError as exc:
+        logger.warning('Konnte %s nicht aktualisieren: %s', path, exc)
+
+
+def is_optional_migration_done(
+    item: dict[str, str],
+    project_root: str,
+    instance_path: str | None = None,
+    *,
+    docker_containers: list[dict] | None = None,
+    _dotenv: dict[str, str] | None = None,
+    _recorded: set[str] | None = None,
+) -> bool:
+    """Prüft, ob eine optionale Migration bereits vollständig ausgeführt wurde."""
+    profile = item.get('env_profile', '').strip().lower()
+    if docker_containers is not None and profile:
+        has_container = any(
+            str(c.get('compose_service') or '').strip().lower() == profile
+            or profile in str(c.get('name') or '').strip().lower()
+            for c in docker_containers
+        )
+        if not has_container:
+            return False
+
+    recorded = _recorded if _recorded is not None else _get_recorded_optional_migrations(instance_path)
+    if item['id'] in recorded:
+        return True
+    dotenv = _dotenv if _dotenv is not None else _read_dotenv_values(project_root)
+    flag = item.get('env_flag', '').strip()
+    if profile and flag:
+        profiles = {p.strip().lower() for p in dotenv.get('COMPOSE_PROFILES', '').split(',') if p.strip()}
+        flag_val = dotenv.get(flag, '').strip().lower()
+        if profile in profiles and flag_val in ('1', 'true', 'yes', 'on'):
+            return True
+    return False
+
+
+def get_optional_migrations(
+    project_root: str,
+    instance_path: str | None = None,
+    *,
+    docker_containers: list[dict] | None = None,
+    include_completed: bool = False,
+) -> list[dict[str, str]]:
+    """Gibt verfügbare optionale Shell-Migrationen zurück (standardmäßig nur noch nicht ausgeführte)."""
+    dotenv = _read_dotenv_values(project_root) if not include_completed else {}
+    recorded = _get_recorded_optional_migrations(instance_path) if not include_completed else set()
+    available: list[dict[str, str]] = []
+    for item in OPTIONAL_MIGRATIONS:
+        script_abs = os.path.join(project_root, item['script'])
+        if not os.path.isfile(script_abs):
+            continue
+        if not include_completed and is_optional_migration_done(
+            item,
+            project_root,
+            instance_path,
+            docker_containers=docker_containers,
+            _dotenv=dotenv,
+            _recorded=recorded,
+        ):
+            continue
+        available.append(dict(item))
+    return available
+
+
+def _normalize_optional_migrations(
+    optional_migrations: list[str] | tuple[str, ...] | None,
+    *,
+    run_rspamd_migration: bool = False,
+) -> list[str]:
+    valid_ids = {item['id'] for item in OPTIONAL_MIGRATIONS}
+    selected: list[str] = []
+    for raw_id in (optional_migrations or []):
+        mid = str(raw_id).strip()
+        if mid in valid_ids and mid not in selected:
+            selected.append(mid)
+    if run_rspamd_migration and 'rspamd' not in selected:
+        selected.append('rspamd')
+    return selected
+
 
 def _utc_iso() -> str:
     return datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')
@@ -264,6 +409,36 @@ def _find_git_binary() -> str | None:
     return None
 
 
+def _find_bash_binary() -> str | None:
+    found = shutil.which('bash')
+    if found:
+        return found
+    candidates = ['/bin/bash', '/usr/bin/bash', '/usr/local/bin/bash']
+    if os.name == 'nt':
+        program_files = os.environ.get('ProgramFiles', r'C:\Program Files')
+        program_files_x86 = os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)')
+        candidates.extend([
+            os.path.join(program_files, 'Git', 'bin', 'bash.exe'),
+            os.path.join(program_files, 'Git', 'usr', 'bin', 'bash.exe'),
+            os.path.join(program_files_x86, 'Git', 'bin', 'bash.exe'),
+        ])
+    for candidate in candidates:
+        if os.path.isfile(candidate) and (os.name == 'nt' or os.access(candidate, os.X_OK)):
+            return candidate
+    return None
+
+
+def _enriched_subprocess_env() -> dict[str, str]:
+    env = os.environ.copy()
+    if os.name != 'nt':
+        path_val = env.get('PATH', '')
+        for extra_dir in ('/usr/local/bin', '/usr/bin', '/bin'):
+            if extra_dir not in path_val.split(os.pathsep):
+                path_val = f'{path_val}{os.pathsep}{extra_dir}' if path_val else extra_dir
+        env['PATH'] = path_val
+    return env
+
+
 def _run_git(project_root: str, args: list[str], timeout: int = 30) -> subprocess.CompletedProcess:
     git_bin = _find_git_binary() or 'git'
     cmd = [git_bin, '-c', f'safe.directory={project_root}', *args]
@@ -421,6 +596,9 @@ def start_portal_update(
     instance_path: str,
     *,
     force_replace: bool = False,
+    run_rspamd_migration: bool = False,
+    optional_migrations: list[str] | tuple[str, ...] | None = None,
+    migrations_only: bool = False,
     user_id: int | None = None,
 ) -> tuple[bool, str]:
     """Startet das Portal-Update asynchron und aktiviert den Wartungsmodus."""
@@ -433,6 +611,13 @@ def start_portal_update(
     branch = env['branch']
     if not branch or branch == 'HEAD':
         return False, 'detached_head'
+
+    selected_migrations = _normalize_optional_migrations(
+        optional_migrations,
+        run_rspamd_migration=run_rspamd_migration,
+    )
+    if migrations_only and not selected_migrations:
+        return False, 'no_migrations_selected'
 
     with _update_thread_lock:
         if _active_update_thread is not None and _active_update_thread.is_alive():
@@ -467,7 +652,16 @@ def start_portal_update(
 
         thread = threading.Thread(
             target=_run_update_worker,
-            args=(project_root, instance_path, branch, sys.executable, force_replace, env['can_restart']),
+            args=(
+                project_root,
+                instance_path,
+                branch,
+                sys.executable,
+                force_replace,
+                env['can_restart'],
+                selected_migrations,
+                migrations_only,
+            ),
             daemon=True,
             name='portal-updater-worker',
         )
@@ -484,7 +678,13 @@ def _run_update_worker(
     python_exec: str,
     force_replace: bool,
     can_restart: bool,
+    optional_migrations: list[str] | tuple[str, ...] | bool = False,
+    migrations_only: bool = False,
 ) -> None:
+    if isinstance(optional_migrations, bool):
+        selected_migrations = ['rspamd'] if optional_migrations else []
+    else:
+        selected_migrations = _normalize_optional_migrations(optional_migrations)
     lock_path = _maintenance_lock_path(instance_path)
     status_path = _status_file_path(instance_path)
     log_lines: list[str] = ['Wartungsmodus aktiviert.']
@@ -508,95 +708,137 @@ def _run_update_worker(
         _write_json_atomic(status_path, payload)
 
     try:
-        # 1. Git Fetch
-        _update_state('running', 15, 'fetch', f'Lade Änderungen von origin/{branch}...')
-        fetch_res = _run_git(project_root, ['fetch', 'origin', branch], timeout=60)
-        if fetch_res.returncode != 0:
-            raise RuntimeError((fetch_res.stderr or fetch_res.stdout or 'git fetch fehlgeschlagen').strip())
+        new_short = ''
+        if not migrations_only:
+            # 1. Git Fetch
+            _update_state('running', 15, 'fetch', f'Lade Änderungen von origin/{branch}...')
+            fetch_res = _run_git(project_root, ['fetch', 'origin', branch], timeout=60)
+            if fetch_res.returncode != 0:
+                raise RuntimeError((fetch_res.stderr or fetch_res.stdout or 'git fetch fehlgeschlagen').strip())
 
-        old_head_res = _run_git(project_root, ['rev-parse', 'HEAD'], timeout=10)
-        old_head = old_head_res.stdout.strip() if old_head_res.returncode == 0 else ''
+            old_head_res = _run_git(project_root, ['rev-parse', 'HEAD'], timeout=10)
+            old_head = old_head_res.stdout.strip() if old_head_res.returncode == 0 else ''
 
-        # 2. Git Pull / Replace
-        if force_replace:
-            _update_state('running', 35, 'pull', f'Ersetze lokalen Stand mit origin/{branch} (git reset --hard)...')
-            pull_res = _run_git(project_root, ['reset', '--hard', f'origin/{branch}'], timeout=60)
-        else:
-            _update_state('running', 35, 'pull', f'Aktualisiere Dateien (git pull --ff-only origin {branch})...')
-            pull_res = _run_git(project_root, ['pull', '--ff-only', 'origin', branch], timeout=60)
+            # 2. Git Pull / Replace
+            if force_replace:
+                _update_state('running', 35, 'pull', f'Ersetze lokalen Stand mit origin/{branch} (git reset --hard)...')
+                pull_res = _run_git(project_root, ['reset', '--hard', f'origin/{branch}'], timeout=60)
+            else:
+                _update_state('running', 35, 'pull', f'Aktualisiere Dateien (git pull --ff-only origin {branch})...')
+                pull_res = _run_git(project_root, ['pull', '--ff-only', 'origin', branch], timeout=60)
 
-        if pull_res.returncode != 0:
-            raise RuntimeError((pull_res.stderr or pull_res.stdout or 'git pull fehlgeschlagen').strip())
+            if pull_res.returncode != 0:
+                raise RuntimeError((pull_res.stderr or pull_res.stdout or 'git pull fehlgeschlagen').strip())
 
-        new_head_res = _run_git(project_root, ['rev-parse', 'HEAD'], timeout=10)
-        new_head = new_head_res.stdout.strip() if new_head_res.returncode == 0 else ''
-        new_short_res = _run_git(project_root, ['rev-parse', '--short', 'HEAD'], timeout=10)
-        new_short = new_short_res.stdout.strip() if new_short_res.returncode == 0 else ''
+            new_head_res = _run_git(project_root, ['rev-parse', 'HEAD'], timeout=10)
+            new_head = new_head_res.stdout.strip() if new_head_res.returncode == 0 else ''
+            new_short_res = _run_git(project_root, ['rev-parse', '--short', 'HEAD'], timeout=10)
+            new_short = new_short_res.stdout.strip() if new_short_res.returncode == 0 else ''
 
-        changed_files: list[str] = []
-        if old_head and new_head and old_head != new_head:
-            diff_res = _run_git(project_root, ['diff', '--name-only', f'{old_head}..{new_head}'], timeout=15)
-            if diff_res.returncode == 0:
-                changed_files = [f.strip() for f in diff_res.stdout.splitlines() if f.strip()]
+            changed_files: list[str] = []
+            if old_head and new_head and old_head != new_head:
+                diff_res = _run_git(project_root, ['diff', '--name-only', f'{old_head}..{new_head}'], timeout=15)
+                if diff_res.returncode == 0:
+                    changed_files = [f.strip() for f in diff_res.stdout.splitlines() if f.strip()]
 
-        # 3. Python-Abhängigkeiten bei Bedarf aktualisieren
-        if 'requirements.txt' in changed_files:
-            cleaned = _cleanup_pip_leftovers(python_exec)
-            if cleaned:
-                log_lines.append(f'{cleaned} unvollständige Paket-Reste (~*) bereinigt.')
-            _update_state('running', 55, 'dependencies', 'Aktualisiere Python-Pakete (requirements.txt)...')
-            pip_res = subprocess.run(
-                [
-                    python_exec,
-                    '-m',
-                    'pip',
-                    'install',
-                    '--no-input',
-                    '--prefer-binary',
-                    '--disable-pip-version-check',
-                    '-r',
-                    'requirements.txt',
-                ],
-                cwd=project_root,
-                capture_output=True,
-                text=True,
-                encoding='utf-8',
-                errors='replace',
-                timeout=600,
-            )
-            _cleanup_pip_leftovers(python_exec)
-            if pip_res.returncode != 0:
-                raw_lines = [
+            # 3. Python-Abhängigkeiten bei Bedarf aktualisieren
+            if 'requirements.txt' in changed_files:
+                cleaned = _cleanup_pip_leftovers(python_exec)
+                if cleaned:
+                    log_lines.append(f'{cleaned} unvollständige Paket-Reste (~*) bereinigt.')
+                _update_state('running', 55, 'dependencies', 'Aktualisiere Python-Pakete (requirements.txt)...')
+                pip_res = subprocess.run(
+                    [
+                        python_exec,
+                        '-m',
+                        'pip',
+                        'install',
+                        '--no-input',
+                        '--prefer-binary',
+                        '--disable-pip-version-check',
+                        '-r',
+                        'requirements.txt',
+                    ],
+                    cwd=project_root,
+                    capture_output=True,
+                    text=True,
+                    encoding='utf-8',
+                    errors='replace',
+                    timeout=600,
+                )
+                _cleanup_pip_leftovers(python_exec)
+                if pip_res.returncode != 0:
+                    raw_lines = [
+                        ln.strip()
+                        for ln in ((pip_res.stderr or '') + '\n' + (pip_res.stdout or '')).splitlines()
+                        if ln.strip()
+                    ]
+                    log_lines.extend(raw_lines[-25:])
+                    raise RuntimeError(_summarize_pip_error(pip_res.stderr, pip_res.stdout))
+            else:
+                _update_state('running', 55, 'dependencies', 'Keine neuen Python-Abhängigkeiten.')
+
+            # 4. DB-Migrationen über migrations/run_all.py ausführen
+            _update_state('running', 75, 'migrations', 'Führe Datenbank-Migrationen aus...')
+            mig_script = os.path.join(project_root, 'migrations', 'run_all.py')
+            if os.path.isfile(mig_script):
+                mig_env = os.environ.copy()
+                mig_env['PRISMATEAMS_SKIP_BACKGROUND_JOBS'] = '1'
+                mig_res = subprocess.run(
+                    [python_exec, mig_script],
+                    cwd=project_root,
+                    env=mig_env,
+                    capture_output=True,
+                    text=True,
+                    encoding='utf-8',
+                    errors='replace',
+                    timeout=300,
+                )
+                if mig_res.returncode != 0:
+                    err_out = (mig_res.stderr or mig_res.stdout or 'DB-Migration fehlgeschlagen').strip()
+                    raise RuntimeError(err_out[-1500:])
+            else:
+                log_lines.append('migrations/run_all.py nicht gefunden – übersprungen.')
+
+        # 4b. Optionale Shell-Migrationen (z. B. HyCanvas, Rspamd)
+        if selected_migrations:
+            mig_by_id = {item['id']: item for item in OPTIONAL_MIGRATIONS}
+            bash_bin = _find_bash_binary()
+            if not bash_bin:
+                raise RuntimeError('Bash-Interpreter nicht gefunden (erforderlich für optionale Shell-Migrationen).')
+            opt_env = _enriched_subprocess_env()
+            total_opt = len(selected_migrations)
+            for idx, mig_id in enumerate(selected_migrations, start=1):
+                item = mig_by_id.get(mig_id)
+                if not item:
+                    continue
+                rel_script = item['script']
+                abs_script = os.path.join(project_root, rel_script)
+                pct = 80 + int(10 * idx / max(total_opt, 1))
+                _update_state('running', pct, 'migrations', f'Führe optionale Migration aus ({rel_script})...')
+                if not os.path.isfile(abs_script):
+                    log_lines.append(f'{rel_script} nicht gefunden – übersprungen.')
+                    continue
+                opt_res = subprocess.run(
+                    [bash_bin, abs_script],
+                    cwd=project_root,
+                    env=opt_env,
+                    capture_output=True,
+                    text=True,
+                    encoding='utf-8',
+                    errors='replace',
+                    timeout=300,
+                )
+                raw_out = [
                     ln.strip()
-                    for ln in ((pip_res.stderr or '') + '\n' + (pip_res.stdout or '')).splitlines()
+                    for ln in ((opt_res.stdout or '') + '\n' + (opt_res.stderr or '')).splitlines()
                     if ln.strip()
                 ]
-                log_lines.extend(raw_lines[-25:])
-                raise RuntimeError(_summarize_pip_error(pip_res.stderr, pip_res.stdout))
-        else:
-            _update_state('running', 55, 'dependencies', 'Keine neuen Python-Abhängigkeiten.')
-
-        # 4. DB-Migrationen über migrations/run_all.py ausführen
-        _update_state('running', 75, 'migrations', 'Führe Datenbank-Migrationen aus...')
-        mig_script = os.path.join(project_root, 'migrations', 'run_all.py')
-        if os.path.isfile(mig_script):
-            mig_env = os.environ.copy()
-            mig_env['PRISMATEAMS_SKIP_BACKGROUND_JOBS'] = '1'
-            mig_res = subprocess.run(
-                [python_exec, mig_script],
-                cwd=project_root,
-                env=mig_env,
-                capture_output=True,
-                text=True,
-                encoding='utf-8',
-                errors='replace',
-                timeout=300,
-            )
-            if mig_res.returncode != 0:
-                err_out = (mig_res.stderr or mig_res.stdout or 'DB-Migration fehlgeschlagen').strip()
-                raise RuntimeError(err_out[-1500:])
-        else:
-            log_lines.append('migrations/run_all.py nicht gefunden – übersprungen.')
+                log_lines.extend(raw_out[-25:])
+                if opt_res.returncode != 0:
+                    err_out = (opt_res.stderr or opt_res.stdout or f'{rel_script} fehlgeschlagen').strip()
+                    raise RuntimeError(err_out[-1500:])
+                _mark_optional_migration_done(instance_path, mig_id)
 
         # 5. Server-Neustart
         if can_restart:

@@ -69,12 +69,13 @@ def export_user_module_roles() -> List[Dict]:
 
 
 def import_user_module_roles(data: List[Dict], user_map: Dict[str, int], current_user_id=None):
+    existing_roles = {(r.user_id, r.module_key): r for r in UserModuleRole.query.all()}
     for row in data:
         uid = _resolve_user(row.get('user_email'), user_map, current_user_id)
         module_key = row.get('module_key') or row.get('module_name')
         if not uid or not module_key:
             continue
-        existing = UserModuleRole.query.filter_by(user_id=uid, module_key=module_key).first()
+        existing = existing_roles.get((uid, module_key))
         if existing:
             existing.has_access = bool(row.get('has_access', True))
         else:
@@ -95,6 +96,7 @@ def export_chat_pins() -> List[Dict]:
 
 
 def import_chat_pins(data: List[Dict], chat_map: Dict[str, int], user_map: Dict[str, int], current_user_id=None):
+    existing_pins = {(p.user_id, p.chat_id) for p in ChatPin.query.all()}
     for row in data:
         chat_name = row.get('chat_name')
         if not chat_name or chat_name not in chat_map:
@@ -103,8 +105,9 @@ def import_chat_pins(data: List[Dict], chat_map: Dict[str, int], user_map: Dict[
         if not uid:
             continue
         chat_id = chat_map[chat_name]
-        if not ChatPin.query.filter_by(user_id=uid, chat_id=chat_id).first():
+        if (uid, chat_id) not in existing_pins:
             db.session.add(ChatPin(user_id=uid, chat_id=chat_id))
+            existing_pins.add((uid, chat_id))
 
 
 def export_calendars() -> List[Dict]:
@@ -179,13 +182,16 @@ def export_calendar_sync_sources() -> List[Dict]:
 
 def import_calendar_sync_sources(data: List[Dict], user_map: Dict[str, int], current_user_id=None):
     # Best-effort: skip if schema mismatch
+    existing_urls = (
+        {s.url for s in CalendarSyncSource.query.all() if getattr(s, 'url', None)}
+        if hasattr(CalendarSyncSource, 'url') else set()
+    )
     for row in data:
         try:
             url = row.get('url')
             if not url:
                 continue
-            existing = CalendarSyncSource.query.filter_by(url=url).first() if hasattr(CalendarSyncSource, 'url') else None
-            if existing:
+            if hasattr(CalendarSyncSource, 'url') and url in existing_urls:
                 continue
             kwargs = {}
             if hasattr(CalendarSyncSource, 'url'):
@@ -197,6 +203,7 @@ def import_calendar_sync_sources(data: List[Dict], user_map: Dict[str, int], cur
                 kwargs['owner_id'] = owner
             if kwargs:
                 db.session.add(CalendarSyncSource(**kwargs))
+                existing_urls.add(url)
         except Exception as e:
             current_app.logger.warning(f'calendar_sync_sources import skip: {e}')
 
@@ -214,12 +221,17 @@ def export_public_calendar_feeds() -> List[Dict]:
 
 
 def import_public_calendar_feeds(data: List[Dict], user_map: Dict[str, int], current_user_id=None):
+    existing_tokens = (
+        {f.token for f in PublicCalendarFeed.query.all() if getattr(f, 'token', None)}
+        if hasattr(PublicCalendarFeed, 'token') else set()
+    )
     for row in data:
         try:
             token = row.get('token')
             if token and hasattr(PublicCalendarFeed, 'token'):
-                if PublicCalendarFeed.query.filter_by(token=token).first():
+                if token in existing_tokens:
                     continue
+                existing_tokens.add(token)
             kwargs = {}
             for field in ('name', 'token', 'is_active'):
                 if hasattr(PublicCalendarFeed, field) and row.get(field) is not None:
@@ -294,6 +306,7 @@ def export_folder_favorites() -> List[Dict]:
 
 
 def import_folder_favorites(data: List[Dict], folder_map: Dict[str, int], user_map: Dict[str, int], current_user_id=None):
+    existing_favs = {(f.folder_id, f.user_id) for f in FolderFavorite.query.all()}
     for row in data:
         fname = row.get('folder_name')
         if not fname or fname not in folder_map:
@@ -302,8 +315,9 @@ def import_folder_favorites(data: List[Dict], folder_map: Dict[str, int], user_m
         if not uid:
             continue
         fid = folder_map[fname]
-        if not FolderFavorite.query.filter_by(folder_id=fid, user_id=uid).first():
+        if (fid, uid) not in existing_favs:
             db.session.add(FolderFavorite(folder_id=fid, user_id=uid))
+            existing_favs.add((fid, uid))
 
 
 def export_contacts() -> List[Dict]:
@@ -333,6 +347,11 @@ def import_contacts(
 ):
     from app.utils.backup.file_io import parse_dt, resolve_team_id
 
+    all_contacts = Contact.query.all()
+    contacts_by_email_vis = {(c.email, getattr(c, 'visibility', 'public'), getattr(c, 'team_id', None)): c for c in all_contacts if c.email}
+    contacts_by_email = {c.email: c for c in all_contacts if c.email}
+    contacts_by_name = {(c.name, c.phone, getattr(c, 'visibility', 'public'), getattr(c, 'team_id', None)): c for c in all_contacts}
+
     for row in data:
         email = (row.get('email') or '').strip() or None
         name = (row.get('name') or '').strip() or None
@@ -353,20 +372,11 @@ def import_contacts(
             else None
         )
         if email:
-            existing = Contact.query.filter_by(
-                email=email,
-                visibility=visibility,
-                team_id=resolved_team_id,
-            ).first()
+            existing = contacts_by_email_vis.get((email, visibility, resolved_team_id))
             if not existing and visibility == 'public' and resolved_team_id is None:
-                existing = Contact.query.filter_by(email=email).first()
+                existing = contacts_by_email.get(email)
         else:
-            existing = Contact.query.filter_by(
-                name=name,
-                phone=row.get('phone'),
-                visibility=visibility,
-                team_id=resolved_team_id,
-            ).first()
+            existing = contacts_by_name.get((name, row.get('phone'), visibility, resolved_team_id))
         if existing:
             existing.name = name or existing.name
             existing.sort_name = row.get('sort_name') or existing.sort_name
@@ -410,12 +420,13 @@ def export_portal_events() -> List[Dict]:
 
 def import_portal_events(data: List[Dict], user_map: Dict[str, int], current_user_id=None) -> Dict[int, int]:
     id_map = {}
+    existing_events = {(e.name, e.owner_id): e for e in Event.query.all()}
     for row in data:
         owner = _resolve_user(row.get('owner_email'), user_map, current_user_id)
         creator = _resolve_user(row.get('created_by_email'), user_map, current_user_id) or owner
         if not owner or not creator:
             continue
-        existing = Event.query.filter_by(name=row.get('name'), owner_id=owner).first()
+        existing = existing_events.get((row.get('name'), owner))
         if existing:
             ev = existing
         else:
@@ -683,6 +694,8 @@ def export_booking_requests() -> List[Dict]:
         'event_date': r.event_date.isoformat() if r.event_date else None,
         'event_start_time': r.event_start_time.isoformat() if r.event_start_time else None,
         'event_end_time': r.event_end_time.isoformat() if r.event_end_time else None,
+        'calendar_event_title': r.calendar_event.title if r.calendar_event else None,
+        'folder_name': r.folder.name if r.folder else None,
         'has_conflict': r.has_conflict,
         'conflict_notes': r.conflict_notes,
         'issue_reported': r.issue_reported,
@@ -741,15 +754,20 @@ def import_booking_bundle(
     current_user_id,
     results: Dict,
     event_id_map: Optional[Dict[int, int]] = None,
+    calendar_event_map: Optional[Dict[str, int]] = None,
+    folder_map: Optional[Dict[str, int]] = None,
 ) -> tuple[Dict[int, int], Dict[int, int]]:
     event_id_map = event_id_map or {}
+    calendar_event_map = calendar_event_map or {}
+    folder_map = folder_map or {}
     form_map: Dict[int, int] = {}
     if 'booking_forms' in backup_data:
+        existing_forms = {(bf.title, bf.created_by): bf for bf in BookingForm.query.all()}
         for row in backup_data['booking_forms']:
             creator = _resolve_user(row.get('created_by_email'), user_map, current_user_id)
             if not creator:
                 continue
-            existing = BookingForm.query.filter_by(title=row.get('title'), created_by=creator).first()
+            existing = existing_forms.get((row.get('title'), creator))
             if existing:
                 form = existing
             else:
@@ -847,14 +865,15 @@ def import_booking_bundle(
         results['imported'].append('booking_form_roles')
 
     if 'booking_form_role_users' in backup_data:
-        seen_role_users = set()
+        role_ids = list(set(role_map.values()))
+        seen_role_users = (
+            {(ru.role_id, ru.user_id) for ru in BookingFormRoleUser.query.filter(BookingFormRoleUser.role_id.in_(role_ids)).all()}
+            if role_ids else set()
+        )
         for row in backup_data['booking_form_role_users']:
             rid = role_map.get(row.get('role_export_id'))
             uid = _resolve_user(row.get('user_email'), user_map, current_user_id)
             if not rid or not uid or (rid, uid) in seen_role_users:
-                continue
-            if BookingFormRoleUser.query.filter_by(role_id=rid, user_id=uid).first():
-                seen_role_users.add((rid, uid))
                 continue
             seen_role_users.add((rid, uid))
             db.session.add(BookingFormRoleUser(role_id=rid, user_id=uid))
@@ -862,10 +881,15 @@ def import_booking_bundle(
 
     req_map: Dict[int, int] = {}
     if 'booking_requests' in backup_data:
+        req_tokens = [r.get('token') for r in backup_data['booking_requests'] if r.get('token')]
+        existing_reqs = (
+            {br.token: br for br in BookingRequest.query.filter(BookingRequest.token.in_(req_tokens)).all()}
+            if req_tokens else {}
+        )
         for row in backup_data['booking_requests']:
             fid = form_map.get(row.get('form_export_id')) if row.get('form_export_id') is not None else None
             tok = row.get('token')
-            existing = BookingRequest.query.filter_by(token=tok).first() if tok else None
+            existing = existing_reqs.get(tok) if tok else None
             if existing:
                 req = existing
             else:
@@ -886,11 +910,15 @@ def import_booking_bundle(
                     if row.get('accepted_by_email') else None
                 )
                 ev_id = event_id_map.get(row.get('event_export_id')) if row.get('event_export_id') is not None else None
+                cal_ev_id = calendar_event_map.get(row.get('calendar_event_title')) if row.get('calendar_event_title') else None
+                fld_ref_id = folder_map.get(row.get('folder_name')) if row.get('folder_name') else None
                 req = BookingRequest(
                     form_id=fid,
                     booking_type=row.get('booking_type') or 'external',
                     booked_by_user_id=booked_by_uid,
                     event_id=ev_id,
+                    calendar_event_id=cal_ev_id,
+                    folder_id=fld_ref_id,
                     event_name=row.get('event_name') or 'Buchung',
                     applicant_name=row.get('applicant_name'),
                     email=row.get('email') or 'unknown@example.invalid',
@@ -943,14 +971,15 @@ def import_booking_bundle(
         results['imported'].append('booking_request_fields')
 
     if 'booking_request_approvals' in backup_data:
-        seen_approvals = set()
+        req_ids = list(set(req_map.values()))
+        seen_approvals = (
+            {(a.request_id, a.role_id) for a in BookingRequestApproval.query.filter(BookingRequestApproval.request_id.in_(req_ids)).all()}
+            if req_ids else set()
+        )
         for row in backup_data['booking_request_approvals']:
             rid = req_map.get(row.get('request_export_id'))
             role_id = role_map.get(row.get('role_export_id'))
             if not rid or not role_id or (rid, role_id) in seen_approvals:
-                continue
-            if BookingRequestApproval.query.filter_by(request_id=rid, role_id=role_id).first():
-                seen_approvals.add((rid, role_id))
                 continue
             seen_approvals.add((rid, role_id))
             uid = _resolve_user(row.get('user_email'), user_map, None) if row.get('user_email') else None
@@ -979,13 +1008,17 @@ def export_music_settings() -> List[Dict]:
 
 
 def import_music_settings(data: List[Dict]):
+    existing_music = (
+        {s.key: s for s in MusicSettings.query.all() if getattr(s, 'key', None)}
+        if hasattr(MusicSettings, 'key') else {}
+    )
     for row in data:
         key = row.get('key')
         if not key:
             continue
         try:
             if hasattr(MusicSettings, 'key'):
-                existing = MusicSettings.query.filter_by(key=key).first()
+                existing = existing_music.get(key)
                 if existing:
                     if hasattr(existing, 'value'):
                         existing.value = row.get('value')
@@ -1215,26 +1248,31 @@ def import_assessment_bundle(backup_data: Dict, results: Dict):
         results['imported'].append('assessment_stand_types')
 
     if 'assessment_app_settings' in backup_data:
+        existing_app_settings = {s.setting_key: s for s in AssessmentAppSetting.query.all()}
         for row in backup_data['assessment_app_settings']:
             key = row.get('setting_key') or row.get('key')
             if not key:
                 continue
             val = row.get('setting_value') if 'setting_value' in row else row.get('value')
-            existing = AssessmentAppSetting.query.filter_by(setting_key=key).first()
+            existing = existing_app_settings.get(key)
             if existing:
                 existing.setting_value = val
             else:
-                db.session.add(AssessmentAppSetting(setting_key=key, setting_value=val))
+                obj = AssessmentAppSetting(setting_key=key, setting_value=val)
+                db.session.add(obj)
+                existing_app_settings[key] = obj
         results['imported'].append('assessment_app_settings')
 
     if 'assessment_lists' in backup_data:
-        lists_by_name = objects_by_name(AssessmentList)
+        all_lists = AssessmentList.query.all()
+        lists_by_name = {l.name: l for l in all_lists if l.name}
+        lists_by_slug = {l.slug: l for l in all_lists if l.slug}
         for row in backup_data['assessment_lists']:
             name = row.get('name')
             if not name:
                 continue
             slug = row.get('slug') or _re.sub(r'[^a-z0-9]+', '-', name.lower()).strip('-') or 'list'
-            existing = lists_by_name.get(name) or AssessmentList.query.filter_by(slug=slug).first()
+            existing = lists_by_name.get(name) or lists_by_slug.get(slug)
             if existing:
                 lst = existing
             else:
@@ -1271,13 +1309,15 @@ def import_assessment_bundle(backup_data: Dict, results: Dict):
         results['imported'].append('assessment_rooms')
 
     if 'assessment_criteria' in backup_data:
+        existing_criteria = {(c.list_id, c.name) for c in AssessmentCriterion.query.all()}
         for row in backup_data['assessment_criteria']:
             lid = list_map.get(row.get('list_export_id'))
             name = row.get('name')
             if not name or not lid:
                 continue
-            if AssessmentCriterion.query.filter_by(list_id=lid, name=name).first():
+            if (lid, name) in existing_criteria:
                 continue
+            existing_criteria.add((lid, name))
             db.session.add(AssessmentCriterion(
                 list_id=lid,
                 name=name,
@@ -1287,12 +1327,14 @@ def import_assessment_bundle(backup_data: Dict, results: Dict):
         results['imported'].append('assessment_criteria')
 
     if 'assessment_stands' in backup_data:
+        existing_stands = {s.name for s in AssessmentStand.query.all()}
         for row in backup_data['assessment_stands']:
             name = row.get('name')
             if not name:
                 continue
-            if AssessmentStand.query.filter_by(name=name).first():
+            if name in existing_stands:
                 continue
+            existing_stands.add(name)
             room_id = room_map.get(row.get('room_name'))
             st_obj = types_by_name.get(row.get('stand_type_name')) if row.get('stand_type_name') else None
             db.session.add(AssessmentStand(
@@ -1321,6 +1363,7 @@ def export_short_links() -> List[Dict]:
 
 
 def import_short_links(data: List[Dict], user_map: Dict[str, int], current_user_id=None):
+    existing_links = {s.slug: s for s in ShortLink.query.all()}
     for row in data:
         slug = row.get('slug')
         if not slug:
@@ -1328,7 +1371,7 @@ def import_short_links(data: List[Dict], user_map: Dict[str, int], current_user_
         creator = _resolve_user(row.get('created_by_email'), user_map, current_user_id)
         if not creator:
             continue
-        existing = ShortLink.query.filter_by(slug=slug).first()
+        existing = existing_links.get(slug)
         if existing:
             existing.target_url = row.get('target_url') or existing.target_url
             existing.is_active = bool(row.get('is_active', True))
@@ -1415,12 +1458,13 @@ def import_excalidraw_drawings(data: List[Dict], user_map: Dict[str, int], curre
     from app.utils.excalidraw import ensure_upload_dirs, new_scene_path, thumbnail_path_for, write_scene_file, EMPTY_SCENE
     ensure_upload_dirs()
     room_map = {}
+    existing_drawings = {d.room_id: d for d in ExcalidrawDrawing.query.all() if d.room_id}
     for row in data or []:
         creator = _resolve_user(row.get('created_by_email'), user_map, current_user_id)
         if not creator:
             continue
         room_id = row.get('room_id') or ExcalidrawDrawing.generate_room_id()
-        existing = ExcalidrawDrawing.query.filter_by(room_id=room_id).first()
+        existing = existing_drawings.get(room_id)
         drawing = existing or ExcalidrawDrawing(
             name=row.get('name') or 'Drawing',
             file_path='',

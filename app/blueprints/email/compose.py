@@ -56,10 +56,13 @@ from app.blueprints.email.html_render import (
     build_quoted_reply_html,
     html_to_plain_text,
     render_custom_email,
+    sanitize_email_inline_html,
 )
 from app.blueprints.email.imap_client import (
     _send_flask_message_via_smtp,
+    build_safe_attachment_disk_path,
     is_sent_folder,
+    sanitize_attachment_content_type,
     save_email_to_imap_sent,
 )
 from app.blueprints.email.mailbox import (
@@ -128,6 +131,19 @@ def normalize_addresses(addresses):
             seen.add(key)
             result.append(a)
     return result
+
+
+def _scan_uploaded_attachments(attachments):
+    """Scannt hochgeladene E-Mail-Anhänge vor Versand/Entwurf mit dem Upload-Virenscanner."""
+    from app.utils.upload_scanner import scan_uploaded_file
+
+    for attachment in attachments:
+        if not attachment or not attachment.filename:
+            continue
+        scan_res = scan_uploaded_file(attachment, attachment.filename, strict_content_match=False)
+        if not scan_res.clean:
+            return scan_res
+    return None
 
 
 def build_plain_quote_header(email_msg: EmailMessage) -> str:
@@ -282,12 +298,27 @@ def _attach_existing_email_attachments(msg, raw_ids: str) -> None:
     """Attach existing EmailAttachments only if the current user may read their parent email."""
     if not raw_ids:
         return
-    for aid in [i.strip() for i in raw_ids.split(',') if i.strip()]:
+    from sqlalchemy.orm import joinedload
+    parsed_ids = []
+    for raw in raw_ids.split(','):
+        raw = raw.strip()
+        if not raw:
+            continue
         try:
-            att = EmailAttachment.query.get(int(aid))
+            parsed_ids.append(int(raw))
         except (TypeError, ValueError):
             continue
-        if not att or not att.email or not user_can_access_email_message(att.email, 'read'):
+    if not parsed_ids:
+        return
+    atts_by_id = {
+        a.id: a
+        for a in EmailAttachment.query.options(joinedload(EmailAttachment.email))
+        .filter(EmailAttachment.id.in_(parsed_ids))
+        .all()
+    }
+    for aid in parsed_ids:
+        att = atts_by_id.get(aid)
+        if not att or att.is_blocked_malware or not att.email or not user_can_access_email_message(att.email, 'read'):
             continue
         try:
             if att.is_large_file and att.file_path:
@@ -413,7 +444,7 @@ def compose():
         cc = _strip_crlf(request.form.get('cc', ''))
         bcc = _strip_crlf(request.form.get('bcc', ''))
         subject = _strip_crlf(request.form.get('subject', ''))
-        body_html = request.form.get('body', '').strip()
+        body_html = sanitize_email_inline_html(request.form.get('body', '').strip())
         in_reply_to = _strip_crlf(request.form.get('in_reply_to', ''))
         references = _strip_crlf(request.form.get('references', ''))
         forward_attachment_ids = request.form.get('forward_attachment_ids', '').strip()
@@ -457,6 +488,15 @@ def compose():
                 return jsonify({'success': False, 'message': error_msg}), 400
             flash(error_msg, 'danger')
             return render_template('email/compose.html')
+
+        if 'attachments' in request.files:
+            scan_err = _scan_uploaded_attachments(request.files.getlist('attachments'))
+            if scan_err is not None:
+                error_msg = scan_err.reason or 'Anhang wurde aus Sicherheitsgründen abgelehnt.'
+                if is_ajax_request:
+                    return jsonify({'success': False, 'message': error_msg, 'threat': scan_err.threat}), 400
+                flash(error_msg, 'danger')
+                return render_template('email/compose.html')
         
         # Generiere Body-Hash für Idempotenz-Prüfung
         body_hash = hashlib.md5(body_html.encode('utf-8')).hexdigest()
@@ -752,7 +792,7 @@ def compose():
                         cc=', '.join(cc_list) if cc_list else '',
                         bcc=', '.join(bcc_list) if bcc_list else '',
                         subject=draft_email.subject or '',
-                        body=draft_email.body_html or '',
+                        body=sanitize_email_inline_html(draft_email.body_html or ''),
                         draft_id=draft_id,
                         original_attachment_ids=','.join(attachment_ids) if attachment_ids else '',
                         **_compose_multi_context(),
@@ -865,6 +905,7 @@ def save_draft():
                 existing_draft = None
 
         body_text = html_to_plain_text(body_html) if body_html else ''
+        body_html = sanitize_email_inline_html(body_html) if body_html else ''
 
         if existing_draft:
             email_record = existing_draft
@@ -897,6 +938,14 @@ def save_draft():
         # Speichere Anhänge, falls vorhanden (nur bei FormData)
         if not request.is_json and 'attachments' in request.files:
             attachments = request.files.getlist('attachments')
+            scan_err = _scan_uploaded_attachments(attachments)
+            if scan_err is not None:
+                db.session.rollback()
+                return jsonify({
+                    'success': False,
+                    'message': scan_err.reason or 'Anhang wurde aus Sicherheitsgründen abgelehnt.',
+                    'threat': scan_err.threat,
+                }), 400
             for attachment in attachments:
                 if attachment.filename:
                     attachment.seek(0)
@@ -911,11 +960,7 @@ def save_draft():
                         # Speichere große Dateien auf der Festplatte
                         import os
                         attachments_dir = os.path.join(current_app.config['UPLOAD_FOLDER'], 'email_attachments')
-                        os.makedirs(attachments_dir, exist_ok=True)
-                        
-                        timestamp = datetime.utcnow().strftime('%Y%m%d_%H%M%S')
-                        safe_filename = "".join(c for c in attachment.filename if c.isalnum() or c in '._- ')
-                        file_path = os.path.join(attachments_dir, f"{timestamp}_{safe_filename}")
+                        file_path = build_safe_attachment_disk_path(attachments_dir, attachment.filename)
                         
                         try:
                             with open(file_path, 'wb') as f:
@@ -987,7 +1032,7 @@ def preview_custom_email():
         return jsonify({'error': translate('email.errors.invalid_data')}), 400
     
     subject = (data.get('subject') or '').strip()
-    body_html = (data.get('body') or '').strip()
+    body_html = sanitize_email_inline_html((data.get('body') or '').strip())
     reply_to_email_id_raw = str(data.get('reply_to_email_id') or '').strip()
     forward_from_email_id_raw = str(data.get('forward_from_email_id') or '').strip()
 

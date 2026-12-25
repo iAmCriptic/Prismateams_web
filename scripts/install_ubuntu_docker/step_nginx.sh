@@ -158,6 +158,18 @@ fi)
         proxy_send_timeout 1800;
     }
 
+    # Rspamd Web-UI (Picture-in-Picture im Portal)
+    location /rspamd/ {
+        proxy_pass http://127.0.0.1:${RSPAMD_HOST_PORT:-11334}/;
+        proxy_http_version 1.1;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Real-IP \$remote_addr;
+        proxy_set_header X-Forwarded-For \$proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto \$scheme;
+        proxy_hide_header X-Frame-Options;
+        proxy_buffering off;
+    }
+
     location / {
         proxy_pass http://teamportal_backend;
         proxy_http_version 1.1;
@@ -180,6 +192,7 @@ server {
     listen 80;
     server_name ${_meet_host};
     client_max_body_size 50M;
+
     location / {
         proxy_pass http://127.0.0.1:${mt_port};
         proxy_http_version 1.1;

@@ -79,6 +79,31 @@
     min-width: 0;
 }
 
+.portal-msg__count {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-left: 0.45rem;
+    padding: 0.12rem 0.5rem;
+    font-size: 0.72rem;
+    font-weight: 700;
+    line-height: 1.25;
+    border-radius: var(--mod-radius-pill, 999px);
+    background: color-mix(in srgb, var(--portal-msg-accent) 16%, transparent);
+    color: var(--portal-msg-accent);
+    vertical-align: middle;
+}
+
+@keyframes portal-toast-bump {
+    0% { transform: scale(1); }
+    40% { transform: scale(1.025); }
+    100% { transform: scale(1); }
+}
+
+.portal-msg--bump {
+    animation: portal-toast-bump 0.28s ease-out;
+}
+
 .portal-msg__title {
     margin: 0 0 0.3rem;
     font-size: 0.95rem;

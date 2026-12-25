@@ -901,17 +901,15 @@ main:has(.kanban-board-page) .kanban-board-page {
   border-radius: 0.85rem 0.85rem 0 0;
   overflow: hidden;
   position: relative;
-  aspect-ratio: 4 / 3;
   background: var(--kanban-cover-bg, rgba(0, 0, 0, 0.06));
 }
 
 .kanban-card__cover img {
-  position: absolute;
-  inset: 0;
   width: 100%;
-  height: 100%;
+  height: auto;
+  max-height: 24rem;
   display: block;
-  object-fit: cover;
+  object-fit: contain;
   object-position: center;
 }
 
@@ -2833,8 +2831,108 @@ main:has(.kanban-board-page) .kanban-board-page {
 }
 
 .kanban-portal-files-menu {
-  min-width: 17rem;
-  max-width: 22rem;
+  min-width: 22rem;
+  max-width: min(30rem, 92vw);
+  width: 26rem;
+}
+
+.kanban-portal-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-bottom: 0.4rem;
+  border-bottom: 1px solid var(--bs-border-color);
+  min-width: 0;
+}
+
+.kanban-portal-back-btn {
+  padding: 0.18rem 0.55rem;
+  font-size: 0.78rem;
+  line-height: 1.25;
+  flex-shrink: 0;
+}
+
+.kanban-portal-breadcrumbs {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow-x: auto;
+  font-size: 0.78rem;
+  scrollbar-width: none;
+}
+
+.kanban-portal-breadcrumbs::-webkit-scrollbar {
+  display: none;
+}
+
+.kanban-portal-crumb-btn {
+  background: transparent;
+  border: 0;
+  padding: 0.1rem 0.25rem;
+  border-radius: 0.35rem;
+  color: var(--bs-secondary-color, #6c757d);
+  max-width: 8rem;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.kanban-portal-crumb-btn:hover {
+  color: var(--bs-body-color);
+  background: var(--bs-tertiary-bg);
+}
+
+.kanban-portal-crumb-sep {
+  font-size: 0.65rem;
+  color: var(--bs-secondary-color, #6c757d);
+  flex-shrink: 0;
+}
+
+.kanban-portal-crumb-current {
+  color: var(--bs-body-color);
+  font-weight: 600;
+  max-width: 10rem;
+}
+
+.kanban-portal-folder-row {
+  padding: 0.25rem 0.35rem;
+  border-radius: 0.5rem;
+  min-width: 0;
+}
+
+.kanban-portal-folder-row:hover {
+  background: var(--bs-tertiary-bg);
+}
+
+.kanban-portal-folder-open-trigger {
+  background: transparent;
+  border: 0;
+  color: var(--bs-body-color);
+  text-align: left;
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.2rem 0.25rem;
+  cursor: pointer;
+}
+
+.kanban-portal-action-btn {
+  padding: 0.16rem 0.5rem;
+  font-size: 0.74rem;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.kanban-portal-item-meta {
+  max-width: 6.5rem;
+  font-size: 0.75rem;
+}
+
+.kanban-portal-file-row {
+  padding: 0.35rem 0.5rem;
 }
 
 .kanban-portal-files-progress {
@@ -3567,4 +3665,130 @@ button.kanban-lightbox__action {
   border-radius: 0.5rem;
   overflow: hidden;
   border: 1px solid var(--bs-border-color);
+}
+
+/* Card Groups within a list */
+.kanban-list-col__groups {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.kanban-list-col__ungrouped.has-groups {
+  margin-top: 0.45rem;
+  min-height: 1.75rem;
+}
+
+.kanban-card-group {
+  border-radius: 0.85rem;
+  border: 1px solid var(--kanban-border);
+  background: color-mix(in srgb, var(--kanban-soft-btn) 65%, transparent);
+  padding: 0.35rem;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.kanban-card-group.is-filtered-out {
+  display: none;
+}
+
+.kanban-card-group__head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0.35rem;
+  border-radius: 0.6rem;
+  cursor: pointer;
+  user-select: none;
+  color: var(--kanban-surface-text);
+}
+
+.kanban-card-group__head:hover {
+  background: var(--kanban-soft-btn);
+}
+
+.kanban-card-group__chevron {
+  font-size: 0.78rem;
+  color: var(--kanban-muted);
+  flex-shrink: 0;
+}
+
+.kanban-card-group__title {
+  font-weight: 700;
+  font-size: 0.78rem;
+  letter-spacing: 0.02em;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.kanban-card-group__title.is-editable {
+  cursor: text;
+  border-radius: 0.35rem;
+  padding: 0.1rem 0.3rem;
+  margin-left: -0.3rem;
+}
+
+.kanban-group-title-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-weight: 700;
+  font-size: 0.78rem;
+  letter-spacing: 0.02em;
+  padding: 0.1rem 0.35rem;
+  margin-left: -0.35rem;
+  border-radius: 0.35rem;
+  background: var(--kanban-input-bg);
+  color: var(--kanban-surface-text);
+  border: 1px solid var(--accent-color, var(--bs-primary));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-color, var(--bs-primary)) 20%, transparent);
+  outline: none;
+}
+
+.kanban-add-group-form {
+  background: var(--kanban-card-bg);
+  border: 1px solid var(--kanban-border);
+  border-radius: 0.85rem;
+  padding: 0.5rem;
+}
+
+.kanban-card-group__count {
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--kanban-muted);
+  background: var(--kanban-soft-btn);
+  border-radius: 999px;
+  padding: 0.05rem 0.45rem;
+  flex-shrink: 0;
+}
+
+.kanban-card-group__menu {
+  flex-shrink: 0;
+}
+
+.kanban-card-group__menu-btn {
+  width: 1.5rem !important;
+  height: 1.5rem !important;
+  min-width: 1.5rem !important;
+  padding: 0 !important;
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  border-radius: 50% !important;
+}
+
+.kanban-card-group__cards {
+  margin-top: 0.35rem;
+  min-height: 1.5rem;
+}
+
+.kanban-card-group.is-collapsed .kanban-card-group__cards {
+  display: none;
+}
+
+.kanban-card-group__cards .kanban-card:last-child {
+  margin-bottom: 0;
+}
+
+#kanbanCardGroupOptions .mod-pill-btn.active {
+  border-color: var(--accent-color, var(--bs-primary));
+  background: color-mix(in srgb, var(--accent-color, var(--bs-primary)) 16%, transparent);
 }

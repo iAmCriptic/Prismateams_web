@@ -296,3 +296,53 @@ def test_background_jobs_standby_takeover_starts_email_sync(app_instance, tmp_pa
         startup_mod._background_jobs_leader = prev_leader
         startup_mod._standby_started = prev_standby
 
+
+def test_email_sync_interval_15_minutes(db_ctx):
+    from app.models.settings import SystemSettings
+
+    db.session.add(SystemSettings(key='email_sync_interval_minutes', value='15'))
+    db.session.commit()
+
+    assert email_scheduler_mod._email_sync_interval_seconds() == 900
+
+
+def test_email_sync_scheduler_compensates_sync_duration_for_15_min_cadence(app_instance, db_ctx):
+    """Sync duration is subtracted from wait_seconds so a 15-min interval stays on a 15-min cadence."""
+    wait_calls = []
+
+    class StopLoop(BaseException):
+        pass
+
+    class FakeEvent:
+        def wait(self, timeout=None):
+            wait_calls.append(timeout)
+            if len(wait_calls) >= 2:
+                raise StopLoop()
+            return False
+
+        def clear(self):
+            pass
+
+        def set(self):
+            pass
+
+    @contextmanager
+    def free_lock(timeout=0):
+        yield True
+
+    monotonic_values = iter([1000.0, 1120.0])  # 120s sync duration
+
+    with (
+        patch.object(email_scheduler_mod, '_sync_wakeup_event', FakeEvent()),
+        patch.object(email_scheduler_mod, 'acquire_email_sync_lock', side_effect=free_lock),
+        patch.object(email_scheduler_mod, 'sync_all_configured_mailboxes', return_value=(True, 'ok')),
+        patch.object(email_scheduler_mod, 'cleanup_old_emails', return_value=0),
+        patch('app.utils.common.is_module_enabled', return_value=True),
+        patch.object(email_scheduler_mod, '_email_sync_interval_seconds', return_value=900),
+        patch.object(email_scheduler_mod.time, 'monotonic', side_effect=lambda: next(monotonic_values)),
+    ):
+        with pytest.raises(StopLoop):
+            email_scheduler_mod.email_sync_scheduler(app_instance)
+
+    assert wait_calls == [30, 780]
+

@@ -9,6 +9,7 @@ from app.models.kanban import (
     KanbanAttachment,
     KanbanBoard,
     KanbanBoardMember,
+    KanbanBoardNotificationPreference,
     KanbanBoardTemplate,
     KanbanBoardView,
     KanbanCard,
@@ -227,6 +228,13 @@ def export_kanban_bundle() -> Dict:
         "viewed_at": v.viewed_at.isoformat() if v.viewed_at else None,
     } for v in KanbanBoardView.query.all()]
 
+    notif_prefs_out = [{
+        "old_board_id": p.board_id,
+        "user_email": lookup_user_email(p.user_id),
+        "mode": p.mode,
+        "updated_at": p.updated_at.isoformat() if p.updated_at else None,
+    } for p in KanbanBoardNotificationPreference.query.all()]
+
     return {
         "kanban_boards": boards_out,
         "kanban_board_members": members_out,
@@ -247,4 +255,5 @@ def export_kanban_bundle() -> Dict:
         "kanban_activity_reads": activity_reads_out,
         "kanban_board_templates": templates_out,
         "kanban_board_views": views_out,
+        "kanban_board_notification_preferences": notif_prefs_out,
     }

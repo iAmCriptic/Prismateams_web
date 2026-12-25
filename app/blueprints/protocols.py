@@ -111,6 +111,15 @@ def sanitize_protocol_html(html: str) -> str:
         return str(escape(html))
 
 
+def _safe_referrer_or(fallback_url: str) -> str:
+    from app.factory._util import is_same_origin
+
+    ref = request.referrer or ''
+    if ref and is_same_origin(ref, request.host):
+        return ref
+    return fallback_url
+
+
 def _denied():
     flash(translate('visibility.flash.access_denied'), 'danger')
     return redirect(url_for('protocols.index'))
@@ -451,7 +460,10 @@ def index():
         if active_folder:
             active_folder_id = active_folder.id
 
-    query = accessible_query(current_user, Protocol, 'protocols')
+    from sqlalchemy.orm import selectinload
+    query = accessible_query(current_user, Protocol, 'protocols').options(
+        selectinload(Protocol.agenda_items)
+    )
     if active_folder:
         query = query.filter(Protocol.folder_id == active_folder.id)
     elif section in ('team', 'public'):
@@ -509,7 +521,7 @@ def create_folder():
         color = '#6c757d'
     if not name:
         flash(translate('protocols.folders.invalid'), 'danger')
-        return redirect(request.referrer or url_for('protocols.index'))
+        return redirect(_safe_referrer_or(url_for('protocols.index')))
 
     ctx = _sidebar_context()
     allowed_vis = set(ctx.get('allowed_visibilities') or [])
@@ -526,7 +538,7 @@ def create_folder():
             raw_team_id = scope[5:]
         if not raw_team_id.isdigit():
             flash(translate('protocols.folders.invalid'), 'danger')
-            return redirect(request.referrer or url_for('protocols.index'))
+            return redirect(_safe_referrer_or(url_for('protocols.index')))
         team_id = int(raw_team_id)
         if 'team' not in allowed_vis or team_id not in allowed_team_ids:
             return _denied()
@@ -564,7 +576,7 @@ def update_folder(folder_id):
         folder.color = color
     db.session.commit()
     flash(translate('protocols.folders.updated'), 'success')
-    return redirect(request.referrer or url_for('protocols.index', view='team', team_id=folder.team_id, folder_id=folder.id))
+    return redirect(_safe_referrer_or(url_for('protocols.index', view='team', team_id=folder.team_id, folder_id=folder.id)))
 
 
 @protocols_bp.route('/folders/<int:folder_id>/delete', methods=['POST'])
@@ -628,7 +640,7 @@ def move_folder(protocol_id):
     if is_ajax:
         return jsonify({'ok': True})
     flash(translate('protocols.folders.moved'), 'success')
-    return redirect(request.referrer or url_for('protocols.index'))
+    return redirect(_safe_referrer_or(url_for('protocols.index')))
 
 
 @protocols_bp.route('/create', methods=['GET', 'POST'])
@@ -636,8 +648,10 @@ def move_folder(protocol_id):
 @check_module_access('module_protocols')
 def create():
     form_kwargs = _form_kwargs()
+    from sqlalchemy.orm import selectinload
     templates = (
         accessible_query(current_user, ProtocolTemplate, 'protocols')
+        .options(selectinload(ProtocolTemplate.agenda_items))
         .order_by(ProtocolTemplate.title.asc())
         .all()
     )
@@ -1050,7 +1064,7 @@ def quick_add_agenda_item(protocol_id):
         if is_ajax:
             return jsonify({'ok': False, 'error': 'title_required'}), 400
         flash(translate('protocols.upcoming.title_required'), 'danger')
-        return redirect(request.referrer or url_for('protocols.index'))
+        return redirect(_safe_referrer_or(url_for('protocols.index')))
 
     full_name = (
         getattr(current_user, 'full_name', None)
@@ -1061,7 +1075,7 @@ def quick_add_agenda_item(protocol_id):
     if is_ajax:
         return jsonify({'ok': True, 'item': item.to_dict(), 'count': len(protocol.agenda_items)})
     flash(translate('protocols.upcoming.top_added'), 'success')
-    return redirect(request.referrer or url_for('protocols.index'))
+    return redirect(_safe_referrer_or(url_for('protocols.index')))
 
 
 @protocols_bp.route('/<int:protocol_id>/public-agenda', methods=['POST'])
@@ -1091,7 +1105,7 @@ def toggle_public_agenda(protocol_id):
     if is_ajax:
         return jsonify({'ok': True, 'enabled': protocol.public_agenda_enabled, 'url': public_url})
     flash(translate('protocols.flash.saved'), 'success')
-    return redirect(request.referrer or url_for('protocols.edit_agenda', protocol_id=protocol.id))
+    return redirect(_safe_referrer_or(url_for('protocols.edit_agenda', protocol_id=protocol.id)))
 
 
 @protocols_bp.route('/public/<token>', methods=['GET', 'POST'])
@@ -1235,7 +1249,10 @@ def templates_index():
 
     search_query = (request.args.get('q') or '').strip()
     section, filter_team_id = parse_section_args('protocols', current_user)
-    query = accessible_query(current_user, ProtocolTemplate, 'protocols')
+    from sqlalchemy.orm import selectinload
+    query = accessible_query(current_user, ProtocolTemplate, 'protocols').options(
+        selectinload(ProtocolTemplate.agenda_items)
+    )
     if section in ('team', 'public'):
         query = apply_section_filter(query, ProtocolTemplate, section, filter_team_id)
 

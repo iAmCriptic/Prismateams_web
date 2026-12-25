@@ -1,30 +1,6 @@
 {% extends "base.html" %}
 
-{% block title %}{{ entry.name or 'Act' }} - {{ current_event.name }} - Booking<script>
-document.addEventListener('DOMContentLoaded', function () {
-    const scSection = document.getElementById('bpActSoundCloudSection');
-    const scIframe = document.getElementById('bpActSoundCloudIframe');
-    const scExtLink = document.getElementById('bpActSoundCloudExtLink');
-    if (scSection && scIframe && scSection.classList.contains('d-none')) {
-        // Fallback: SoundCloud-URL direkt aus den Dossier-Zeilen erkennen
-        const rows = document.querySelectorAll('.bp-editable-row[data-raw-value]');
-        for (const r of rows) {
-            const raw = (r.dataset.rawValue || '').trim();
-            const m = raw.match(/https?:\/\/(?:www\.|m\.|on\.)?(?:soundcloud\.com|snd\.sc)\/[^\s<>"']+/i);
-            if (m) {
-                const url = m[0];
-                scIframe.src = 'https://w.soundcloud.com/player/?url=' + encodeURIComponent(url) +
-                    '&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&show_teaser=false';
-                if (scExtLink) scExtLink.href = url;
-                scSection.classList.remove('d-none');
-                break;
-            }
-        }
-    }
-});
-</script>
-{% include 'booking_personal/_media_lightbox.html' %}
-{% endblock %}
+{% block title %}{{ entry.name or 'Act' }} - {{ current_event.name }} - Booking{% endblock %}
 
 {% block navbar_search %}
 <div class="mod-search" role="search">
@@ -43,30 +19,6 @@ document.addEventListener('DOMContentLoaded', function () {
         <i class="bi bi-x-lg"></i>
     </button>
 </div>
-<script>
-document.addEventListener('DOMContentLoaded', function () {
-    const scSection = document.getElementById('bpActSoundCloudSection');
-    const scIframe = document.getElementById('bpActSoundCloudIframe');
-    const scExtLink = document.getElementById('bpActSoundCloudExtLink');
-    if (scSection && scIframe && scSection.classList.contains('d-none')) {
-        // Fallback: SoundCloud-URL direkt aus den Dossier-Zeilen erkennen
-        const rows = document.querySelectorAll('.bp-editable-row[data-raw-value]');
-        for (const r of rows) {
-            const raw = (r.dataset.rawValue || '').trim();
-            const m = raw.match(/https?:\/\/(?:www\.|m\.|on\.)?(?:soundcloud\.com|snd\.sc)\/[^\s<>"']+/i);
-            if (m) {
-                const url = m[0];
-                scIframe.src = 'https://w.soundcloud.com/player/?url=' + encodeURIComponent(url) +
-                    '&auto_play=false&hide_related=true&show_comments=false&show_user=true&show_reposts=false&show_teaser=false';
-                if (scExtLink) scExtLink.href = url;
-                scSection.classList.remove('d-none');
-                break;
-            }
-        }
-    }
-});
-</script>
-{% include 'booking_personal/_media_lightbox.html' %}
 {% endblock %}
 
 {% block content %}

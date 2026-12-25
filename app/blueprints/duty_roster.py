@@ -18,6 +18,7 @@ from flask import (
     url_for,
 )
 from flask_login import current_user, login_required
+from sqlalchemy.orm import joinedload, selectinload
 
 from app import db
 from app.models.duty_roster import (
@@ -899,7 +900,8 @@ def team_settings(team_id):
         return _denied()
     team = Team.query.get_or_404(team_id)
     members = (
-        TeamMember.query.filter_by(team_id=team_id)
+        TeamMember.query.options(joinedload(TeamMember.user))
+        .filter_by(team_id=team_id)
         .join(User, User.id == TeamMember.user_id)
         .order_by(User.first_name, User.last_name)
         .all()
@@ -1153,14 +1155,13 @@ def team_settings(team_id):
                 )
             redirect_hash = '#dutyOvertimePanel'
         elif action == 'reset_overtime_carryover':
-            for m in members:
-                ot_row = DutyPersonOvertimeYear.query.filter_by(
-                    team_id=team_id,
-                    user_id=m.user_id,
-                    year=selected_year,
-                ).first()
-                if ot_row is not None:
-                    ot_row.overtime_hours_carryover = 0.0
+            member_user_ids = [m.user_id for m in members]
+            if member_user_ids:
+                DutyPersonOvertimeYear.query.filter(
+                    DutyPersonOvertimeYear.team_id == team_id,
+                    DutyPersonOvertimeYear.user_id.in_(member_user_ids),
+                    DutyPersonOvertimeYear.year == selected_year,
+                ).update({DutyPersonOvertimeYear.overtime_hours_carryover: 0.0}, synchronize_session=False)
             db.session.commit()
             flash(translate('duty_roster.flash.overtime_carryover_reset', year=selected_year), 'info')
             redirect_hash = '#dutyOvertimePanel'
@@ -1225,7 +1226,11 @@ def team_settings(team_id):
         .order_by(DutyExternalPerson.sort_order, DutyExternalPerson.name)
         .all()
     )
-    planners = DutyRosterPlanner.query.filter_by(team_id=team_id).all()
+    planners = (
+        DutyRosterPlanner.query.options(joinedload(DutyRosterPlanner.user))
+        .filter_by(team_id=team_id)
+        .all()
+    )
     planner_ids = {p.user_id for p in planners}
     today = date.today()
     selected_stats_ref = today if selected_year == today_year else date(selected_year, 12, 31)
@@ -1452,7 +1457,22 @@ def private_index():
 
     # Geplante Schichten (Vergangenheit + Zukunft), gefiltert nach gewählten Teams
     # Bei Überschneidungen an Monatsgrenzen bevorzugen wir den Eigentümer-Monat.
-    my_cols = DutyRosterColumn.query.filter_by(user_id=current_user.id).all()
+    my_cols = (
+        DutyRosterColumn.query.options(
+            joinedload(DutyRosterColumn.roster).selectinload(DutyRoster.days),
+            joinedload(DutyRosterColumn.roster).joinedload(DutyRoster.team),
+        )
+        .filter_by(user_id=current_user.id)
+        .all()
+    )
+    col_ids = [c.id for c in my_cols]
+    entries_by_day_col = (
+        {
+            (e.day_id, e.column_id): e
+            for e in DutyRosterEntry.query.filter(DutyRosterEntry.column_id.in_(col_ids)).all()
+        }
+        if col_ids else {}
+    )
     planned_best: dict[tuple[date, int], tuple[bool, dict]] = {}
     for col in my_cols:
         roster = col.roster
@@ -1461,7 +1481,7 @@ def private_index():
         if is_team_filtered and roster.team_id not in visible_team_id_set:
             continue
         for day in roster.days:
-            e = DutyRosterEntry.query.filter_by(day_id=day.id, column_id=col.id).first()
+            e = entries_by_day_col.get((day.id, col.id))
             if not e:
                 continue
             is_owner = day.date.year == roster.year and day.date.month == roster.month
@@ -1486,9 +1506,20 @@ def private_index():
     ):
         planned_by_date.setdefault(d, []).append(payload)
 
+    visible_team_ids = [t.id for t in visible_teams]
+    cfgs_by_team = (
+        {
+            c.team_id: c
+            for c in DutyPersonConfig.query.filter(
+                DutyPersonConfig.user_id == current_user.id,
+                DutyPersonConfig.team_id.in_(visible_team_ids),
+            ).all()
+        }
+        if visible_team_ids else {}
+    )
     overtime_blocks = []
     for team in visible_teams:
-        cfg = DutyPersonConfig.query.filter_by(team_id=team.id, user_id=current_user.id).first()
+        cfg = cfgs_by_team.get(team.id)
         stats = person_stats_for_team(team.id, current_user.id, today)
         overtime_blocks.append({
             'team': team,
@@ -1765,7 +1796,22 @@ def private_pdf():
     for e in my_entries_q.order_by(DutyTimeEntry.date.asc(), DutyTimeEntry.start_time.asc(), DutyTimeEntry.id.asc()).all():
         actual_by_date.setdefault(e.date, []).append(e)
 
-    my_cols = DutyRosterColumn.query.filter_by(user_id=current_user.id).all()
+    my_cols = (
+        DutyRosterColumn.query.options(
+            joinedload(DutyRosterColumn.roster).selectinload(DutyRoster.days),
+            joinedload(DutyRosterColumn.roster).joinedload(DutyRoster.team),
+        )
+        .filter_by(user_id=current_user.id)
+        .all()
+    )
+    col_ids = [c.id for c in my_cols]
+    entries_by_day_col = (
+        {
+            (e.day_id, e.column_id): e
+            for e in DutyRosterEntry.query.filter(DutyRosterEntry.column_id.in_(col_ids)).all()
+        }
+        if col_ids else {}
+    )
     planned_best: dict[tuple[date, int], tuple[bool, dict]] = {}
     for col in my_cols:
         roster = col.roster
@@ -1776,7 +1822,7 @@ def private_pdf():
         for day in roster.days:
             if day.date < month_start or day.date > month_end:
                 continue
-            e = DutyRosterEntry.query.filter_by(day_id=day.id, column_id=col.id).first()
+            e = entries_by_day_col.get((day.id, col.id))
             if not e:
                 continue
             is_owner = day.date.year == roster.year and day.date.month == roster.month

@@ -11,7 +11,7 @@ from flask import current_app
 from app import db
 from app.models import (
     User,
-    File, FileVersion, Folder, ResourceACL, FolderFavorite,
+    File, FileVersion, Folder, ResourceACL, FolderFavorite, FileStorageException, UserFolderAccess,
     Calendar, CalendarEvent, EventParticipant, PublicCalendarFeed, CalendarSyncSource,
     EmailMessage, EmailPermission, EmailAttachment,
     Credential, SystemSettings, WhitelistEntry,
@@ -19,7 +19,8 @@ from app.models import (
     Comment, CommentMention,
     Product, BorrowTransaction, ProductFolder, ProductSet, ProductSetItem,
     ProductDocument, SavedFilter, ProductFavorite, Inventory, InventoryItem,
-    Manual, Chat, ChatMessage, ChatMember, ChatPin,
+    Manual, Chat, ChatMessage, ChatMember, ChatPin, ChatMessageMention,
+    GuestShareAccess,
     Contact, ShortLink,
     Event, EventAppointment, EventAssignment, EventInventoryNeed, EventContact, EventTimelineItem,
     MusicProviderToken, MusicWish, MusicQueue, MusicSettings,
@@ -171,6 +172,7 @@ def export_backup(categories: List[str], output_path: str) -> Dict:
         backup_data['data']['chat_members'] = export_chat_members()
         backup_data['data']['chat_messages'] = export_chat_messages()
         backup_data['data']['chat_pins'] = export_chat_pins()
+        backup_data['data']['chat_message_mentions'] = export_chat_message_mentions()
     
     # Dateien exportieren
     if _category_selected(categories, 'files'):
@@ -180,6 +182,9 @@ def export_backup(categories: List[str], output_path: str) -> Dict:
         backup_data['data']['public_shares'] = export_public_shares()
         backup_data['data']['resource_acls'] = export_resource_acls()
         backup_data['data']['folder_favorites'] = export_folder_favorites()
+        backup_data['data']['user_folder_access'] = export_user_folder_access()
+        backup_data['data']['file_storage_exceptions'] = export_file_storage_exceptions()
+        backup_data['data']['guest_share_access'] = export_guest_share_access()
     
     # Wiki exportieren
     if _category_selected(categories, 'wiki'):
@@ -278,6 +283,8 @@ def export_backup(categories: List[str], output_path: str) -> Dict:
 
 def export_settings() -> List[Dict]:
     """Exportiert System-Einstellungen (ohne Bot-Schutz-Einstellungen)."""
+    from app.utils.ai_providers import load_encrypted_api_keys
+
     settings = SystemSettings.query.all()
     result = []
     
@@ -291,6 +298,17 @@ def export_settings() -> List[Dict]:
             'updated_at': s.updated_at.isoformat() if s.updated_at else None
         }
         
+        # KI-API-Schlüssel entschlüsselt im Klartext exportieren (wie Zugangsdaten),
+        # damit ein Restore auf einer Instanz mit anderem SECRET_KEY/AI_ENCRYPTION_KEY funktioniert.
+        if s.key == 'ai_api_keys_encrypted' and s.value:
+            try:
+                decrypted_keys = load_encrypted_api_keys(s.value)
+                if decrypted_keys:
+                    setting_data['decrypted_api_keys'] = decrypted_keys
+                    setting_data['value'] = ''
+            except Exception as e:
+                current_app.logger.error(f"Fehler beim Entschlüsseln der KI-API-Schlüssel für Backup: {str(e)}")
+
         # Wenn es sich um portal_logo handelt, exportiere die Datei als Base64
         if s.key == 'portal_logo' and s.value:
             try:
@@ -304,6 +322,19 @@ def export_settings() -> List[Dict]:
                         setting_data['file_original_name'] = s.value
             except Exception as e:
                 current_app.logger.error(f"Fehler beim Exportieren des Portal-Logos: {str(e)}")
+
+        # Wenn es sich um ai_assistant_avatar handelt, exportiere die Datei aus instance/ai_avatars als Base64
+        if s.key == 'ai_assistant_avatar' and s.value:
+            try:
+                avatar_name = os.path.basename(s.value)
+                avatar_path = os.path.join(current_app.instance_path, 'ai_avatars', avatar_name)
+                if os.path.exists(avatar_path):
+                    with open(avatar_path, 'rb') as f:
+                        import base64
+                        setting_data['file_content_base64'] = base64.b64encode(f.read()).decode('utf-8')
+                        setting_data['file_original_name'] = avatar_name
+            except Exception as e:
+                current_app.logger.error(f"Fehler beim Exportieren des KI-Avatars: {str(e)}")
         
         result.append(setting_data)
     
@@ -636,6 +667,7 @@ def export_chat_messages() -> List[Dict]:
     result = []
     for msg in messages:
         message_data = {
+            'old_id': msg.id,
             'chat_name': lookup_entity_name('chat', msg.chat_id),
             'sender_email': lookup_user_email(msg.sender_id),
             'content': msg.content,
@@ -663,6 +695,50 @@ def export_chat_messages() -> List[Dict]:
         result.append(message_data)
     
     return result
+
+
+def export_chat_message_mentions() -> List[Dict]:
+    """Exportiert Chat-Erwähnungen."""
+    return [{
+        'old_message_id': m.message_id,
+        'chat_name': lookup_entity_name('chat', m.chat_id),
+        'user_email': lookup_user_email(m.user_id),
+        'is_read': m.is_read,
+        'created_at': m.created_at.isoformat() if m.created_at else None,
+        'read_at': m.read_at.isoformat() if m.read_at else None,
+    } for m in ChatMessageMention.query.order_by(ChatMessageMention.id).all()]
+
+
+def export_user_folder_access() -> List[Dict]:
+    """Exportiert benutzerspezifische Ordner-Zugriffsrechte."""
+    return [{
+        'user_email': lookup_user_email(a.user_id),
+        'folder_name': lookup_entity_name('folder', a.folder_id),
+        'permission': a.permission,
+        'created_by_email': lookup_user_email(a.created_by) if a.created_by else None,
+        'created_at': a.created_at.isoformat() if a.created_at else None,
+    } for a in UserFolderAccess.query.order_by(UserFolderAccess.id).all()]
+
+
+def export_file_storage_exceptions() -> List[Dict]:
+    """Exportiert Speicher- und Dateigrößen-Ausnahmen pro Benutzer."""
+    return [{
+        'user_email': lookup_user_email(e.user_id),
+        'max_file_size_bytes': e.max_file_size_bytes,
+        'quota_bytes': e.quota_bytes,
+        'created_at': e.created_at.isoformat() if e.created_at else None,
+        'updated_at': e.updated_at.isoformat() if e.updated_at else None,
+    } for e in FileStorageException.query.order_by(FileStorageException.id).all()]
+
+
+def export_guest_share_access() -> List[Dict]:
+    """Exportiert Gast-Freigabezugriffe."""
+    return [{
+        'user_email': lookup_user_email(g.user_id),
+        'share_token': g.share_token,
+        'share_type': g.share_type,
+        'created_at': g.created_at.isoformat() if g.created_at else None,
+    } for g in GuestShareAccess.query.order_by(GuestShareAccess.id).all()]
 
 
 def export_folders() -> List[Dict]:

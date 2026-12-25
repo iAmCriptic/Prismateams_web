@@ -519,3 +519,74 @@ def test_decode_header_field_handles_utf8_emojis_and_cp1252():
     # Raw cp1252 encoded-word
     encoded_cp1252 = '=?windows-1252?Q?Pr=FCfung_10_=80?='
     assert decode_header_field(encoded_cp1252) == 'Prüfung 10 €'
+
+
+def test_parse_imap_list_entry_with_flags_special_use_providers():
+    from app.blueprints.email.imap_client import _parse_imap_list_entry_with_flags
+
+    # Apple iCloud
+    assert _parse_imap_list_entry_with_flags(b'(\\HasNoChildren \\Sent) "/" "Sent Messages"') == (
+        'Sent Messages', '/', False, 'Sent'
+    )
+    assert _parse_imap_list_entry_with_flags(b'(\\HasNoChildren \\Trash) "/" "Deleted Messages"') == (
+        'Deleted Messages', '/', False, 'Trash'
+    )
+    # GMX / Web.de
+    assert _parse_imap_list_entry_with_flags(b'(\\HasNoChildren \\Trash) "/" "Gel&APY-scht"') == (
+        'Gel&APY-scht', '/', False, 'Trash'
+    )
+    assert _parse_imap_list_entry_with_flags(b'(\\HasNoChildren \\Junk) "/" "Spamverdacht"') == (
+        'Spamverdacht', '/', False, 'Spam'
+    )
+    # Microsoft / Exchange
+    assert _parse_imap_list_entry_with_flags(b'(\\HasNoChildren \\Sent) "/" "Sent Items"') == (
+        'Sent Items', '/', False, 'Sent'
+    )
+    # Infomaniak / Roundcube / Dovecot
+    assert _parse_imap_list_entry_with_flags(b'(\\HasNoChildren \\Drafts) "." "INBOX.Drafts"') == (
+        'INBOX.Drafts', '.', False, 'Drafts'
+    )
+    # Google / Gmail localized
+    assert _parse_imap_list_entry_with_flags(b'(\\HasNoChildren \\All) "/" "[Gmail]/All Mail"') == (
+        '[Gmail]/All Mail', '/', False, 'All Mail'
+    )
+    assert _parse_imap_list_entry_with_flags(b'(\\HasNoChildren \\Sent) "/" "[Gmail]/Enviados"') == (
+        '[Gmail]/Enviados', '/', False, 'Sent'
+    )
+
+
+def test_provider_folder_display_names_and_find_sent_folder():
+    from app.blueprints.email.imap_client import find_sent_folder, is_standard_mail_folder
+
+    assert EmailFolder.get_folder_display_name('Gel&APY-scht') == 'Papierkorb'
+    assert EmailFolder.get_folder_display_name('Spamverdacht') == 'Spam'
+    assert EmailFolder.get_folder_display_name('INBOX.Corbeille') == 'Papierkorb'
+    assert EmailFolder.get_folder_display_name('INBOX.Brouillons') == 'Entwürfe'
+    assert EmailFolder.get_folder_display_name('Sent Items') == 'Gesendet'
+    assert EmailFolder.get_folder_display_name('Deleted Items') == 'Papierkorb'
+    assert EmailFolder.get_folder_display_name('Junk Email') == 'Spam'
+    assert is_standard_mail_folder('Spamverdacht') is True
+    assert is_standard_mail_folder('Gel&APY-scht') is True
+
+    class FakeConn:
+        def list(self):
+            return 'OK', [
+                b'(\\HasNoChildren) "/" "INBOX"',
+                b'(\\HasNoChildren \\Sent) "/" "[Gmail]/Enviados"',
+                b'(\\HasNoChildren \\Trash) "/" "[Gmail]/Papelera"',
+            ]
+
+    assert find_sent_folder(FakeConn()) == '[Gmail]/Enviados'
+
+
+def test_connect_folder_for_sync_returns_false_on_connection_drop(db_ctx):
+    from app.blueprints.email.folder_sync import connect_folder_for_sync
+
+    class DroppingConn:
+        def select(self, folder):
+            raise OSError('socket error: EOF')
+
+    ok, msg, state = connect_folder_for_sync('INBOX', mail_conn=DroppingConn(), mailbox=None)
+    assert ok is False
+    assert state is None
+    assert 'EOF' in msg

@@ -14,7 +14,15 @@ warnings_bp = Blueprint("warnings", __name__)
 
 
 def _warnings_payload():
-    warnings = AssessmentWarning.query.order_by(AssessmentWarning.timestamp.desc()).all()
+    from sqlalchemy.orm import joinedload
+    warnings = (
+        AssessmentWarning.query.options(
+            joinedload(AssessmentWarning.stand),
+            joinedload(AssessmentWarning.subject),
+        )
+        .order_by(AssessmentWarning.timestamp.desc())
+        .all()
+    )
     return [
         {
             "id": w.id,

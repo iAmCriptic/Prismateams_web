@@ -58,7 +58,13 @@ from .event import (
     EventHelperLink,
     EventCustomField,
     EventCustomFieldValue,
+    EventKanbanLink,
     EventLink,
+    EventMaterialCategory,
+    EventMaterialItem,
+    EventMaterialSupplier,
+    EventMaterialTemplate,
+    EventMaterialTemplateItem,
 )
 from .assessment import (
     AssessmentUser,

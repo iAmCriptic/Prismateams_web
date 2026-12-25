@@ -29,6 +29,7 @@ from app.models.kanban import (
     KanbanCard,
     KanbanCardAssignee,
     KanbanCardFieldEnabled,
+    KanbanCardGroup,
     KanbanCardLabel,
     KanbanChecklist,
     KanbanChecklistItem,
@@ -74,6 +75,7 @@ def _board_full_load_options():
         selectinload(KanbanBoard.members).joinedload(KanbanBoardMember.user),
         selectinload(KanbanBoard.custom_fields),
         selectinload(KanbanBoard.custom_field_categories),
+        selectinload(KanbanBoard.lists).selectinload(KanbanList.groups),
         cards.options(*_card_board_summary_load_options()),
     )
 
@@ -81,6 +83,7 @@ def _board_full_load_options():
 def _list_full_load_options():
     return (
         joinedload(KanbanList.board),
+        selectinload(KanbanList.groups),
         selectinload(KanbanList.cards).options(*_card_board_summary_load_options()),
     )
 
@@ -1070,6 +1073,7 @@ def _serialize_card_summary(
     return {
         'id': card.id,
         'list_id': card.list_id,
+        'group_id': card.group_id,
         'title': card.title,
         'description': card.description,
         'poll_text': card.poll_text,
@@ -1174,6 +1178,16 @@ def _serialize_card_detail(card: KanbanCard, share_token: str | None = None) -> 
     return data
 
 
+def _serialize_group(group: KanbanCardGroup) -> dict:
+    return {
+        'id': group.id,
+        'list_id': group.list_id,
+        'title': group.title,
+        'position': group.position,
+        'is_collapsed': bool(group.is_collapsed),
+    }
+
+
 def _serialize_list(
     lst: KanbanList,
     include_archived_cards: bool = False,
@@ -1194,6 +1208,7 @@ def _serialize_list(
         'archived': bool(lst.archived_at),
         'new_cards_position': (lst.new_cards_position or 'bottom'),
         'default_custom_field_ids': lst.get_default_custom_field_ids(),
+        'groups': [_serialize_group(g) for g in (lst.groups or [])],
         'card_count': len(cards),
         'cards': [
             _serialize_card_summary(c, share_token=share_token, comment_counts=comment_counts)

@@ -104,11 +104,16 @@ from app.models.booking_personal import (
     BookingPersonalEvent,
     BookingPersonalField,
     BookingPersonalFile,
+    BookingPersonalStage,
     BookingPersonalTemplate,
+    BookingPersonalTimetableCustomField,
+    BookingPersonalTimetableDay,
+    BookingPersonalTimetableSlot,
 )
 from app.models.duty_roster import (
     DutyExternalPerson,
     DutyPersonConfig,
+    DutyPersonOvertimeYear,
     DutyPersonSollHistory,
     DutyPersonVacationYear,
     DutyTeamVacationYear,
@@ -561,9 +566,14 @@ def _estimate_surveys() -> int:
 
 
 def _estimate_protocols() -> int:
+    from app.models.protocol import ProtocolFolder, ProtocolTemplate, ProtocolTemplateAgendaItem
+
     return _tables_bytes([
+        (ProtocolFolder, (), 180),
         (Protocol, (Protocol.participants_text,), 450),
         (ProtocolAgendaItem, (ProtocolAgendaItem.content_html,), 280),
+        (ProtocolTemplate, (ProtocolTemplate.members_text,), 300),
+        (ProtocolTemplateAgendaItem, (), 180),
     ])
 
 
@@ -585,6 +595,7 @@ def _estimate_duty_roster() -> int:
         (DutyPersonSollHistory, (), 180),
         (DutyTeamVacationYear, (), 140),
         (DutyPersonVacationYear, (), 180),
+        (DutyPersonOvertimeYear, (), 160),
         (DutyExternalPerson, (), 220),
         (DutyTimeEntry, (DutyTimeEntry.note,), 240),
         (DutyPrivatePreference, (DutyPrivatePreference.visible_team_ids_json,), 180),
@@ -598,6 +609,10 @@ def _estimate_booking_personal() -> int:
         (BookingPersonalEntry, (), 300),
         (BookingPersonalFile, (), 240),
         (BookingPersonalTemplate, (), 320),
+        (BookingPersonalStage, (BookingPersonalStage.notes,), 240),
+        (BookingPersonalTimetableDay, (), 160),
+        (BookingPersonalTimetableCustomField, (), 180),
+        (BookingPersonalTimetableSlot, (BookingPersonalTimetableSlot.public_notes, BookingPersonalTimetableSlot.internal_notes), 260),
     ])
     total += _b64_bytes(_sum_size_col(BookingPersonalFile, BookingPersonalFile.file_size))
     return total

@@ -26,8 +26,8 @@
 ## Pytest & GitHub Actions CI Directive
 
 > **Verbindliche Vorgabe:**
-> `python -m pytest -q` (siehe `.github/workflows/tests.yml`) muss nach jeder Änderung sowohl lokal als auch auf GitHub Actions (`ubuntu-latest`, Python 3.12, `requirements-dev.txt`) vollständig grün sein.
+> Die Tests müssen auf GitHub Actions (`.github/workflows/tests.yml`, `ubuntu-latest`, Python 3.12, `requirements-dev.txt`) vollständig grün bleiben. Lokal führen AI-Agenten beim Programmieren **nur die für das geänderte Modul relevanten Tests** aus, um lange Laufzeiten zu vermeiden.
 
-1. **Gesamte Test-Suite prüfen:** Bei Änderungen an Python-Code, Templates oder Tests immer `python -m pytest -q` komplett ausführen (nicht nur Einzeltests).
+1. **Gezielte Modul-Tests statt kompletter Suite:** Bei Änderungen an Python-Code, Templates oder Tests lokal **nur die betroffenen Testdateien** ausführen (z. B. `python -m pytest -q tests/test_<modul>*.py`). Die komplette Suite (`python -m pytest -q`) nur ausführen, wenn der Nutzer es ausdrücklich verlangt oder zentrale Kernkomponenten (`tests/conftest.py`, `app/factory/`) geändert wurden.
 2. **Isolation & keine State-Leaks:** Keine globalen/In-Memory-Caches (`system_settings_cache`), Environment-Variablen oder DB-Zustände zwischen Tests leaken lassen.
 3. **CI-Kompatibilität:** Keine Abhängigkeit von lokalen `.env`-Dateien, Windows-Pfaden, laufenden lokalen Diensten oder fehlenden Paketen in `requirements-dev.txt`.

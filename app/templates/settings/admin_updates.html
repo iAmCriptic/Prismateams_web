@@ -126,6 +126,50 @@
       </div>
     </section>
 
+    {# 1b. Optionale Updates / Migrationen (auf- und zuklappbar) #}
+    {% if updater_env and updater_env.available and optional_migrations %}
+    <section class="sp-group sp-group--span2 sp-collapse" id="optional-migrations" data-settings-search-id="optional-migrations" data-sp-collapse aria-labelledby="optional-migrations-title">
+      <div class="sp-group-head">
+        <button type="button"
+                class="sp-collapse-toggle sp-group-collapse-toggle"
+                data-sp-collapse-toggle
+                aria-expanded="false"
+                aria-controls="optional-migrations-panel">
+          <h2 id="optional-migrations-title" class="sp-group-title"><i class="bi bi-sliders" aria-hidden="true"></i>{{ _('settings.admin.system.updater.optional_migrations_title') }}</h2>
+          <i class="bi bi-chevron-down sp-collapse-chevron" aria-hidden="true"></i>
+        </button>
+        {{ sp_info(_('settings.admin.system.updater.optional_migrations_help')) }}
+      </div>
+      <div class="sp-collapse-panel" id="optional-migrations-panel">
+        <div class="sp-collapse-panel-inner">
+          <div class="sp-group-body">
+            {% for mig in optional_migrations %}
+            <div class="sp-row">
+              <div class="sp-row-label">
+                <span class="sp-row-label-text">{{ _(mig.label_key) }}</span>
+                {{ sp_info(_(mig.help_key)) }}
+              </div>
+              <div class="sp-row-control">
+                <div class="form-check form-switch m-0">
+                  <input class="form-check-input js-optional-migration-switch" type="checkbox" role="switch" id="optMig_{{ mig.id }}" data-migration-id="{{ mig.id }}" aria-label="{{ _(mig.label_key) }}">
+                </div>
+              </div>
+            </div>
+            {% endfor %}
+            <div class="sp-row">
+              <div class="settings-updater-actions">
+                <button type="button" class="btn btn-accent rounded-pill mod-pill-btn" id="optionalMigrationsRunBtn" disabled>
+                  <i class="bi bi-play-circle me-1" aria-hidden="true"></i>
+                  {{ _('settings.admin.system.updater.optional_migrations_run_btn') }}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+    {% endif %}
+
     {# 2. Docker-Container-Verwaltung #}
     <section class="sp-group sp-group--span2" id="docker-containers" data-settings-search-id="docker-containers" aria-labelledby="docker-containers-title">
       <div class="sp-group-head">
@@ -830,8 +874,26 @@ document.addEventListener('DOMContentLoaded', function () {
     var startBtn = document.getElementById('updaterStartBtn');
     var forceSwitch = document.getElementById('updaterForceReplace');
     var checkResult = document.getElementById('updaterCheckResult');
+    var optSwitches = Array.prototype.slice.call(document.querySelectorAll('.js-optional-migration-switch'));
+    var optRunBtn = document.getElementById('optionalMigrationsRunBtn');
 
     if (!checkBtn || !startBtn) return;
+
+    function getSelectedOptionalMigrations() {
+      return optSwitches
+        .filter(function (sw) { return sw && sw.checked && sw.dataset.migrationId; })
+        .map(function (sw) { return sw.dataset.migrationId; });
+    }
+
+    function syncOptionalRunBtn() {
+      if (!optRunBtn) return;
+      optRunBtn.disabled = getSelectedOptionalMigrations().length === 0;
+    }
+
+    optSwitches.forEach(function (sw) {
+      sw.addEventListener('change', syncOptionalRunBtn);
+    });
+    syncOptionalRunBtn();
 
     var urls = {
       check: {{ url_for('settings.admin_system_update_check')|tojson }},
@@ -1086,6 +1148,47 @@ document.addEventListener('DOMContentLoaded', function () {
         }
       });
     });
+
+    if (optRunBtn) {
+      optRunBtn.addEventListener('click', function () {
+        var selected = getSelectedOptionalMigrations();
+        if (!selected.length) return;
+        openUpdateAuthModal({
+          title: {{ _('settings.admin.system.updater.optional_migrations_title')|tojson }},
+          message: {{ _('settings.admin.system.updater.optional_migrations_confirm')|tojson }},
+          showBackup: true,
+          onSubmit: function (authPayload) {
+            var body = Object.assign({
+              optional_migrations: selected,
+              migrations_only: true
+            }, authPayload || {});
+
+            return fetch(urls.start, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'X-Requested-With': 'XMLHttpRequest'
+              },
+              credentials: 'same-origin',
+              body: JSON.stringify(body)
+            })
+            .then(safeJsonResponse)
+            .then(function (data) {
+              if (!data || !data.ok) {
+                return { ok: false, error: (data && (data.message || data.status || data.error)) || 'error' };
+              }
+              overlayTitle.textContent = txt.updatingTitle;
+              overlaySubtitle.textContent = txt.lockedSubtitle;
+              resetOverlayLog();
+              lockUiForOverlay('portal');
+              setOverlayProgress(5, '', null, 'running', 'migrations');
+              startPolling();
+              return { ok: true };
+            });
+          }
+        });
+      });
+    }
 
     var initialState = {{ (updater_status.state if updater_status else 'idle')|tojson }};
     if (initialState === 'running' || initialState === 'restarting') {

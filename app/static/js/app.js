@@ -378,10 +378,141 @@ window.ptPrompt = function ptPrompt(message, options) {
  * @param {string} [category='info'] - success|info|warning|danger|error
  * @param {{ timeout?: number|null, clear?: boolean, title?: string }} [options]
  */
+// Toast notification manager for #appFlashBanner:
+// 1. Hover pauses the timer
+// 2. Longer text, longer time on screen
+// 3. Multiple toasts stack and fan out on hover
+// 4. Duplicate toasts deduplicate with a count badge
+// 5. Errors stay until the user closes them
+const _ptToastTimers = new WeakMap();
+
+function _ptComputeToastDuration(message, title) {
+    const len = String(message || '').trim().length + String(title || '').trim().length;
+    const extra = Math.max(0, len - 40) * 50;
+    return Math.min(14000, Math.max(4500, 4500 + extra));
+}
+
+function _ptUpdateToastStackLayout(host) {
+    if (!host) return;
+    window.requestAnimationFrame(() => {
+        const first = host.querySelector('.portal-msg');
+        if (first && first.offsetHeight > 0) {
+            host.style.setProperty('--toast-stack-h', first.offsetHeight + 'px');
+        } else {
+            host.style.removeProperty('--toast-stack-h');
+        }
+    });
+}
+
+function _ptCloseToastEl(el) {
+    const state = _ptToastTimers.get(el);
+    if (state && state.timerId) {
+        clearTimeout(state.timerId);
+        state.timerId = null;
+    }
+    const host = el && el.parentElement;
+    try {
+        const inst = window.bootstrap && bootstrap.Alert.getOrCreateInstance(el);
+        if (inst) inst.close();
+        else el.remove();
+    } catch (e) {
+        if (el) el.remove();
+    }
+    if (host) {
+        setTimeout(() => _ptUpdateToastStackLayout(host), 180);
+    }
+}
+
+function _ptScheduleToastTimer(el, durationMs) {
+    const prev = _ptToastTimers.get(el);
+    if (prev && prev.timerId) {
+        clearTimeout(prev.timerId);
+    }
+    if (!durationMs || durationMs <= 0) {
+        _ptToastTimers.set(el, { remainingMs: 0, startedAt: 0, timerId: null, paused: false });
+        return;
+    }
+    const host = el.parentElement;
+    const isHovered = host && (host.matches(':hover') || host.matches(':focus-within'));
+    const state = {
+        remainingMs: durationMs,
+        startedAt: isHovered ? 0 : Date.now(),
+        timerId: null,
+        paused: !!isHovered
+    };
+    if (!isHovered) {
+        state.timerId = setTimeout(() => _ptCloseToastEl(el), durationMs);
+    }
+    _ptToastTimers.set(el, state);
+}
+
+function _ptPauseHostTimers(host) {
+    if (!host) return;
+    const now = Date.now();
+    host.querySelectorAll('.portal-msg').forEach((el) => {
+        const state = _ptToastTimers.get(el);
+        if (!state || state.paused || !state.remainingMs) return;
+        if (state.timerId) {
+            clearTimeout(state.timerId);
+            state.timerId = null;
+        }
+        if (state.startedAt) {
+            state.remainingMs = Math.max(800, state.remainingMs - (now - state.startedAt));
+        }
+        state.paused = true;
+    });
+}
+
+function _ptResumeHostTimers(host) {
+    if (!host) return;
+    if (host.matches(':hover') || host.matches(':focus-within')) return;
+    const now = Date.now();
+    host.querySelectorAll('.portal-msg').forEach((el) => {
+        const state = _ptToastTimers.get(el);
+        if (!state || !state.paused || !state.remainingMs) return;
+        state.paused = false;
+        state.startedAt = now;
+        state.timerId = setTimeout(() => _ptCloseToastEl(el), state.remainingMs);
+    });
+}
+
+function _ptBindHostHover(host) {
+    if (!host || host.dataset.toastHoverBound === '1') return;
+    host.dataset.toastHoverBound = '1';
+    host.addEventListener('mouseenter', () => _ptPauseHostTimers(host));
+    host.addEventListener('mouseleave', () => _ptResumeHostTimers(host));
+    host.addEventListener('focusin', () => _ptPauseHostTimers(host));
+    host.addEventListener('focusout', () => {
+        setTimeout(() => _ptResumeHostTimers(host), 0);
+    });
+}
+
+function _ptRegisterToastEl(el, cat, message, title, timeoutMs) {
+    const host = el.parentElement;
+    if (host) _ptBindHostHover(host);
+    const key = `${cat}::${String(title || '').trim()}::${String(message || '').trim()}`;
+    el.dataset.toastKey = key;
+    if (!el.dataset.toastCount) el.dataset.toastCount = '1';
+
+    el.addEventListener('closed.bs.alert', () => {
+        const state = _ptToastTimers.get(el);
+        if (state && state.timerId) clearTimeout(state.timerId);
+        if (host) _ptUpdateToastStackLayout(host);
+    });
+
+    const isError = cat === 'danger' || cat === 'error';
+    if (isError || timeoutMs === 0 || timeoutMs === null) {
+        _ptScheduleToastTimer(el, 0);
+    } else {
+        const ms = timeoutMs > 0 ? timeoutMs : _ptComputeToastDuration(message, title);
+        _ptScheduleToastTimer(el, ms);
+    }
+    if (host) _ptUpdateToastStackLayout(host);
+}
+
 window.showAppBanner = function showAppBanner(message, category, options) {
     const opts = options || {};
-    const timeout = opts.timeout === undefined ? 6500 : opts.timeout;
-    const clear = opts.clear !== false;
+    const clear = opts.clear === true;
     let host = document.getElementById('appFlashBanner');
     if (!host) {
         const mainInner = document.querySelector('main .container-fluid, main .container, main');
@@ -395,13 +526,58 @@ window.showAppBanner = function showAppBanner(message, category, options) {
             document.body.prepend(host);
         }
     }
+    _ptBindHostHover(host);
+
     if (clear) {
-        // Only remove previous JS banners; keep portal_alerts / server flashes
+        // Only remove previous JS banners when explicitly requested
         host.querySelectorAll('[data-app-banner]').forEach((node) => node.remove());
     }
 
     const raw = String(category || 'info').toLowerCase();
     const cat = raw === 'error' ? 'danger' : (raw === 'message' ? 'info' : raw);
+    const isError = cat === 'danger';
+    const msgText = String(message || '');
+    const titleText = opts.title ? String(opts.title) : '';
+    const key = `${cat}::${titleText.trim()}::${msgText.trim()}`;
+
+    // Rule 4: Deduplicate identical active toasts and show a count badge
+    const existing = Array.from(host.querySelectorAll('.portal-msg')).find(
+        (node) => node.dataset.toastKey === key
+    );
+    if (existing) {
+        const nextCount = (parseInt(existing.dataset.toastCount || '1', 10) || 1) + 1;
+        existing.dataset.toastCount = String(nextCount);
+        let badge = existing.querySelector('.portal-msg__count');
+        if (!badge) {
+            badge = document.createElement('span');
+            badge.className = 'portal-msg__count';
+            const textEl = existing.querySelector('.portal-msg__text');
+            if (textEl) {
+                textEl.appendChild(badge);
+            } else {
+                const contentEl = existing.querySelector('.portal-msg__content');
+                if (contentEl) contentEl.appendChild(badge);
+            }
+        }
+        badge.textContent = `×${nextCount}`;
+        badge.setAttribute('aria-label', `${nextCount}×`);
+
+        host.prepend(existing);
+        existing.classList.remove('portal-msg--bump');
+        void existing.offsetWidth;
+        existing.classList.add('portal-msg--bump');
+
+        if (!isError) {
+            const explicitMs = opts.timeout === undefined ? undefined : opts.timeout;
+            if (explicitMs !== 0 && explicitMs !== null) {
+                const ms = explicitMs > 0 ? explicitMs : _ptComputeToastDuration(msgText, titleText);
+                _ptScheduleToastTimer(existing, ms);
+            }
+        }
+        _ptUpdateToastStackLayout(host);
+        return existing;
+    }
+
     const iconMap = {
         success: 'bi-check-circle-fill',
         info: 'bi-info-circle-fill',
@@ -426,15 +602,15 @@ window.showAppBanner = function showAppBanner(message, category, options) {
 
     const content = document.createElement('div');
     content.className = 'portal-msg__content';
-    if (opts.title) {
+    if (titleText) {
         const title = document.createElement('h6');
         title.className = 'portal-msg__title';
-        title.textContent = String(opts.title);
+        title.textContent = titleText;
         content.appendChild(title);
     }
     const text = document.createElement('p');
     text.className = 'portal-msg__text';
-    text.textContent = String(message || '');
+    text.textContent = msgText;
     content.appendChild(text);
 
     const actions = document.createElement('div');
@@ -444,13 +620,7 @@ window.showAppBanner = function showAppBanner(message, category, options) {
     closeBtn.className = 'btn btn-sm portal-msg__btn portal-msg__close';
     closeBtn.textContent = closeLabel;
     closeBtn.addEventListener('click', function() {
-        try {
-            const inst = window.bootstrap && bootstrap.Alert.getOrCreateInstance(el);
-            if (inst) inst.close();
-            else el.remove();
-        } catch (e) {
-            el.remove();
-        }
+        _ptCloseToastEl(el);
     });
     actions.appendChild(closeBtn);
     content.appendChild(actions);
@@ -458,24 +628,33 @@ window.showAppBanner = function showAppBanner(message, category, options) {
     body.appendChild(icon);
     body.appendChild(content);
     el.appendChild(body);
-    host.appendChild(el);
+    host.prepend(el);
 
-    if (timeout && timeout > 0) {
-        setTimeout(() => {
-            try {
-                const inst = window.bootstrap && bootstrap.Alert.getOrCreateInstance(el);
-                if (inst) inst.close();
-                else el.remove();
-            } catch (e) {
-                el.remove();
-            }
-        }, timeout);
-    }
+    const timeoutMs = isError ? 0 : (opts.timeout === undefined ? _ptComputeToastDuration(msgText, titleText) : opts.timeout);
+    _ptRegisterToastEl(el, cat, msgText, titleText, timeoutMs);
     return el;
 };
 
 // Alias for older call sites
 window.showPageBanner = window.showAppBanner;
+
+/**
+ * Global toast helper (maps 'error' -> 'danger', 'save' -> save check icon).
+ * @param {string} message
+ * @param {string} [type='info']
+ * @param {{ timeout?: number|null, clear?: boolean, title?: string }} [options]
+ */
+if (typeof window.showToast !== 'function') {
+    window.showToast = function showToast(message, type, options) {
+        const kind = type || 'info';
+        if (kind === 'save' && typeof window.showPortalSaveToast === 'function') {
+            window.showPortalSaveToast(message);
+            return;
+        }
+        const category = kind === 'error' ? 'danger' : (kind === 'save' ? 'success' : kind);
+        return window.showAppBanner(message, category, options);
+    };
+}
 
 /**
  * App-styled notice (banner). Prefer over window.alert().
@@ -1933,14 +2112,39 @@ document.addEventListener('DOMContentLoaded', function() {
     // Zeige Status-Info beim Laden der Seite
     showStatusInfo();
     
-    // Auto-dismiss alerts after 5 seconds
-    const alerts = document.querySelectorAll('.alert:not(.alert-permanent)');
-    alerts.forEach(alert => {
-        setTimeout(() => {
-            const bsAlert = new bootstrap.Alert(alert);
-            bsAlert.close();
-        }, 5000);
-    });
+    // Register server-rendered flash messages in #appFlashBanner with the 5 toast rules
+    const flashHost = document.getElementById('appFlashBanner');
+    if (flashHost) {
+        _ptBindHostHover(flashHost);
+        const serverMsgs = Array.from(flashHost.querySelectorAll('.portal-msg:not(.alert-permanent)'));
+        const seenServerKeys = new Map();
+        serverMsgs.forEach((el) => {
+            const catClass = Array.from(el.classList).find((c) => c.startsWith('portal-msg--'));
+            const cat = catClass ? catClass.replace('portal-msg--', '') : 'info';
+            const titleEl = el.querySelector('.portal-msg__title');
+            const textEl = el.querySelector('.portal-msg__text');
+            const titleText = titleEl ? titleEl.textContent.trim() : '';
+            const msgText = textEl ? textEl.textContent.trim() : '';
+            const key = `${cat}::${titleText}::${msgText}`;
+            if (seenServerKeys.has(key)) {
+                const existing = seenServerKeys.get(key);
+                const nextCount = (parseInt(existing.dataset.toastCount || '1', 10) || 1) + 1;
+                existing.dataset.toastCount = String(nextCount);
+                let badge = existing.querySelector('.portal-msg__count');
+                if (!badge) {
+                    badge = document.createElement('span');
+                    badge.className = 'portal-msg__count';
+                    const targetText = existing.querySelector('.portal-msg__text') || existing.querySelector('.portal-msg__content');
+                    if (targetText) targetText.appendChild(badge);
+                }
+                badge.textContent = `×${nextCount}`;
+                el.remove();
+                return;
+            }
+            seenServerKeys.set(key, el);
+            _ptRegisterToastEl(el, cat, msgText, titleText);
+        });
+    }
 
     // Global fix for Bootstrap modals rendered inside containers with a stacking context (mod-shell--nav, mod-main, settings-shell)
     document.addEventListener('show.bs.modal', function (e) {

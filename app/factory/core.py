@@ -116,6 +116,21 @@ def configure_core(app, config_name, basedir):
             config_name,
         )
 
+    if config_name in ('production', 'staging'):
+        _placeholder_secrets = {
+            'ONLYOFFICE_SECRET_KEY': 'changeme-onlyoffice-jwt',
+            'HYCANVAS_JWT_SECRET': 'changeme-hycanvas-jwt',
+            'MIROTALK_API_KEY': 'changeme-mirotalk-api',
+            'MIROTALK_HOST_PASSWORD': 'changeme-mirotalk-pass',
+        }
+        for env_key, placeholder in _placeholder_secrets.items():
+            val = (app.config.get(env_key) or '').strip()
+            if val and val == placeholder:
+                raise RuntimeError(
+                    f"{config_name.capitalize()}: {env_key} uses an insecure default placeholder. "
+                    "Set a unique secret in .env."
+                )
+
     # Relative UPLOAD_FOLDER must resolve to project root, not app package
     # (Flask send_file joins relative paths with app.root_path = .../app).
     upload_folder = app.config.get('UPLOAD_FOLDER') or 'uploads'

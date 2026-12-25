@@ -624,7 +624,13 @@ def results(survey_id):
     survey, denied = _get_survey_or_404(survey_id)
     if denied:
         return denied
-    responses = SurveyResponse.query.filter_by(survey_id=survey.id).order_by(SurveyResponse.created_at.desc()).all()
+    from sqlalchemy.orm import selectinload
+    responses = (
+        SurveyResponse.query.options(selectinload(SurveyResponse.answers))
+        .filter_by(survey_id=survey.id)
+        .order_by(SurveyResponse.created_at.desc())
+        .all()
+    )
     summary = build_survey_summary(survey, responses)
     return render_template(
         'surveys/results.html',
@@ -661,7 +667,12 @@ def export_csv(survey_id):
     survey, denied = _get_survey_or_404(survey_id)
     if denied:
         return denied
-    responses = SurveyResponse.query.filter_by(survey_id=survey.id).all()
+    from sqlalchemy.orm import selectinload
+    responses = (
+        SurveyResponse.query.options(selectinload(SurveyResponse.answers))
+        .filter_by(survey_id=survey.id)
+        .all()
+    )
     csv_data = export_responses_csv(survey, responses)
     filename = f'survey_{survey.id}_export.csv'
     return Response(
@@ -908,13 +919,18 @@ def public_submit(token):
     draft.ip_hash = hashlib.sha256(client_ip.encode()).hexdigest()[:32]
     draft.ensure_public_token()
 
+    existing_answers_by_qid = {
+        a.question_id: a
+        for a in SurveyAnswer.query.filter_by(response_id=draft.id).all()
+    }
     for question in all_questions:
         qid = str(question.id)
         val = answers.get(qid)
-        ans = SurveyAnswer.query.filter_by(response_id=draft.id, question_id=question.id).first()
+        ans = existing_answers_by_qid.get(question.id)
         if not ans:
             ans = SurveyAnswer(response_id=draft.id, question_id=question.id)
             db.session.add(ans)
+            existing_answers_by_qid[question.id] = ans
 
         if question.question_type == 'file_upload':
             f = request.files.get(f'q_{question.id}')

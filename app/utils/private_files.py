@@ -1603,14 +1603,13 @@ def list_view_contents(view, folder_id, user, team_id=None, *, offset=0, limit=N
         )
         share_all_folder_ids = _share_all_acl_ids('folder')
         existing_ids = {f.id for f in subfolders}
-        for fid in share_all_folder_ids:
-            if fid in existing_ids:
-                continue
-            folder = Folder.query.get(fid)
-            if folder and folder.deleted_at is None and not folder.is_personal_root:
-                if getattr(folder, 'is_team_root', False) or folder.parent_id is None or folder.space == 'personal':
-                    subfolders.append(folder)
-                    existing_ids.add(folder.id)
+        missing_folder_ids = [fid for fid in share_all_folder_ids if fid not in existing_ids]
+        if missing_folder_ids:
+            for folder in Folder.query.filter(Folder.id.in_(missing_folder_ids)).all():
+                if folder.deleted_at is None and not folder.is_personal_root:
+                    if getattr(folder, 'is_team_root', False) or folder.parent_id is None or folder.space == 'personal':
+                        subfolders.append(folder)
+                        existing_ids.add(folder.id)
         subfolders.sort(key=natural_name_key)
 
         files = (
@@ -1621,13 +1620,12 @@ def list_view_contents(view, folder_id, user, team_id=None, *, offset=0, limit=N
         )
         share_all_file_ids = _share_all_acl_ids('file')
         existing_f = {f.id for f in files}
-        for fid in share_all_file_ids:
-            if fid in existing_f:
-                continue
-            file_obj = File.query.get(fid)
-            if file_obj and file_obj.deleted_at is None and file_obj.is_current:
-                files.append(file_obj)
-                existing_f.add(file_obj.id)
+        missing_file_ids = [fid for fid in share_all_file_ids if fid not in existing_f]
+        if missing_file_ids:
+            for file_obj in File.query.filter(File.id.in_(missing_file_ids)).all():
+                if file_obj.deleted_at is None and file_obj.is_current:
+                    files.append(file_obj)
+                    existing_f.add(file_obj.id)
         files.sort(key=natural_name_key)
         subfolders, files = _apply_browse_window(
             subfolders, files, offset, limit, window_meta,
@@ -1927,9 +1925,14 @@ def list_folder_favorites(user, url_for_func=None):
         .order_by(FolderFavorite.created_at.asc())
         .all()
     )
+    folder_ids = [row.folder_id for row in rows]
+    folders_by_id = (
+        {f.id: f for f in Folder.query.filter(Folder.id.in_(folder_ids)).all()}
+        if folder_ids else {}
+    )
     result = []
     for row in rows:
-        folder = Folder.query.get(row.folder_id)
+        folder = folders_by_id.get(row.folder_id)
         if not folder or folder.deleted_at is not None or folder.is_personal_root or getattr(folder, 'is_team_root', False):
             continue
         if not can_view_folder(folder, user):

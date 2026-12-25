@@ -121,7 +121,8 @@ def resolve_evaluation_list_from_request(require_active=True, actor=None):
 
 
 def stands_for_list(evaluation_list):
-    query = AssessmentStand.query.order_by(AssessmentStand.name.asc())
+    from sqlalchemy.orm import joinedload
+    query = AssessmentStand.query.options(joinedload(AssessmentStand.stand_type)).order_by(AssessmentStand.name.asc())
     type_ids = evaluation_list.get_stand_type_id_list()
     if type_ids:
         query = query.filter(AssessmentStand.stand_type_id.in_(type_ids))

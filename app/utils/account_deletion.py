@@ -558,9 +558,8 @@ def erase_user_account(user) -> None:
     Team.query.filter_by(leader_id=user_id).update({'leader_id': None}, synchronize_session=False)
     former_team_ids = [m.team_id for m in TeamMember.query.filter_by(user_id=user_id).all()]
     TeamMember.query.filter_by(user_id=user_id).delete(synchronize_session=False)
-    for tid in former_team_ids:
-        team = Team.query.get(tid)
-        if team:
+    if former_team_ids:
+        for team in Team.query.filter(Team.id.in_(former_team_ids)).all():
             sync_team_chat_members(team)
 
     # Soft-anonymize checkout / booking rows that reference the person by name/email

@@ -1,7 +1,8 @@
 """Calendar pages, event CRUD, participation, and event APIs."""
 
-from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, Response, current_app
+from flask import Blueprint, render_template, request, redirect, url_for, flash, jsonify, Response, current_app, abort
 from flask_login import login_required, current_user
+from sqlalchemy.orm import joinedload
 from app import db
 from app.models.calendar import Calendar, CalendarEvent, EventParticipant, PublicCalendarFeed, CalendarSyncSource
 from app.models.user import User
@@ -16,6 +17,7 @@ from app.utils.multi_calendars import (
     can_create_in_calendar,
     can_delete_event,
     can_edit_event,
+    can_view_event,
     create_extra_calendar,
     default_calendar_for_user,
     delete_extra_calendar,
@@ -69,7 +71,11 @@ def nextcloud_sync_now():
             translate('calendar.flash.nextcloud_synced', ok=res.get('ok', 0)),
             'success' if not res.get('fail') else 'warning',
         )
-    return redirect(request.referrer or url_for('calendar.index'))
+    from app.factory._util import is_same_origin
+
+    ref = request.referrer or ''
+    target = ref if ref and is_same_origin(ref, request.host) else url_for('calendar.index')
+    return redirect(target)
 
 
 @calendar_bp.route('/')
@@ -95,10 +101,11 @@ def index():
             selected_ids,
             base_filters=[CalendarEvent.is_recurring_instance == False, *date_window],
         )
-        events = q.order_by(CalendarEvent.start_time).all()
+        events = q.options(joinedload(CalendarEvent.calendar)).order_by(CalendarEvent.start_time).all()
     else:
         events = (
-            CalendarEvent.query.filter(*date_window)
+            CalendarEvent.query.options(joinedload(CalendarEvent.calendar))
+            .filter(*date_window)
             .order_by(CalendarEvent.start_time)
             .all()
         )
@@ -153,7 +160,13 @@ def _parse_attendee_emails_field(raw_text: str | None) -> tuple[list[int], list[
 def view_event(event_id):
     """View event details."""
     event = CalendarEvent.query.get_or_404(event_id)
-    participants = EventParticipant.query.filter_by(event_id=event_id).all()
+    if not can_view_event(current_user, event):
+        abort(403)
+    participants = (
+        EventParticipant.query.options(joinedload(EventParticipant.user))
+        .filter_by(event_id=event_id)
+        .all()
+    )
     
     # Get user's participation status
     user_participation = EventParticipant.query.filter_by(
@@ -482,12 +495,16 @@ def edit_event(event_id):
                 if uid not in parsed_ids:
                     parsed_ids.append(uid)
             existing = {p.user_id: p for p in EventParticipant.query.filter_by(event_id=event.id).all()}
+            missing_uids = [uid for uid in parsed_ids if uid != event.created_by and uid not in existing]
+            valid_new_user_ids = (
+                {u.id for u in User.query.filter(User.id.in_(missing_uids), User.is_active.is_(True)).all()}
+                if missing_uids else set()
+            )
             for uid in parsed_ids:
                 if uid == event.created_by:
                     continue
                 if uid not in existing:
-                    user = User.query.filter_by(id=uid, is_active=True).first()
-                    if user:
+                    if uid in valid_new_user_ids:
                         db.session.add(EventParticipant(event_id=event.id, user_id=uid, status='pending'))
                         new_invite_ids.append(uid)
                 elif existing[uid].status == 'removed':
@@ -556,12 +573,13 @@ def delete_event(event_id):
     if event.is_master_event:
         # Lösche alle Instanzen (falls welche gespeichert wurden)
         instances = CalendarEvent.query.filter_by(parent_event_id=event.id).all()
-        for instance in instances:
-            # Auch für Instanzen die BookingRequest-Verknüpfungen entfernen
-            instance_booking_requests = BookingRequest.query.filter_by(calendar_event_id=instance.id).all()
-            for booking_request in instance_booking_requests:
-                booking_request.calendar_event_id = None
-            db.session.delete(instance)
+        if instances:
+            instance_ids = [inst.id for inst in instances]
+            BookingRequest.query.filter(
+                BookingRequest.calendar_event_id.in_(instance_ids)
+            ).update({BookingRequest.calendar_event_id: None}, synchronize_session=False)
+            for instance in instances:
+                db.session.delete(instance)
     
     # Hole Teilnehmer-IDs vor dem Löschen
     participant_ids = [p.user_id for p in EventParticipant.query.filter_by(event_id=event_id).all()]
@@ -605,7 +623,9 @@ def set_participation(event_id, status):
         return jsonify({'error': translate('calendar.errors.invalid_status')}), 400
     
     event = CalendarEvent.query.get_or_404(event_id)
-    
+    if not can_view_event(current_user, event):
+        abort(403)
+
     participation = EventParticipant.query.filter_by(
         event_id=event_id,
         user_id=current_user.id
@@ -688,7 +708,12 @@ def get_events_for_month(year, month):
         CalendarEvent.is_recurring_instance == False,
     ]
     if multi:
-        events = events_query_for_calendars(current_user, selected_ids, base).order_by(CalendarEvent.start_time).all()
+        events = (
+            events_query_for_calendars(current_user, selected_ids, base)
+            .options(joinedload(CalendarEvent.calendar))
+            .order_by(CalendarEvent.start_time)
+            .all()
+        )
         master_q = events_query_for_calendars(
             current_user,
             selected_ids,
@@ -702,10 +727,15 @@ def get_events_for_month(year, month):
                 ),
             ],
         )
-        master_events = master_q.all()
+        master_events = master_q.options(joinedload(CalendarEvent.calendar)).all()
     else:
-        events = CalendarEvent.query.filter(*base).order_by(CalendarEvent.start_time).all()
-        master_events = CalendarEvent.query.filter(
+        events = (
+            CalendarEvent.query.options(joinedload(CalendarEvent.calendar))
+            .filter(*base)
+            .order_by(CalendarEvent.start_time)
+            .all()
+        )
+        master_events = CalendarEvent.query.options(joinedload(CalendarEvent.calendar)).filter(
             CalendarEvent.recurrence_type != 'none',
             CalendarEvent.is_recurring_instance == False,
             CalendarEvent.start_time < end_date,
@@ -764,13 +794,15 @@ def search_events():
     if multi:
         events = (
             events_query_for_calendars(current_user, selected_ids, base)
+            .options(joinedload(CalendarEvent.calendar))
             .order_by(CalendarEvent.start_time.desc())
             .limit(25)
             .all()
         )
     else:
         events = (
-            CalendarEvent.query.filter(*base)
+            CalendarEvent.query.options(joinedload(CalendarEvent.calendar))
+            .filter(*base)
             .order_by(CalendarEvent.start_time.desc())
             .limit(25)
             .all()
@@ -808,7 +840,12 @@ def get_events_for_range(start_date, end_date):
             CalendarEvent.is_recurring_instance == False,
         ]
         if multi:
-            events = events_query_for_calendars(current_user, selected_ids, base).order_by(CalendarEvent.start_time).all()
+            events = (
+                events_query_for_calendars(current_user, selected_ids, base)
+                .options(joinedload(CalendarEvent.calendar))
+                .order_by(CalendarEvent.start_time)
+                .all()
+            )
             master_events = events_query_for_calendars(
                 current_user,
                 selected_ids,
@@ -821,10 +858,15 @@ def get_events_for_range(start_date, end_date):
                         CalendarEvent.recurrence_end_date >= start_datetime,
                     ),
                 ],
-            ).all()
+            ).options(joinedload(CalendarEvent.calendar)).all()
         else:
-            events = CalendarEvent.query.filter(*base).order_by(CalendarEvent.start_time).all()
-            master_events = CalendarEvent.query.filter(
+            events = (
+                CalendarEvent.query.options(joinedload(CalendarEvent.calendar))
+                .filter(*base)
+                .order_by(CalendarEvent.start_time)
+                .all()
+            )
+            master_events = CalendarEvent.query.options(joinedload(CalendarEvent.calendar)).filter(
                 CalendarEvent.recurrence_type != 'none',
                 CalendarEvent.is_recurring_instance == False,
                 CalendarEvent.start_time <= end_datetime,
@@ -897,6 +939,8 @@ def delete_recurring_event_all(event_id):
 def view_recurring_instances(event_id):
     """View all instances of a recurring event."""
     event = CalendarEvent.query.get_or_404(event_id)
+    if not can_view_event(current_user, event):
+        abort(403)
     
     if not event.is_master_event:
         flash(translate('calendar.flash.not_recurring'), 'warning')

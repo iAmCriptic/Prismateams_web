@@ -656,6 +656,9 @@ def _import_trello_json(
         if m.get('email'):
             emails.add(str(m['email']).strip().lower())
     email_map = _resolve_users_by_email(emails)
+    existing_member_ids = {
+        m.user_id for m in KanbanBoardMember.query.filter_by(board_id=board.id).all()
+    }
     for m in data.get('members') or []:
         mid = m.get('id')
         if not mid:
@@ -664,14 +667,14 @@ def _import_trello_json(
         u = email_map.get(email) if email else None
         if u and u.id != user.id:
             trello_member_to_user[mid] = u.id
-            existing = KanbanBoardMember.query.filter_by(board_id=board.id, user_id=u.id).first()
-            if not existing:
+            if u.id not in existing_member_ids:
                 role = 'admin' if m.get('memberType') == 'admin' else 'member'
                 for ms in data.get('memberships') or []:
                     if ms.get('idMember') == mid and ms.get('memberType') in ('admin', 'owner'):
                         role = 'admin'
                         break
                 db.session.add(KanbanBoardMember(board_id=board.id, user_id=u.id, role=role))
+                existing_member_ids.add(u.id)
 
     label_map: dict[str, KanbanLabel] = {}
     for i, lb in enumerate(data.get('labels') or []):
@@ -784,16 +787,19 @@ def _import_trello_json(
         db.session.add(card)
         db.session.flush()
 
+        added_label_ids: set[int] = set()
         for lid in card_data.get('idLabels') or []:
             label = label_map.get(lid)
-            if label:
+            if label and label.id not in added_label_ids:
                 db.session.add(KanbanCardLabel(card_id=card.id, label_id=label.id))
+                added_label_ids.add(label.id)
         for lb in card_data.get('labels') or []:
             lid = lb.get('id')
             if lid and lid in label_map:
-                exists = KanbanCardLabel.query.filter_by(card_id=card.id, label_id=label_map[lid].id).first()
-                if not exists:
-                    db.session.add(KanbanCardLabel(card_id=card.id, label_id=label_map[lid].id))
+                lbl_id = label_map[lid].id
+                if lbl_id not in added_label_ids:
+                    db.session.add(KanbanCardLabel(card_id=card.id, label_id=lbl_id))
+                    added_label_ids.add(lbl_id)
 
 
         card_checklists: list[dict] = []
@@ -967,6 +973,7 @@ def _import_trello_csv(
     list_map: dict[str, KanbanList] = {}
     label_map: dict[str, KanbanLabel] = {}
     label_pos = 0
+    list_card_counts: dict[int, int] = {}
 
     for row in rows:
         list_name = ((row.get(c_list) if c_list else None) or 'To Do').strip() or 'To Do'
@@ -975,16 +982,20 @@ def _import_trello_csv(
             db.session.add(kl)
             db.session.flush()
             list_map[list_name] = kl
+            list_card_counts[kl.id] = 0
 
+        kl_id = list_map[list_name].id
+        pos = list_card_counts.get(kl_id, 0)
+        list_card_counts[kl_id] = pos + 1
         title = (row.get(c_name) or 'Karte').strip()[:300] or 'Karte'
         card = KanbanCard(
-            list_id=list_map[list_name].id,
+            list_id=kl_id,
             title=title,
             description=(row.get(c_desc) if c_desc else None) or None,
             due_date=_parse_dt(row.get(c_due)) if c_due else None,
             completed_at=datetime.utcnow() if c_due_done and _truthy(row.get(c_due_done)) else None,
             archived_at=datetime.utcnow() if c_archived and _truthy(row.get(c_archived)) else None,
-            position=KanbanCard.query.filter_by(list_id=list_map[list_name].id).count(),
+            position=pos,
             created_by=user.id,
         )
         db.session.add(card)

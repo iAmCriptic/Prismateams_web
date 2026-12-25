@@ -9,6 +9,7 @@ from flask import (
     current_app, abort, send_file, Response
 )
 from flask_login import login_required, current_user
+from sqlalchemy.orm import selectinload
 from werkzeug.utils import secure_filename
 from app import db
 from app.models.email import Mailbox
@@ -132,6 +133,22 @@ def _extract_option_values(field):
             if s and s not in values:
                 values.append(s)
     return values
+
+
+def _build_option_color_map(field):
+    """Erstellt ein Mapping von Optionswert zu Farbname oder Hexcode."""
+    color_map = {}
+    if not field:
+        return color_map
+    for opt in field.get_options():
+        if isinstance(opt, dict):
+            val = opt.get('value')
+            col = opt.get('color')
+            if val is not None and col:
+                key = str(val).strip()
+                if key:
+                    color_map[key] = str(col).strip()
+    return color_map
 
 
 def _normalize_area_values(raw_val, area_field=None):
@@ -315,6 +332,10 @@ def _build_index_filter_metadata(fields, entries):
 
     status_options = _extract_option_values(status_field)
     area_options = _extract_option_values(area_field)
+    status_color_map = _build_option_color_map(status_field)
+    area_color_map = _build_option_color_map(area_field)
+    status_default_color = 'secondary'
+    area_default_color = 'primary' if (area_field and area_field.field_type == 'multi_select') else 'secondary'
     entry_filter_meta = {}
 
     for entry in entries:
@@ -349,9 +370,21 @@ def _build_index_filter_metadata(fields, entries):
 
         soundcloud_url = _extract_soundcloud_url(fields, custom)
 
+        status_color = (
+            status_color_map.get(row_status, status_default_color)
+            if row_status and row_status != '-'
+            else status_default_color
+        )
+        area_badges = [
+            {'name': area_val, 'color': area_color_map.get(area_val, area_default_color)}
+            for area_val in row_areas
+        ]
+
         entry_filter_meta[entry.id] = {
             'status': row_status,
+            'status_color': status_color,
             'areas': row_areas,
+            'area_badges': area_badges,
             'name': row_name,
             'artist_image': artist_img,
             'soundcloud_url': soundcloud_url,
@@ -396,6 +429,19 @@ def _build_dynamic_filters_and_sorts(fields, entries):
     return dynamic_filters, dynamic_sorts
 
 
+def _sidebar_active_events():
+    return (
+        BookingPersonalEvent.query.options(
+            selectinload(BookingPersonalEvent.stages),
+            selectinload(BookingPersonalEvent.entries),
+            selectinload(BookingPersonalEvent.fields),
+        )
+        .filter_by(is_active=True)
+        .order_by(BookingPersonalEvent.created_at.desc())
+        .all()
+    )
+
+
 @booking_personal_bp.route('/')
 @booking_personal_bp.route('/event/<int:event_id>')
 @booking_personal_bp.route('/event/<int:event_id>/stage/<int:stage_id>')
@@ -403,9 +449,7 @@ def index(event_id=None, stage_id=None):
     """Hauptansicht mit Event-Reitern, optionaler Stage-Ansicht und interaktiver Datentabelle."""
     ensure_default_template(db.session, current_user.id)
 
-    events = BookingPersonalEvent.query.filter_by(is_active=True).order_by(
-        BookingPersonalEvent.created_at.desc()
-    ).all()
+    events = _sidebar_active_events()
 
     current_event = None
     if event_id:
@@ -492,9 +536,7 @@ def act_detail(event_id, entry_id):
     if entry.event_id != current_event.id:
         abort(404)
 
-    events = BookingPersonalEvent.query.filter_by(is_active=True).order_by(
-        BookingPersonalEvent.created_at.desc()
-    ).all()
+    events = _sidebar_active_events()
 
     entry.compute_formula_values(current_event.fields)
     custom_data = entry.get_custom_data()
@@ -648,9 +690,7 @@ def create_event():
 @booking_personal_bp.route('/event/<int:event_id>/settings')
 def event_settings(event_id):
     """Dedizierte Einstellungsseite für ein Event im modernen Pill-Style."""
-    events = BookingPersonalEvent.query.filter_by(is_active=True).order_by(
-        BookingPersonalEvent.created_at.desc()
-    ).all()
+    events = _sidebar_active_events()
     current_event = BookingPersonalEvent.query.get_or_404(event_id)
     fields = current_event.fields
     mailboxes = Mailbox.query.filter_by(is_active=True).order_by(Mailbox.name.asc()).all()
@@ -780,9 +820,7 @@ def update_event_design(event_id):
 @booking_personal_bp.route('/archive')
 def archive_view():
     """Zeigt archivierte Veranstaltungen (is_active=False) zur Einsicht oder Wiederherstellung."""
-    events = BookingPersonalEvent.query.filter_by(is_active=True).order_by(
-        BookingPersonalEvent.created_at.desc()
-    ).all()
+    events = _sidebar_active_events()
     archived_events = BookingPersonalEvent.query.filter_by(is_active=False).order_by(
         BookingPersonalEvent.updated_at.desc(),
         BookingPersonalEvent.created_at.desc(),
@@ -1476,9 +1514,7 @@ def templates_view():
         BookingPersonalTemplate.name.asc()
     ).all()
 
-    events = BookingPersonalEvent.query.filter_by(is_active=True).order_by(
-        BookingPersonalEvent.created_at.desc()
-    ).all()
+    events = _sidebar_active_events()
 
     template_id = request.args.get('template_id', type=int)
     selected_template = None
@@ -1843,9 +1879,7 @@ def _parse_budget_value(raw_val):
 @booking_personal_bp.route('/event/<int:event_id>/stages')
 def stages_view(event_id):
     """Dedizierte Inline-Tabellenansicht zum Verwalten von Stages/Bühnen und Einzelbudgets."""
-    events = BookingPersonalEvent.query.filter_by(is_active=True).order_by(
-        BookingPersonalEvent.created_at.desc()
-    ).all()
+    events = _sidebar_active_events()
     current_event = BookingPersonalEvent.query.get_or_404(event_id)
     stages = _ensure_stages_for_event(current_event)
     days = _ensure_timetable_days_for_event(current_event)
@@ -2134,9 +2168,7 @@ def _parse_hhmm_to_minutes(val, base_start_hour=0):
 @booking_personal_bp.route('/event/<int:event_id>/timetable')
 def timetable_view(event_id):
     """Interaktiver Timetable für alle Stages oder einzelne Stage (Öffentlich & Intern)."""
-    events = BookingPersonalEvent.query.filter_by(is_active=True).order_by(
-        BookingPersonalEvent.created_at.desc()
-    ).all()
+    events = _sidebar_active_events()
     current_event = BookingPersonalEvent.query.get_or_404(event_id)
     stages = _ensure_stages_for_event(current_event)
     days = _ensure_timetable_days_for_event(current_event)
@@ -2778,9 +2810,26 @@ def onlyoffice_callback(file_id):
                 return _bp_oo_cors({'error': 0})
             try:
                 import requests as http_requests
-                resp = http_requests.get(saved_url, timeout=60)
-                resp.raise_for_status()
-                content = resp.content
+                from app.utils.file_storage_limits import get_global_max_file_size
+
+                max_size = get_global_max_file_size() or (100 * 1024 * 1024)
+                with http_requests.get(
+                    saved_url, timeout=60, allow_redirects=False, stream=True
+                ) as resp:
+                    resp.raise_for_status()
+                    content_len = resp.headers.get('Content-Length')
+                    if content_len and content_len.isdigit() and int(content_len) > max_size:
+                        raise ValueError('OnlyOffice saved file exceeds max size')
+                    chunks = []
+                    total = 0
+                    for chunk in resp.iter_content(chunk_size=64 * 1024):
+                        if not chunk:
+                            continue
+                        total += len(chunk)
+                        if total > max_size:
+                            raise ValueError('OnlyOffice saved file exceeds max size')
+                        chunks.append(chunk)
+                    content = b''.join(chunks)
             except Exception as exc:
                 logging.error('BookingPersonal OnlyOffice download failed: %s', exc)
                 return _bp_oo_cors({'error': 0})

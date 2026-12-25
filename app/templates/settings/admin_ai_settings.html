@@ -245,6 +245,22 @@
         </div>
 
         <div>
+          <label class="form-label d-inline-flex align-items-center gap-2" for="aiEmailBatchLimitInput">
+            <span>{{ _('ai_assistant.settings.email_batch_limit_label') }}</span>
+            {{ sp_info(_('ai_assistant.settings.email_batch_limit_help')) }}
+          </label>
+          <input type="number"
+                 class="form-control mod-pill-input"
+                 id="aiEmailBatchLimitInput"
+                 name="ai_email_batch_limit"
+                 min="1"
+                 max="200"
+                 step="1"
+                 value="{{ ai_cfg.email_batch_limit or 20 }}"
+                 style="max-width: 10rem;">
+        </div>
+
+        <div>
           <label class="form-label d-inline-flex align-items-center gap-2" for="aiFeedbackEmailInput">
             <span>{{ _('ai_assistant.settings.feedback_email_label') }}</span>
             {{ sp_info(_('ai_assistant.settings.feedback_email_help')) }}

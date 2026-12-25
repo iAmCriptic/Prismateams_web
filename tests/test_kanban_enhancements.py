@@ -613,3 +613,92 @@ def test_kanban_portal_folder_search_and_attachment(client, app):
     assert att['portal_file_access'] is True
     assert att['filename'] == 'Kinderschutzkonzept_JuKu'
     assert f'/files/folder/{folder.id}' in att['url']
+
+
+def test_kanban_portal_files_folder_navigation(app, client):
+    from app.models.file import File, Folder
+    from app.models.kanban import KanbanBoard, KanbanBoardMember
+
+    alice = _make_user('alice_nav@example.com', 'Alice', 'Nav')
+    board = KanbanBoard(title='Nav Board', created_by=alice.id, visibility='private')
+    db.session.add(board)
+    db.session.flush()
+    db.session.add(KanbanBoardMember(board_id=board.id, user_id=alice.id, role='owner'))
+
+    root_folder = Folder(name='Projekte', created_by=alice.id, space='public')
+    db.session.add(root_folder)
+    db.session.flush()
+    sub_folder = Folder(name='Mellowjam 2027', parent_id=root_folder.id, created_by=alice.id, space='public')
+    db.session.add(sub_folder)
+    db.session.flush()
+
+    root_file = File(
+        name='RootPlan.pdf',
+        original_name='RootPlan.pdf',
+        file_path='/tmp/rootplan.pdf',
+        file_size=128,
+        mime_type='application/pdf',
+        uploaded_by=alice.id,
+        space='public',
+    )
+    nested_file = File(
+        name='Lineup.pdf',
+        original_name='Lineup.pdf',
+        file_path='/tmp/lineup.pdf',
+        file_size=256,
+        mime_type='application/pdf',
+        folder_id=sub_folder.id,
+        uploaded_by=alice.id,
+        space='public',
+    )
+    db.session.add_all([root_file, nested_file])
+    db.session.commit()
+
+    _login(client, 'alice_nav@example.com')
+
+    # Root level: shows root_folder and root_file, not nested sub_folder or nested_file
+    root_resp = client.get('/kanban/api/portal-files')
+    assert root_resp.status_code == 200
+    root_data = root_resp.get_json()
+    assert root_data['success'] is True
+    assert root_data['current_folder'] is None
+    assert root_data['breadcrumbs'] == []
+    assert root_data['is_search'] is False
+    assert any(f['id'] == root_folder.id for f in root_data['folders'])
+    assert all(f['id'] != sub_folder.id for f in root_data['folders'])
+    assert any(f['id'] == root_file.id for f in root_data['files'])
+    assert all(f['id'] != nested_file.id for f in root_data['files'])
+
+    # Navigate into root_folder: shows sub_folder and breadcrumb
+    lvl1_resp = client.get(f'/kanban/api/portal-files?folder_id={root_folder.id}')
+    assert lvl1_resp.status_code == 200
+    lvl1_data = lvl1_resp.get_json()
+    assert lvl1_data['current_folder']['id'] == root_folder.id
+    assert lvl1_data['parent_folder_id'] is None
+    assert lvl1_data['breadcrumbs'] == [{'id': root_folder.id, 'name': 'Projekte'}]
+    assert [f['id'] for f in lvl1_data['folders']] == [sub_folder.id]
+    assert lvl1_data['files'] == []
+
+    # Navigate into sub_folder: shows nested_file, parent_folder_id == root_folder.id, full breadcrumbs
+    lvl2_resp = client.get(f'/kanban/api/portal-files?folder_id={sub_folder.id}')
+    assert lvl2_resp.status_code == 200
+    lvl2_data = lvl2_resp.get_json()
+    assert lvl2_data['current_folder']['id'] == sub_folder.id
+    assert lvl2_data['parent_folder_id'] == root_folder.id
+    assert lvl2_data['breadcrumbs'] == [
+        {'id': root_folder.id, 'name': 'Projekte'},
+        {'id': sub_folder.id, 'name': 'Mellowjam 2027'},
+    ]
+    assert lvl2_data['folders'] == []
+    assert [f['id'] for f in lvl2_data['files']] == [nested_file.id]
+
+    # Global search finds nested_file regardless of depth
+    search_resp = client.get('/kanban/api/portal-files?q=Lineup')
+    assert search_resp.status_code == 200
+    search_data = search_resp.get_json()
+    assert search_data['is_search'] is True
+    assert any(f['id'] == nested_file.id for f in search_data['files'])
+
+    # Invalid / missing folder_id
+    assert client.get('/kanban/api/portal-files?folder_id=abc').status_code == 400
+    assert client.get('/kanban/api/portal-files?folder_id=999999').status_code == 404

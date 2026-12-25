@@ -690,6 +690,7 @@ def admin_updates():
     is_full_admin = bool(getattr(current_user, 'is_admin', False))
     updater_env = None
     updater_status = None
+    optional_migrations = []
     docker_env = None
     docker_containers = []
     docker_error = None
@@ -699,7 +700,11 @@ def admin_updates():
     update_auth_caps = {'has_totp': False, 'has_passkeys': False, 'passkeys_supported': False, 'has_any': False}
 
     if is_full_admin:
-        from app.utils.portal_updater import get_updater_environment, get_update_status
+        from app.utils.portal_updater import (
+            get_optional_migrations,
+            get_updater_environment,
+            get_update_status,
+        )
         from app.utils.docker_manager import (
             get_docker_environment,
             get_docker_job_status,
@@ -713,6 +718,11 @@ def admin_updates():
             ok_dc, docker_containers, docker_error = list_containers()
             if not ok_dc:
                 docker_containers = []
+        optional_migrations = get_optional_migrations(
+            project_root,
+            current_app.instance_path,
+            docker_containers=docker_containers if docker_env.get('available') else None,
+        )
         docker_job_status = get_docker_job_status(current_app.instance_path)
         try:
             backup_total_bytes = sum(estimate_backup_sizes().values())
@@ -726,6 +736,7 @@ def admin_updates():
         is_full_admin=is_full_admin,
         updater_env=updater_env,
         updater_status=updater_status,
+        optional_migrations=optional_migrations,
         docker_env=docker_env,
         docker_containers=docker_containers,
         docker_error=docker_error,
@@ -830,15 +841,22 @@ def admin_system_update_start():
     if not auth_ok:
         return jsonify({'ok': False, 'error': auth_code, 'status': auth_err, 'message': auth_err}), auth_status
     force_replace = bool(data.get('force_replace')) or (request.form.get('force_replace') == '1')
+    run_rspamd_migration = bool(data.get('run_rspamd_migration')) or (request.form.get('run_rspamd_migration') == '1')
+    optional_migrations = data.get('optional_migrations') if isinstance(data.get('optional_migrations'), list) else []
+    migrations_only = bool(data.get('migrations_only'))
     from app.utils.portal_updater import start_portal_update
     project_root = os.path.dirname(current_app.root_path)
     ok, msg = start_portal_update(
         project_root,
         current_app.instance_path,
         force_replace=force_replace,
+        run_rspamd_migration=run_rspamd_migration,
+        optional_migrations=optional_migrations,
+        migrations_only=migrations_only,
         user_id=current_user.id,
     )
-    return jsonify({'ok': ok, 'status': msg}), (200 if ok else 409)
+    status_code = 200 if ok else (400 if msg == 'no_migrations_selected' else 409)
+    return jsonify({'ok': ok, 'status': msg}), status_code
 
 
 @settings_bp.route('/admin/updates/portal/status', methods=['GET'])
@@ -1812,8 +1830,17 @@ def admin_calendar_settings():
                         {CalendarEvent.calendar_id: events_cal.id},
                         synchronize_session=False,
                     )
-                for source in CalendarSyncSource.query.all():
-                    cal = ensure_imported_calendar_for_source(source)
+                sync_sources = CalendarSyncSource.query.all()
+                source_ids = [s.id for s in sync_sources]
+                existing_source_cals = (
+                    {
+                        c.sync_source_id: c
+                        for c in Calendar.query.filter(Calendar.sync_source_id.in_(source_ids)).all()
+                    }
+                    if source_ids else {}
+                )
+                for source in sync_sources:
+                    cal = existing_source_cals.get(source.id) or ensure_imported_calendar_for_source(source)
                     CalendarEvent.query.filter_by(sync_source_id=source.id).update(
                         {CalendarEvent.calendar_id: cal.id},
                         synchronize_session=False,
@@ -2394,6 +2421,113 @@ def admin_backup():
                         pass
 
     return render_template('settings/admin_backup.html', **ctx)
+
+
+@settings_bp.route('/admin/backup/import-upload/init', methods=['POST'])
+@login_required
+def admin_backup_upload_init():
+    """Startet einen chunked Upload für große .prismateams-Backups."""
+    if not has_admin_card_access(current_user, 'admin_backup'):
+        return jsonify({'success': False, 'error': translate('settings.admin.flash_unauthorized')}), 403
+    data = request.get_json(silent=True) or {}
+    try:
+        from app.utils.backup.import_jobs import init_chunked_upload
+        res = init_chunked_upload(
+            filename=data.get('filename', ''),
+            total_size=int(data.get('total_size') or 0),
+            total_chunks=int(data.get('total_chunks') or 0),
+            scope='admin',
+            user_id=current_user.id,
+        )
+        return jsonify({'success': True, **res})
+    except ValueError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+    except Exception as exc:
+        current_app.logger.error('Backup chunked upload init failed: %s', exc)
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+
+@settings_bp.route('/admin/backup/import-upload/chunk', methods=['POST'])
+@login_required
+def admin_backup_upload_chunk():
+    """Nimmt einen einzelnen Chunk eines .prismateams-Backups entgegen."""
+    if not has_admin_card_access(current_user, 'admin_backup'):
+        return jsonify({'success': False, 'error': translate('settings.admin.flash_unauthorized')}), 403
+    upload_id = request.form.get('upload_id', '')
+    chunk_file = request.files.get('chunk')
+    if not chunk_file:
+        return jsonify({'success': False, 'error': translate('settings.admin.backup.flash_no_file')}), 400
+    try:
+        chunk_index = int(request.form.get('chunk_index', -1))
+        from app.utils.backup.import_jobs import save_upload_chunk
+        res = save_upload_chunk(upload_id, chunk_index, chunk_file, scope='admin', user_id=current_user.id)
+        return jsonify({'success': True, **res})
+    except FileNotFoundError:
+        return jsonify({'success': False, 'error': 'Upload session not found'}), 404
+    except PermissionError:
+        return jsonify({'success': False, 'error': translate('settings.admin.flash_unauthorized')}), 403
+    except ValueError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+    except Exception as exc:
+        current_app.logger.error('Backup chunk upload failed: %s', exc)
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+
+@settings_bp.route('/admin/backup/import-upload/complete', methods=['POST'])
+@login_required
+def admin_backup_upload_complete():
+    """Fügt Chunks zusammen und startet den Backup-Import im Hintergrund."""
+    if not has_admin_card_access(current_user, 'admin_backup'):
+        return jsonify({'success': False, 'error': translate('settings.admin.flash_unauthorized')}), 403
+    data = request.get_json(silent=True) or {}
+    upload_id = data.get('upload_id', '')
+    import_categories = data.get('import_categories') or []
+    if not import_categories:
+        return jsonify({'success': False, 'error': translate('settings.admin.backup.flash_no_import_categories')}), 400
+    reset_2fa = bool(data.get('reset_2fa', True))
+    try:
+        from app.utils.backup.import_jobs import complete_chunked_upload, start_backup_import_job
+        assembled_path = complete_chunked_upload(upload_id, scope='admin', user_id=current_user.id)
+        job_id = start_backup_import_job(
+            current_app._get_current_object(),
+            assembled_path,
+            import_categories,
+            current_user.id,
+            reset_2fa=reset_2fa,
+            scope='admin',
+        )
+        return jsonify({'success': True, 'job_id': job_id})
+    except FileNotFoundError:
+        return jsonify({'success': False, 'error': 'Upload session not found'}), 404
+    except PermissionError:
+        return jsonify({'success': False, 'error': translate('settings.admin.flash_unauthorized')}), 403
+    except ValueError as exc:
+        return jsonify({'success': False, 'error': str(exc)}), 400
+    except Exception as exc:
+        current_app.logger.error('Backup chunked upload complete failed: %s', exc)
+        return jsonify({'success': False, 'error': str(exc)}), 500
+
+
+@settings_bp.route('/admin/backup/import-status/<job_id>', methods=['GET'])
+@login_required
+def admin_backup_import_status(job_id):
+    """Gibt den aktuellen Status eines laufenden Backup-Imports zurück."""
+    if not has_admin_card_access(current_user, 'admin_backup'):
+        return jsonify({'success': False, 'error': translate('settings.admin.flash_unauthorized')}), 403
+    try:
+        from app.utils.backup.import_jobs import get_backup_import_job
+        job = get_backup_import_job(job_id, scope='admin', user_id=current_user.id)
+    except ValueError:
+        return jsonify({'success': False, 'error': 'Invalid job id'}), 400
+    except PermissionError:
+        return jsonify({'success': False, 'error': translate('settings.admin.flash_unauthorized')}), 403
+    if not job:
+        return jsonify({'success': False, 'error': 'Job not found'}), 404
+
+    if request.args.get('flash') == '1' and job.get('status') == 'completed':
+        imported = ', '.join(job.get('imported') or [])
+        flash(translate('settings.admin.backup.flash_import_success', categories=imported), 'success')
+    return jsonify({'success': True, **job})
 
 
 @settings_bp.route('/admin/whitelist')

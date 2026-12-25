@@ -200,6 +200,11 @@
             : null;
         const editor = getEditor();
         const pop = ensureLinkPopover();
+        const activeModal = (editor && editor.closest('.modal.show')) || document.querySelector('.modal.show');
+        const host = activeModal || document.body;
+        if (pop.parentElement !== host) {
+            host.appendChild(pop);
+        }
         const textInput = pop.querySelector('#markdownLinkText');
         const urlInput = pop.querySelector('#markdownLinkUrl');
 

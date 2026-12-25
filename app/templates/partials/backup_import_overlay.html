@@ -1,7 +1,29 @@
-<div class="pt-backup-import-overlay" id="backupImportOverlay" role="status" aria-live="assertive" aria-modal="true" hidden>
+<div class="pt-backup-import-overlay"
+     id="backupImportOverlay"
+     role="status"
+     aria-live="assertive"
+     aria-modal="true"
+     data-msg-uploading="{{ _('settings.admin.backup.uploading_progress') }}"
+     data-msg-importing="{{ _('settings.admin.backup.importing_phase') }}"
+     data-msg-error="{{ _('settings.admin.backup.upload_error') }}"
+     data-msg-no-file="{{ _('settings.admin.backup.flash_no_file') }}"
+     data-msg-no-categories="{{ _('settings.admin.backup.flash_no_import_categories') }}"
+     hidden>
   <div class="pt-backup-import-card">
-    <div class="spinner-border pt-backup-import-spinner" aria-hidden="true"></div>
-    <h3 class="pt-backup-import-title">{{ _('settings.admin.backup.importing_title') }}</h3>
-    <p class="pt-backup-import-hint">{{ _('settings.admin.backup.importing_hint') }}</p>
+    <div class="spinner-border pt-backup-import-spinner" id="backupImportSpinner" aria-hidden="true"></div>
+    <h3 class="pt-backup-import-title" id="backupImportTitle">{{ _('settings.admin.backup.importing_title') }}</h3>
+    <p class="pt-backup-import-hint" id="backupImportStatusText">{{ _('settings.admin.backup.importing_hint') }}</p>
+    <div class="progress pt-backup-import-progress" id="backupImportProgressWrap" hidden>
+      <div class="progress-bar pt-backup-import-progress-bar"
+           id="backupImportProgressBar"
+           role="progressbar"
+           aria-valuemin="0"
+           aria-valuemax="100"
+           aria-valuenow="0"></div>
+    </div>
+    <div class="alert alert-danger pt-backup-import-error" id="backupImportErrorBox" hidden></div>
+    <button type="button" class="btn btn-outline-secondary btn-sm rounded-pill" id="backupImportCloseBtn" hidden>
+      {{ _('common.close') }}
+    </button>
   </div>
 </div>

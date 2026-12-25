@@ -399,6 +399,13 @@ def dropbox_upload_file(token):
     if 'file' in request.files:
         files = request.files.getlist('file')
         pending_bytes = 0
+        existing_names = {
+            row[0] for row in db.session.query(File.name).filter_by(
+                folder_id=folder.id,
+                is_current=True,
+            ).all()
+        }
+        anonymous_user = User.query.filter_by(email='anonymous@system.local').first()
         for file in files:
             if not file.filename:
                 continue
@@ -435,13 +442,7 @@ def dropbox_upload_file(token):
             file_name = original_name
             
             # Check for duplicate
-            existing_file = File.query.filter_by(
-                name=file_name,
-                folder_id=folder.id,
-                is_current=True
-            ).first()
-            
-            if existing_file:
+            if file_name in existing_names:
                 # Add date suffix
                 date_str = datetime.utcnow().strftime('%Y-%m-%d')
                 name_without_ext, ext = os.path.splitext(original_name)
@@ -449,15 +450,15 @@ def dropbox_upload_file(token):
                 
                 # Check if this name also exists, append number if needed
                 counter = 1
-                while File.query.filter_by(name=file_name, folder_id=folder.id, is_current=True).first():
+                while file_name in existing_names:
                     file_name = f"{name_without_ext}_V{date_str}_{counter}{ext}"
                     counter += 1
+            existing_names.add(file_name)
             
             try:
                 # Create a special user entry for anonymous uploads or use uploader name
                 # For now, we'll use a placeholder user or create a system user
                 # Check if there's a system/anonymous user
-                anonymous_user = User.query.filter_by(email='anonymous@system.local').first()
                 if not anonymous_user:
                     # Create anonymous user if needed
                     anonymous_user = User(

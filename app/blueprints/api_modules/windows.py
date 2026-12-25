@@ -17,6 +17,7 @@ from app.models.app_password import AppPassword, MAX_PER_USER
 from app.models.file import File
 from app.models.excalidraw import ExcalidrawDrawing
 from app.utils.access_control import has_module_access
+from app.utils.module_visibility import accessible_query
 from app.utils.onlyoffice import is_onlyoffice_file_type
 from app.utils.webdav.flags import is_webdav_enabled
 from app.utils.webdav import ops
@@ -233,7 +234,7 @@ def register_windows_routes(api_bp, require_api_auth):
 
         if can_excalidraw and (ext == ".excalidraw" or "excalidraw" in raw_path.lower()):
             stem = os.path.splitext(filename)[0]
-            drawing = ExcalidrawDrawing.query.filter(
+            drawing = accessible_query(user, ExcalidrawDrawing, "excalidraw").filter(
                 db.func.lower(ExcalidrawDrawing.name) == stem.lower()
             ).first()
             if drawing:

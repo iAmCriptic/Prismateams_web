@@ -1,6 +1,7 @@
 """Helpers for optional multi-calendar mode (public / personal / team)."""
 
 from sqlalchemy import or_
+from sqlalchemy.orm import joinedload
 
 from app import db
 from app.models.calendar import Calendar, CalendarEvent, EventParticipant
@@ -219,6 +220,43 @@ def get_or_create_personal_calendar(user):
     db.session.add(cal)
     db.session.flush()
     return cal
+
+
+def _ensure_personal_calendars_for_active_users():
+    """Batch-ensure every active user has a default personal calendar (2 queries instead of 2N)."""
+    active_users = User.query.filter_by(is_active=True).all()
+    if not active_users:
+        return
+    user_ids = [u.id for u in active_users]
+    existing_cals = (
+        Calendar.query.filter(
+            Calendar.calendar_type == 'personal',
+            Calendar.owner_id.in_(user_ids),
+        )
+        .order_by(Calendar.is_default.desc(), Calendar.id.asc())
+        .all()
+    )
+    by_owner = {}
+    for cal in existing_cals:
+        by_owner.setdefault(cal.owner_id, []).append(cal)
+    created_any = False
+    for u in active_users:
+        cals = by_owner.get(u.id)
+        if cals:
+            if not any(c.is_default for c in cals):
+                cals[0].is_default = True
+        else:
+            name = getattr(u, 'full_name', None) or PERSONAL_CALENDAR_NAME
+            db.session.add(Calendar(
+                name=name,
+                calendar_type='personal',
+                owner_id=u.id,
+                color=_color_for_user(u.id),
+                is_default=True,
+            ))
+            created_any = True
+    if created_any:
+        db.session.flush()
 
 
 def list_personal_calendars(user):
@@ -594,6 +632,46 @@ def filter_events_for_calendars(events, user, selected_calendar_ids):
     return result
 
 
+def filter_viewable_calendar_ids(user, calendar_ids):
+    """Filter calendar IDs to those the user is allowed to view via can_view_calendar."""
+    ids = []
+    for raw in (calendar_ids or []):
+        try:
+            cid = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if cid not in ids:
+            ids.append(cid)
+    if not ids:
+        return []
+    cals = {c.id: c for c in Calendar.query.filter(Calendar.id.in_(ids)).all()}
+    return [cid for cid in ids if cid in cals and can_view_calendar(user, cals[cid])]
+
+
+def can_view_event(user, event):
+    """Whether the user may view a CalendarEvent (via calendar access or active participation)."""
+    if not user or not event:
+        return False
+    if event.calendar is not None:
+        if can_view_calendar(user, event.calendar):
+            return True
+        part = EventParticipant.query.filter_by(
+            event_id=event.id,
+            user_id=getattr(user, 'id', None),
+        ).first()
+        return part is not None and part.status != 'removed'
+    if event.created_by == getattr(user, 'id', None):
+        return True
+    part = EventParticipant.query.filter_by(
+        event_id=event.id,
+        user_id=getattr(user, 'id', None),
+    ).first()
+    if part is not None and part.status != 'removed':
+        return True
+    from app.utils.user_content_access import user_may_access_public
+    return is_calendar_public_enabled() and user_may_access_public(user)
+
+
 def events_query_for_calendars(user, selected_calendar_ids, base_filters=None):
     """Build a CalendarEvent query filtered for multi-calendar selection."""
     q = CalendarEvent.query
@@ -604,8 +682,11 @@ def events_query_for_calendars(user, selected_calendar_ids, base_filters=None):
     if not is_calendar_multi_enabled():
         return q
 
-    selected = list(selected_calendar_ids or [])
+    had_explicit_selection = bool(selected_calendar_ids)
+    selected = filter_viewable_calendar_ids(user, selected_calendar_ids) if had_explicit_selection else []
     if not selected:
+        if had_explicit_selection:
+            return q.filter(False)
         default = default_calendar_for_user(user)
         selected = [default.id] if default else []
 
@@ -712,11 +793,9 @@ def list_sidebar_calendars(user):
 
     if portal_active:
         if is_calendar_personal_enabled() and user and user_may_access_private(user):
+            _ensure_personal_calendars_for_active_users()
             personals = list_personal_calendars(user)
             personal = get_or_create_personal_calendar(user)
-            for u in User.query.filter_by(is_active=True).all():
-                if u.id != user.id:
-                    get_or_create_personal_calendar(u)
 
         allow_public = is_calendar_public_enabled() and (not user or user_may_access_public(user))
         publics = list_public_calendars() if allow_public else []
@@ -732,7 +811,10 @@ def list_sidebar_calendars(user):
             reserved_ids.add(events_cal.id)
         reserved_ids.update(c.id for c in rooms)
 
-        others_q = Calendar.query.filter(
+        others_q = Calendar.query.options(
+            joinedload(Calendar.owner),
+            joinedload(Calendar.team),
+        ).filter(
             Calendar.id.notin_(list(reserved_ids) or [0]),
             Calendar.storage_backend == 'local',
         )
@@ -935,11 +1017,20 @@ def backfill_space_calendars():
         if is_calendar_personal_enabled() or is_calendar_team_enabled():
             get_or_create_events_calendar()
     if is_calendar_personal_enabled():
-        for u in User.query.filter_by(is_active=True).all():
-            get_or_create_personal_calendar(u)
+        _ensure_personal_calendars_for_active_users()
     if is_calendar_team_enabled():
-        for team in Team.query.all():
-            get_or_create_team_calendar(team)
+        all_teams = Team.query.all()
+        if all_teams:
+            team_ids = [t.id for t in all_teams]
+            existing_team_cals = {
+                c.team_id for c in Calendar.query.filter(
+                    Calendar.calendar_type == 'team',
+                    Calendar.team_id.in_(team_ids),
+                ).all()
+            }
+            for team in all_teams:
+                if team.id not in existing_team_cals:
+                    get_or_create_team_calendar(team)
     # Mark legacy first-of-type rows as default
     public = Calendar.query.filter_by(calendar_type='public').order_by(Calendar.id.asc()).first()
     if public:

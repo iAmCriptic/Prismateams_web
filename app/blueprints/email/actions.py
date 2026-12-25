@@ -511,8 +511,8 @@ def create_folder():
     if not name:
         return jsonify({'success': False, 'error': 'Ordnername fehlt'}), 400
 
-    invalid_chars = set('\\"')
-    if any(ch in name for ch in invalid_chars):
+    invalid_chars = set('\\"\r\n\x00')
+    if any(ch in name for ch in invalid_chars) or any(ch in separator for ch in invalid_chars):
         return jsonify({'success': False, 'error': 'Ungültige Zeichen im Ordnernamen'}), 400
 
     if parent:
@@ -644,3 +644,69 @@ def delete_folder():
         'message': result.get('message'),
         'folder': folder_name,
     })
+
+
+def _handle_spam_toggle(email_id: int, is_spam: bool):
+    if not check_email_permission('read'):
+        if _wants_json_response():
+            return jsonify({'success': False, 'error': translate('email.errors.unauthorized')}), 403
+        return jsonify({'error': translate('email.errors.unauthorized')}), 403
+
+    email = EmailMessage.query.get_or_404(email_id)
+    if not user_can_access_email_message(email, 'read'):
+        if _wants_json_response():
+            return jsonify({'success': False, 'error': translate('email.errors.unauthorized')}), 403
+        return jsonify({'error': translate('email.errors.unauthorized')}), 403
+
+    from app.utils.rspamd import mark_email_spam_state
+
+    old_folder = email.folder
+    res = mark_email_spam_state(email, is_spam=is_spam)
+    if not res.get('success'):
+        err = res.get('error') or 'Fehler beim Aktualisieren'
+        if _wants_json_response():
+            return jsonify({'success': False, 'error': err}), 400
+        flash(err, 'danger')
+        return redirect(url_for('email.view_email', email_id=email.id))
+
+    unread_count = 0
+    by_folder = {}
+    try:
+        from app.utils.email_counts import count_unread_emails_by_folder, emit_email_unread_update
+        unread_count = emit_email_unread_update(current_user.id) or 0
+        by_folder = count_unread_emails_by_folder()
+    except Exception:
+        pass
+
+    msg_key = 'email.spam.marked_spam' if is_spam else 'email.spam.marked_not_spam'
+    msg = translate(msg_key, folder=res.get('folder'))
+    if _wants_json_response():
+        return jsonify({
+            'success': True,
+            'message': msg,
+            'email_id': email.id,
+            'folder': res.get('folder'),
+            'previous_folder': old_folder,
+            'learned': res.get('learned', False),
+            'unread_count': unread_count,
+            'by_folder': by_folder,
+        })
+
+    flash(msg, 'success')
+    return redirect(url_for('email.folder_view', folder_name=old_folder))
+
+
+@email_bp.route('/spam/<int:email_id>', methods=['POST'])
+@login_required
+@check_module_access('module_email')
+def mark_email_spam(email_id):
+    """Mark email as spam, teach Rspamd if enabled, and move to Spam folder."""
+    return _handle_spam_toggle(email_id, is_spam=True)
+
+
+@email_bp.route('/not-spam/<int:email_id>', methods=['POST'])
+@login_required
+@check_module_access('module_email')
+def mark_email_not_spam(email_id):
+    """Mark email as not spam (ham), teach Rspamd if enabled, and move to INBOX."""
+    return _handle_spam_toggle(email_id, is_spam=False)

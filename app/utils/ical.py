@@ -361,6 +361,11 @@ def sync_calendar_source(source, user_id=None, calendar_id=None):
         ical_data = fetch_ical_from_url(source.url)
         cal = Calendar.from_ical(ical_data)
 
+        existing_by_uid = {
+            ev.ical_uid: ev
+            for ev in CalendarEvent.query.filter_by(sync_source_id=source.id).all()
+            if ev.ical_uid
+        }
         seen_uids = set()
         created = 0
         updated = 0
@@ -382,10 +387,7 @@ def sync_calendar_source(source, user_id=None, calendar_id=None):
                 continue
             seen_uids.add(uid)
 
-            existing = CalendarEvent.query.filter_by(
-                sync_source_id=source.id,
-                ical_uid=uid,
-            ).first()
+            existing = existing_by_uid.get(uid)
 
             if existing:
                 existing.title = parsed['title']

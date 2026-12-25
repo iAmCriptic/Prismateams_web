@@ -142,6 +142,35 @@ def test_wiki_upload_media_api(client, app):
         )
         assert bad_resp.status_code == 400
 
+        # Test SVG upload is rejected (Stored-XSS prevention)
+        svg_data = io.BytesIO(b'<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></svg>')
+        svg_resp = client.post(
+            '/wiki/api/upload-media',
+            data={'file': (svg_data, 'xss.svg')},
+            content_type='multipart/form-data'
+        )
+        assert svg_resp.status_code == 400
+
+        # Test legacy SVG on disk is served sandboxed & as attachment
+        from app.blueprints.wiki import _wiki_media_dir
+        media_dir = _wiki_media_dir()
+        os.makedirs(media_dir, exist_ok=True)
+        legacy_svg_path = os.path.join(media_dir, 'legacy_xss_test.svg')
+        try:
+            with open(legacy_svg_path, 'wb') as fh:
+                fh.write(b'<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></svg>')
+            serve_svg = client.get('/wiki/media/legacy_xss_test.svg')
+            try:
+                assert serve_svg.status_code == 200
+                assert 'attachment' in (serve_svg.headers.get('Content-Disposition') or '').lower()
+                assert serve_svg.headers.get('Content-Security-Policy') == 'sandbox'
+                assert serve_svg.headers.get('X-Content-Type-Options') == 'nosniff'
+            finally:
+                serve_svg.close()
+        finally:
+            if os.path.exists(legacy_svg_path):
+                os.remove(legacy_svg_path)
+
 
 def test_wiki_preview_api(client, app):
     with app.app_context():

@@ -56,7 +56,20 @@ from app.blueprints.email.html_render import (
     is_simple_html_email,
     process_email_body_html_for_inline_view,
 )
-from app.blueprints.email.imap_client import COLOR_DOT_CHOICES, repair_mojibake
+from app.blueprints.email.imap_client import COLOR_DOT_CHOICES, repair_mojibake, sanitize_attachment_content_type
+from app.utils.ai_email_tools import (
+    find_spam_folder as _find_spam_folder,
+    get_email_batch_limit,
+    get_saved_email_trust_result,
+    is_email_ai_available,
+)
+
+
+def _is_ai_email_available() -> bool:
+    try:
+        return is_email_ai_available(current_user)
+    except Exception:
+        return False
 from app.blueprints.email.mailbox import (
     _emails_for_folder,
     _escape_like,
@@ -142,6 +155,10 @@ def index():
         active_mailbox_id=mailbox_id,
         mailbox_folder_trees=mailbox_folder_trees,
         mailbox_unread_counts=mailbox_unread_counts,
+        ai_email_available=_is_ai_email_available(),
+        ai_spam_folder=_find_spam_folder(mailbox_id),
+        ai_email_batch_limit=get_email_batch_limit(),
+        is_spam_folder=(current_folder == _find_spam_folder(mailbox_id)),
     )
 
 
@@ -231,6 +248,10 @@ def folder_view(folder_name):
         active_mailbox_id=mailbox_id,
         mailbox_folder_trees=mailbox_folder_trees,
         mailbox_unread_counts=mailbox_unread_counts,
+        ai_email_available=_is_ai_email_available(),
+        ai_spam_folder=_find_spam_folder(mailbox_id),
+        ai_email_batch_limit=get_email_batch_limit(),
+        is_spam_folder=(current_folder == _find_spam_folder(mailbox_id)),
     )
 
 
@@ -338,13 +359,17 @@ def view_email(email_id):
                 logging.error(f"HTML processing error: {e}")
                 html_content = None
 
+    ai_ok = _is_ai_email_available()
     return render_template(
         'email/view.html',
         email=email_msg,
         plain_text=plain_text,
         html_content=html_content,
         html_iframe_html=html_iframe_html,
-        is_simple_html=is_simple_html
+        is_simple_html=is_simple_html,
+        ai_email_available=ai_ok,
+        saved_ai_trust=get_saved_email_trust_result(email_msg) if ai_ok else None,
+        is_spam_folder=(email_msg.folder == _find_spam_folder(email_msg.mailbox_id)),
     )
 
 
@@ -392,11 +417,18 @@ def download_attachment(attachment_id):
     if not user_can_access_email_message(email_msg, 'read'):
         flash(translate('email.flash.no_read_permission'), 'danger')
         return redirect(url_for('email.index'))
+
+    if attachment.is_blocked_malware:
+        flash(translate('email.view.attachments.blocked_virus_notice'), 'danger')
+        return redirect(url_for('email.view_email', email_id=email_msg.id))
     
     try:
         if attachment.size > 1 * 1024 * 1024:
             logging.info(f"Downloading large attachment: '{attachment.filename}' ({attachment.size / (1024*1024):.2f} MB)")
         
+        safe_mime = sanitize_attachment_content_type(attachment.content_type)
+        safe_dl_name = (attachment.filename or 'attachment').replace('\r', '').replace('\n', '').replace('/', '_').replace('\\', '_')
+
         if attachment.is_large_file and attachment.file_path:
             import os
             if os.path.exists(attachment.file_path):
@@ -408,9 +440,9 @@ def download_attachment(attachment_id):
                                 break
                             yield data
                 
-                response = Response(generate(), mimetype=attachment.content_type)
+                response = Response(generate(), mimetype=safe_mime)
                 import urllib.parse
-                encoded_filename = urllib.parse.quote(attachment.filename.encode('utf-8'))
+                encoded_filename = urllib.parse.quote(safe_dl_name.encode('utf-8'))
                 response.headers['Content-Disposition'] = f'attachment; filename*=UTF-8\'\'{encoded_filename}'
                 response.headers['Content-Length'] = str(attachment.size)
                 response.headers['Accept-Ranges'] = 'bytes'
@@ -430,12 +462,12 @@ def download_attachment(attachment_id):
             response = send_file(
                 file_obj,
                 as_attachment=True,
-                download_name=attachment.filename,
-                mimetype=attachment.content_type
+                download_name=safe_dl_name,
+                mimetype=safe_mime
             )
             
             import urllib.parse
-            encoded_filename = urllib.parse.quote(attachment.filename.encode('utf-8'))
+            encoded_filename = urllib.parse.quote(safe_dl_name.encode('utf-8'))
             response.headers['Content-Disposition'] = f'attachment; filename*=UTF-8\'\'{encoded_filename}'
             
             response.headers['Content-Length'] = str(attachment.size)

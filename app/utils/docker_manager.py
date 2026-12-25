@@ -244,7 +244,7 @@ def get_docker_environment() -> dict:
         }
 
 
-_SIDECAR_KEYWORDS = ('eurooffice', 'onlyoffice', 'documentserver', 'excalidraw', 'hycanvas', 'mirotalk')
+_SIDECAR_KEYWORDS = ('eurooffice', 'onlyoffice', 'documentserver', 'excalidraw', 'hycanvas', 'mirotalk', 'rspamd')
 
 
 def _is_relevant_sidecar_container(c: dict) -> bool:

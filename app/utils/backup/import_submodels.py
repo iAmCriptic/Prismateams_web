@@ -27,7 +27,13 @@ from app.models import (
     EventCustomFieldValue,
     EventDay,
     EventHelperLink,
+    EventKanbanLink,
     EventLink,
+    EventMaterialCategory,
+    EventMaterialItem,
+    EventMaterialSupplier,
+    EventMaterialTemplate,
+    EventMaterialTemplateItem,
     EventTodoItem,
     EventTodoList,
     Mailbox,
@@ -45,7 +51,8 @@ from app.models.calendar import Calendar
 from app.models.chat import Chat
 from app.models.contact import Contact, ContactFolder
 from app.models.credential import Credential
-from app.models.inventory import LengthColorMapping, ProductDocument
+from app.models.inventory import LengthColorMapping, Product, ProductDocument
+from app.models.role import UserAdminCardPermission
 from app.utils.backup.file_io import (
     parse_date,
     parse_dt,
@@ -57,13 +64,14 @@ from app.utils.backup.file_io import (
 
 
 def import_settings_submodels(backup_data: Dict, user_map: Dict[str, int]):
+    existing_conns = {(c.user_id, c.provider) for c in CloudImportConnection.query.all()}
     for row in backup_data.get("cloud_import_connections") or []:
         uid = resolve_user_id(row.get("user_email"), user_map)
         provider = row.get("provider")
         if not uid or not provider:
             continue
-        existing = CloudImportConnection.query.filter_by(user_id=uid, provider=provider).first()
-        if not existing:
+        if (uid, provider) not in existing_conns:
+            existing_conns.add((uid, provider))
             db.session.add(CloudImportConnection(
                 user_id=uid,
                 provider=provider,
@@ -76,20 +84,24 @@ def import_settings_submodels(backup_data: Dict, user_map: Dict[str, int]):
 
 def import_user_submodels(backup_data: Dict, user_map: Dict[str, int]):
     chat_by_name = {c.name: c.id for c in Chat.query.all() if c.name}
+    existing_chat_ns = {(c.user_id, c.chat_id) for c in ChatNotificationSettings.query.all()}
     for row in backup_data.get("chat_notification_settings") or []:
         uid = resolve_user_id(row.get("user_email"), user_map)
         cid = chat_by_name.get(row.get("chat_name"))
-        if uid and cid and not ChatNotificationSettings.query.filter_by(user_id=uid, chat_id=cid).first():
+        if uid and cid and (uid, cid) not in existing_chat_ns:
+            existing_chat_ns.add((uid, cid))
             db.session.add(ChatNotificationSettings(
                 user_id=uid,
                 chat_id=cid,
                 notifications_enabled=bool(row.get("notifications_enabled", True)),
             ))
 
+    existing_api_tokens = {t.token for t in ApiToken.query.all()}
     for row in backup_data.get("api_tokens") or []:
         uid = resolve_user_id(row.get("user_email"), user_map)
         tok = row.get("token")
-        if uid and tok and not ApiToken.query.filter_by(token=tok).first():
+        if uid and tok and tok not in existing_api_tokens:
+            existing_api_tokens.add(tok)
             db.session.add(ApiToken(
                 user_id=uid,
                 token=tok,
@@ -100,10 +112,12 @@ def import_user_submodels(backup_data: Dict, user_map: Dict[str, int]):
                 last_used_at=parse_dt(row.get("last_used_at")),
             ))
 
+    existing_app_pws = {p.username for p in AppPassword.query.all()}
     for row in backup_data.get("app_passwords") or []:
         uid = resolve_user_id(row.get("user_email"), user_map)
         uname = row.get("username")
-        if uid and uname and not AppPassword.query.filter_by(username=uname).first():
+        if uid and uname and uname not in existing_app_pws:
+            existing_app_pws.add(uname)
             db.session.add(AppPassword(
                 user_id=uid,
                 username=uname,
@@ -112,6 +126,18 @@ def import_user_submodels(backup_data: Dict, user_map: Dict[str, int]):
                 hint=row.get("hint"),
                 created_at=parse_dt(row.get("created_at")),
                 last_used_at=parse_dt(row.get("last_used_at")),
+            ))
+
+    existing_card_perms = {(p.user_id, p.card_key) for p in UserAdminCardPermission.query.all()}
+    for row in backup_data.get("user_admin_card_permissions") or []:
+        uid = resolve_user_id(row.get("user_email"), user_map)
+        card_key = row.get("card_key")
+        if uid and card_key and (uid, card_key) not in existing_card_perms:
+            existing_card_perms.add((uid, card_key))
+            db.session.add(UserAdminCardPermission(
+                user_id=uid,
+                card_key=card_key,
+                created_at=parse_dt(row.get("created_at")),
             ))
 
 
@@ -126,8 +152,7 @@ def import_email_submodels(
         name = row.get("name")
         if not name:
             continue
-        mb = Mailbox.query.filter_by(name=name).first()
-        if not mb:
+        if name not in mailbox_map:
             logo_name = row.get("logo_filename")
             if row.get("logo_content_base64"):
                 saved = write_base64_file(row["logo_content_base64"], "mailboxes", logo_name or "logo.png")
@@ -165,12 +190,14 @@ def import_email_submodels(
             )
             db.session.add(mb)
             db.session.flush()
-        mailbox_map[name] = mb.id
+            mailbox_map[name] = mb.id
 
+    existing_mb_members = {(m.mailbox_id, m.user_id) for m in MailboxMembership.query.all()}
     for row in backup_data.get("mailbox_memberships") or []:
         mid = mailbox_map.get(row.get("mailbox_name"))
         uid = resolve_user_id(row.get("user_email"), user_map)
-        if mid and uid and not MailboxMembership.query.filter_by(mailbox_id=mid, user_id=uid).first():
+        if mid and uid and (mid, uid) not in existing_mb_members:
+            existing_mb_members.add((mid, uid))
             db.session.add(MailboxMembership(
                 mailbox_id=mid,
                 user_id=uid,
@@ -178,20 +205,24 @@ def import_email_submodels(
                 can_send=bool(row.get("can_send", True)),
             ))
 
+    existing_mb_prefs = {(p.mailbox_id, p.user_id) for p in MailboxUserPref.query.all()}
     for row in backup_data.get("mailbox_user_prefs") or []:
         mid = mailbox_map.get(row.get("mailbox_name"))
         uid = resolve_user_id(row.get("user_email"), user_map)
-        if mid and uid and not MailboxUserPref.query.filter_by(mailbox_id=mid, user_id=uid).first():
+        if mid and uid and (mid, uid) not in existing_mb_prefs:
+            existing_mb_prefs.add((mid, uid))
             db.session.add(MailboxUserPref(
                 mailbox_id=mid,
                 user_id=uid,
                 use_logo=bool(row.get("use_logo", True)),
             ))
 
+    existing_auto_replies = {ar.mailbox_key for ar in MailboxAutoReply.query.all()}
     for row in backup_data.get("mailbox_auto_replies") or []:
         mkey = row.get("mailbox_key")
-        if not mkey or MailboxAutoReply.query.filter_by(mailbox_key=mkey).first():
+        if not mkey or mkey in existing_auto_replies:
             continue
+        existing_auto_replies.add(mkey)
         db.session.add(MailboxAutoReply(
             mailbox_key=mkey,
             mailbox_id=mailbox_map.get(row.get("mailbox_name")) if row.get("mailbox_name") else None,
@@ -202,11 +233,13 @@ def import_email_submodels(
             end_at=parse_dt(row.get("end_at")),
         ))
 
+    existing_email_folders = {(ef.name, ef.mailbox_id) for ef in EmailFolder.query.all()}
     for row in backup_data.get("email_folders") or []:
         name = row.get("name")
         mid = mailbox_map.get(row.get("mailbox_name")) if row.get("mailbox_name") else None
-        if not name or EmailFolder.query.filter_by(name=name, mailbox_id=mid).first():
+        if not name or (name, mid) in existing_email_folders:
             continue
+        existing_email_folders.add((name, mid))
         db.session.add(EmailFolder(
             name=name,
             display_name=row.get("display_name") or name,
@@ -254,10 +287,12 @@ def import_credential_submodels(
 
 def import_credential_favorites(backup_data: Dict, user_map: Dict[str, int]):
     creds = {(c.website_name, c.username): c.id for c in Credential.query.all()}
+    existing_cf = {(f.user_id, f.credential_id) for f in CredentialFavorite.query.all()}
     for row in backup_data.get("credential_favorites") or []:
         uid = resolve_user_id(row.get("user_email"), user_map)
         cid = creds.get((row.get("website_name"), row.get("username")))
-        if uid and cid and not CredentialFavorite.query.filter_by(user_id=uid, credential_id=cid).first():
+        if uid and cid and (uid, cid) not in existing_cf:
+            existing_cf.add((uid, cid))
             db.session.add(CredentialFavorite(user_id=uid, credential_id=cid))
 
 
@@ -298,10 +333,12 @@ def import_wiki_submodels(backup_data: Dict, page_map: Dict[str, int], user_map:
     for p in WikiPage.query.all():
         slug_to_id.setdefault(p.slug, p.id)
 
+    existing_wf = {(f.user_id, f.wiki_page_id) for f in WikiFavorite.query.all()}
     for row in backup_data.get("wiki_favorites") or []:
         uid = resolve_user_id(row.get("user_email"), user_map)
         pid = slug_to_id.get(row.get("page_slug"))
-        if uid and pid and not WikiFavorite.query.filter_by(user_id=uid, wiki_page_id=pid).first():
+        if uid and pid and (uid, pid) not in existing_wf:
+            existing_wf.add((uid, pid))
             db.session.add(WikiFavorite(user_id=uid, wiki_page_id=pid))
 
 
@@ -346,10 +383,12 @@ def import_contact_folders(
 
 def import_contact_submodels(backup_data: Dict, user_map: Dict[str, int]):
     contacts = {(c.name, c.email): c.id for c in Contact.query.all()}
+    existing_cf = {(f.user_id, f.contact_id) for f in ContactFavorite.query.all()}
     for row in backup_data.get("contact_favorites") or []:
         uid = resolve_user_id(row.get("user_email"), user_map)
         cid = contacts.get((row.get("contact_name"), row.get("contact_email")))
-        if uid and cid and not ContactFavorite.query.filter_by(user_id=uid, contact_id=cid).first():
+        if uid and cid and (uid, cid) not in existing_cf:
+            existing_cf.add((uid, cid))
             db.session.add(ContactFavorite(user_id=uid, contact_id=cid))
 
 
@@ -359,6 +398,8 @@ def import_event_submodels(
     user_map: Dict[str, int],
     bp_event_map: Optional[Dict[int, int]] = None,
     helper_event_map: Optional[Dict[int, int]] = None,
+    kanban_board_map: Optional[Dict[int, int]] = None,
+    kanban_card_map: Optional[Dict[int, int]] = None,
 ):
     day_map: Dict[int, int] = {}
     todo_list_map: Dict[int, int] = {}
@@ -419,23 +460,29 @@ def import_event_submodels(
             created_at=parse_dt(row.get("created_at")),
         ))
 
+    existing_bp_links = {(l.event_id, l.booking_personal_event_id) for l in EventBookingPersonalLink.query.all()}
     for row in backup_data.get("event_booking_personal_links") or []:
         eid = event_id_map.get(row.get("old_event_id"))
         old_bp_id = row.get("old_booking_personal_event_id")
         bp_id = (bp_event_map or {}).get(old_bp_id, old_bp_id)
-        if eid and bp_id and not EventBookingPersonalLink.query.filter_by(event_id=eid, booking_personal_event_id=bp_id).first():
+        if eid and bp_id and (eid, bp_id) not in existing_bp_links:
+            existing_bp_links.add((eid, bp_id))
             db.session.add(EventBookingPersonalLink(event_id=eid, booking_personal_event_id=bp_id))
 
+    existing_he_links = {(l.event_id, l.helper_event_id) for l in EventHelperLink.query.all()}
     for row in backup_data.get("event_helper_links") or []:
         eid = event_id_map.get(row.get("old_event_id"))
         old_he_id = row.get("old_helper_event_id")
         he_id = (helper_event_map or {}).get(old_he_id, old_he_id)
-        if eid and he_id and not EventHelperLink.query.filter_by(event_id=eid, helper_event_id=he_id).first():
+        if eid and he_id and (eid, he_id) not in existing_he_links:
+            existing_he_links.add((eid, he_id))
             db.session.add(EventHelperLink(event_id=eid, helper_event_id=he_id))
 
+    existing_ecf = {(cf.label, cf.category): cf for cf in EventCustomField.query.all()}
     for row in backup_data.get("event_custom_fields") or []:
         old_id = row.get("old_id")
-        cf = EventCustomField.query.filter_by(label=row.get("label"), category=row.get("category")).first()
+        key = (row.get("label"), row.get("category"))
+        cf = existing_ecf.get(key)
         if not cf:
             cf = EventCustomField(
                 label=row.get("label") or "Feld",
@@ -449,13 +496,16 @@ def import_event_submodels(
             )
             db.session.add(cf)
             db.session.flush()
+            existing_ecf[key] = cf
         if old_id is not None:
             cf_map[old_id] = cf.id
 
+    existing_ecfv = {(v.event_id, v.field_id) for v in EventCustomFieldValue.query.all()}
     for row in backup_data.get("event_custom_field_values") or []:
         eid = event_id_map.get(row.get("old_event_id"))
         fid = cf_map.get(row.get("old_field_id"))
-        if eid and fid and not EventCustomFieldValue.query.filter_by(event_id=eid, field_id=fid).first():
+        if eid and fid and (eid, fid) not in existing_ecfv:
+            existing_ecfv.add((eid, fid))
             db.session.add(EventCustomFieldValue(
                 event_id=eid,
                 field_id=fid,
@@ -472,6 +522,103 @@ def import_event_submodels(
                 created_at=parse_dt(row.get("created_at")),
             ))
 
+    for row in backup_data.get("event_kanban_links") or []:
+        eid = event_id_map.get(row.get("old_event_id"))
+        if not eid:
+            continue
+        bid = (kanban_board_map or {}).get(row.get("old_kanban_board_id")) if row.get("old_kanban_board_id") is not None else None
+        cid = (kanban_card_map or {}).get(row.get("old_kanban_card_id")) if row.get("old_kanban_card_id") is not None else None
+        if bid is None and cid is None:
+            continue
+        db.session.add(EventKanbanLink(
+            event_id=eid,
+            kanban_board_id=bid,
+            kanban_card_id=cid,
+            created_at=parse_dt(row.get("created_at")),
+        ))
+
+    mat_cat_map: Dict[int, int] = {}
+    for row in backup_data.get("event_material_categories") or []:
+        eid = event_id_map.get(row.get("old_event_id"))
+        if not eid:
+            continue
+        old_id = row.get("old_id")
+        mc = EventMaterialCategory(
+            event_id=eid,
+            name=row.get("name") or "Kategorie",
+            position=row.get("position", 0),
+            created_at=parse_dt(row.get("created_at")),
+        )
+        db.session.add(mc)
+        db.session.flush()
+        if old_id is not None:
+            mat_cat_map[old_id] = mc.id
+
+    prod_by_name = {p.name: p.id for p in Product.query.all()}
+    for row in backup_data.get("event_material_items") or []:
+        eid = event_id_map.get(row.get("old_event_id"))
+        if not eid:
+            continue
+        db.session.add(EventMaterialItem(
+            event_id=eid,
+            category_id=mat_cat_map.get(row.get("old_category_id")) if row.get("old_category_id") else None,
+            ownership_type=row.get("ownership_type") or "own",
+            product_id=prod_by_name.get(row.get("product_name")) if row.get("product_name") else None,
+            name=row.get("name") or "Material",
+            quantity=row.get("quantity", 1),
+            unit=row.get("unit"),
+            supplier=row.get("supplier"),
+            notes=row.get("notes"),
+            status=row.get("status") or "needed",
+            created_at=parse_dt(row.get("created_at")),
+        ))
+
+    existing_suppliers = {s.name for s in EventMaterialSupplier.query.all()}
+    for row in backup_data.get("event_material_suppliers") or []:
+        sname = row.get("name")
+        if sname and sname not in existing_suppliers:
+            existing_suppliers.add(sname)
+            db.session.add(EventMaterialSupplier(
+                name=sname,
+                created_by=resolve_user_id(row.get("created_by_email"), user_map),
+                created_at=parse_dt(row.get("created_at")),
+            ))
+
+    mat_tmpl_map: Dict[int, int] = {}
+    existing_mat_tmpls = {t.name: t for t in EventMaterialTemplate.query.all()}
+    for row in backup_data.get("event_material_templates") or []:
+        tname = row.get("name")
+        if not tname:
+            continue
+        old_id = row.get("old_id")
+        mt = existing_mat_tmpls.get(tname)
+        if not mt:
+            mt = EventMaterialTemplate(
+                name=tname,
+                created_by=resolve_user_id(row.get("created_by_email"), user_map),
+                created_at=parse_dt(row.get("created_at")),
+            )
+            db.session.add(mt)
+            db.session.flush()
+            existing_mat_tmpls[tname] = mt
+        if old_id is not None:
+            mat_tmpl_map[old_id] = mt.id
+
+    for row in backup_data.get("event_material_template_items") or []:
+        tid = mat_tmpl_map.get(row.get("old_template_id"))
+        if not tid:
+            continue
+        db.session.add(EventMaterialTemplateItem(
+            template_id=tid,
+            ownership_type=row.get("ownership_type") or "own",
+            product_id=prod_by_name.get(row.get("product_name")) if row.get("product_name") else None,
+            name=row.get("name") or "Material",
+            quantity=row.get("quantity", 1),
+            unit=row.get("unit"),
+            supplier=row.get("supplier"),
+            notes=row.get("notes"),
+        ))
+
 
 def import_booking_submodels(
     backup_data: Dict,
@@ -487,12 +634,13 @@ def import_booking_submodels(
     req_map = req_map or {}
     form_map = form_map or {}
 
-    room_by_name = {r.name: r.id for r in BookingRoom.query.all()}
+    existing_rooms = {r.name: r for r in BookingRoom.query.all()}
+    room_by_name = {name: r.id for name, r in existing_rooms.items()}
     for row in backup_data.get("booking_rooms") or []:
         name = row.get("name")
         if not name:
             continue
-        existing = BookingRoom.query.filter_by(name=name).first()
+        existing = existing_rooms.get(name)
         if existing:
             room_by_name[name] = existing.id
             if not existing.default_form_id and row.get("default_form_name"):
@@ -562,13 +710,18 @@ def import_booking_submodels(
             return req_by_token.get(tok)
         return None
 
+    existing_brm_ids = {
+        m.message_id for m in BookingRequestMessage.query.filter(BookingRequestMessage.message_id.isnot(None)).all()
+    }
     for row in backup_data.get("booking_request_messages") or []:
         rid = _resolve_request_id(row)
         if not rid:
             continue
         msg_id = row.get("message_id")
-        if msg_id and BookingRequestMessage.query.filter_by(message_id=msg_id).first():
+        if msg_id and msg_id in existing_brm_ids:
             continue
+        if msg_id:
+            existing_brm_ids.add(msg_id)
         db.session.add(BookingRequestMessage(
             request_id=rid,
             direction=row.get("direction") or "outbound",
@@ -618,16 +771,19 @@ def import_inventory_submodels(
     for p in Product.query.all():
         prod_ids.setdefault(p.name, p.id)
 
+    existing_lcm = {m.length_meters for m in LengthColorMapping.query.all()}
     for row in backup_data.get("length_color_mappings") or []:
         lm = row.get("length_meters")
-        if lm is not None and not LengthColorMapping.query.filter_by(length_meters=lm).first():
+        if lm is not None and lm not in existing_lcm:
+            existing_lcm.add(lm)
             db.session.add(LengthColorMapping(length_meters=lm, color_hex=row.get("color_hex") or "#6c757d"))
 
     checkout_map: Dict[int, int] = {}
+    existing_checkouts = {c.checkout_number: c for c in Checkout.query.filter(Checkout.checkout_number.isnot(None)).all()}
     for row in backup_data.get("checkouts") or []:
         old_id = row.get("old_id")
         num = row.get("checkout_number")
-        ch = Checkout.query.filter_by(checkout_number=num).first() if num else None
+        ch = existing_checkouts.get(num) if num else None
         if not ch:
             ch = Checkout(
                 checkout_number=num,
@@ -701,12 +857,13 @@ def import_inventory_submodels(
         ))
 
     lot_lookup: Dict[tuple, int] = {}
+    existing_lots = {(l.product_id, l.lot_code): l for l in ProductLot.query.all()}
     for row in backup_data.get("product_lots") or []:
         pid = prod_ids.get(row.get("product_name"))
         lcode = row.get("lot_code")
         if not pid or not lcode:
             continue
-        lot = ProductLot.query.filter_by(product_id=pid, lot_code=lcode).first()
+        lot = existing_lots.get((pid, lcode))
         if not lot:
             lot = ProductLot(
                 product_id=pid,

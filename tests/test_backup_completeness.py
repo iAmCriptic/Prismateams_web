@@ -1455,3 +1455,425 @@ def test_backup_import_resets_2fa_by_default_and_allows_preserve(app, tmp_path):
         assert preserved.totp_enabled is True
         assert preserved.totp_secret == 'encrypted-secret-value'
 
+
+def test_backup_roundtrip_ai_booking_personal_and_missing_models(app, tmp_path):
+    from app.models.booking import BookingForm, BookingRequest, BookingRoom
+    from app.models.booking_personal import (
+        BookingPersonalStage,
+        BookingPersonalTimetableCustomField,
+        BookingPersonalTimetableDay,
+        BookingPersonalTimetableSlot,
+    )
+    from app.models.calendar import Calendar, CalendarEvent
+    from app.models.chat import ChatMessage, ChatMessageMention
+    from app.models.duty_roster import DutyPersonOvertimeYear
+    from app.models.event import (
+        Event,
+        EventKanbanLink,
+        EventMaterialCategory,
+        EventMaterialItem,
+        EventMaterialSupplier,
+        EventMaterialTemplate,
+        EventMaterialTemplateItem,
+    )
+    from app.models.file import FileStorageException, Folder, UserFolderAccess
+    from app.models.guest import GuestShareAccess
+    from app.models.kanban import KanbanBoardNotificationPreference
+    from app.models.protocol import ProtocolFolder, ProtocolTemplate, ProtocolTemplateAgendaItem
+    from app.models.role import UserAdminCardPermission
+    from app.utils.ai_providers import (
+        SETTING_AI_API_KEYS,
+        SETTING_AI_AVATAR,
+        dump_encrypted_api_keys,
+        load_encrypted_api_keys,
+    )
+
+    with app.app_context():
+        app.config['UPLOAD_FOLDER'] = str(tmp_path / 'uploads')
+        os.makedirs(app.config['UPLOAD_FOLDER'], exist_ok=True)
+        app.config['SECRET_KEY'] = 'old-instance-secret-key'
+
+        admin = User(
+            email='roundtrip@example.com',
+            first_name='Round',
+            last_name='Trip',
+            is_active=True,
+            is_admin=True,
+            is_email_confirmed=True,
+        )
+        admin.set_password('Secret123!')
+        db.session.add(admin)
+        db.session.flush()
+
+        # AI settings: encrypted API keys + avatar file
+        avatar_dir = os.path.join(app.instance_path, 'ai_avatars')
+        os.makedirs(avatar_dir, exist_ok=True)
+        with open(os.path.join(avatar_dir, 'bot.png'), 'wb') as f:
+            f.write(b'AIAVATARBYTES')
+        db.session.add(SystemSettings(
+            key=SETTING_AI_API_KEYS,
+            value=dump_encrypted_api_keys({'groq': 'gsk_test_123', 'openai': 'sk-test-456'}),
+        ))
+        db.session.add(SystemSettings(key=SETTING_AI_AVATAR, value='bot.png'))
+
+        # UserAdminCardPermission, FileStorageException, UserFolderAccess, GuestShareAccess
+        db.session.add(UserAdminCardPermission(user_id=admin.id, card_key='backup'))
+        db.session.add(FileStorageException(user_id=admin.id, max_file_size_bytes=1024, quota_bytes=2048))
+        folder = Folder(name='BookingAblage', created_by=admin.id, space='public')
+        db.session.add(folder)
+        db.session.flush()
+        db.session.add(UserFolderAccess(user_id=admin.id, folder_id=folder.id, permission='edit', created_by=admin.id))
+        db.session.add(GuestShareAccess(user_id=admin.id, share_token='guest_tok_1', share_type='folder'))
+
+        # BookingRequest with calendar_event_id & folder_id
+        cal = Calendar(name='Raumkalender', calendar_type='public', owner_id=admin.id)
+        db.session.add(cal)
+        db.session.flush()
+        cal_ev = CalendarEvent(
+            title='Saal-Probe',
+            start_time=datetime(2026, 7, 1, 18, 0),
+            end_time=datetime(2026, 7, 1, 20, 0),
+            created_by=admin.id,
+            calendar_id=cal.id,
+        )
+        db.session.add(cal_ev)
+        db.session.flush()
+        room = BookingRoom(name='Großer Saal', calendar_id=cal.id)
+        db.session.add(room)
+        form = BookingForm(title='Raumformular', created_by=admin.id)
+        db.session.add(form)
+        db.session.flush()
+        db.session.add(BookingRequest(
+            form_id=form.id,
+            room_id=room.id,
+            event_name='Saal-Probe',
+            email='guest@example.com',
+            token='breq_tok_1',
+            calendar_event_id=cal_ev.id,
+            folder_id=folder.id,
+        ))
+
+        # BookingPersonal: total_budget, stages, timetable days/fields/slots
+        bpt = BookingPersonalTemplate(
+            name='Festival Template',
+            fields_schema_json='[]',
+            total_budget=15000.0,
+            created_by=admin.id,
+        )
+        db.session.add(bpt)
+        bpe = BookingPersonalEvent(
+            name='Sommerfest',
+            apply_token='bpe_tok_1',
+            total_budget=12500.0,
+            created_by=admin.id,
+        )
+        db.session.add(bpe)
+        db.session.flush()
+        bp_entry = BookingPersonalEntry(
+            event_id=bpe.id,
+            name='DJ Alpha',
+            email='dj@example.com',
+            form_token='bp_ftok_1',
+            overview_token='bp_otok_1',
+        )
+        db.session.add(bp_entry)
+        stage = BookingPersonalStage(event_id=bpe.id, name='Mainstage', color='primary', budget=5000.0, notes='PA ready')
+        db.session.add(stage)
+        tt_day = BookingPersonalTimetableDay(event_id=bpe.id, label='Freitag', day_date=date(2026, 7, 10), start_hour=12, end_hour=23)
+        db.session.add(tt_day)
+        db.session.add(BookingPersonalTimetableCustomField(event_id=bpe.id, field_key='soundcheck', label='Soundcheck', field_type='text'))
+        db.session.flush()
+        db.session.add(BookingPersonalTimetableSlot(
+            event_id=bpe.id,
+            day_id=tt_day.id,
+            stage_id=stage.id,
+            entry_id=bp_entry.id,
+            slot_type='artist',
+            title='Opening Set',
+            start_minute=18 * 60,
+            end_minute=19 * 60,
+            public_notes='Doors 17:30',
+        ))
+
+        # Team, DutyPersonOvertimeYear, ProtocolFolder/Template, KanbanNotifPref, EventMaterial/KanbanLink, ChatMessageMention
+        team = Team(name='Crew', leader_id=admin.id)
+        db.session.add(team)
+        db.session.flush()
+        db.session.add(DutyPersonOvertimeYear(team_id=team.id, user_id=admin.id, year=2026, overtime_hours_carryover=12.5, overtime_adjustment=-2.0))
+
+        pf = ProtocolFolder(name='Vorstand', color='#333333', team_id=team.id, created_by=admin.id)
+        db.session.add(pf)
+        db.session.flush()
+        db.session.add(Protocol(
+            title='Sitzung 1',
+            meeting_date=date(2026, 7, 2),
+            start_time=time(19, 0),
+            team_id=team.id,
+            folder_id=pf.id,
+            public_agenda_token='pat_1',
+            public_agenda_enabled=True,
+            created_by=admin.id,
+        ))
+        pt = ProtocolTemplate(title='Standard-TOP', members_text='Alice, Bob', team_id=team.id, created_by=admin.id)
+        db.session.add(pt)
+        db.session.flush()
+        db.session.add(ProtocolTemplateAgendaItem(template_id=pt.id, position=0, title='Begrüßung'))
+
+        board = KanbanBoard(public_id='kb_rt_1', title='Event Board', created_by=admin.id)
+        db.session.add(board)
+        db.session.flush()
+        db.session.add(KanbanBoardNotificationPreference(board_id=board.id, user_id=admin.id, mode='mentions'))
+
+        ev = Event(name='Sommerfest Orga', owner_id=admin.id, created_by=admin.id)
+        db.session.add(ev)
+        db.session.flush()
+        db.session.add(EventKanbanLink(event_id=ev.id, kanban_board_id=board.id))
+        mcat = EventMaterialCategory(event_id=ev.id, name='Licht')
+        db.session.add(mcat)
+        db.session.flush()
+        db.session.add(EventMaterialItem(event_id=ev.id, category_id=mcat.id, name='PAR 64', quantity=8, status='packed'))
+        db.session.add(EventMaterialSupplier(name='SoundRent GmbH', created_by=admin.id))
+        mt = EventMaterialTemplate(name='Bühnen-Kit', created_by=admin.id)
+        db.session.add(mt)
+        db.session.flush()
+        db.session.add(EventMaterialTemplateItem(template_id=mt.id, name='XLR 10m', quantity=10))
+
+        chat = Chat(name='Orga-Chat', is_main_chat=False, created_by=admin.id)
+        db.session.add(chat)
+        db.session.flush()
+        cmsg = ChatMessage(chat_id=chat.id, sender_id=admin.id, content='@Round check')
+        db.session.add(cmsg)
+        db.session.flush()
+        db.session.add(ChatMessageMention(message_id=cmsg.id, chat_id=chat.id, user_id=admin.id, is_read=False))
+
+        db.session.commit()
+
+        backup_path = str(tmp_path / 'full_new_models.json')
+        assert export_backup(['all'], backup_path)['success'] is True
+
+        # Verify AI API keys are stored in plaintext inside the backup JSON
+        with open(backup_path, encoding='utf-8') as f:
+            raw_backup = json.load(f)
+        ai_key_entry = next(s for s in raw_backup['data']['settings'] if s['key'] == SETTING_AI_API_KEYS)
+        assert ai_key_entry['decrypted_api_keys'] == {'groq': 'gsk_test_123', 'openai': 'sk-test-456'}
+        assert ai_key_entry['value'] == ''
+
+        # Simulate restore on a NEW instance with a DIFFERENT SECRET_KEY and empty avatar dir
+        os.remove(os.path.join(avatar_dir, 'bot.png'))
+        app.config['SECRET_KEY'] = 'brand-new-instance-secret-key'
+        db.session.remove()
+        db.drop_all()
+        db.create_all()
+
+        res = import_backup(backup_path, ['all'])
+        assert res['success'] is True
+
+        # AI keys decrypted with new SECRET_KEY & avatar restored
+        assert load_encrypted_api_keys() == {'groq': 'gsk_test_123', 'openai': 'sk-test-456'}
+        avatar_setting = SystemSettings.query.filter_by(key=SETTING_AI_AVATAR).first()
+        assert avatar_setting is not None and avatar_setting.value
+        assert os.path.exists(os.path.join(avatar_dir, avatar_setting.value))
+
+        # BookingRequest links
+        r_req = BookingRequest.query.filter_by(token='breq_tok_1').first()
+        assert r_req is not None and r_req.calendar_event_id is not None and r_req.folder_id is not None
+
+        # BookingPersonal stages, timetable, total_budget
+        r_bpt = BookingPersonalTemplate.query.filter_by(name='Festival Template').first()
+        assert r_bpt is not None and r_bpt.total_budget == 15000.0
+        r_bpe = BookingPersonalEvent.query.filter_by(apply_token='bpe_tok_1').first()
+        assert r_bpe is not None and r_bpe.total_budget == 12500.0
+        r_stage = BookingPersonalStage.query.filter_by(event_id=r_bpe.id, name='Mainstage').first()
+        assert r_stage is not None and r_stage.budget == 5000.0
+        assert BookingPersonalTimetableDay.query.filter_by(event_id=r_bpe.id, label='Freitag').first() is not None
+        assert BookingPersonalTimetableCustomField.query.filter_by(event_id=r_bpe.id, field_key='soundcheck').first() is not None
+        r_slot = BookingPersonalTimetableSlot.query.filter_by(event_id=r_bpe.id, title='Opening Set').first()
+        assert r_slot is not None and r_slot.stage_id == r_stage.id and r_slot.entry_id is not None
+
+        # Other models
+        assert DutyPersonOvertimeYear.query.filter_by(year=2026).first().overtime_hours_carryover == 12.5
+        r_pf = ProtocolFolder.query.filter_by(name='Vorstand').first()
+        assert r_pf is not None
+        assert Protocol.query.filter_by(public_agenda_token='pat_1').first().folder_id == r_pf.id
+        assert ProtocolTemplateAgendaItem.query.filter_by(title='Begrüßung').first() is not None
+        assert KanbanBoardNotificationPreference.query.filter_by(mode='mentions').first() is not None
+        assert EventKanbanLink.query.first() is not None
+        assert EventMaterialItem.query.filter_by(name='PAR 64', quantity=8).first() is not None
+        assert EventMaterialSupplier.query.filter_by(name='SoundRent GmbH').first() is not None
+        assert EventMaterialTemplateItem.query.filter_by(name='XLR 10m').first() is not None
+        assert UserAdminCardPermission.query.filter_by(card_key='backup').first() is not None
+        assert FileStorageException.query.filter_by(quota_bytes=2048).first() is not None
+        assert UserFolderAccess.query.filter_by(permission='edit').first() is not None
+        assert GuestShareAccess.query.filter_by(share_token='guest_tok_1').first() is not None
+        assert ChatMessageMention.query.first() is not None
+
+
+def test_chunked_admin_backup_upload_and_background_import(app, client, monkeypatch, tmp_path):
+    import io
+    import time
+    from app import db
+    from app.models import User, WhitelistEntry
+    from app.utils.backup import export_backup, import_jobs
+
+    monkeypatch.setattr(import_jobs, 'CHUNK_SIZE', 128)
+
+    with app.app_context():
+        admin = User(
+            email='chunk_admin@example.com',
+            first_name='Chunk',
+            last_name='Admin',
+            is_admin=True,
+            is_super_admin=True,
+            is_active=True,
+            is_email_confirmed=True,
+        )
+        admin.set_password('Secret123!')
+        other_admin = User(
+            email='other_admin@example.com',
+            first_name='Other',
+            last_name='Admin',
+            is_admin=True,
+            is_super_admin=True,
+            is_active=True,
+            is_email_confirmed=True,
+        )
+        other_admin.set_password('Secret123!')
+        wl = WhitelistEntry(entry='chunked@example.com', entry_type='email', description='chunked test')
+        db.session.add_all([admin, other_admin, wl])
+        db.session.commit()
+
+        backup_path = str(tmp_path / 'chunk_test.prismateams')
+        assert export_backup(['settings'], backup_path)['success'] is True
+        payload = open(backup_path, 'rb').read()
+        assert len(payload) > 128
+
+        # Delete whitelist entry so we can verify restore via chunked upload
+        WhitelistEntry.query.delete()
+        db.session.commit()
+
+    # Log in as admin
+    resp = client.post('/login', data={'email': 'chunk_admin@example.com', 'password': 'Secret123!'}, follow_redirects=False)
+    assert resp.status_code in (302, 200)
+
+    # Reject invalid extension
+    bad_init = client.post('/settings/admin/backup/import-upload/init', json={
+        'filename': 'not_a_backup.zip',
+        'total_size': len(payload),
+        'total_chunks': 1,
+    })
+    assert bad_init.status_code == 400
+
+    chunk_size = 128
+    total_chunks = (len(payload) + chunk_size - 1) // chunk_size
+    init_resp = client.post('/settings/admin/backup/import-upload/init', json={
+        'filename': 'chunk_test.prismateams',
+        'total_size': len(payload),
+        'total_chunks': total_chunks,
+    })
+    assert init_resp.status_code == 200
+    upload_id = init_resp.get_json()['upload_id']
+
+    for idx in range(total_chunks):
+        part = payload[idx * chunk_size:(idx + 1) * chunk_size]
+        chunk_resp = client.post('/settings/admin/backup/import-upload/chunk', data={
+            'upload_id': upload_id,
+            'chunk_index': str(idx),
+            'chunk': (io.BytesIO(part), 'chunk.part'),
+        }, content_type='multipart/form-data')
+        assert chunk_resp.status_code == 200
+
+    complete_resp = client.post('/settings/admin/backup/import-upload/complete', json={
+        'upload_id': upload_id,
+        'import_categories': ['settings'],
+        'reset_2fa': True,
+    })
+    assert complete_resp.status_code == 200
+    job_id = complete_resp.get_json()['job_id']
+
+    status_data = None
+    deadline = time.time() + 10.0
+    while time.time() < deadline:
+        st = client.get(f'/settings/admin/backup/import-status/{job_id}')
+        assert st.status_code == 200
+        status_data = st.get_json()
+        if status_data['status'] in ('completed', 'failed'):
+            break
+        time.sleep(0.05)
+
+    assert status_data is not None
+    assert status_data['status'] == 'completed'
+    assert 'whitelist' in status_data['imported']
+
+    with app.app_context():
+        restored = WhitelistEntry.query.filter_by(entry='chunked@example.com').first()
+        assert restored is not None
+
+
+def test_chunked_setup_backup_upload_and_background_import(app, client, monkeypatch, tmp_path):
+    import io
+    import time
+    from app import db
+    from app.models import SystemSettings, WhitelistEntry
+    from app.utils.backup import export_backup, import_jobs
+
+    monkeypatch.setattr(import_jobs, 'CHUNK_SIZE', 128)
+
+    with app.app_context():
+        wl = WhitelistEntry(entry='setup_chunked@example.com', entry_type='email', description='setup chunked')
+        db.session.add(wl)
+        db.session.commit()
+
+        backup_path = str(tmp_path / 'setup_chunk.prismateams')
+        assert export_backup(['settings'], backup_path)['success'] is True
+        payload = open(backup_path, 'rb').read()
+
+        # Reset DB and mark setup incomplete
+        from app.blueprints.setup import mark_setup_incomplete, mark_setup_completed
+        WhitelistEntry.query.delete()
+        mark_setup_incomplete()
+        db.session.commit()
+
+    chunk_size = 128
+    total_chunks = (len(payload) + chunk_size - 1) // chunk_size
+    init_resp = client.post('/setup/import-backup/upload/init', json={
+        'filename': 'setup_chunk.prismateams',
+        'total_size': len(payload),
+        'total_chunks': total_chunks,
+    })
+    assert init_resp.status_code == 200
+    upload_id = init_resp.get_json()['upload_id']
+
+    for idx in range(total_chunks):
+        part = payload[idx * chunk_size:(idx + 1) * chunk_size]
+        chunk_resp = client.post('/setup/import-backup/upload/chunk', data={
+            'upload_id': upload_id,
+            'chunk_index': str(idx),
+            'chunk': (io.BytesIO(part), 'chunk.part'),
+        }, content_type='multipart/form-data')
+        assert chunk_resp.status_code == 200
+
+    complete_resp = client.post('/setup/import-backup/upload/complete', json={
+        'upload_id': upload_id,
+        'import_categories': ['settings'],
+        'reset_2fa': True,
+    })
+    assert complete_resp.status_code == 200
+    job_id = complete_resp.get_json()['job_id']
+
+    status_data = None
+    deadline = time.time() + 10.0
+    while time.time() < deadline:
+        st = client.get(f'/setup/import-backup/status/{job_id}')
+        assert st.status_code == 200
+        status_data = st.get_json()
+        if status_data['status'] in ('completed', 'failed'):
+            break
+        time.sleep(0.05)
+
+    assert status_data is not None
+    assert status_data['status'] == 'completed'
+    with app.app_context():
+        assert WhitelistEntry.query.filter_by(entry='setup_chunked@example.com').first() is not None
+        mark_setup_completed()
+
+

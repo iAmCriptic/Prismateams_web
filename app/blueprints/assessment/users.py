@@ -49,7 +49,15 @@ def api_roles():
 @assessment_role_required(["Administrator"])
 def api_users():
     if request.method == "GET":
-        users = AssessmentUser.query.order_by(AssessmentUser.username.asc()).all()
+        from sqlalchemy.orm import selectinload
+        users = (
+            AssessmentUser.query.options(
+                selectinload(AssessmentUser.roles),
+                selectinload(AssessmentUser.evaluation_lists),
+            )
+            .order_by(AssessmentUser.username.asc())
+            .all()
+        )
         return jsonify({"success": True, "users": [_user_payload(u) for u in users]})
 
     data = request.get_json(silent=True) or {}

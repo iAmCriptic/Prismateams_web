@@ -177,8 +177,14 @@ def _delete_folder_recursive(folder):
 def get_files():
     if not _check_files_access():
         return _files_access_denied_response()
+    from sqlalchemy.orm import joinedload
     folder_id = request.args.get("folder_id", type=int)
-    files = File.query.filter_by(folder_id=folder_id, is_current=True).filter(File.deleted_at.is_(None)).all()
+    files = (
+        File.query.options(joinedload(File.uploader))
+        .filter_by(folder_id=folder_id, is_current=True)
+        .filter(File.deleted_at.is_(None))
+        .all()
+    )
     if _is_guest():
         files = [file for file in files if guest_has_file_access(current_user, file)]
     else:

@@ -88,7 +88,30 @@ def unlink_team_chat(team_id):
 
 def ensure_all_team_chats():
     """Backfill team chats for existing teams (idempotent)."""
-    teams = Team.query.all()
+    from sqlalchemy.orm import selectinload
+    teams = Team.query.options(selectinload(Team.members)).all()
+    if not teams:
+        return 0
+    team_ids = [t.id for t in teams]
+    chats_by_team = {
+        c.team_id: c
+        for c in Chat.query.filter(Chat.team_id.in_(team_ids)).all()
+    }
+    chat_ids = [c.id for c in chats_by_team.values()]
+    members_by_chat: dict[int, dict[int, ChatMember]] = {}
+    if chat_ids:
+        for cm in ChatMember.query.filter(ChatMember.chat_id.in_(chat_ids)).all():
+            members_by_chat.setdefault(cm.chat_id, {})[cm.user_id] = cm
     for team in teams:
-        ensure_team_chat(team)
+        chat = chats_by_team.get(team.id)
+        if not chat:
+            ensure_team_chat(team)
+        else:
+            wanted = _team_user_ids(team)
+            existing = members_by_chat.get(chat.id, {})
+            for user_id in wanted - set(existing):
+                db.session.add(ChatMember(chat_id=chat.id, user_id=user_id))
+            for user_id, membership in existing.items():
+                if user_id not in wanted:
+                    db.session.delete(membership)
     return len(teams)

@@ -548,6 +548,27 @@ def about():
     mirotalk_version = get_mirotalk_version() if mirotalk_enabled else None
     hycanvas_enabled, hycanvas_version = get_hycanvas_status()
 
+    apple_shortcut_icloud_url = (
+        current_app.config.get('APPLE_SHORTCUT_ICLOUD_URL')
+        or os.environ.get('APPLE_SHORTCUT_ICLOUD_URL', '')
+    ).strip()
+
+    from app.models.api_token import ApiToken
+    shortcut_tokens = (
+        ApiToken.query
+        .filter_by(user_id=current_user.id, name='Apple Kurzbefehl')
+        .order_by(ApiToken.created_at.desc())
+        .all()
+    )
+    initial_shortcut_token = ''
+    if not shortcut_tokens and not getattr(current_user, 'is_guest', False):
+        tok_obj, raw_tok = ApiToken.create_token(
+            user_id=current_user.id,
+            name='Apple Kurzbefehl',
+        )
+        shortcut_tokens = [tok_obj]
+        initial_shortcut_token = f'Bearer {raw_tok}'
+
     return render_template(
         'settings/about.html',
         creator_name=creator_name,
@@ -565,4 +586,45 @@ def about():
         mirotalk_version=mirotalk_version,
         hycanvas_enabled=hycanvas_enabled,
         hycanvas_version=hycanvas_version,
+        apple_shortcut_icloud_url=apple_shortcut_icloud_url,
+        shortcut_tokens=shortcut_tokens,
+        initial_shortcut_token=initial_shortcut_token,
     )
+
+
+@settings_bp.route('/about/apple-shortcut/tokens', methods=['POST'])
+@login_required
+def about_create_shortcut_token():
+    """Create a personal API token for Apple Shortcuts."""
+    if getattr(current_user, 'is_guest', False):
+        return jsonify({'success': False, 'error': 'Forbidden'}), 403
+
+    from app.models.api_token import ApiToken
+    token_obj, raw_token = ApiToken.create_token(
+        user_id=current_user.id,
+        name='Apple Kurzbefehl',
+    )
+    return jsonify({
+        'success': True,
+        'token': raw_token,
+        'item': {
+            'id': token_obj.id,
+            'name': token_obj.name,
+            'token_prefix': token_obj.token_prefix,
+            'created_at': token_obj.created_at.strftime('%Y-%m-%d %H:%M') if token_obj.created_at else '',
+            'last_used_at': None,
+        },
+    })
+
+
+@settings_bp.route('/about/apple-shortcut/tokens/<int:token_id>', methods=['DELETE'])
+@login_required
+def about_delete_shortcut_token(token_id):
+    """Revoke a personal Apple Shortcut API token."""
+    from app.models.api_token import ApiToken
+    token_obj = ApiToken.query.get_or_404(token_id)
+    if token_obj.user_id != current_user.id:
+        return jsonify({'success': False, 'error': 'Forbidden'}), 403
+    db.session.delete(token_obj)
+    db.session.commit()
+    return jsonify({'success': True})

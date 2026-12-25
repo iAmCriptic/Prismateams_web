@@ -74,10 +74,16 @@
           .then(function (data) {
             if (!data || !data.ok) {
               cb.checked = !cb.checked;
+              if (typeof window.showAppBanner === 'function') {
+                window.showAppBanner((data && data.error) || 'Fehler beim Speichern.', 'danger');
+              }
             }
           })
           .catch(function () {
             cb.checked = !cb.checked;
+            if (typeof window.showAppBanner === 'function') {
+              window.showAppBanner('Netzwerkfehler beim Speichern.', 'danger');
+            }
           });
       });
     });

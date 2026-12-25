@@ -102,6 +102,7 @@ def register_blueprints(app):
         'api.api_logout',
         'api.api_verify_token',
         'api.api_windows_webdav_credentials',  # Bearer/session native Windows client WebDAV provisioning
+        'api.api_share',  # Bearer-token external share (e.g. Apple Shortcuts)
         # Inventory Mobile API (Bearer): keine Browser-CSRF-Tokens
         'inventory.api_mobile_borrow',
         'inventory.api_mobile_return',

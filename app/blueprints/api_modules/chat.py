@@ -651,19 +651,29 @@ def create_chat():
     db.session.flush()
     db.session.add(ChatMember(chat_id=new_chat.id, user_id=current_user.id))
 
+    candidate_ids = []
     for member_id in member_ids:
         try:
             member_id_int = int(member_id)
         except (TypeError, ValueError):
             continue
-        if member_id_int == current_user.id:
-            continue
-        user = User.query.filter(
-            User.id == member_id_int,
-            *visible_chat_user_filters(),
-        ).first()
-        if user:
+        if member_id_int != current_user.id:
+            candidate_ids.append(member_id_int)
+    valid_user_ids = (
+        {
+            u.id
+            for u in User.query.filter(
+                User.id.in_(candidate_ids),
+                *visible_chat_user_filters(),
+            ).all()
+        }
+        if candidate_ids else set()
+    )
+    added_ids = set()
+    for member_id_int in candidate_ids:
+        if member_id_int in valid_user_ids and member_id_int not in added_ids:
             db.session.add(ChatMember(chat_id=new_chat.id, user_id=member_id_int))
+            added_ids.add(member_id_int)
 
     db.session.commit()
     return jsonify({"success": True, "chat": _serialize_chat(new_chat)}), 201

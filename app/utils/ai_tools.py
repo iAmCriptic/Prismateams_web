@@ -13,10 +13,26 @@ from typing import Any, Optional
 from flask import current_app, url_for
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 from sqlalchemy import or_
+from sqlalchemy.exc import IntegrityError
 from werkzeug.utils import secure_filename
 
 from app import db
 from app.utils.access_control import has_module_access
+from app.utils.ai_booking_tools import (
+    BOOKING_TOOL_META,
+    exec_booking_read_tool,
+    execute_booking_pending_action,
+    get_booking_tool_schemas,
+    stage_booking_write_tool,
+)
+from app.utils.ai_email_tools import (
+    EMAIL_CONFIRM_READ_TOOLS,
+    EMAIL_TOOL_META,
+    exec_email_read_tool,
+    execute_email_pending_action,
+    get_email_tool_schemas,
+    stage_email_confirmed_tool,
+)
 from app.utils.common import is_module_enabled
 from app.utils.i18n import translate
 
@@ -53,17 +69,30 @@ def _load_consumed_jtis() -> dict[str, float]:
 
 
 def _is_action_jti_consumed(jti: str) -> bool:
+    from app.models.settings import SystemSettings
+
     if not jti:
+        return True
+    if SystemSettings.query.filter_by(key=f'ai_jti_{jti}').first() is not None:
         return True
     return jti in _load_consumed_jtis()
 
 
 def _consume_action_jti(jti: str) -> None:
-    from app.utils.bot_protection import upsert_setting
+    from app.models.settings import SystemSettings
 
-    consumed = _load_consumed_jtis()
-    consumed[jti] = time.time() + _TOKEN_MAX_AGE
-    upsert_setting(_CONSUMED_JTI_KEY, json.dumps(consumed), 'Verbrauchte KI-Aktions-Tokens')
+    if not jti:
+        raise BadSignature('Missing action jti')
+    db.session.add(SystemSettings(
+        key=f'ai_jti_{jti}',
+        value=str(time.time() + _TOKEN_MAX_AGE),
+        description='Verbrauchtes KI-Aktions-Token',
+    ))
+    try:
+        db.session.commit()
+    except IntegrityError as exc:
+        db.session.rollback()
+        raise BadSignature('Action already executed') from exc
 
 
 def sign_pending_action(user_id: int, tool_name: str, args: dict[str, Any]) -> str:
@@ -103,6 +132,27 @@ def verify_assistant_message(sig: str, user_id: int, content: str) -> bool:
     return secrets.compare_digest(str(data.get('h') or ''), expected)
 
 
+def sign_confirmed_tool_result(user_id: int, tool_name: str, result: dict[str, Any]) -> str:
+    return _action_serializer().dumps({
+        't': 'followup',
+        'user_id': user_id,
+        'tool': tool_name,
+        'result': result,
+        'jti': secrets.token_urlsafe(16),
+    })
+
+
+def verify_confirmed_tool_result(token: str, user_id: int) -> dict[str, Any]:
+    data = _action_serializer().loads(token, max_age=300)
+    if not isinstance(data, dict) or data.get('t') != 'followup' or data.get('user_id') != user_id:
+        raise BadSignature('Invalid followup token')
+    jti = data.get('jti')
+    if not isinstance(jti, str) or not jti or _is_action_jti_consumed(jti):
+        raise BadSignature('Followup already consumed')
+    _consume_action_jti(jti)
+    return data
+
+
 # Tool specifications: (scope_key, module_key, is_write)
 _TOOL_META: dict[str, tuple[str, Optional[str], bool]] = {
     'kanban_list_boards': ('kanban', 'module_kanban', False),
@@ -125,6 +175,8 @@ _TOOL_META: dict[str, tuple[str, Optional[str], bool]] = {
     'module_search_items': ('search', None, False),
     'portal_search': ('search', None, False),
     'submit_problem_report': ('feedback', None, True),
+    **BOOKING_TOOL_META,
+    **EMAIL_TOOL_META,
 }
 
 
@@ -369,6 +421,8 @@ def _tool_schemas() -> list[dict[str, Any]]:
                 'required': ['title', 'description'],
             },
         },
+        *get_booking_tool_schemas(),
+        *get_email_tool_schemas(),
     ]
 
 
@@ -522,6 +576,10 @@ def _exec_read_tool(user, tool_name: str, args: dict[str, Any], config: dict[str
 
     if tool_name == 'todo_list':
         from app.models.todo import TodoItem
+        from app.utils.user_content_access import user_may_access_private
+
+        if getattr(user, 'is_guest', False) or not user_may_access_private(user):
+            return {'todos': []}
 
         items = (
             TodoItem.query.filter(
@@ -627,6 +685,9 @@ def _exec_read_tool(user, tool_name: str, args: dict[str, Any], config: dict[str
         from app.models.chat import Chat, ChatMember
         from app.models.team import TeamMember
 
+        if getattr(user, 'is_guest', False):
+            return {'chats': []}
+
         member_chat_ids = [r.chat_id for r in ChatMember.query.filter_by(user_id=user.id).all()]
         team_ids = [r.team_id for r in TeamMember.query.filter_by(user_id=user.id).all()]
         chats = (
@@ -661,20 +722,22 @@ def _exec_read_tool(user, tool_name: str, args: dict[str, Any], config: dict[str
             return {'items': []}
         if not is_module_enabled(mod_key) or not has_module_access(user, mod_key):
             return {'error': 'Module not accessible'}
+        from app.utils.module_visibility import accessible_query
+
         items: list[dict[str, Any]] = []
         if mod == 'wiki':
             from app.models.wiki import WikiPage
-            rows = WikiPage.query.filter(WikiPage.title.ilike(f'%{q}%')).limit(6).all()
+            rows = accessible_query(user, WikiPage, 'wiki').filter(WikiPage.title.ilike(f'%{q}%')).limit(6).all()
             items = [{'id': r.id, 'title': r.title, 'url': url_for('wiki.index')} for r in rows]
         elif mod == 'contacts':
             from app.models.contact import Contact
-            rows = Contact.query.filter(
+            rows = accessible_query(user, Contact, 'contacts').filter(
                 or_(Contact.name.ilike(f'%{q}%'), Contact.email.ilike(f'%{q}%'))
             ).limit(6).all()
             items = [{'id': r.id, 'name': r.name, 'url': url_for('contacts.index')} for r in rows]
         elif mod == 'events':
             from app.models.event import Event
-            rows = Event.query.filter(Event.name.ilike(f'%{q}%')).limit(6).all()
+            rows = Event.query.filter(Event.is_archived.is_(False), Event.name.ilike(f'%{q}%')).limit(6).all()
             items = [{'id': r.id, 'title': r.name, 'url': url_for('events.index')} for r in rows]
         elif mod == 'inventory':
             from app.models.inventory import Product
@@ -682,15 +745,17 @@ def _exec_read_tool(user, tool_name: str, args: dict[str, Any], config: dict[str
             items = [{'id': r.id, 'name': r.name, 'url': url_for('inventory.index')} for r in rows]
         elif mod == 'protocols':
             from app.models.protocol import Protocol
-            rows = Protocol.query.filter(Protocol.title.ilike(f'%{q}%')).limit(6).all()
+            rows = accessible_query(user, Protocol, 'protocols').filter(Protocol.title.ilike(f'%{q}%')).limit(6).all()
             items = [{'id': r.id, 'title': r.title, 'url': url_for('protocols.index')} for r in rows]
         elif mod == 'manuals':
             from app.models.manual import Manual
-            rows = Manual.query.filter(Manual.title.ilike(f'%{q}%')).limit(6).all()
+            rows = accessible_query(user, Manual, 'manuals').filter(Manual.title.ilike(f'%{q}%')).limit(6).all()
             items = [{'id': r.id, 'title': r.title, 'url': url_for('manuals.index')} for r in rows]
         elif mod == 'shortlinks':
             from app.models.shortlink import ShortLink
-            rows = ShortLink.query.filter(or_(ShortLink.slug.ilike(f'%{q}%'), ShortLink.target_url.ilike(f'%{q}%'))).limit(6).all()
+            rows = accessible_query(user, ShortLink, 'shortlinks').filter(
+                or_(ShortLink.slug.ilike(f'%{q}%'), ShortLink.target_url.ilike(f'%{q}%'))
+            ).limit(6).all()
             items = [{'id': r.id, 'slug': r.slug, 'url': url_for('shortlinks.index')} for r in rows]
         return {'module': mod, 'items': items}
 
@@ -709,6 +774,12 @@ def _exec_read_tool(user, tool_name: str, args: dict[str, Any], config: dict[str
                 if found:
                     results[mod] = found[:4]
         return results
+
+    if tool_name in BOOKING_TOOL_META:
+        return exec_booking_read_tool(tool_name, args)
+
+    if tool_name in EMAIL_TOOL_META:
+        return exec_email_read_tool(user, tool_name, args)
 
     return {'error': 'Unknown read tool'}
 
@@ -901,6 +972,10 @@ def _stage_write_tool(
         return {'status': 'pending_confirmation', 'action_chain': pending['action_chain']}, pending
 
     if tool_name == 'todo_create':
+        from app.utils.user_content_access import user_may_access_private
+
+        if getattr(user, 'is_guest', False) or not user_may_access_private(user):
+            return {'error': 'Private To-Dos are not permitted for this user'}, None
         title = (args.get('title') or '').strip()[:500]
         if not title:
             return {'error': 'Title is required'}, None
@@ -917,6 +992,9 @@ def _stage_write_tool(
     if tool_name == 'chat_send_message':
         from app.models.chat import Chat, ChatMember
         from app.models.team import TeamMember
+
+        if getattr(user, 'is_guest', False):
+            return {'error': 'Guests cannot send chat messages'}, None
 
         chat_id = args.get('chat_id')
         msg_text = (args.get('message') or '').strip()[:4000]
@@ -966,6 +1044,12 @@ def _stage_write_tool(
         }
         return {'status': 'pending_confirmation', 'action_chain': pending['action_chain']}, pending
 
+    if tool_name in BOOKING_TOOL_META:
+        return stage_booking_write_tool(user, tool_name, args)
+
+    if tool_name in EMAIL_TOOL_META:
+        return stage_email_confirmed_tool(user, tool_name, args)
+
     return {'error': 'Unknown write tool'}, None
 
 
@@ -977,11 +1061,11 @@ def dispatch_tool_call(
     page_url: str = '',
     browser_log: str = '',
 ) -> tuple[dict[str, Any], Optional[dict[str, Any]]]:
-    """Execute read tools immediately or stage write tools for confirmation."""
+    """Execute read tools immediately or stage write/confirmed-read tools for confirmation."""
     if not is_tool_allowed(user, tool_name, config):
         return {'error': 'Action not permitted by admin settings or user permissions'}, None
     _, _, is_write = _TOOL_META[tool_name]
-    if is_write:
+    if is_write or tool_name in EMAIL_CONFIRM_READ_TOOLS:
         return _stage_write_tool(user, tool_name, args, config, page_url=page_url, browser_log=browser_log)
     return _exec_read_tool(user, tool_name, args, config), None
 
@@ -1001,6 +1085,25 @@ def execute_pending_action(token: str, user, config: dict[str, Any]) -> dict[str
         return {'ok': False, 'error': translate('ai_assistant.errors.action_forbidden')}
 
     jti = payload.get('jti', '')
+
+    try:
+        return _dispatch_confirmed_action(tool_name, args, user, config, jti)
+    except BadSignature:
+        return {'ok': False, 'error': translate('ai_assistant.errors.action_invalid')}
+
+
+def _dispatch_confirmed_action(
+    tool_name: str,
+    args: dict[str, Any],
+    user,
+    config: dict[str, Any],
+    jti: str,
+) -> dict[str, Any]:
+    if tool_name in BOOKING_TOOL_META:
+        return execute_booking_pending_action(tool_name, args, user, jti)
+
+    if tool_name in EMAIL_TOOL_META:
+        return execute_email_pending_action(tool_name, args, user, jti)
 
     if tool_name == 'kanban_create_board':
         from app.models.kanban import (
@@ -1187,6 +1290,10 @@ def execute_pending_action(token: str, user, config: dict[str, Any]) -> dict[str
 
     if tool_name == 'todo_create':
         from app.models.todo import TodoItem
+        from app.utils.user_content_access import user_may_access_private
+
+        if getattr(user, 'is_guest', False) or not user_may_access_private(user):
+            return {'ok': False, 'error': translate('ai_assistant.errors.action_forbidden')}
 
         _consume_action_jti(jti)
 
@@ -1216,6 +1323,9 @@ def execute_pending_action(token: str, user, config: dict[str, Any]) -> dict[str
         from app.models.chat import Chat, ChatMember
         from app.models.team import TeamMember
         from app.utils.chat_service import persist_outgoing_message
+
+        if getattr(user, 'is_guest', False):
+            return {'ok': False, 'error': translate('ai_assistant.errors.action_forbidden')}
 
         chat = db.session.get(Chat, args.get('chat_id'))
         if not chat:

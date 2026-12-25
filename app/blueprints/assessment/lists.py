@@ -11,8 +11,8 @@ from app.models.assessment import (
     AssessmentVisitorEvaluationScore,
     AssessmentWarning,
 )
-from app.blueprints.assessment.helpers import list_to_dict
-from app.utils.assessment_auth import assessment_role_required
+from app.blueprints.assessment.helpers import actor_can_access_list, list_to_dict, lists_for_actor
+from app.utils.assessment_auth import assessment_role_required, get_assessment_identity
 
 lists_bp = Blueprint("lists", __name__)
 
@@ -44,20 +44,24 @@ def api_lists(list_id=None):
             evaluation_list = AssessmentList.query.get(list_id)
             if not evaluation_list:
                 return jsonify({"success": False, "message": "Liste nicht gefunden."}), 404
+            if not actor_can_access_list(evaluation_list):
+                return jsonify({"success": False, "message": "Keine Berechtigung."}), 403
             payload = list_to_dict(evaluation_list, include_filter=True)
             payload["criteria_count"] = AssessmentCriterion.query.filter_by(list_id=list_id).count()
             payload["subjects_count"] = AssessmentListSubject.query.filter_by(list_id=list_id).count()
             return jsonify({"success": True, "list": payload})
 
-        lists = AssessmentList.query.order_by(
-            AssessmentList.sort_order.asc(), AssessmentList.name.asc()
-        ).all()
+        lists = lists_for_actor(require_active=False)
         return jsonify(
             {
                 "success": True,
                 "lists": [list_to_dict(item, include_filter=True) for item in lists],
             }
         )
+
+    _, _, roles = get_assessment_identity()
+    if "Administrator" not in roles:
+        return jsonify({"success": False, "message": "Nur Administratoren dürfen Bewertungslisten verwalten."}), 403
 
     data = request.get_json(silent=True) or {}
     if request.method == "POST":

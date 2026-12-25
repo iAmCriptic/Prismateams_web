@@ -18,6 +18,7 @@ import os
 import secrets
 import tempfile
 from app.utils.admin_cards import has_admin_card_access
+from app.utils.account_deletion import DELETED_USER_EMAIL, is_deleted_user_sentinel
 from app.utils.i18n import available_languages, translate
 from app.utils.totp import (
     generate_totp_secret,
@@ -119,6 +120,7 @@ def _team_leader_choices():
     """Active full users and guests available as team leaders."""
     return User.query.filter(
         User.email != 'anonymous@system.local',
+        User.email != DELETED_USER_EMAIL,
         or_(
             User.is_active == True,
             User.is_guest == True,
@@ -199,8 +201,10 @@ def create_team():
             return render_template('settings/admin_team_form.html', team=None, leader_choices=leader_choices)
 
         leader_id = int(leader_id_raw) if leader_id_raw.isdigit() else None
-        if leader_id and not User.query.get(leader_id):
-            leader_id = None
+        if leader_id:
+            leader_user = User.query.get(leader_id)
+            if not leader_user or leader_user.email == 'anonymous@system.local' or is_deleted_user_sentinel(leader_user):
+                leader_id = None
 
         team = Team(name=name, description=description, color=color, leader_id=leader_id)
         db.session.add(team)
@@ -267,17 +271,31 @@ def admin_team_detail(team_id):
 
         if action == 'add_members':
             user_ids = request.form.getlist('user_ids')
+            candidate_ids = [int(raw_id) for raw_id in user_ids if raw_id.isdigit()]
+            valid_user_ids = (
+                {
+                    u.id
+                    for u in User.query.filter(User.id.in_(candidate_ids)).all()
+                    if u.email != 'anonymous@system.local' and not is_deleted_user_sentinel(u)
+                }
+                if candidate_ids else set()
+            )
+            existing_member_ids = (
+                {
+                    m.user_id
+                    for m in TeamMember.query.filter(
+                        TeamMember.team_id == team.id,
+                        TeamMember.user_id.in_(valid_user_ids),
+                    ).all()
+                }
+                if valid_user_ids else set()
+            )
             added = 0
-            for raw_id in user_ids:
-                if not raw_id.isdigit():
-                    continue
-                uid = int(raw_id)
-                user = User.query.get(uid)
-                if not user or user.email == 'anonymous@system.local':
-                    continue
-                if TeamMember.query.filter_by(team_id=team.id, user_id=uid).first():
+            for uid in dict.fromkeys(candidate_ids):
+                if uid not in valid_user_ids or uid in existing_member_ids:
                     continue
                 db.session.add(TeamMember(team_id=team.id, user_id=uid))
+                existing_member_ids.add(uid)
                 added += 1
             from app.utils.team_chat import ensure_team_chat
             ensure_team_chat(team, created_by=current_user.id)
@@ -385,9 +403,12 @@ def admin_team_detail(team_id):
         [m for m in team.members if m.user],
         key=lambda m: ((m.user.last_name or '').lower(), (m.user.first_name or '').lower())
     )
-    # Alle Portalnutzer außer System-Anonymous und bestehenden Mitgliedern
+    # Alle Portalnutzer außer System-Anonymous, Deleted User und bestehenden Mitgliedern
     # (aktive zuerst), damit Teamleitung andere Mitglieder klar auswählen kann.
-    available_q = User.query.filter(User.email != 'anonymous@system.local')
+    available_q = User.query.filter(
+        User.email != 'anonymous@system.local',
+        User.email != DELETED_USER_EMAIL,
+    )
     if member_user_ids:
         available_q = available_q.filter(~User.id.in_(list(member_user_ids)))
     available_users = available_q.order_by(
@@ -510,8 +531,10 @@ def edit_team(team_id):
             return render_template('settings/admin_team_form.html', team=team, leader_choices=leader_choices)
 
         leader_id = int(leader_id_raw) if leader_id_raw.isdigit() else None
-        if leader_id and not User.query.get(leader_id):
-            leader_id = None
+        if leader_id:
+            leader_user = User.query.get(leader_id)
+            if not leader_user or leader_user.email == 'anonymous@system.local' or is_deleted_user_sentinel(leader_user):
+                leader_id = None
 
         team.name = name
         team.description = description
@@ -572,12 +595,15 @@ def delete_team(team_id):
     soft_delete_team_tree(team.id, current_user.id)
     unlink_team_chat(team.id)
     public = get_public_calendar()
-    for cal in CalModel.query.filter_by(calendar_type='team', team_id=team.id).all():
-        CalendarEvent.query.filter_by(calendar_id=cal.id).update(
+    team_cals = CalModel.query.filter_by(calendar_type='team', team_id=team.id).all()
+    team_cal_ids = [c.id for c in team_cals]
+    if team_cal_ids:
+        CalendarEvent.query.filter(CalendarEvent.calendar_id.in_(team_cal_ids)).update(
             {CalendarEvent.calendar_id: public.id},
             synchronize_session=False,
         )
-        db.session.delete(cal)
+        for cal in team_cals:
+            db.session.delete(cal)
     db.session.delete(team)
     db.session.commit()
     flash(translate('settings.admin.teams.flash_deleted', name=name), 'success')
@@ -610,7 +636,7 @@ def set_user_teams(user_id):
 
     from app.models.team import Team, TeamMember
     user = User.query.get_or_404(user_id)
-    if user.email == 'anonymous@system.local':
+    if user.email == 'anonymous@system.local' or is_deleted_user_sentinel(user):
         flash(translate('settings.admin.flash_unauthorized'), 'danger')
         return redirect(url_for('settings.admin_users'))
 
@@ -620,10 +646,15 @@ def set_user_teams(user_id):
 
     existing = TeamMember.query.filter_by(user_id=user.id).all()
     existing_ids = {m.team_id for m in existing}
+    all_involved_ids = existing_ids | valid_ids
+    teams_by_id = (
+        {t.id: t for t in Team.query.filter(Team.id.in_(all_involved_ids)).all()}
+        if all_involved_ids else {}
+    )
 
     for membership in existing:
         if membership.team_id not in valid_ids:
-            team = Team.query.get(membership.team_id)
+            team = teams_by_id.get(membership.team_id)
             if team and team.leader_id == user.id:
                 team.leader_id = None
             db.session.delete(membership)
@@ -632,8 +663,8 @@ def set_user_teams(user_id):
         db.session.add(TeamMember(team_id=tid, user_id=user.id))
 
     from app.utils.team_chat import ensure_team_chat, sync_team_chat_members
-    for tid in (existing_ids | valid_ids):
-        team = Team.query.get(tid)
+    for tid in all_involved_ids:
+        team = teams_by_id.get(tid)
         if team:
             ensure_team_chat(team, created_by=current_user.id)
             sync_team_chat_members(team)

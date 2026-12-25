@@ -316,8 +316,13 @@ def api_files_presence():
         return jsonify({'success': True, 'presence': {}})
     raw_presence = presence_for_folder(None)
     visible_presence = {}
+    file_ids = [int(fid_str) for fid_str in raw_presence.keys() if str(fid_str).isdigit()]
+    files_by_id = (
+        {f.id: f for f in File.query.filter(File.id.in_(file_ids)).all()}
+        if file_ids else {}
+    )
     for fid_str, users in raw_presence.items():
-        f_obj = File.query.get(int(fid_str))
+        f_obj = files_by_id.get(int(fid_str)) if str(fid_str).isdigit() else None
         if f_obj and can_view_file(f_obj, current_user):
             visible_presence[fid_str] = users
     return jsonify({'success': True, 'presence': visible_presence})
