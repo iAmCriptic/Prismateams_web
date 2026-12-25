@@ -713,7 +713,7 @@ def admin_updates():
         project_root = os.path.dirname(current_app.root_path)
         updater_env = get_updater_environment(project_root)
         updater_status = get_update_status(current_app.instance_path)
-        optional_migrations = get_optional_migrations(project_root)
+        optional_migrations = get_optional_migrations(project_root, current_app.instance_path)
         docker_env = get_docker_environment()
         if docker_env.get('available'):
             ok_dc, docker_containers, docker_error = list_containers()

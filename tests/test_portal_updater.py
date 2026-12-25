@@ -608,3 +608,31 @@ def test_update_worker_runs_rspamd_migration_script(tmp_path, monkeypatch):
     status = portal_updater.get_update_status(str(instance_path))
     assert status['state'] == 'completed_restart_required'
     assert any('Migration abgeschlossen.' in line for line in status.get('log', []))
+    assert portal_updater.get_optional_migrations(str(project_root), str(instance_path)) == []
+
+
+def test_get_optional_migrations_filters_already_executed(tmp_path):
+    from app.utils import portal_updater
+
+    project_root = tmp_path / 'repo'
+    (project_root / 'migrations').mkdir(parents=True)
+    (project_root / 'migrations' / 'migrate_hycanvas.sh').write_text('#!/usr/bin/env bash\n', encoding='utf-8')
+    (project_root / 'migrations' / 'migrate_rspamd.sh').write_text('#!/usr/bin/env bash\n', encoding='utf-8')
+    instance_path = tmp_path / 'instance'
+    instance_path.mkdir()
+
+    # Initially both are pending
+    pending = portal_updater.get_optional_migrations(str(project_root), str(instance_path))
+    assert [m['id'] for m in pending] == ['hycanvas', 'rspamd']
+
+    # .env marks hycanvas as already migrated -> only rspamd remains
+    (project_root / '.env').write_text(
+        'COMPOSE_PROFILES=proxy,hycanvas\nHYCANVAS_ENABLED=True\n',
+        encoding='utf-8',
+    )
+    pending_after_env = portal_updater.get_optional_migrations(str(project_root), str(instance_path))
+    assert [m['id'] for m in pending_after_env] == ['rspamd']
+
+    # Recording rspamd as done hides it too
+    portal_updater._mark_optional_migration_done(str(instance_path), 'rspamd')
+    assert portal_updater.get_optional_migrations(str(project_root), str(instance_path)) == []

@@ -28,29 +28,121 @@ _active_update_thread: threading.Thread | None = None
 
 _GIT_CREDENTIAL_RE = re.compile(r'(https?://)[^/@\s]+@')
 
+OPTIONAL_MIGRATIONS_DONE_FILE = 'optional_migrations_done.json'
+
 OPTIONAL_MIGRATIONS: tuple[dict[str, str], ...] = (
     {
         'id': 'hycanvas',
         'script': 'migrations/migrate_hycanvas.sh',
+        'env_profile': 'hycanvas',
+        'env_flag': 'HYCANVAS_ENABLED',
         'label_key': 'settings.admin.system.updater.optional_migrations.hycanvas_label',
         'help_key': 'settings.admin.system.updater.optional_migrations.hycanvas_help',
     },
     {
         'id': 'rspamd',
         'script': 'migrations/migrate_rspamd.sh',
+        'env_profile': 'rspamd',
+        'env_flag': 'RSPAMD_ENABLED',
         'label_key': 'settings.admin.system.updater.optional_migrations.rspamd_label',
         'help_key': 'settings.admin.system.updater.optional_migrations.rspamd_help',
     },
 )
 
 
-def get_optional_migrations(project_root: str) -> list[dict[str, str]]:
-    """Gibt verfügbare optionale Shell-Migrationen zurück, deren Skript im Repo existiert."""
+def _read_dotenv_values(project_root: str) -> dict[str, str]:
+    env_path = os.path.join(project_root, '.env')
+    values: dict[str, str] = {}
+    if not os.path.isfile(env_path):
+        return values
+    try:
+        with open(env_path, 'r', encoding='utf-8', errors='replace') as fh:
+            for raw_line in fh:
+                line = raw_line.strip()
+                if not line or line.startswith('#') or '=' not in line:
+                    continue
+                k, v = line.split('=', 1)
+                values[k.strip()] = v.strip().strip('"').strip("'")
+    except OSError:
+        pass
+    return values
+
+
+def _optional_migrations_done_path(instance_path: str) -> str:
+    return os.path.join(instance_path, OPTIONAL_MIGRATIONS_DONE_FILE)
+
+
+def _get_recorded_optional_migrations(instance_path: str | None) -> set[str]:
+    if not instance_path:
+        return set()
+    data = _read_json_file(_optional_migrations_done_path(instance_path))
+    if not data:
+        return set()
+    completed = data.get('completed')
+    if isinstance(completed, list):
+        return {str(item).strip() for item in completed if str(item).strip()}
+    return set()
+
+
+def _mark_optional_migration_done(instance_path: str, mig_id: str) -> None:
+    path = _optional_migrations_done_path(instance_path)
+    recorded = _get_recorded_optional_migrations(instance_path)
+    recorded.add(mig_id)
+    try:
+        _write_json_atomic(path, {
+            'completed': sorted(recorded),
+            'updated_at': _utc_iso(),
+        })
+    except OSError as exc:
+        logger.warning('Konnte %s nicht aktualisieren: %s', path, exc)
+
+
+def is_optional_migration_done(
+    item: dict[str, str],
+    project_root: str,
+    instance_path: str | None = None,
+    *,
+    _dotenv: dict[str, str] | None = None,
+    _recorded: set[str] | None = None,
+) -> bool:
+    """Prüft, ob eine optionale Migration bereits ausgeführt wurde."""
+    recorded = _recorded if _recorded is not None else _get_recorded_optional_migrations(instance_path)
+    if item['id'] in recorded:
+        return True
+    dotenv = _dotenv if _dotenv is not None else _read_dotenv_values(project_root)
+    profile = item.get('env_profile', '').strip().lower()
+    flag = item.get('env_flag', '').strip()
+    if profile and flag:
+        profiles = {p.strip().lower() for p in dotenv.get('COMPOSE_PROFILES', '').split(',') if p.strip()}
+        flag_val = dotenv.get(flag, '').strip().lower()
+        if profile in profiles and flag_val in ('1', 'true', 'yes', 'on'):
+            return True
+    return False
+
+
+def get_optional_migrations(
+    project_root: str,
+    instance_path: str | None = None,
+    *,
+    include_completed: bool = False,
+) -> list[dict[str, str]]:
+    """Gibt verfügbare optionale Shell-Migrationen zurück (standardmäßig nur noch nicht ausgeführte)."""
+    dotenv = _read_dotenv_values(project_root) if not include_completed else {}
+    recorded = _get_recorded_optional_migrations(instance_path) if not include_completed else set()
     available: list[dict[str, str]] = []
     for item in OPTIONAL_MIGRATIONS:
         script_abs = os.path.join(project_root, item['script'])
-        if os.path.isfile(script_abs):
-            available.append(dict(item))
+        if not os.path.isfile(script_abs):
+            continue
+        if not include_completed and is_optional_migration_done(
+            item,
+            project_root,
+            instance_path,
+            _dotenv=dotenv,
+            _recorded=recorded,
+        ):
+            continue
+        available.append(dict(item))
     return available
 
 
@@ -303,6 +395,36 @@ def _find_git_binary() -> str | None:
         if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
             return candidate
     return None
+
+
+def _find_bash_binary() -> str | None:
+    found = shutil.which('bash')
+    if found:
+        return found
+    candidates = ['/bin/bash', '/usr/bin/bash', '/usr/local/bin/bash']
+    if os.name == 'nt':
+        program_files = os.environ.get('ProgramFiles', r'C:\Program Files')
+        program_files_x86 = os.environ.get('ProgramFiles(x86)', r'C:\Program Files (x86)')
+        candidates.extend([
+            os.path.join(program_files, 'Git', 'bin', 'bash.exe'),
+            os.path.join(program_files, 'Git', 'usr', 'bin', 'bash.exe'),
+            os.path.join(program_files_x86, 'Git', 'bin', 'bash.exe'),
+        ])
+    for candidate in candidates:
+        if os.path.isfile(candidate) and (os.name == 'nt' or os.access(candidate, os.X_OK)):
+            return candidate
+    return None
+
+
+def _enriched_subprocess_env() -> dict[str, str]:
+    env = os.environ.copy()
+    if os.name != 'nt':
+        path_val = env.get('PATH', '')
+        for extra_dir in ('/usr/local/bin', '/usr/bin', '/bin'):
+            if extra_dir not in path_val.split(os.pathsep):
+                path_val = f'{path_val}{os.pathsep}{extra_dir}' if path_val else extra_dir
+        env['PATH'] = path_val
+    return env
 
 
 def _run_git(project_root: str, args: list[str], timeout: int = 30) -> subprocess.CompletedProcess:
@@ -669,7 +791,10 @@ def _run_update_worker(
         # 4b. Optionale Shell-Migrationen (z. B. HyCanvas, Rspamd)
         if selected_migrations:
             mig_by_id = {item['id']: item for item in OPTIONAL_MIGRATIONS}
-            bash_bin = shutil.which('bash') or 'bash'
+            bash_bin = _find_bash_binary()
+            if not bash_bin:
+                raise RuntimeError('Bash-Interpreter nicht gefunden (erforderlich für optionale Shell-Migrationen).')
+            opt_env = _enriched_subprocess_env()
             total_opt = len(selected_migrations)
             for idx, mig_id in enumerate(selected_migrations, start=1):
                 item = mig_by_id.get(mig_id)
@@ -685,6 +810,7 @@ def _run_update_worker(
                 opt_res = subprocess.run(
                     [bash_bin, abs_script],
                     cwd=project_root,
+                    env=opt_env,
                     capture_output=True,
                     text=True,
                     encoding='utf-8',
@@ -700,6 +826,7 @@ def _run_update_worker(
                 if opt_res.returncode != 0:
                     err_out = (opt_res.stderr or opt_res.stdout or f'{rel_script} fehlgeschlagen').strip()
                     raise RuntimeError(err_out[-1500:])
+                _mark_optional_migration_done(instance_path, mig_id)
 
         # 5. Server-Neustart
         if can_restart:
