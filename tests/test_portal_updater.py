@@ -535,7 +535,11 @@ def test_admin_update_start_forwards_rspamd_migration_flag(app, client, monkeypa
     )
     page = client.get('/settings/admin/updates')
     assert page.status_code == 200
-    assert 'id="updaterRunRspamdMigration"' in page.get_data(as_text=True)
+    html = page.get_data(as_text=True)
+    assert 'id="optional-migrations"' in html
+    assert 'id="optMig_hycanvas"' in html
+    assert 'id="optMig_rspamd"' in html
+    assert 'id="optionalMigrationsRunBtn"' in html
 
     captured = {}
 
@@ -547,11 +551,16 @@ def test_admin_update_start_forwards_rspamd_migration_flag(app, client, monkeypa
 
     res = client.post(
         '/settings/admin/updates/portal/start',
-        json={'password': 'secret123', 'run_rspamd_migration': True},
+        json={
+            'password': 'secret123',
+            'optional_migrations': ['hycanvas', 'rspamd'],
+            'migrations_only': True,
+        },
     )
     assert res.status_code == 200
     assert res.get_json()['ok'] is True
-    assert captured['kwargs']['run_rspamd_migration'] is True
+    assert captured['kwargs']['optional_migrations'] == ['hycanvas', 'rspamd']
+    assert captured['kwargs']['migrations_only'] is True
 
 
 def test_update_worker_runs_rspamd_migration_script(tmp_path, monkeypatch):
@@ -562,21 +571,23 @@ def test_update_worker_runs_rspamd_migration_script(tmp_path, monkeypatch):
     project_root = tmp_path / 'repo'
     (project_root / 'migrations').mkdir(parents=True)
     (project_root / 'migrations' / 'migrate_rspamd.sh').write_text('#!/usr/bin/env bash\necho ok\n', encoding='utf-8')
+    (project_root / 'migrations' / 'migrate_hycanvas.sh').write_text('#!/usr/bin/env bash\necho ok\n', encoding='utf-8')
     instance_path = tmp_path / 'instance'
     instance_path.mkdir()
 
     calls = []
+    git_calls = []
 
     monkeypatch.setattr(
         portal_updater,
         '_run_git',
-        lambda root, args, timeout=30: SimpleNamespace(returncode=0, stdout='abc1234\n', stderr=''),
+        lambda root, args, timeout=30: (git_calls.append(args) or SimpleNamespace(returncode=0, stdout='abc1234\n', stderr='')),
     )
     monkeypatch.setattr(portal_updater.shutil, 'which', lambda name: '/bin/bash' if name == 'bash' else None)
 
     def _fake_run(cmd, **kwargs):
         calls.append(cmd)
-        return SimpleNamespace(returncode=0, stdout='Rspamd-Migration abgeschlossen.\n', stderr='')
+        return SimpleNamespace(returncode=0, stdout='Migration abgeschlossen.\n', stderr='')
 
     monkeypatch.setattr(subprocess, 'run', _fake_run)
 
@@ -587,10 +598,13 @@ def test_update_worker_runs_rspamd_migration_script(tmp_path, monkeypatch):
         '/usr/bin/python3',
         False,
         False,
+        ['hycanvas', 'rspamd'],
         True,
     )
 
+    assert git_calls == []
+    assert any('migrate_hycanvas.sh' in str(part) for cmd in calls for part in cmd)
     assert any('migrate_rspamd.sh' in str(part) for cmd in calls for part in cmd)
     status = portal_updater.get_update_status(str(instance_path))
     assert status['state'] == 'completed_restart_required'
-    assert any('Rspamd-Migration abgeschlossen.' in line for line in status.get('log', []))
+    assert any('Migration abgeschlossen.' in line for line in status.get('log', []))

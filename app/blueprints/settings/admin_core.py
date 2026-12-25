@@ -690,6 +690,7 @@ def admin_updates():
     is_full_admin = bool(getattr(current_user, 'is_admin', False))
     updater_env = None
     updater_status = None
+    optional_migrations = []
     docker_env = None
     docker_containers = []
     docker_error = None
@@ -699,7 +700,11 @@ def admin_updates():
     update_auth_caps = {'has_totp': False, 'has_passkeys': False, 'passkeys_supported': False, 'has_any': False}
 
     if is_full_admin:
-        from app.utils.portal_updater import get_updater_environment, get_update_status
+        from app.utils.portal_updater import (
+            get_optional_migrations,
+            get_updater_environment,
+            get_update_status,
+        )
         from app.utils.docker_manager import (
             get_docker_environment,
             get_docker_job_status,
@@ -708,6 +713,7 @@ def admin_updates():
         project_root = os.path.dirname(current_app.root_path)
         updater_env = get_updater_environment(project_root)
         updater_status = get_update_status(current_app.instance_path)
+        optional_migrations = get_optional_migrations(project_root)
         docker_env = get_docker_environment()
         if docker_env.get('available'):
             ok_dc, docker_containers, docker_error = list_containers()
@@ -726,6 +732,7 @@ def admin_updates():
         is_full_admin=is_full_admin,
         updater_env=updater_env,
         updater_status=updater_status,
+        optional_migrations=optional_migrations,
         docker_env=docker_env,
         docker_containers=docker_containers,
         docker_error=docker_error,
@@ -831,6 +838,8 @@ def admin_system_update_start():
         return jsonify({'ok': False, 'error': auth_code, 'status': auth_err, 'message': auth_err}), auth_status
     force_replace = bool(data.get('force_replace')) or (request.form.get('force_replace') == '1')
     run_rspamd_migration = bool(data.get('run_rspamd_migration')) or (request.form.get('run_rspamd_migration') == '1')
+    optional_migrations = data.get('optional_migrations') if isinstance(data.get('optional_migrations'), list) else []
+    migrations_only = bool(data.get('migrations_only'))
     from app.utils.portal_updater import start_portal_update
     project_root = os.path.dirname(current_app.root_path)
     ok, msg = start_portal_update(
@@ -838,9 +847,12 @@ def admin_system_update_start():
         current_app.instance_path,
         force_replace=force_replace,
         run_rspamd_migration=run_rspamd_migration,
+        optional_migrations=optional_migrations,
+        migrations_only=migrations_only,
         user_id=current_user.id,
     )
-    return jsonify({'ok': ok, 'status': msg}), (200 if ok else 409)
+    status_code = 200 if ok else (400 if msg == 'no_migrations_selected' else 409)
+    return jsonify({'ok': ok, 'status': msg}), status_code
 
 
 @settings_bp.route('/admin/updates/portal/status', methods=['GET'])

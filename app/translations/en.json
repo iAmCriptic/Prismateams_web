@@ -2232,8 +2232,16 @@
           "dirty_warning": "Local changes detected in the repository. Enable \"Discard local changes\" if needed.",
           "force_replace_label": "Discard local changes & overwrite (git reset --hard)",
           "force_replace_help": "Overwrites modified tracked files with the remote branch state. .env, uploads/ and instance/ remain untouched.",
-          "rspamd_migration_label": "Run Rspamd migration (spam filter)",
-          "rspamd_migration_help": "Additionally runs migrations/migrate_rspamd.sh during the update (updates .env, Nginx /rspamd/, starts the Rspamd container and applies default settings).",
+          "optional_migrations_title": "Optional Updates",
+          "optional_migrations_help": "Collapsible optional setup migrations (e.g. HyCanvas or Rspamd) that can be run standalone or together with a portal update.",
+          "optional_migrations_run_btn": "Run selected migrations",
+          "optional_migrations_confirm": "Run the selected optional migrations now? Other users will see the maintenance screen during execution.",
+          "optional_migrations": {
+            "hycanvas_label": "Run HyCanvas migration (Canvas / Whiteboard)",
+            "hycanvas_help": "Runs migrations/migrate_hycanvas.sh (updates .env, Nginx /hycanvas, starts hycanvas/hycanvas-db containers and creates DB schema).",
+            "rspamd_label": "Run Rspamd migration (spam filter)",
+            "rspamd_help": "Runs migrations/migrate_rspamd.sh (updates .env, Nginx /rspamd/, starts the Rspamd container and applies default settings)."
+          },
           "start_btn": "Install update now",
           "confirm_start": "Start portal update now? All other users will see a maintenance screen during the update.",
           "updating_title": "System is updating",
