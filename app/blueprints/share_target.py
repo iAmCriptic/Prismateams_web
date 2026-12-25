@@ -1,6 +1,6 @@
 """PWA Web Share Target blueprint (files, links, text -> Files, Kanban, Events, Chat)."""
 
-from flask import Blueprint, jsonify, render_template, request, url_for
+from flask import Blueprint, jsonify, render_template, request, send_file, url_for
 from flask_login import current_user, login_required
 from sqlalchemy.orm import joinedload
 
@@ -11,6 +11,7 @@ from app.models.kanban import KanbanBoard
 from app.utils.access_control import check_module_access, has_module_access
 from app.utils.chat_nav import build_chat_nav_items
 from app.utils.kanban_access import accessible_boards_query, can_edit_board
+from app.utils.share_staging import delete_staged_share, get_staged_file_info, get_staged_share
 
 share_target_bp = Blueprint('share_target', __name__)
 
@@ -46,11 +47,61 @@ def index():
         can_events=can_events,
         can_chat=can_chat,
         share_id=(request.args.get('id') or '').strip(),
+        staged_id=(request.args.get('staged') or '').strip(),
         has_error=bool(request.args.get('error')),
         fallback_title=fallback_title,
         fallback_text=fallback_text,
         fallback_url=fallback_url,
     )
+
+
+@share_target_bp.route('/share-target/api/staged/<share_id>', methods=['GET'])
+@login_required
+def api_staged_get(share_id):
+    """Return metadata for a server-staged share payload belonging to current_user."""
+    meta = get_staged_share(share_id, current_user.id)
+    if not meta:
+        return jsonify({'success': False, 'error': 'Share-Daten nicht gefunden oder abgelaufen.'}), 404
+    return jsonify({
+        'success': True,
+        'id': meta['id'],
+        'title': meta.get('title') or '',
+        'url': meta.get('url') or '',
+        'text': meta.get('text') or '',
+        'files': [
+            {
+                'index': f['index'],
+                'name': f['name'],
+                'type': f.get('content_type') or 'application/octet-stream',
+                'size': f.get('size') or 0,
+            }
+            for f in (meta.get('files') or [])
+        ],
+    })
+
+
+@share_target_bp.route('/share-target/api/staged/<share_id>/file/<int:file_index>', methods=['GET'])
+@login_required
+def api_staged_file(share_id, file_index):
+    """Download one staged file blob for loading into the Share Target UI."""
+    info = get_staged_file_info(share_id, current_user.id, file_index)
+    if not info:
+        return jsonify({'success': False, 'error': 'Datei nicht gefunden oder abgelaufen.'}), 404
+    file_path, entry = info
+    return send_file(
+        file_path,
+        mimetype=entry.get('content_type') or 'application/octet-stream',
+        as_attachment=False,
+        download_name=entry.get('name') or f'file-{file_index}',
+    )
+
+
+@share_target_bp.route('/share-target/api/staged/<share_id>', methods=['DELETE'])
+@login_required
+def api_staged_delete(share_id):
+    """Clean up a staged share payload after it has been saved."""
+    delete_staged_share(share_id, current_user.id)
+    return jsonify({'success': True})
 
 
 @share_target_bp.route('/share-target/api/kanban-boards', methods=['GET'])

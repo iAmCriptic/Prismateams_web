@@ -317,7 +317,7 @@ def api_mobile_return():
 @csrf.exempt
 def api_mobile_scan():
     """Mobile API: QR-Code-Scanning."""
-    from app.services.inventory.checkout_service import find_checkout
+    from app.services.inventory.checkout_service import find_checkout, user_can_return_checkout
 
     user = verify_api_token()
     if not user:
@@ -381,6 +381,8 @@ def api_mobile_scan():
     elif qr_type == 'borrow':
         checkout = find_checkout(str(qr_id))
         if checkout:
+            if not user_can_return_checkout(user, checkout):
+                return jsonify({'error': 'Keine Berechtigung.'}), 403
             active = list(checkout.active_items)
             first = active[0] if active else None
             return jsonify({

@@ -259,12 +259,76 @@
     }
   }
 
+  async function loadStagedPayload(stagedId) {
+    if (!stagedId) return null;
+    try {
+      const res = await fetch('/share-target/api/staged/' + encodeURIComponent(stagedId), {
+        credentials: 'same-origin'
+      });
+      if (!res.ok) return null;
+      const meta = await res.json();
+      if (!meta || !meta.success) return null;
+
+      const files = [];
+      const metaFiles = Array.isArray(meta.files) ? meta.files : [];
+      for (let i = 0; i < metaFiles.length; i++) {
+        const f = metaFiles[i];
+        const fileRes = await fetch(
+          '/share-target/api/staged/' + encodeURIComponent(stagedId) + '/file/' + encodeURIComponent(f.index),
+          { credentials: 'same-origin' }
+        );
+        if (!fileRes.ok) continue;
+        const blob = await fileRes.blob();
+        const fileObj = new File([blob], f.name || ('file-' + (i + 1)), {
+          type: f.type || blob.type || 'application/octet-stream'
+        });
+        files.push({
+          name: fileObj.name,
+          type: fileObj.type,
+          size: fileObj.size,
+          blob: fileObj
+        });
+      }
+
+      return {
+        title: meta.title || '',
+        url: meta.url || '',
+        text: meta.text || '',
+        files: files
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function deleteStagedPayload(stagedId) {
+    if (!stagedId) return;
+    try {
+      await fetch('/share-target/api/staged/' + encodeURIComponent(stagedId), {
+        method: 'DELETE',
+        credentials: 'same-origin',
+        headers: { 'X-CSRFToken': csrfToken }
+      });
+    } catch (_) {
+      // ignore
+    }
+  }
+
   async function initSharedPayload() {
     if (ds.hasError === '1') {
       showAlert(ds.i18nErrorGeneric);
     }
 
-    let payload = await loadShareFromDb(ds.shareId);
+    let payload = null;
+    if (ds.stagedId) {
+      payload = await loadStagedPayload(ds.stagedId);
+      if (!payload) {
+        showAlert(ds.i18nErrorGeneric);
+      }
+    }
+    if (!payload) {
+      payload = await loadShareFromDb(ds.shareId);
+    }
     let title = (payload && payload.title) || ds.fallbackTitle || '';
     let text = (payload && payload.text) || ds.fallbackText || '';
     let url = (payload && payload.url) || ds.fallbackUrl || '';
@@ -965,6 +1029,7 @@
       else if (selectedDest === 'chat') result = await submitToChat();
       else throw new Error(ds.i18nErrorNoTarget);
       await deleteShareFromDb(ds.shareId);
+      await deleteStagedPayload(ds.stagedId);
       if (formArea) formArea.classList.add('d-none');
       if (successBox && successText && successLink) {
         successText.textContent = result.message;

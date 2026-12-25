@@ -1600,15 +1600,25 @@
       "hycanvas_active": "Aktiv",
       "hycanvas_inactive": "Nicht aktiv",
       "apple_shortcut": {
-        "title": "Apple (iOS / iPadOS) Teilen-Kurzbefehl",
-        "info": "Safari auf iOS/iPadOS unterstützt das PWA-Teilen-Menü nicht nativ. Mit einem Apple-Kurzbefehl kannst du Links trotzdem direkt aus dem Teilen-Menü an Prismateams senden.",
-        "description": "So richtest du das Teilen für iPhone & iPad im Apple-Teilen-Menü ein:",
-        "step_1": "Öffne die Apple-App „Kurzbefehle“, tippe auf „+“ und aktiviere unter Info (i) „Im Share-Sheet anzeigen“ (für URLs & Text).",
-        "step_2": "Füge die Aktion „URL“ ein, kopiere die Adresse unten und hänge die Kurzbefehl-Eingabe direkt an „?url=“ an.",
-        "step_3": "Füge danach die Aktion „URLs öffnen“ hinzu – fertig.",
-        "url_label": "Kurzbefehl-Ziel-URL",
+        "title": "Apple (iOS / iPadOS / macOS) Teilen-Kurzbefehl",
+        "info": "Safari auf iOS/iPadOS unterstützt das PWA-Teilen-Menü nicht nativ. Mit einem Apple-Kurzbefehl kannst du Dateien jeder Art, Fotos, Links und Texte direkt aus dem Teilen-Menü ins Prismateams-Teilen-Menü senden.",
+        "one_click_title": "Kurzbefehl direkt übernehmen",
+        "one_click_hint": "Installiere die fertige Kurzbefehl-Vorlage mit Icon und füge beim Import nur noch die Server-URL und deinen Token unten ein.",
+        "one_click_btn": "Kurzbefehl installieren",
+        "description": "So richtest du den Kurzbefehl für Dateien, Links & Texte in Apple Kurzbefehle ein:",
+        "step_1": "Öffne Apple Kurzbefehle, erstelle einen neuen Kurzbefehl und aktiviere unter Info (i) „Im Teilen-Blatt anzeigen“ (Eingabe: Beliebig).",
+        "step_2": "Füge „Inhalte von URL abrufen“ mit der API-URL unten hinzu: Methode POST, Anfragetext „Formular“ (Datei-Feld „file“ = Kurzbefehl-Eingabe, Text-Feld „text“ = Kurzbefehl-Eingabe).",
+        "step_3": "Erstelle unten einen Kurzbefehl-Token und trage ihn als Header „Authorization“ (Wert: „Bearer DEIN_TOKEN“) ein.",
+        "step_4": "Füge danach „Wörterbuchwert für share_url abrufen“ → „URLs öffnen“ hinzu – so landest du direkt im Prismateams-Teilen-Menü.",
+        "url_label": "Kurzbefehl-API-URL",
         "copy_btn": "URL kopieren",
         "copied": "Kopiert",
+        "create_token_btn": "Kurzbefehl-Token erstellen",
+        "token_once_hint": "Dieser Token wird nur einmal angezeigt. Kopiere ihn jetzt für den Header „Authorization“:",
+        "token_label": "Kurzbefehl-Authorization-Header",
+        "copy_token_btn": "Token kopieren",
+        "revoke_btn": "Widerrufen",
+        "token_error": "Token-Aktion fehlgeschlagen.",
         "open_share_screen": "Teilen-Screen öffnen"
       }
     },
@@ -4321,7 +4331,9 @@
         "collapse_close": "Anhänge ein- oder ausklappen",
         "inline_badge": "Inline",
         "preview": "Vorschau",
-        "download": "Herunterladen"
+        "download": "Herunterladen",
+        "blocked_virus_notice": "Ein Anhang kann aufgrund von Virenverdacht in diesem Portal nicht dargestellt oder heruntergeladen werden.",
+        "blocked_badge": "Virenverdacht – blockiert"
       },
       "content": {
         "toggle_label": "Ansicht wechseln",

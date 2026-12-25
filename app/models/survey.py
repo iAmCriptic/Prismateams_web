@@ -116,7 +116,7 @@ class Survey(db.Model):
             pages = (
                 SurveyPage.query.options(selectinload(SurveyPage.questions))
                 .filter_by(survey_id=self.id)
-                .order_by(SurveyPage.position)
+                .order_by(SurveyPage.page_order)
                 .all()
             )
         else:

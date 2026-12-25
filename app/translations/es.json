@@ -1556,15 +1556,25 @@
       "hycanvas_active": "Activo",
       "hycanvas_inactive": "Inactivo",
       "apple_shortcut": {
-        "title": "Atajo para compartir en Apple (iOS / iPadOS)",
-        "info": "Safari en iOS/iPadOS no admite de forma nativa el destino para compartir de PWA. Con un atajo de Apple puedes enviar enlaces directamente desde el menú compartir a Prismateams.",
-        "description": "Cómo configurar el envío para iPhone y iPad en el menú compartir de Apple:",
-        "step_1": "Abre la app «Atajos» de Apple, pulsa «+» y activa «Mostrar en hoja para compartir» en Info (i) (para URL y texto).",
-        "step_2": "Añade la acción «URL», copia la dirección de abajo y añade la entrada del atajo justo después de «?url=».",
-        "step_3": "Añade después la acción «Abrir URL» y listo.",
-        "url_label": "URL de destino del atajo",
+        "title": "Atajo para compartir en Apple (iOS / iPadOS / macOS)",
+        "info": "Safari en iOS/iPadOS no admite de forma nativa el destino para compartir de PWA. Con un atajo de Apple puedes enviar archivos, fotos, enlaces y texto directamente desde el menú compartir al menú de Prismateams.",
+        "one_click_title": "Instalar plantilla de atajo",
+        "one_click_hint": "Instala la plantilla lista con icono e introduce abajo la URL del servidor y tu token al importar.",
+        "one_click_btn": "Instalar atajo",
+        "description": "Cómo configurar el atajo para archivos, enlaces y texto en Atajos de Apple:",
+        "step_1": "Abre Atajos de Apple, crea un atajo nuevo y activa «Mostrar en hoja para compartir» en Info (i) (Entrada: Cualquiera).",
+        "step_2": "Añade «Obtener contenido de URL» con la URL de la API de abajo: Método POST, Cuerpo «Formulario» (campo Archivo «file» = Entrada del atajo, campo Texto «text» = Entrada del atajo).",
+        "step_3": "Crea un token de atajo abajo y añádelo como cabecera «Authorization» (valor: «Bearer TU_TOKEN»).",
+        "step_4": "Añade después «Obtener valor del diccionario» para «share_url» → «Abrir URL» para abrir directamente el menú de compartir de Prismateams.",
+        "url_label": "URL de la API del atajo",
         "copy_btn": "Copiar URL",
         "copied": "Copiado",
+        "create_token_btn": "Crear token de atajo",
+        "token_once_hint": "Este token solo se muestra una vez. Cópialo ahora para la cabecera «Authorization»:",
+        "token_label": "Cabecera Authorization del atajo",
+        "copy_token_btn": "Copiar token",
+        "revoke_btn": "Revocar",
+        "token_error": "Error en la acción del token.",
         "open_share_screen": "Abrir pantalla de compartir"
       }
     },
@@ -5072,7 +5082,9 @@
         "collapse_close": "Mostrar u ocultar adjuntos",
         "inline_badge": "Inline",
         "preview": "Vista previa",
-        "download": "Descargar"
+        "download": "Descargar",
+        "blocked_virus_notice": "No se puede mostrar ni descargar un archivo adjunto en este portal por sospecha de virus.",
+        "blocked_badge": "Sospecha de virus – bloqueado"
       },
       "content": {
         "toggle_label": "Cambiar vista",

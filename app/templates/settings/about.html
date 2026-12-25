@@ -137,12 +137,38 @@
     </section>
   </div>
 
-  <section class="sp-group mt-4" aria-labelledby="about-apple-shortcut-heading" id="about-apple-shortcut" data-settings-search-id="about-apple-shortcut">
+  <section class="sp-group mt-4"
+           aria-labelledby="about-apple-shortcut-heading"
+           id="about-apple-shortcut"
+           data-settings-search-id="about-apple-shortcut"
+           data-token-create-url="{{ url_for('settings.about_create_shortcut_token') }}"
+           data-token-delete-tpl="/settings/about/apple-shortcut/tokens/__ID__"
+           data-i18n-revoke="{{ _('settings.about.apple_shortcut.revoke_btn') }}"
+           data-i18n-copied="{{ _('settings.about.apple_shortcut.copied') }}"
+           data-i18n-copy-token="{{ _('settings.about.apple_shortcut.copy_token_btn') }}"
+           data-i18n-error="{{ _('settings.about.apple_shortcut.token_error') }}">
     <div class="sp-group-head">
       <h2 id="about-apple-shortcut-heading" class="sp-group-title"><i class="bi bi-apple" aria-hidden="true"></i>{{ _('settings.about.apple_shortcut.title') }}</h2>
       {{ sp_info(_('settings.about.apple_shortcut.info')) }}
     </div>
     <div class="sp-group-body">
+      {% if apple_shortcut_icloud_url %}
+      <div class="sp-row sp-row--stack">
+        <div class="sp-row-label">
+          <span class="sp-row-label-text">{{ _('settings.about.apple_shortcut.one_click_title') }}</span>
+          <span class="sp-row-hint">{{ _('settings.about.apple_shortcut.one_click_hint') }}</span>
+        </div>
+        <div class="sp-row-control">
+          <a href="{{ apple_shortcut_icloud_url }}"
+             target="_blank"
+             rel="noopener noreferrer"
+             class="btn btn-accent rounded-pill mod-pill-btn">
+            <i class="bi bi-download me-1" aria-hidden="true"></i>{{ _('settings.about.apple_shortcut.one_click_btn') }}
+          </a>
+        </div>
+      </div>
+      {% endif %}
+
       <div class="sp-row sp-row--stack">
         <div class="sp-row-label">
           <span class="sp-row-label-text">{{ _('settings.about.apple_shortcut.description') }}</span>
@@ -150,6 +176,7 @@
             <li>{{ _('settings.about.apple_shortcut.step_1') }}</li>
             <li>{{ _('settings.about.apple_shortcut.step_2') }}</li>
             <li>{{ _('settings.about.apple_shortcut.step_3') }}</li>
+            <li>{{ _('settings.about.apple_shortcut.step_4') }}</li>
           </ol>
         </div>
         <div class="sp-row-control d-flex flex-column align-items-stretch gap-2 w-100">
@@ -157,7 +184,7 @@
             <input type="text"
                    id="appleShortcutShareUrl"
                    class="form-control mod-pill-input settings-about-meta-value--mono"
-                   value="{{ url_for('share_target.index', _external=True) }}?url="
+                   value="{{ url_for('api.api_share', _external=True) }}"
                    readonly
                    aria-label="{{ _('settings.about.apple_shortcut.url_label') }}">
             <button type="button"
@@ -167,10 +194,53 @@
               <i class="bi bi-clipboard me-1" aria-hidden="true"></i><span>{{ _('settings.about.apple_shortcut.copy_btn') }}</span>
             </button>
           </div>
-          <div>
-            <a href="{{ url_for('share_target.index') }}" class="btn btn-accent rounded-pill mod-pill-btn">
+
+          <div class="d-flex flex-wrap align-items-center gap-2 mt-1">
+            {% if not current_user.is_guest %}
+            <button type="button"
+                    class="btn btn-accent rounded-pill mod-pill-btn"
+                    id="createAppleShortcutTokenBtn">
+              <i class="bi bi-key me-1" aria-hidden="true"></i><span>{{ _('settings.about.apple_shortcut.create_token_btn') }}</span>
+            </button>
+            {% endif %}
+            <a href="{{ url_for('share_target.index') }}" class="btn btn-outline-secondary rounded-pill mod-pill-btn">
               <i class="bi bi-share me-1" aria-hidden="true"></i>{{ _('settings.about.apple_shortcut.open_share_screen') }}
             </a>
+          </div>
+
+          <div id="appleShortcutNewTokenWrap" class="alert alert-success py-2 px-3 mt-2 mb-0 d-none" role="status">
+            <div class="small fw-semibold mb-1">{{ _('settings.about.apple_shortcut.token_once_hint') }}</div>
+            <div class="input-group input-group-sm">
+              <input type="text"
+                     id="appleShortcutNewTokenInput"
+                     class="form-control mod-pill-input settings-about-meta-value--mono"
+                     readonly
+                     aria-label="{{ _('settings.about.apple_shortcut.token_label') }}">
+              <button type="button"
+                      class="btn btn-outline-secondary rounded-pill mod-pill-btn ms-2"
+                      id="copyAppleShortcutTokenBtn"
+                      data-copied-label="{{ _('settings.about.apple_shortcut.copied') }}">
+                <i class="bi bi-clipboard me-1" aria-hidden="true"></i><span>{{ _('settings.about.apple_shortcut.copy_token_btn') }}</span>
+              </button>
+            </div>
+          </div>
+
+          <div id="appleShortcutTokenError" class="alert alert-danger py-2 px-3 mt-2 mb-0 small d-none" role="alert"></div>
+
+          <div id="appleShortcutTokenList" class="d-flex flex-column gap-2 mt-2">
+            {% for tok in shortcut_tokens %}
+            <div class="d-flex align-items-center justify-content-between gap-2 px-3 py-2 rounded-3 border bg-body-tertiary" data-token-id="{{ tok.id }}">
+              <div class="small">
+                <span class="settings-about-meta-value--mono fw-semibold">{{ tok.token_prefix }}…</span>
+                <span class="text-body-secondary ms-2">{{ tok.created_at.strftime('%Y-%m-%d %H:%M') if tok.created_at else '' }}</span>
+              </div>
+              <button type="button"
+                      class="btn btn-sm btn-outline-danger rounded-pill mod-pill-btn js-revoke-shortcut-token"
+                      data-token-id="{{ tok.id }}">
+                <i class="bi bi-trash me-1" aria-hidden="true"></i><span>{{ _('settings.about.apple_shortcut.revoke_btn') }}</span>
+              </button>
+            </div>
+            {% endfor %}
           </div>
         </div>
       </div>
@@ -187,28 +257,147 @@
 {% block extra_js %}
 <script>
 (function () {
-  var btn = document.getElementById('copyAppleShortcutUrlBtn');
-  var input = document.getElementById('appleShortcutShareUrl');
-  if (!btn || !input) return;
-  var label = btn.querySelector('span');
-  var defaultText = label ? label.textContent : '';
-  btn.addEventListener('click', function () {
-    var val = input.value || '';
-    var done = function () {
-      if (!label) return;
-      label.textContent = btn.dataset.copiedLabel || defaultText;
-      setTimeout(function () { label.textContent = defaultText; }, 1800);
-    };
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      navigator.clipboard.writeText(val).then(done).catch(function () {
+  var section = document.getElementById('about-apple-shortcut');
+  if (!section) return;
+
+  var csrfToken = (document.querySelector('meta[name="csrf-token"]') || {}).content || '';
+
+  function bindCopyButton(btn, input) {
+    if (!btn || !input) return;
+    var label = btn.querySelector('span');
+    var defaultText = label ? label.textContent : '';
+    btn.addEventListener('click', function () {
+      var val = input.value || '';
+      var done = function () {
+        if (!label) return;
+        label.textContent = btn.dataset.copiedLabel || defaultText;
+        setTimeout(function () { label.textContent = defaultText; }, 1800);
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(val).then(done).catch(function () {
+          input.select();
+          try { document.execCommand('copy'); done(); } catch (_) {}
+        });
+      } else {
         input.select();
         try { document.execCommand('copy'); done(); } catch (_) {}
-      });
-    } else {
-      input.select();
-      try { document.execCommand('copy'); done(); } catch (_) {}
-    }
-  });
+      }
+    });
+  }
+
+  bindCopyButton(
+    document.getElementById('copyAppleShortcutUrlBtn'),
+    document.getElementById('appleShortcutShareUrl')
+  );
+  bindCopyButton(
+    document.getElementById('copyAppleShortcutTokenBtn'),
+    document.getElementById('appleShortcutNewTokenInput')
+  );
+
+  var createBtn = document.getElementById('createAppleShortcutTokenBtn');
+  var newTokenWrap = document.getElementById('appleShortcutNewTokenWrap');
+  var newTokenInput = document.getElementById('appleShortcutNewTokenInput');
+  var tokenError = document.getElementById('appleShortcutTokenError');
+  var tokenList = document.getElementById('appleShortcutTokenList');
+
+  function showTokenError(msg) {
+    if (!tokenError) return;
+    tokenError.textContent = msg || section.dataset.i18nError || '';
+    tokenError.classList.remove('d-none');
+  }
+
+  function clearTokenError() {
+    if (!tokenError) return;
+    tokenError.classList.add('d-none');
+    tokenError.textContent = '';
+  }
+
+  function attachRevokeHandler(btn) {
+    if (!btn) return;
+    btn.addEventListener('click', async function () {
+      clearTokenError();
+      var tokenId = btn.dataset.tokenId;
+      if (!tokenId) return;
+      btn.disabled = true;
+      try {
+        var url = (section.dataset.tokenDeleteTpl || '').replace('__ID__', encodeURIComponent(tokenId));
+        var res = await fetch(url, {
+          method: 'DELETE',
+          credentials: 'same-origin',
+          headers: { 'X-CSRFToken': csrfToken }
+        });
+        var data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error((data && data.error) || section.dataset.i18nError);
+        }
+        var row = btn.closest('[data-token-id]');
+        if (row) row.remove();
+      } catch (err) {
+        showTokenError(err.message);
+        btn.disabled = false;
+      }
+    });
+  }
+
+  document.querySelectorAll('.js-revoke-shortcut-token').forEach(attachRevokeHandler);
+
+  if (createBtn) {
+    createBtn.addEventListener('click', async function () {
+      clearTokenError();
+      createBtn.disabled = true;
+      try {
+        var res = await fetch(section.dataset.tokenCreateUrl, {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRFToken': csrfToken
+          },
+          body: '{}'
+        });
+        var data = await res.json();
+        if (!res.ok || !data.success) {
+          throw new Error((data && data.error) || section.dataset.i18nError);
+        }
+        if (newTokenInput && newTokenWrap) {
+          newTokenInput.value = 'Bearer ' + data.token;
+          newTokenWrap.classList.remove('d-none');
+        }
+        if (tokenList && data.item) {
+          var row = document.createElement('div');
+          row.className = 'd-flex align-items-center justify-content-between gap-2 px-3 py-2 rounded-3 border bg-body-tertiary';
+          row.dataset.tokenId = String(data.item.id);
+
+          var left = document.createElement('div');
+          left.className = 'small';
+          var prefix = document.createElement('span');
+          prefix.className = 'settings-about-meta-value--mono fw-semibold';
+          prefix.textContent = (data.item.token_prefix || '') + '…';
+          var dateSpan = document.createElement('span');
+          dateSpan.className = 'text-body-secondary ms-2';
+          dateSpan.textContent = data.item.created_at || '';
+          left.appendChild(prefix);
+          left.appendChild(dateSpan);
+
+          var delBtn = document.createElement('button');
+          delBtn.type = 'button';
+          delBtn.className = 'btn btn-sm btn-outline-danger rounded-pill mod-pill-btn js-revoke-shortcut-token';
+          delBtn.dataset.tokenId = String(data.item.id);
+          delBtn.innerHTML = '<i class="bi bi-trash me-1" aria-hidden="true"></i><span></span>';
+          delBtn.querySelector('span').textContent = section.dataset.i18nRevoke || 'Revoke';
+          attachRevokeHandler(delBtn);
+
+          row.appendChild(left);
+          row.appendChild(delBtn);
+          tokenList.prepend(row);
+        }
+      } catch (err) {
+        showTokenError(err.message);
+      } finally {
+        createBtn.disabled = false;
+      }
+    });
+  }
 })();
 </script>
 {% endblock %}

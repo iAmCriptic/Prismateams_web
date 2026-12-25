@@ -107,6 +107,18 @@ def _can_access_todo(todo: TodoItem, user: User, user_team_ids: set[int] | None 
     return False
 
 
+def _can_edit_todo(todo: TodoItem, user: User, user_team_ids: set[int] | None = None) -> bool:
+    if not _can_access_todo(todo, user, user_team_ids):
+        return False
+    if todo.visibility == 'public':
+        return bool(
+            todo.created_by_id == user.id
+            or todo.assignee_id == user.id
+            or todo.assignee_id is None
+        )
+    return True
+
+
 def _serialize_todo_item(todo: TodoItem, today: date, can_edit: bool = True) -> dict:
     due_d = todo.due_date
     due_t = todo.due_time
@@ -560,7 +572,7 @@ def api_update_item(source: str, item_id: int):
         todo = db.session.get(TodoItem, item_id)
         if not todo:
             abort(404)
-        if not _can_access_todo(todo, current_user):
+        if not _can_edit_todo(todo, current_user):
             abort(403)
 
         prev_assignee_id = todo.assignee_id
@@ -628,9 +640,16 @@ def api_update_item(source: str, item_id: int):
         })
 
     if source == 'event':
+        if not (
+            (is_module_enabled('module_events') and has_module_access(current_user, 'module_events'))
+            or (is_module_enabled('module_calendar') and has_module_access(current_user, 'module_calendar'))
+        ):
+            abort(403)
         ev_item = db.session.get(EventTodoItem, item_id)
         if not ev_item:
             abort(404)
+        if ev_item.assigned_to_user_id != current_user.id:
+            abort(403)
         todo_list = ev_item.todo_list
         event = todo_list.event
         if 'is_completed' in payload:
@@ -671,7 +690,7 @@ def api_delete_item(item_id: int):
     todo = db.session.get(TodoItem, item_id)
     if not todo:
         abort(404)
-    if not _can_access_todo(todo, current_user):
+    if not _can_edit_todo(todo, current_user):
         abort(403)
 
     affected_users = {current_user.id, todo.created_by_id, todo.assignee_id}

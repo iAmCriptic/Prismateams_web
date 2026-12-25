@@ -133,6 +133,19 @@ def normalize_addresses(addresses):
     return result
 
 
+def _scan_uploaded_attachments(attachments):
+    """Scannt hochgeladene E-Mail-Anhänge vor Versand/Entwurf mit dem Upload-Virenscanner."""
+    from app.utils.upload_scanner import scan_uploaded_file
+
+    for attachment in attachments:
+        if not attachment or not attachment.filename:
+            continue
+        scan_res = scan_uploaded_file(attachment, attachment.filename, strict_content_match=False)
+        if not scan_res.clean:
+            return scan_res
+    return None
+
+
 def build_plain_quote_header(email_msg: EmailMessage) -> str:
     sent_at = email_msg.received_at or email_msg.sent_at or datetime.utcnow()
     header = (
@@ -305,7 +318,7 @@ def _attach_existing_email_attachments(msg, raw_ids: str) -> None:
     }
     for aid in parsed_ids:
         att = atts_by_id.get(aid)
-        if not att or not att.email or not user_can_access_email_message(att.email, 'read'):
+        if not att or att.is_blocked_malware or not att.email or not user_can_access_email_message(att.email, 'read'):
             continue
         try:
             if att.is_large_file and att.file_path:
@@ -475,6 +488,15 @@ def compose():
                 return jsonify({'success': False, 'message': error_msg}), 400
             flash(error_msg, 'danger')
             return render_template('email/compose.html')
+
+        if 'attachments' in request.files:
+            scan_err = _scan_uploaded_attachments(request.files.getlist('attachments'))
+            if scan_err is not None:
+                error_msg = scan_err.reason or 'Anhang wurde aus Sicherheitsgründen abgelehnt.'
+                if is_ajax_request:
+                    return jsonify({'success': False, 'message': error_msg, 'threat': scan_err.threat}), 400
+                flash(error_msg, 'danger')
+                return render_template('email/compose.html')
         
         # Generiere Body-Hash für Idempotenz-Prüfung
         body_hash = hashlib.md5(body_html.encode('utf-8')).hexdigest()
@@ -916,6 +938,14 @@ def save_draft():
         # Speichere Anhänge, falls vorhanden (nur bei FormData)
         if not request.is_json and 'attachments' in request.files:
             attachments = request.files.getlist('attachments')
+            scan_err = _scan_uploaded_attachments(attachments)
+            if scan_err is not None:
+                db.session.rollback()
+                return jsonify({
+                    'success': False,
+                    'message': scan_err.reason or 'Anhang wurde aus Sicherheitsgründen abgelehnt.',
+                    'threat': scan_err.threat,
+                }), 400
             for attachment in attachments:
                 if attachment.filename:
                     attachment.seek(0)

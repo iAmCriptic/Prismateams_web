@@ -29,9 +29,16 @@ def require_api_auth(f):
                 if user and user.is_active:
                     # Flask-Login-kompatibel (ohne private _request_ctx_stack API):
                     # current_user liest aus g._login_user im aktuellen Request-Kontext.
+                    prev_login_user = getattr(g, '_login_user', None)
                     g._login_user = user
                     api_token.mark_as_used()
-                    return f(*args, **kwargs)
+                    try:
+                        return f(*args, **kwargs)
+                    finally:
+                        if prev_login_user is None:
+                            g.pop('_login_user', None)
+                        else:
+                            g._login_user = prev_login_user
         
         return jsonify({
             'success': False,
@@ -52,6 +59,7 @@ from app.blueprints.api_modules.dashboard import register_dashboard_routes
 from app.blueprints.api_modules.notifications import register_notification_routes
 from app.blueprints.api_modules.push import register_push_routes
 from app.blueprints.api_modules.windows import register_windows_routes
+from app.blueprints.api_modules.share import register_share_routes
 
 register_auth_routes(api_bp, require_api_auth, limiter)
 register_meta_routes(api_bp, require_api_auth)
@@ -63,6 +71,7 @@ register_dashboard_routes(api_bp, require_api_auth)
 register_notification_routes(api_bp, require_api_auth)
 register_push_routes(api_bp, require_api_auth)
 register_windows_routes(api_bp, require_api_auth)
+register_share_routes(api_bp, require_api_auth)
 
 
 @api_bp.route('/i18n/packs', methods=['GET'])

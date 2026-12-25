@@ -3,7 +3,7 @@ from datetime import datetime, time, timedelta
 from io import BytesIO
 import json
 
-from flask import Blueprint, current_app, flash, jsonify, redirect, render_template, request, send_file, session, url_for
+from flask import Blueprint, abort, current_app, flash, jsonify, redirect, render_template, request, send_file, session, url_for
 from flask_login import current_user, login_required
 from sqlalchemy import or_
 from sqlalchemy.orm import joinedload, selectinload
@@ -1610,10 +1610,16 @@ def link_kanban(event_id):
         return redirect(url_for('events.view_event', event_id=event_obj.id))
 
     if card_id and card_id.strip():
+        if not (is_module_enabled('module_kanban') and has_module_access(current_user, 'module_kanban')):
+            abort(403)
         try:
             card = KanbanCard.query.get(int(card_id))
             if card:
-                b_id = card.list.board_id if card.list else None
+                from app.utils.kanban_access import can_view_board
+                board = card.list.board if card.list else None
+                if not board or not can_view_board(current_user, board):
+                    abort(403)
+                b_id = board.id
                 existing = EventKanbanLink.query.filter_by(
                     event_id=event_obj.id,
                     kanban_board_id=b_id,
@@ -1635,9 +1641,14 @@ def link_kanban(event_id):
             pass
 
     if board_id and board_id.strip():
+        if not (is_module_enabled('module_kanban') and has_module_access(current_user, 'module_kanban')):
+            abort(403)
         try:
             board = KanbanBoard.query.get(int(board_id))
             if board:
+                from app.utils.kanban_access import can_view_board
+                if not can_view_board(current_user, board):
+                    abort(403)
                 existing = EventKanbanLink.query.filter_by(
                     event_id=event_obj.id,
                     kanban_board_id=board.id,
@@ -1681,7 +1692,11 @@ def sync_kanban_todos(event_id):
 @login_required
 @check_module_access('module_kanban')
 def get_board_cards(board_id):
-    from app.models.kanban import KanbanCard, KanbanList
+    from app.models.kanban import KanbanBoard, KanbanCard, KanbanList
+    from app.utils.kanban_access import can_view_board
+    board = KanbanBoard.query.get_or_404(board_id)
+    if not can_view_board(current_user, board):
+        abort(403)
     cards = (
         KanbanCard.query.join(KanbanList)
         .filter(KanbanList.board_id == board_id, KanbanCard.archived_at.is_(None))
@@ -1760,27 +1775,30 @@ def create_todo_item(event_id):
     due_time = _parse_time(due_time_raw) if due_time_raw else None
 
     kanban_card_id = None
-    if todo_list.kanban_board_id and is_module_enabled('module_kanban'):
-        from app.models.kanban import KanbanCard, KanbanList
-        first_list = (
-            KanbanList.query
-            .filter_by(board_id=todo_list.kanban_board_id)
-            .filter(KanbanList.archived_at.is_(None))
-            .order_by(KanbanList.position.asc(), KanbanList.id.asc())
-            .first()
-        )
-        if first_list:
-            due_dt = datetime.combine(due_date, due_time or time(0, 0)) if due_date else None
-            card = KanbanCard(
-                list_id=first_list.id,
-                title=title[:300],
-                due_date=due_dt,
-                position=len(first_list.cards) + 1,
-                created_by=current_user.id,
+    if todo_list.kanban_board_id and is_module_enabled('module_kanban') and has_module_access(current_user, 'module_kanban'):
+        from app.models.kanban import KanbanBoard, KanbanCard, KanbanList
+        from app.utils.kanban_access import can_edit_board
+        board = KanbanBoard.query.get(todo_list.kanban_board_id)
+        if board and can_edit_board(current_user, board):
+            first_list = (
+                KanbanList.query
+                .filter_by(board_id=todo_list.kanban_board_id)
+                .filter(KanbanList.archived_at.is_(None))
+                .order_by(KanbanList.position.asc(), KanbanList.id.asc())
+                .first()
             )
-            db.session.add(card)
-            db.session.flush()
-            kanban_card_id = card.id
+            if first_list:
+                due_dt = datetime.combine(due_date, due_time or time(0, 0)) if due_date else None
+                card = KanbanCard(
+                    list_id=first_list.id,
+                    title=title[:300],
+                    due_date=due_dt,
+                    position=len(first_list.cards) + 1,
+                    created_by=current_user.id,
+                )
+                db.session.add(card)
+                db.session.flush()
+                kanban_card_id = card.id
 
     item = EventTodoItem(
         todo_list_id=todo_list.id,
@@ -1824,10 +1842,12 @@ def toggle_todo_item(item_id):
         item.completed_at = None
         item.completed_by_id = None
 
-    if item.kanban_card_id and is_module_enabled('module_kanban'):
+    if item.kanban_card_id and is_module_enabled('module_kanban') and has_module_access(current_user, 'module_kanban'):
         from app.models.kanban import KanbanCard
+        from app.utils.kanban_access import can_edit_board
         card = KanbanCard.query.get(item.kanban_card_id)
-        if card:
+        board = card.list.board if card and card.list else None
+        if card and board and can_edit_board(current_user, board):
             card.completed_at = item.completed_at
 
     db.session.commit()

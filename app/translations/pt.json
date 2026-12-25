@@ -986,6 +986,12 @@
       "not_spam_btn": "Not spam",
       "marked_spam": "Email marked as spam and moved to \"{folder}\".",
       "marked_not_spam": "Email marked as not spam and moved to \"{folder}\"."
+    },
+    "view": {
+      "attachments": {
+        "blocked_virus_notice": "Um anexo não pode ser exibido ou baixado neste portal devido à suspeita de vírus.",
+        "blocked_badge": "Suspeita de vírus – bloqueado"
+      }
     }
   },
   "files": {
@@ -1808,15 +1814,25 @@
       "hycanvas_active": "Ativo",
       "hycanvas_inactive": "Inativo",
       "apple_shortcut": {
-        "title": "Atalho de partilha da Apple (iOS / iPadOS)",
-        "info": "O Safari no iOS/iPadOS não suporta nativamente a API Share Target para PWAs. Com um Atalho da Apple pode enviar links diretamente do menu de partilha para o Prismateams.",
-        "description": "Como configurar a partilha no iPhone e iPad no menu de partilha da Apple:",
-        "step_1": "Abra a app «Atalhos» da Apple, toque em «+» e ative «Mostrar na Folha de Partilha» em Info (i) (para URLs e texto).",
-        "step_2": "Adicione a ação «URL», copie o endereço abaixo e anexe a entrada do atalho logo após «?url=».",
-        "step_3": "Adicione em seguida a ação «Abrir URLs» — pronto.",
-        "url_label": "URL de destino do atalho",
+        "title": "Atalho de partilha da Apple (iOS / iPadOS / macOS)",
+        "info": "O Safari no iOS/iPadOS não suporta nativamente a API Share Target para PWAs. Com um Atalho da Apple pode enviar ficheiros, fotos, links e texto diretamente do menu de partilha para o Prismateams.",
+        "one_click_title": "Instalar modelo de atalho",
+        "one_click_hint": "Instale o modelo pronto com ícone e cole o URL do servidor e o seu token abaixo durante a importação.",
+        "one_click_btn": "Instalar atalho",
+        "description": "Como configurar o atalho para ficheiros, links e texto nos Atalhos da Apple:",
+        "step_1": "Abra os Atalhos da Apple, crie um novo atalho e ative «Mostrar na Folha de Partilha» em Info (i) (Entrada: Qualquer).",
+        "step_2": "Adicione «Obter conteúdo de URL» com o URL da API abaixo: Método POST, Corpo «Formulário» (campo Ficheiro «file» = Entrada do atalho, campo Texto «text» = Entrada do atalho).",
+        "step_3": "Crie um token de atalho abaixo e adicione-o como cabeçalho «Authorization» (valor: «Bearer O_SEU_TOKEN»).",
+        "step_4": "Adicione em seguida «Obter valor do dicionário» para «share_url» → «Abrir URLs» para abrir diretamente o menu de partilha do Prismateams.",
+        "url_label": "URL da API do atalho",
         "copy_btn": "Copiar URL",
         "copied": "Copiado",
+        "create_token_btn": "Criar token de atalho",
+        "token_once_hint": "Este token só é mostrado uma vez. Copie-o agora para o cabeçalho «Authorization»:",
+        "token_label": "Cabeçalho Authorization do atalho",
+        "copy_token_btn": "Copiar token",
+        "revoke_btn": "Revogar",
+        "token_error": "Falha na ação do token.",
         "open_share_screen": "Abrir ecrã de partilha"
       }
     },

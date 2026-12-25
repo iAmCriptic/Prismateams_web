@@ -417,6 +417,10 @@ def download_attachment(attachment_id):
     if not user_can_access_email_message(email_msg, 'read'):
         flash(translate('email.flash.no_read_permission'), 'danger')
         return redirect(url_for('email.index'))
+
+    if attachment.is_blocked_malware:
+        flash(translate('email.view.attachments.blocked_virus_notice'), 'danger')
+        return redirect(url_for('email.view_email', email_id=email_msg.id))
     
     try:
         if attachment.size > 1 * 1024 * 1024:

@@ -1600,15 +1600,25 @@
       "hycanvas_active": "Active",
       "hycanvas_inactive": "Inactive",
       "apple_shortcut": {
-        "title": "Apple (iOS / iPadOS) Share Shortcut",
-        "info": "Safari on iOS/iPadOS does not natively support the PWA Share Target API. With an Apple Shortcut, you can still send links directly from the Share Sheet to Prismateams.",
-        "description": "How to set up sharing for iPhone & iPad in the Apple Share Sheet:",
-        "step_1": "Open the Apple \"Shortcuts\" app, tap \"+\", and enable \"Show in Share Sheet\" under Info (i) (for URLs & Text).",
-        "step_2": "Add the \"URL\" action, copy the address below, and append the Shortcut Input right after \"?url=\".",
-        "step_3": "Add the \"Open URLs\" action afterwards — done.",
-        "url_label": "Shortcut target URL",
+        "title": "Apple (iOS / iPadOS / macOS) Share Shortcut",
+        "info": "Safari on iOS/iPadOS does not natively support the PWA Share Target API. With an Apple Shortcut, you can send files of any kind, photos, links, and text directly from the Share Sheet to the Prismateams share menu.",
+        "one_click_title": "Install shortcut template",
+        "one_click_hint": "Install the ready-made shortcut template with icon and paste the server URL and your token below during import.",
+        "one_click_btn": "Install Shortcut",
+        "description": "How to set up the shortcut for files, links & text in Apple Shortcuts:",
+        "step_1": "Open Apple Shortcuts, create a new shortcut, and enable \"Show in Share Sheet\" under Info (i) (Input: Anything).",
+        "step_2": "Add \"Get Contents of URL\" with the API URL below: Method POST, Request Body \"Form\" (File field \"file\" = Shortcut Input, Text field \"text\" = Shortcut Input).",
+        "step_3": "Create a shortcut token below and add it as header \"Authorization\" (value: \"Bearer YOUR_TOKEN\").",
+        "step_4": "Add \"Get Dictionary Value\" for \"share_url\" → \"Open URLs\" afterwards to land directly in the Prismateams share menu.",
+        "url_label": "Shortcut API URL",
         "copy_btn": "Copy URL",
         "copied": "Copied",
+        "create_token_btn": "Create shortcut token",
+        "token_once_hint": "This token is only shown once. Copy it now for the \"Authorization\" header:",
+        "token_label": "Shortcut Authorization header",
+        "copy_token_btn": "Copy token",
+        "revoke_btn": "Revoke",
+        "token_error": "Token action failed.",
         "open_share_screen": "Open share screen"
       }
     },
@@ -5303,7 +5313,9 @@
         "collapse_close": "Toggle attachments",
         "inline_badge": "Inline",
         "preview": "Preview",
-        "download": "Download"
+        "download": "Download",
+        "blocked_virus_notice": "An attachment cannot be displayed or downloaded in this portal due to suspected malware.",
+        "blocked_badge": "Suspected malware – blocked"
       },
       "content": {
         "toggle_label": "Switch view",

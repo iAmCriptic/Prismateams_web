@@ -11,7 +11,7 @@ from app.models.settings import SystemSettings
 from app.models.user import User
 
 
-def _make_user(email, *, is_admin=False, folder_restricted=False):
+def _make_user(email, *, is_admin=False, folder_restricted=False, has_full_access=True):
     user = User(
         email=email,
         first_name="Test",
@@ -19,7 +19,7 @@ def _make_user(email, *, is_admin=False, folder_restricted=False):
         is_active=True,
         is_admin=is_admin,
         is_email_confirmed=True,
-        has_full_access=True,
+        has_full_access=has_full_access and not folder_restricted,
         can_access_public=True,
         can_access_team=True,
         can_access_private=True,
@@ -116,13 +116,11 @@ def test_delete_file_and_folder_blocked_when_spaces_disabled(client, tmp_path):
     db.session.add_all([allowed_folder, other_folder, personal_folder])
     db.session.flush()
 
-    from app.models.file import ResourceACL
-    db.session.add(ResourceACL(
-        resource_type="folder",
-        resource_id=allowed_folder.id,
-        grantee_user_id=restricted.id,
+    from app.models.file import UserFolderAccess
+    db.session.add(UserFolderAccess(
+        user_id=restricted.id,
+        folder_id=allowed_folder.id,
         permission="view",
-        created_by=owner.id,
     ))
 
     f_path = tmp_path / "other.txt"

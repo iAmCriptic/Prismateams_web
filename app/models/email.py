@@ -64,6 +64,7 @@ class EmailMessage(db.Model):
 
 class EmailAttachment(db.Model):
     __tablename__ = 'email_attachments'
+    BLOCKED_MALWARE_CONTENT_TYPE = 'application/x-blocked-malware'
     
     id = db.Column(db.Integer, primary_key=True)
     email_id = db.Column(db.Integer, db.ForeignKey('email_messages.id'), nullable=False, index=True)
@@ -84,6 +85,11 @@ class EmailAttachment(db.Model):
     
     def __repr__(self):
         return f'<EmailAttachment {self.filename}>'
+
+    @property
+    def is_blocked_malware(self) -> bool:
+        """True wenn der Anhang beim Virenscan als verdächtig blockiert wurde."""
+        return self.content_type == self.BLOCKED_MALWARE_CONTENT_TYPE
     
     def get_data_url(self):
         """Get data URL for inline images."""

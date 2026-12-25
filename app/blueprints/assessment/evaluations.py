@@ -12,7 +12,7 @@ from app.models.assessment import (
     AssessmentListSubject,
     AssessmentStand,
 )
-from app.utils.assessment_auth import assessment_role_required
+from app.utils.assessment_auth import assessment_role_required, get_assessment_identity
 from app.utils.assessment_pdf import generate_blank_evaluation_pdf, generate_evaluation_detail_pdf
 
 from .helpers import (
@@ -303,6 +303,12 @@ def print_evaluation(evaluation_id):
 def pdf_evaluation(evaluation_id):
     evaluation = AssessmentEvaluation.query.get_or_404(evaluation_id)
     if evaluation.evaluation_list and not actor_can_access_list(evaluation.evaluation_list):
+        abort(403)
+    actor = current_actor()
+    _, _, roles = get_assessment_identity()
+    if "Administrator" not in roles and not (
+        evaluation.user_type == actor["user_type"] and evaluation.user_id == actor["user_id"]
+    ):
         abort(403)
 
     target_name = None

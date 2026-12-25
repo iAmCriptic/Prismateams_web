@@ -693,6 +693,31 @@ def upsert_folder_emails(mail_conn, folder_name, mailbox_id, fetched: FolderFetc
                                     continue
                                 
                                 if payload:
+                                    from io import BytesIO
+                                    from app.utils.upload_scanner import scan_uploaded_file
+
+                                    scan_res = scan_uploaded_file(
+                                        BytesIO(payload),
+                                        filename,
+                                        strict_content_match=False,
+                                    )
+                                    if not scan_res.clean:
+                                        logging.warning(
+                                            f"Eingehender E-Mail-Anhang '{filename}' durch Virenscanner blockiert "
+                                            f"({scan_res.threat or 'MALWARE'}): {scan_res.reason or ''}"
+                                        )
+                                        attachments_data.append({
+                                            'filename': filename,
+                                            'content_type': EmailAttachment.BLOCKED_MALWARE_CONTENT_TYPE,
+                                            'content': None,
+                                            'file_path': None,
+                                            'size': len(payload),
+                                            'is_inline': False,
+                                            'content_id': None,
+                                            'is_large_file': False,
+                                        })
+                                        continue
+
                                     attachment_size = len(payload)
                                     
                                     max_db_size = 1 * 1024 * 1024

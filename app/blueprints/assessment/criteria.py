@@ -4,7 +4,7 @@ from app import db
 from app.models.assessment import AssessmentCriterion, AssessmentList
 from app.utils.assessment_auth import assessment_role_required, get_assessment_identity
 
-from .helpers import resolve_evaluation_list_from_request
+from .helpers import actor_can_access_list, lists_for_actor, resolve_evaluation_list_from_request
 
 criteria_bp = Blueprint("criteria", __name__)
 
@@ -27,6 +27,9 @@ def api_criteria(criterion_id=None):
             criterion = AssessmentCriterion.query.get(criterion_id)
             if not criterion:
                 return jsonify({"success": False, "message": "Kriterium nicht gefunden."}), 404
+            crit_list = AssessmentList.query.get(criterion.list_id) if criterion.list_id else None
+            if crit_list and not actor_can_access_list(crit_list):
+                return jsonify({"success": False, "message": "Keine Berechtigung."}), 403
             return jsonify(
                 {
                     "success": True,
@@ -40,10 +43,16 @@ def api_criteria(criterion_id=None):
                 }
             )
         query = AssessmentCriterion.query
+        requested_list_id = request.args.get("list_id", type=int)
         if evaluation_list:
             query = query.filter_by(list_id=evaluation_list.id)
-        elif request.args.get("list_id", type=int):
-            query = query.filter_by(list_id=request.args.get("list_id", type=int))
+        elif requested_list_id:
+            if AssessmentList.query.get(requested_list_id):
+                return jsonify({"success": False, "message": "Keine Berechtigung."}), 403
+            query = query.filter(False)
+        else:
+            allowed_ids = [item.id for item in lists_for_actor(require_active=False)]
+            query = query.filter(AssessmentCriterion.list_id.in_(allowed_ids or [-1]))
         criteria = query.order_by(AssessmentCriterion.name.asc()).all()
         return jsonify(
             {

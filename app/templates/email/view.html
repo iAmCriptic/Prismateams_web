@@ -167,7 +167,14 @@
 
         <div class="email-view-body">
             {% if email.attachments %}
+            {% set has_blocked_attachment = email.attachments | selectattr('is_blocked_malware') | list | length > 0 %}
             <div class="email-view-attachments attachments-section">
+                {% if has_blocked_attachment %}
+                <div class="alert alert-danger d-flex align-items-center gap-2 py-2 px-3 mb-2" role="alert">
+                    <i class="bi bi-shield-exclamation flex-shrink-0" aria-hidden="true"></i>
+                    <span>{{ _('email.view.attachments.blocked_virus_notice') }}</span>
+                </div>
+                {% endif %}
                 <div class="d-flex justify-content-between align-items-center mb-2">
                     <h6 class="mb-0">
                         <i class="bi bi-paperclip" aria-hidden="true"></i> {{ _('email.view.attachments.title', count=email.attachments|length) }}
@@ -181,7 +188,9 @@
                         {% for attachment in email.attachments %}
                         <div class="list-group-item d-flex justify-content-between align-items-center gap-2">
                             <div class="d-flex align-items-center min-width-0">
-                                {% if attachment.content_type.startswith('image/') %}
+                                {% if attachment.is_blocked_malware %}
+                                <i class="bi bi-shield-exclamation me-2 text-danger" aria-hidden="true"></i>
+                                {% elif attachment.content_type.startswith('image/') %}
                                 <i class="bi bi-image me-2 text-success" aria-hidden="true"></i>
                                 {% elif attachment.content_type.startswith('application/pdf') %}
                                 <i class="bi bi-file-earmark-pdf me-2 text-danger" aria-hidden="true"></i>
@@ -200,14 +209,19 @@
                                         {% else %}
                                             {{ (attachment.size / 1024)|round(1) }} KB
                                         {% endif %}
+                                        {% if attachment.is_blocked_malware %}
+                                        • <span class="badge text-bg-danger">{{ _('email.view.attachments.blocked_badge') }}</span>
+                                        {% else %}
                                         • {{ attachment.content_type }}
                                         {% if attachment.is_inline %}
                                         • <span class="badge bg-info">{{ _('email.view.attachments.inline_badge') }}</span>
+                                        {% endif %}
                                         {% endif %}
                                     </small>
                                 </div>
                             </div>
                             <div class="email-view-actions">
+                                {% if not attachment.is_blocked_malware %}
                                 {% if attachment.content_type.startswith('image/') and not attachment.is_inline %}
                                 <button class="btn mod-pill-btn mod-pill-btn--icon" type="button" onclick="previewAttachment({{ attachment.id }}, {{ attachment.filename|tojson }})" title="{{ _('email.view.attachments.preview') }}">
                                     <i class="bi bi-eye" aria-hidden="true"></i>
@@ -217,6 +231,7 @@
                                    class="btn mod-pill-btn mod-pill-btn--icon" title="{{ _('email.view.attachments.download') }}">
                                     <i class="bi bi-download" aria-hidden="true"></i>
                                 </a>
+                                {% endif %}
                             </div>
                         </div>
                         {% endfor %}
