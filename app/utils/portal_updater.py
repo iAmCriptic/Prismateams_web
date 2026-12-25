@@ -102,10 +102,11 @@ def is_optional_migration_done(
     project_root: str,
     instance_path: str | None = None,
     *,
+    docker_containers: list[dict] | None = None,
     _dotenv: dict[str, str] | None = None,
     _recorded: set[str] | None = None,
 ) -> bool:
-    """Prüft, ob eine optionale Migration bereits ausgeführt wurde."""
+    """Prüft, ob eine optionale Migration bereits vollständig ausgeführt wurde."""
     recorded = _recorded if _recorded is not None else _get_recorded_optional_migrations(instance_path)
     if item['id'] in recorded:
         return True
@@ -116,6 +117,14 @@ def is_optional_migration_done(
         profiles = {p.strip().lower() for p in dotenv.get('COMPOSE_PROFILES', '').split(',') if p.strip()}
         flag_val = dotenv.get(flag, '').strip().lower()
         if profile in profiles and flag_val in ('1', 'true', 'yes', 'on'):
+            # Wenn Docker-Container bekannt sind, muss der Ziel-Container auch tatsächlich existieren
+            # (verhindert Fehl-Erkennung, falls ein früherer Lauf nach dem .env-Schritt abbrach).
+            if docker_containers is not None:
+                return any(
+                    str(c.get('compose_service') or '').strip().lower() == profile
+                    or profile in str(c.get('name') or '').strip().lower()
+                    for c in docker_containers
+                )
             return True
     return False
 
@@ -124,6 +133,7 @@ def get_optional_migrations(
     project_root: str,
     instance_path: str | None = None,
     *,
+    docker_containers: list[dict] | None = None,
     include_completed: bool = False,
 ) -> list[dict[str, str]]:
     """Gibt verfügbare optionale Shell-Migrationen zurück (standardmäßig nur noch nicht ausgeführte)."""
@@ -138,6 +148,7 @@ def get_optional_migrations(
             item,
             project_root,
             instance_path,
+            docker_containers=docker_containers,
             _dotenv=dotenv,
             _recorded=recorded,
         ):

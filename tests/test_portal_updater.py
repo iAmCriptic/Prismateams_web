@@ -627,11 +627,17 @@ def test_get_optional_migrations_filters_already_executed(tmp_path):
 
     # .env marks hycanvas as already migrated -> only rspamd remains
     (project_root / '.env').write_text(
-        'COMPOSE_PROFILES=proxy,hycanvas\nHYCANVAS_ENABLED=True\n',
+        'COMPOSE_PROFILES=proxy,hycanvas,rspamd\nHYCANVAS_ENABLED=True\nRSPAMD_ENABLED=True\n',
         encoding='utf-8',
     )
-    pending_after_env = portal_updater.get_optional_migrations(str(project_root), str(instance_path))
-    assert [m['id'] for m in pending_after_env] == ['rspamd']
+    # If Docker containers are known and rspamd container is missing (e.g. aborted run),
+    # rspamd must still be shown as pending while hycanvas (running) is hidden.
+    pending_with_docker = portal_updater.get_optional_migrations(
+        str(project_root),
+        str(instance_path),
+        docker_containers=[{'name': 'prismateams-hycanvas-1', 'compose_service': 'hycanvas'}],
+    )
+    assert [m['id'] for m in pending_with_docker] == ['rspamd']
 
     # Recording rspamd as done hides it too
     portal_updater._mark_optional_migration_done(str(instance_path), 'rspamd')
