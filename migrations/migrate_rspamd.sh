@@ -94,16 +94,20 @@ fi
 HOST_RSPAMD_PORT="$(get_env RSPAMD_HOST_PORT)"
 HOST_RSPAMD_PORT="${HOST_RSPAMD_PORT:-11334}"
 HOST_NGINX_UPDATED=0
+HOST_NGINX_BACKUPS=()
 for HOST_NGINX_CONF in "/etc/nginx/sites-available/teamportal" "/etc/nginx/sites-available/prismateams"; do
     if [[ -f "${HOST_NGINX_CONF}" ]] && ! grep -q "location /rspamd/" "${HOST_NGINX_CONF}"; then
         if [[ -w "${HOST_NGINX_CONF}" ]]; then
-            python3 - "${HOST_NGINX_CONF}" "${HOST_RSPAMD_PORT}" << 'PYEOF'
+            BACKUP_FILE="${HOST_NGINX_CONF}.rspamd-mig.bak"
+            cp -p "${HOST_NGINX_CONF}" "${BACKUP_FILE}"
+            if python3 - "${HOST_NGINX_CONF}" "${HOST_RSPAMD_PORT}" << 'PYEOF'
 import pathlib, re, sys
 p = pathlib.Path(sys.argv[1])
 port = sys.argv[2]
 text = p.read_text(encoding='utf-8')
-m = re.search(r'^([ \t]*)location\s+/\s*\{', text, flags=re.MULTILINE)
-if m:
+matches = list(re.finditer(r'^([ \t]*)location\s+/\s*\{', text, flags=re.MULTILINE))
+if matches:
+    m = matches[-1]
     indent = m.group(1)
     inner = indent + '    '
     block = (
@@ -122,22 +126,43 @@ if m:
     text = text[:m.start()] + block + text[m.start():]
     p.write_text(text, encoding='utf-8')
     print(f"  -> location /rspamd/ in {p} ergänzt.")
+    sys.exit(0)
 else:
     print(f"  -> WARNUNG: Kein 'location / {{' in {p} gefunden – bitte manuell ergänzen.")
+    sys.exit(2)
 PYEOF
-            HOST_NGINX_UPDATED=1
+            then
+                HOST_NGINX_UPDATED=1
+                HOST_NGINX_BACKUPS+=("${HOST_NGINX_CONF}|${BACKUP_FILE}")
+            else
+                rm -f "${BACKUP_FILE}"
+            fi
         else
             echo "  -> WARNUNG: ${HOST_NGINX_CONF} nicht beschreibbar (kein Root). Für Host-Nginx bitte 'sudo bash migrations/migrate_rspamd.sh' ausführen."
         fi
     fi
 done
 
-if [[ "${HOST_NGINX_UPDATED}" -eq 1 ]] && command -v nginx >/dev/null 2>&1; then
-    if nginx -t >/dev/null 2>&1; then
-        systemctl reload nginx 2>/dev/null || service nginx reload 2>/dev/null || true
-        echo "  -> Host-Nginx neu geladen."
+if [[ "${HOST_NGINX_UPDATED}" -eq 1 ]]; then
+    if command -v nginx >/dev/null 2>&1; then
+        if nginx -t >/dev/null 2>&1; then
+            for entry in "${HOST_NGINX_BACKUPS[@]}"; do
+                rm -f "${entry#*|}"
+            done
+            systemctl reload nginx 2>/dev/null || service nginx reload 2>/dev/null || true
+            echo "  -> Host-Nginx erfolgreich geprüft und neu geladen."
+        else
+            echo "  -> FEHLER: nginx -t fehlgeschlagen – stelle ursprüngliche Host-Nginx-Konfiguration wieder her..."
+            for entry in "${HOST_NGINX_BACKUPS[@]}"; do
+                orig="${entry%%|*}"
+                bak="${entry#*|}"
+                [[ -f "${bak}" ]] && mv -f "${bak}" "${orig}"
+            done
+        fi
     else
-        echo "  -> WARNUNG: nginx -t fehlgeschlagen – bitte Host-Nginx-Konfiguration prüfen."
+        for entry in "${HOST_NGINX_BACKUPS[@]}"; do
+            rm -f "${entry#*|}"
+        done
     fi
 fi
 
