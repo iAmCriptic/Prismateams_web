@@ -673,11 +673,10 @@ def create_file():
 
     if not parent_folder and folder_id:
         parent_folder = Folder.query.get(folder_id)
-    if (
-        (private_enabled or team_enabled or (parent_folder and getattr(parent_folder, 'storage_backend', 'local') == 'nextcloud'))
-        and parent_folder
-        and not can_edit_folder(parent_folder, current_user)
-    ):
+    if is_user_folder_restricted(current_user) and not parent_folder:
+        flash('Keine Berechtigung für diesen Ordner.', 'danger')
+        return redirect(_safe_referrer_or(url_for('files.index')))
+    if parent_folder and not can_edit_folder(parent_folder, current_user):
         flash('Keine Berechtigung für diesen Ordner.', 'danger')
         return redirect(_safe_referrer_or(url_for('files.index')))
     space = resolve_space_for_parent(parent_folder, files_view or 'public')
@@ -825,11 +824,10 @@ def create_office_file():
 
     if not parent_folder and folder_id:
         parent_folder = Folder.query.get(folder_id)
-    if (
-        (private_enabled or team_enabled or (parent_folder and getattr(parent_folder, 'storage_backend', 'local') == 'nextcloud'))
-        and parent_folder
-        and not can_edit_folder(parent_folder, current_user)
-    ):
+    if is_user_folder_restricted(current_user) and not parent_folder:
+        flash('Keine Berechtigung für diesen Ordner.', 'danger')
+        return redirect(_safe_referrer_or(url_for('files.index')))
+    if parent_folder and not can_edit_folder(parent_folder, current_user):
         flash('Keine Berechtigung für diesen Ordner.', 'danger')
         return redirect(_safe_referrer_or(url_for('files.index')))
     space = resolve_space_for_parent(parent_folder, files_view or 'public')
