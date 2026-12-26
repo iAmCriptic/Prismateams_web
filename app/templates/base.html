@@ -293,7 +293,7 @@
     
     {% block extra_css %}{% endblock %}
 </head>
-<body{% if _assess_scope %} class="assessment-scope-solo"{% elif force_light_theme %} class="auth-scope"{% elif request.endpoint and request.endpoint.startswith('setup.') %} class="setup-scope"{% elif _is_meetings_call %} class="meetings-call-scope embed-scope"{% elif request.args.get('embed') or request.form.get('embed') %} class="embed-scope"{% endif %}>
+<body{% if _assess_scope %} class="assessment-scope-solo"{% elif force_light_theme %} class="auth-scope"{% elif request.endpoint and request.endpoint.startswith('setup.') %} class="setup-scope"{% elif _is_meetings_call %} class="meetings-call-scope embed-scope"{% elif request.args.get('embed') or request.form.get('embed') %} class="embed-scope"{% endif %} data-color-picker-i18n='{{ {"title": _("common.color_picker.title"), "choose": _("common.color_picker.choose"), "reset": _("common.color_picker.reset"), "apply": _("common.color_picker.apply"), "close": _("common.close")}|tojson }}'>
     {% set _is_setup = request.endpoint and request.endpoint.startswith('setup.') %}
     {% set _is_embed = request.args.get('embed') or request.form.get('embed') or _is_meetings_call %}
     {# Standalone auth pages (login/register/confirm-email/…) — no app chrome even when logged in #}
@@ -478,6 +478,7 @@
     <script src="{{ url_for('static', filename='js/apple-pdf-helper.js') }}?v=20261222"></script>
     <script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}"></script>
     <script src="{{ url_for('static', filename='js/mod-wheel-picker.js') }}?v=20261130-leftalign"></script>
+    <script src="{{ url_for('static', filename='js/mod-color-picker.js') }}"></script>
     {% if current_user.is_authenticated and session.get('user_scope') != 'assessment' %}
     <script>
     window.PT_DASHBOARD_SSE_URL = {{ (url_for('sse.dashboard_events') if config.REDIS_ENABLED else '')|tojson }};

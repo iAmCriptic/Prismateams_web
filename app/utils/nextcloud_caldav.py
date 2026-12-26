@@ -6,7 +6,9 @@ import json
 import logging
 import re
 import uuid
-import xml.etree.ElementTree as ET
+import xml.etree.ElementTree as _stdlib_ET
+from defusedxml import ElementTree as DefusedET
+from defusedxml.common import DefusedXmlException
 from dataclasses import dataclass, field
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Optional
@@ -51,6 +53,14 @@ class RemoteCalEvent:
     attendees: list[dict[str, str]] = field(default_factory=list)
 
 
+def _parse_xml_safely(content: bytes) -> _stdlib_ET.Element:
+    """Parse XML securely using defusedxml (blocks XXE, DTD, and entity expansion)."""
+    try:
+        return DefusedET.fromstring(content)
+    except DefusedXmlException as exc:
+        raise ValueError('Unsafe XML payload rejected') from exc
+
+
 def _strip_etag(raw: str | None) -> str:
     val = (raw or '').strip()
     if val.startswith('W/'):
@@ -58,8 +68,8 @@ def _strip_etag(raw: str | None) -> str:
     return val.strip('"')
 
 
-def _ok_prop_elements(resp_el: ET.Element) -> list[ET.Element]:
-    props: list[ET.Element] = []
+def _ok_prop_elements(resp_el: _stdlib_ET.Element) -> list[_stdlib_ET.Element]:
+    props: list[_stdlib_ET.Element] = []
     for ps in resp_el.findall('d:propstat', NS):
         st = ps.find('d:status', NS)
         if st is not None and st.text and '200' not in st.text:
@@ -157,7 +167,7 @@ class NextcloudCalDAVClient:
                 timeout=30,
             )
             if resp.status_code in (200, 207) and resp.content:
-                root = ET.fromstring(resp.content)
+                root = _parse_xml_safely(resp.content)
                 href_el = root.find('.//cal:calendar-home-set/d:href', NS)
                 if href_el is not None and href_el.text:
                     return self._abs_url(href_el.text.strip()).rstrip('/') + '/'
@@ -193,8 +203,8 @@ class NextcloudCalDAVClient:
         if not resp.content:
             return []
         try:
-            root = ET.fromstring(resp.content)
-        except ET.ParseError:
+            root = _parse_xml_safely(resp.content)
+        except (_stdlib_ET.ParseError, ValueError):
             return []
         calendars: list[RemoteCalendar] = []
         home_norm = home_url.rstrip('/')
@@ -348,8 +358,8 @@ class NextcloudCalDAVClient:
         if not resp.content:
             return []
         try:
-            root = ET.fromstring(resp.content)
-        except ET.ParseError:
+            root = _parse_xml_safely(resp.content)
+        except (_stdlib_ET.ParseError, ValueError):
             return []
         events: list[RemoteCalEvent] = []
         for resp_el in root.findall('d:response', NS):

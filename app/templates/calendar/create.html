@@ -83,7 +83,7 @@
                     <div class="calendar-form-fields">
                         <div class="calendar-form-field">
                             <label for="recurrence_type" class="form-label">{{ _('calendar.create.form.recurrence.type_label') }}</label>
-                            <select class="form-select" id="recurrence_type" name="recurrence_type">
+                            <select class="form-select" id="recurrence_type" name="recurrence_type" data-mod-pill-select>
                                 <option value="none">{{ _('calendar.create.form.recurrence.options.none') }}</option>
                                 <option value="daily">{{ _('calendar.create.form.recurrence.options.daily') }}</option>
                                 <option value="weekly">{{ _('calendar.create.form.recurrence.options.weekly') }}</option>
@@ -109,7 +109,7 @@
                         </div>
                         <div class="calendar-form-field">
                             <label for="recurrence_end_date" class="form-label">{{ _('calendar.create.form.recurrence.end_label') }}</label>
-                            <input type="datetime-local" class="form-control" id="recurrence_end_date" name="recurrence_end_date">
+                            <input type="datetime-local" class="form-control" id="recurrence_end_date" name="recurrence_end_date" data-mod-pill-datetime>
                             <small class="form-text">{{ _('calendar.create.form.recurrence.end_help') }}</small>
                         </div>
                     </div>
@@ -131,11 +131,11 @@
                     <label class="form-label">{{ _('calendar.create.form.start_time') }}</label>
                     <div class="row g-2">
                         <div class="col-6">
-                            <input type="date" class="form-control" id="start_date" name="start_date" required>
+                            <input type="date" class="form-control" id="start_date" name="start_date" data-mod-pill-datetime data-date-only="true" required>
                             <small class="form-text">Datum</small>
                         </div>
                         <div class="col-6">
-                            <input type="time" class="form-control" id="start_time" name="start_time">
+                            <input type="time" class="form-control" id="start_time" name="start_time" data-mod-pill-datetime data-time-only="true">
                             <small class="form-text">Uhrzeit (optional - leer = ganztägig)</small>
                         </div>
                     </div>
@@ -144,11 +144,11 @@
                     <label class="form-label">{{ _('calendar.create.form.end_time') }}</label>
                     <div class="row g-2">
                         <div class="col-6">
-                            <input type="date" class="form-control" id="end_date" name="end_date" required>
+                            <input type="date" class="form-control" id="end_date" name="end_date" data-mod-pill-datetime data-date-only="true" required>
                             <small class="form-text">Datum</small>
                         </div>
                         <div class="col-6">
-                            <input type="time" class="form-control" id="end_time" name="end_time">
+                            <input type="time" class="form-control" id="end_time" name="end_time" data-mod-pill-datetime data-time-only="true">
                             <small class="form-text">Uhrzeit (optional - leer = ganztägig)</small>
                         </div>
                     </div>
@@ -167,7 +167,7 @@
             <div class="calendar-form-fields">
                 <div class="calendar-form-field">
                     <label for="calendar_id" class="form-label">{{ _('calendar.create.form.calendar_label') }}</label>
-                    <select class="form-select" id="calendar_id" name="calendar_id" required>
+                    <select class="form-select" id="calendar_id" name="calendar_id" data-mod-pill-select required>
                         {% for cal in writable_calendars %}
                         <option value="{{ cal.id }}" data-calendar-type="{{ cal.calendar_type }}" data-calendar-color="{{ cal.color }}" {% if cal.id == default_calendar_id %}selected{% endif %}>{{ cal.name }}</option>
                         {% endfor %}

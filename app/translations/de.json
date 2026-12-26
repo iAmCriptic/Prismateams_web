@@ -142,7 +142,13 @@
     "list_view": "Listenansicht",
     "menu": "Menü",
     "toggle": "Umschalten",
-    "add": "Hinzufügen"
+    "add": "Hinzufügen",
+    "color_picker": {
+      "title": "Farbe wählen",
+      "choose": "Farbe wählen",
+      "reset": "Zurücksetzen",
+      "apply": "Übernehmen"
+    }
   },
   "context_menu": {
     "copy_info": "Infos kopieren",

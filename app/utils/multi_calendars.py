@@ -190,8 +190,17 @@ def fold_events_calendar_into_public():
     return updated or 0
 
 
+def _is_guest_user(user) -> bool:
+    return bool(user and getattr(user, 'is_guest', False))
+
+
 def get_or_create_personal_calendar(user):
+    if not user:
+        return None
     user_id = user.id if hasattr(user, 'id') else int(user)
+    owner = user if hasattr(user, 'is_guest') else User.query.get(user_id)
+    if _is_guest_user(owner):
+        return None
     cal = (
         Calendar.query.filter_by(calendar_type='personal', owner_id=user_id, is_default=True)
         .order_by(Calendar.id.asc())
@@ -206,7 +215,8 @@ def get_or_create_personal_calendar(user):
     )
     if cal:
         return _mark_default(cal)
-    owner = user if hasattr(user, 'full_name') else User.query.get(user_id)
+    if not hasattr(owner, 'full_name'):
+        owner = User.query.get(user_id)
     name = PERSONAL_CALENDAR_NAME
     if owner and getattr(owner, 'full_name', None):
         name = owner.full_name
@@ -223,28 +233,42 @@ def get_or_create_personal_calendar(user):
 
 
 def _ensure_personal_calendars_for_active_users():
-    """Batch-ensure every active user has a default personal calendar (2 queries instead of 2N)."""
-    active_users = User.query.filter_by(is_active=True).all()
-    if not active_users:
+    """Ensure every active non-guest user has a default personal calendar (only fetches missing users)."""
+    has_default_subq = (
+        db.session.query(Calendar.owner_id)
+        .filter(
+            Calendar.calendar_type == 'personal',
+            Calendar.is_default.is_(True),
+            Calendar.owner_id.isnot(None),
+        )
+        .subquery()
+    )
+    missing_users = (
+        User.query.filter(
+            User.is_active.is_(True),
+            User.is_guest.is_(False),
+            ~User.id.in_(db.session.query(has_default_subq.c.owner_id)),
+        )
+        .all()
+    )
+    if not missing_users:
         return
-    user_ids = [u.id for u in active_users]
+    missing_ids = [u.id for u in missing_users]
     existing_cals = (
         Calendar.query.filter(
             Calendar.calendar_type == 'personal',
-            Calendar.owner_id.in_(user_ids),
+            Calendar.owner_id.in_(missing_ids),
         )
-        .order_by(Calendar.is_default.desc(), Calendar.id.asc())
+        .order_by(Calendar.id.asc())
         .all()
     )
     by_owner = {}
     for cal in existing_cals:
         by_owner.setdefault(cal.owner_id, []).append(cal)
-    created_any = False
-    for u in active_users:
+    for u in missing_users:
         cals = by_owner.get(u.id)
         if cals:
-            if not any(c.is_default for c in cals):
-                cals[0].is_default = True
+            cals[0].is_default = True
         else:
             name = getattr(u, 'full_name', None) or PERSONAL_CALENDAR_NAME
             db.session.add(Calendar(
@@ -254,14 +278,15 @@ def _ensure_personal_calendars_for_active_users():
                 color=_color_for_user(u.id),
                 is_default=True,
             ))
-            created_any = True
-    if created_any:
-        db.session.flush()
+    db.session.flush()
 
 
 def list_personal_calendars(user):
+    if not user or _is_guest_user(user):
+        return []
     user_id = user.id if hasattr(user, 'id') else int(user)
-    get_or_create_personal_calendar(user)
+    if get_or_create_personal_calendar(user) is None:
+        return []
     return (
         Calendar.query.filter_by(calendar_type='personal', owner_id=user_id)
         .order_by(Calendar.is_default.desc(), Calendar.name.asc(), Calendar.id.asc())
@@ -327,15 +352,44 @@ def list_team_calendars_for_user(user):
     teams = filter_teams_with_section(teams, 'calendar')
     if not teams:
         return []
+    existing_team_cals = (
+        Calendar.query.filter(
+            Calendar.calendar_type == 'team',
+            Calendar.team_id.in_([t.id for t in teams]),
+        )
+        .order_by(Calendar.is_default.desc(), Calendar.id.asc())
+        .all()
+    )
+    cals_by_team = {}
+    for cal in existing_team_cals:
+        cals_by_team.setdefault(cal.team_id, []).append(cal)
+
     calendars = []
     seen_team_ids = set()
+    dirty = False
     for team in teams:
         if team.id in seen_team_ids:
             continue
         seen_team_ids.add(team.id)
-        cal = get_or_create_team_calendar(team, created_by=getattr(user, 'id', None))
-        if cal:
+        team_cals = cals_by_team.get(team.id, [])
+        if len(team_cals) == 1:
+            cal = team_cals[0]
+            if not cal.is_default:
+                cal.is_default = True
+                dirty = True
+            if cal.name != team.name:
+                cal.name = team.name
+                dirty = True
+            if team.color and cal.color != team.color:
+                cal.color = team.color
+                dirty = True
             calendars.append(cal)
+        else:
+            cal = get_or_create_team_calendar(team, created_by=getattr(user, 'id', None))
+            if cal:
+                calendars.append(cal)
+    if dirty:
+        db.session.flush()
     return calendars
 
 
@@ -409,6 +463,8 @@ def can_create_in_calendar(user, calendar):
     if calendar.calendar_type == 'imported':
         return False
     if calendar.calendar_type == 'nextcloud':
+        if _is_guest_user(user):
+            return False
         from app.utils.nextcloud_calendar_settings import is_nextcloud_calendar_active
         return is_nextcloud_calendar_active() and not bool(getattr(calendar, 'remote_read_only', False))
     from app.utils.user_content_access import (
@@ -424,7 +480,7 @@ def can_create_in_calendar(user, calendar):
             return False
         return True
     if calendar.calendar_type == 'personal':
-        if not is_calendar_personal_enabled():
+        if not is_calendar_personal_enabled() or _is_guest_user(user):
             return False
         if not user_bypasses_content_restrictions(user) and not user_may_access_private(user):
             return False
@@ -447,12 +503,14 @@ def can_manage_calendar(user, calendar):
     if calendar.calendar_type == 'imported':
         return calendar.owner_id == user.id
     if calendar.calendar_type == 'personal':
-        return calendar.owner_id == user.id
+        return not _is_guest_user(user) and calendar.owner_id == user.id
     if calendar.calendar_type == 'team':
         return _is_team_member(user, calendar.team_id)
     if calendar.calendar_type == 'public':
         return True
     if calendar.calendar_type == 'nextcloud':
+        if _is_guest_user(user):
+            return False
         from app.utils.nextcloud_calendar_settings import is_nextcloud_calendar_active
         return is_nextcloud_calendar_active() and not bool(getattr(calendar, 'remote_read_only', False))
     return False
@@ -580,9 +638,11 @@ def _invite_overlay_event_ids(user, selected_calendar_ids):
     Only events on *other personal* calendars — never public/events/imported
     (those must be explicitly selected to avoid the participant leak).
     """
-    if not is_calendar_personal_enabled():
+    if not is_calendar_personal_enabled() or _is_guest_user(user):
         return set()
     personal = get_or_create_personal_calendar(user)
+    if not personal:
+        return set()
     selected = set(selected_calendar_ids or [])
     own_personal_ids = {
         c.id for c in Calendar.query.filter_by(calendar_type='personal', owner_id=user.id).all()
@@ -727,16 +787,20 @@ def default_calendar_for_user(user):
         user_may_access_team,
     )
 
-    if is_calendar_personal_enabled() and user and user_may_access_private(user):
-        return get_or_create_personal_calendar(user)
+    if is_calendar_personal_enabled() and user and not _is_guest_user(user) and user_may_access_private(user):
+        personal = get_or_create_personal_calendar(user)
+        if personal:
+            return personal
     if is_calendar_team_enabled() and user and user_may_access_team(user):
         teams = list_team_calendars_for_user(user)
         if teams:
             return teams[0]
     if is_calendar_public_enabled() and (not user or user_may_access_public(user)):
         return get_public_calendar()
-    if is_calendar_personal_enabled() and user:
-        return get_or_create_personal_calendar(user)
+    if is_calendar_personal_enabled() and user and not _is_guest_user(user):
+        personal = get_or_create_personal_calendar(user)
+        if personal:
+            return personal
     if is_calendar_team_enabled() and user:
         teams = list_team_calendars_for_user(user)
         if teams:
@@ -792,7 +856,7 @@ def list_sidebar_calendars(user):
     imported = []
 
     if portal_active:
-        if is_calendar_personal_enabled() and user and user_may_access_private(user):
+        if is_calendar_personal_enabled() and user and not _is_guest_user(user) and user_may_access_private(user):
             _ensure_personal_calendars_for_active_users()
             personals = list_personal_calendars(user)
             personal = get_or_create_personal_calendar(user)
@@ -827,7 +891,8 @@ def list_sidebar_calendars(user):
                     continue
                 personal_others.append(cal)
             elif cal.calendar_type == 'imported':
-                imported.append(cal)
+                if can_view_calendar(user, cal):
+                    imported.append(cal)
             elif cal.calendar_type == 'team':
                 continue
         personal_others.sort(key=lambda c: (calendar_display_name(c, user) or c.name or '').lower())
@@ -947,6 +1012,15 @@ def fallback_calendar_for(calendar):
     return get_public_calendar()
 
 
+def _sanitize_hex_color(color, default):
+    if not color:
+        return default
+    cleaned = str(color).strip().lower()
+    if len(cleaned) == 7 and cleaned.startswith('#') and all(c in '0123456789abcdef' for c in cleaned[1:]):
+        return cleaned
+    return default
+
+
 def create_extra_calendar(user, name, calendar_type, color=None, team_id=None):
     name = (name or '').strip()
     if not name:
@@ -955,13 +1029,13 @@ def create_extra_calendar(user, name, calendar_type, color=None, team_id=None):
     if calendar_type not in ('personal', 'public'):
         return None, 'invalid_type'
     if calendar_type == 'personal':
-        if not is_calendar_personal_enabled():
+        if not is_calendar_personal_enabled() or _is_guest_user(user):
             return None, 'personal_disabled'
         cal = Calendar(
             name=name,
             calendar_type='personal',
             owner_id=user.id,
-            color=color or _color_for_user(user.id),
+            color=_sanitize_hex_color(color, _color_for_user(user.id)),
             is_default=False,
         )
         db.session.add(cal)
@@ -972,7 +1046,7 @@ def create_extra_calendar(user, name, calendar_type, color=None, team_id=None):
             name=name,
             calendar_type='public',
             owner_id=user.id,
-            color=color or DEFAULT_PUBLIC_COLOR,
+            color=_sanitize_hex_color(color, DEFAULT_PUBLIC_COLOR),
             is_default=False,
         )
         db.session.add(cal)
@@ -989,9 +1063,9 @@ def update_calendar_meta(user, calendar, *, name=None, color=None, hidden_from_o
         if name:
             calendar.name = name
     if color is not None:
-        color = color.strip()
-        if len(color) == 7 and color.startswith('#'):
-            calendar.color = color
+        sanitized = _sanitize_hex_color(color, None)
+        if sanitized:
+            calendar.color = sanitized
     if hidden_from_others is not None and calendar.calendar_type == 'personal' and calendar.owner_id == user.id:
         calendar.hidden_from_others = bool(hidden_from_others)
     return True

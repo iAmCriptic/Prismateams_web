@@ -202,3 +202,58 @@ def test_parse_google_rrule_respects_count():
     assert parsed['recurrence_type'] == 'daily'
     assert parsed['recurrence_end_date'] is not None
     assert parsed['recurrence_end_date'].date().isoformat() == '2026-08-07'
+
+
+def test_sync_google_calendar_source_incremental_sync_token(app):
+    user = _create_user('inc_user')
+    save_google_calendar_connection(user, {
+        'access_token': 'valid-token',
+        'refresh_token': 'refresh-123',
+        'expires_at': (datetime.utcnow() + timedelta(hours=1)).isoformat(),
+    })
+    source = CalendarSyncSource(
+        name='Inc Google Calendar',
+        url='google-calendar://primary',
+        created_by=user.id,
+        is_active=True,
+    )
+    db.session.add(source)
+    db.session.commit()
+
+    init_resp = MagicMock()
+    init_resp.status_code = 200
+    init_resp.json.return_value = {
+        'nextSyncToken': 'tok-1',
+        'items': [
+            {
+                'id': 'g1',
+                'summary': 'Initial',
+                'start': {'dateTime': '2026-06-10T10:00:00Z'},
+                'end': {'dateTime': '2026-06-10T11:00:00Z'},
+            },
+            {
+                'id': 'g2',
+                'summary': 'Keep Me',
+                'start': {'dateTime': '2026-06-11T10:00:00Z'},
+                'end': {'dateTime': '2026-06-11T11:00:00Z'},
+            },
+        ],
+    }
+    with patch('app.utils.google_calendar_sync.requests.get', return_value=init_resp):
+        ok, _, created, updated, deleted = sync_calendar_source(source)
+    assert ok is True and (created, updated, deleted) == (2, 0, 0)
+
+    inc_resp = MagicMock()
+    inc_resp.status_code = 200
+    inc_resp.json.return_value = {
+        'nextSyncToken': 'tok-2',
+        'items': [
+            {'id': 'g1', 'status': 'cancelled'},
+        ],
+    }
+    with patch('app.utils.google_calendar_sync.requests.get', return_value=inc_resp) as mock_get:
+        ok, _, created, updated, deleted = sync_calendar_source(source)
+    assert ok is True and (created, updated, deleted) == (0, 0, 1)
+    assert mock_get.call_args.kwargs['params'] == {'syncToken': 'tok-1', 'maxResults': 2500}
+    remaining = CalendarEvent.query.filter_by(sync_source_id=source.id).all()
+    assert [e.ical_uid for e in remaining] == ['g2']

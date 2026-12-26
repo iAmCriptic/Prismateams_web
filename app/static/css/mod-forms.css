@@ -707,3 +707,298 @@
 [data-oled-mode="true"] .mod-filter-menu__sort {
     background: rgba(255, 255, 255, 0.03);
 }
+
+/* ——— Portal-wide Color Picker (Hue Ring + Saturation/Lightness + HEX/RGB) ——— */
+
+.mod-color-native-input {
+    position: absolute !important;
+    width: 1px !important;
+    height: 1px !important;
+    padding: 0 !important;
+    margin: -1px !important;
+    overflow: hidden !important;
+    clip: rect(0, 0, 0, 0) !important;
+    white-space: nowrap !important;
+    border: 0 !important;
+    opacity: 0 !important;
+    pointer-events: none !important;
+}
+
+.mod-color-trigger {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.35rem;
+    height: 2.35rem;
+    padding: 0.2rem;
+    border-radius: 50%;
+    border: 2px solid var(--bs-border-color);
+    background: var(--bs-body-bg);
+    cursor: pointer;
+    flex-shrink: 0;
+    vertical-align: middle;
+    transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.mod-color-trigger--sm {
+    width: 1.95rem;
+    height: 1.95rem;
+    padding: 0.15rem;
+}
+
+.mod-color-trigger--block {
+    width: 100%;
+    border-radius: var(--mod-radius-pill, 1.5rem);
+    padding: 0.28rem 0.5rem;
+}
+
+.mod-color-trigger:hover {
+    transform: scale(1.06);
+    border-color: var(--accent-color, var(--bs-primary));
+}
+
+.mod-color-trigger:focus-visible {
+    outline: none;
+    border-color: var(--accent-color, var(--bs-primary));
+    box-shadow: 0 0 0 0.2rem color-mix(in srgb, var(--accent-color, var(--bs-primary)) 25%, transparent);
+}
+
+.mod-color-trigger__swatch {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    background-color: var(--mod-color-value, var(--accent-color, var(--bs-primary)));
+    border: 1px solid rgba(127, 127, 127, 0.22);
+}
+
+.mod-color-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: 1085;
+    background: rgba(0, 0, 0, 0.35);
+    opacity: 0;
+    transition: opacity 0.18s ease;
+}
+
+.mod-color-backdrop.is-open {
+    opacity: 1;
+}
+
+@media (min-width: 576px) {
+    .mod-color-backdrop {
+        background: transparent;
+    }
+}
+
+.mod-color-popover {
+    position: fixed;
+    z-index: 1090;
+    width: min(18.5rem, calc(100vw - 1.5rem));
+    padding: 1rem;
+    border-radius: 1.25rem;
+    background: var(--bs-body-bg);
+    color: var(--bs-body-color);
+    border: 1px solid var(--bs-border-color);
+    box-shadow: 0 0.85rem 2.25rem rgba(0, 0, 0, 0.22);
+    opacity: 0;
+    transform: translateY(6px) scale(0.98);
+    transition: opacity 0.18s ease, transform 0.18s ease;
+    user-select: none;
+}
+
+.mod-color-popover.is-open {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+}
+
+.mod-color-popover--sheet {
+    left: 50% !important;
+    top: 50% !important;
+    transform: translate(-50%, -46%) scale(0.97);
+    width: min(21rem, calc(100vw - 1.5rem));
+}
+
+.mod-color-popover--sheet.is-open {
+    transform: translate(-50%, -50%) scale(1);
+}
+
+[data-oled-mode="true"] .mod-color-popover {
+    background: #000000;
+    border-color: #1a1a1a;
+    box-shadow: none;
+}
+
+[data-oled-mode="true"] .mod-color-trigger {
+    background: #000000;
+    border-color: #2a2a2a;
+}
+
+.mod-color-popover__head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 0.75rem;
+}
+
+.mod-color-popover__title {
+    font-weight: 600;
+    font-size: 0.92rem;
+    color: var(--bs-body-color);
+}
+
+.mod-color-stage {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.25rem 0.25rem 0.75rem;
+}
+
+.mod-color-bar {
+    position: relative;
+    width: 1.5rem;
+    height: 9.5rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    touch-action: none;
+    flex-shrink: 0;
+}
+
+.mod-color-bar__track {
+    width: 0.75rem;
+    height: 100%;
+    border-radius: 999px;
+    border: 1px solid var(--bs-border-color);
+}
+
+.mod-color-bar__thumb {
+    position: absolute;
+    left: 50%;
+    width: 1.2rem;
+    height: 1.2rem;
+    border-radius: 50%;
+    border: 2.5px solid #ffffff;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.45);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+
+.mod-color-wheel {
+    position: relative;
+    width: 9.5rem;
+    height: 9.5rem;
+    border-radius: 50%;
+    cursor: pointer;
+    touch-action: none;
+    flex-shrink: 0;
+}
+
+.mod-color-wheel__ring {
+    width: 100%;
+    height: 100%;
+    border-radius: 50%;
+    background: conic-gradient(from 0deg, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000);
+}
+
+.mod-color-wheel__inner {
+    position: absolute;
+    inset: 20%;
+    border-radius: 50%;
+    background: var(--bs-body-bg);
+    box-shadow: inset 0 0 0 1px var(--bs-border-color);
+    pointer-events: none;
+}
+
+[data-oled-mode="true"] .mod-color-wheel__inner {
+    background: #000000;
+    box-shadow: inset 0 0 0 1px #1a1a1a;
+}
+
+.mod-color-wheel__thumb {
+    position: absolute;
+    width: 1.25rem;
+    height: 1.25rem;
+    border-radius: 50%;
+    border: 2.5px solid #ffffff;
+    box-shadow: 0 1px 5px rgba(0, 0, 0, 0.5);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+}
+
+.mod-color-preview-wrap {
+    display: flex;
+    justify-content: center;
+    margin-bottom: 0.75rem;
+}
+
+.mod-color-preview {
+    width: 2.5rem;
+    height: 2.5rem;
+    border-radius: 50%;
+    border: 2px solid var(--bs-border-color);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+}
+
+.mod-color-fields {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    margin-bottom: 0.85rem;
+}
+
+.mod-color-field,
+.mod-color-field-row {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+}
+
+.mod-color-field__label {
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--bs-secondary-color);
+    min-width: 2.1rem;
+    text-align: right;
+}
+
+.mod-color-field__input {
+    flex: 1 1 0;
+    min-width: 0;
+    border-radius: var(--mod-radius-pill, 1.5rem);
+    border: 1px solid var(--bs-border-color);
+    background: var(--bs-tertiary-bg);
+    color: var(--bs-body-color);
+    padding: 0.3rem 0.65rem;
+    font-size: 0.82rem;
+    text-align: center;
+    font-family: SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.mod-color-field__input:focus {
+    border-color: var(--accent-color, var(--bs-primary));
+    box-shadow: 0 0 0 0.15rem color-mix(in srgb, var(--accent-color, var(--bs-primary)) 20%, transparent);
+}
+
+[data-oled-mode="true"] .mod-color-field__input {
+    background: #111111;
+    border-color: #242424;
+}
+
+.mod-color-popover__foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+}
+
+.mod-color-popover__foot .mod-pill-btn {
+    flex: 1 1 0;
+    justify-content: center;
+    font-size: 0.82rem;
+    padding: 0.42rem 0.75rem;
+}

@@ -126,9 +126,9 @@
                 </div>
                 <div class="mb-3">
                     <label class="form-label" for="newCalType">{{ _('calendar.sidebar.form.type') }}</label>
-                    <select class="form-select" id="newCalType" name="calendar_type" required>
+                    <select class="form-select" id="newCalType" name="calendar_type" data-mod-pill-select required>
                         {% if calendar_portal_active|default(true) %}
-                        {% if calendar_personal_enabled|default(false) %}
+                        {% if calendar_personal_enabled|default(false) and not (current_user.is_guest|default(false)) %}
                         <option value="personal">{{ _('calendar.sidebar.group_personal') }}</option>
                         {% endif %}
                         {% if calendar_public_enabled|default(true) %}

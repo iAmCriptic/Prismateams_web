@@ -440,9 +440,39 @@ def _parse_google_event(item: dict, source_id: int, *, single_events: bool = Tru
     }
 
 
+def _get_google_sync_token(conn: CloudImportConnection, google_cal_id: str) -> Optional[str]:
+    try:
+        data = decrypt_credentials(conn.credentials_enc)
+        tokens = data.get('sync_tokens')
+        if isinstance(tokens, dict):
+            tok = tokens.get(google_cal_id)
+            return str(tok) if tok else None
+    except Exception:
+        pass
+    return None
+
+
+def _save_google_sync_token(conn: CloudImportConnection, google_cal_id: str, sync_token: Optional[str]) -> None:
+    try:
+        data = decrypt_credentials(conn.credentials_enc)
+        tokens = data.get('sync_tokens')
+        if not isinstance(tokens, dict):
+            tokens = {}
+        if sync_token:
+            tokens[google_cal_id] = sync_token
+        else:
+            tokens.pop(google_cal_id, None)
+        data['sync_tokens'] = tokens
+        conn.credentials_enc = encrypt_credentials(data)
+        conn.updated_at = datetime.utcnow()
+    except Exception:
+        pass
+
+
 def sync_google_calendar_source(source: CalendarSyncSource, user_id=None, calendar_id=None):
     """
-    Synchronisiert eine google-calendar:// CalendarSyncSource über die Google Calendar API v3.
+    Synchronisiert eine google-calendar:// CalendarSyncSource über die Google Calendar API v3
+    (inkrementell via syncToken, mit automatischem Voll-Sync-Fallback bei 410 Gone).
 
     Returns:
         (success: bool, message: str, created: int, updated: int, deleted: int)
@@ -459,27 +489,46 @@ def sync_google_calendar_source(source: CalendarSyncSource, user_id=None, calend
         google_cal_id = extract_google_calendar_id(source.url)
         encoded_cal_id = quote(google_cal_id, safe='')
 
-        now_utc = datetime.utcnow()
-        time_min = (now_utc - timedelta(days=365)).strftime('%Y-%m-%dT%H:%M:%SZ')
-        time_max = (now_utc + timedelta(days=730)).strftime('%Y-%m-%dT%H:%M:%SZ')
+        sync_token = _get_google_sync_token(conn, google_cal_id)
+        incremental = bool(sync_token)
 
-        items: list[dict] = []
-        page_token: Optional[str] = None
-        while True:
-            params = {
-                'singleEvents': 'true',
-                'showDeleted': 'false',
-                'timeMin': time_min,
-                'timeMax': time_max,
-                'maxResults': 2500,
-            }
-            if page_token:
-                params['pageToken'] = page_token
-            payload = _google_api_get(conn, f'/calendars/{encoded_cal_id}/events', params=params)
-            items.extend(payload.get('items') or [])
-            page_token = payload.get('nextPageToken')
-            if not page_token:
-                break
+        def _fetch_pages(use_sync_token: Optional[str]):
+            fetched_items: list[dict] = []
+            next_sync: Optional[str] = None
+            page_token: Optional[str] = None
+            now_utc = datetime.utcnow()
+            time_min = (now_utc - timedelta(days=365)).strftime('%Y-%m-%dT%H:%M:%SZ')
+            time_max = (now_utc + timedelta(days=730)).strftime('%Y-%m-%dT%H:%M:%SZ')
+            while True:
+                if use_sync_token:
+                    params = {'syncToken': use_sync_token, 'maxResults': 2500}
+                else:
+                    params = {
+                        'singleEvents': 'true',
+                        'showDeleted': 'false',
+                        'timeMin': time_min,
+                        'timeMax': time_max,
+                        'maxResults': 2500,
+                    }
+                if page_token:
+                    params['pageToken'] = page_token
+                payload = _google_api_get(conn, f'/calendars/{encoded_cal_id}/events', params=params)
+                fetched_items.extend(payload.get('items') or [])
+                page_token = payload.get('nextPageToken')
+                if not page_token:
+                    next_sync = payload.get('nextSyncToken')
+                    break
+            return fetched_items, next_sync
+
+        try:
+            items, next_sync_token = _fetch_pages(sync_token)
+        except requests.HTTPError as http_exc:
+            if incremental and getattr(http_exc.response, 'status_code', None) == 410:
+                _save_google_sync_token(conn, google_cal_id, None)
+                incremental = False
+                items, next_sync_token = _fetch_pages(None)
+            else:
+                raise
 
         existing_by_uid = {
             ev.ical_uid: ev
@@ -489,8 +538,16 @@ def sync_google_calendar_source(source: CalendarSyncSource, user_id=None, calend
         seen_uids: set[str] = set()
         created = 0
         updated = 0
+        deleted = 0
 
         for item in items:
+            if incremental and item.get('status') == 'cancelled':
+                cancel_uid = (item.get('id') or item.get('iCalUID') or '').strip()
+                if cancel_uid and cancel_uid in existing_by_uid:
+                    db.session.delete(existing_by_uid.pop(cancel_uid))
+                    deleted += 1
+                continue
+
             parsed = _parse_google_event(item, source.id, single_events=True)
             if not parsed:
                 continue
@@ -503,19 +560,32 @@ def sync_google_calendar_source(source: CalendarSyncSource, user_id=None, calend
             existing = existing_by_uid.get(uid)
 
             if existing:
-                existing.title = parsed['title']
-                existing.description = parsed['description']
-                existing.start_time = parsed['start_time']
-                existing.end_time = parsed['end_time']
-                existing.location = parsed['location']
-                existing.recurrence_type = parsed['recurrence_type']
-                existing.recurrence_end_date = parsed['recurrence_end_date']
-                existing.recurrence_interval = parsed['recurrence_interval']
-                existing.recurrence_days = parsed['recurrence_days']
-                existing.updated_at = datetime.utcnow()
-                if calendar_id and existing.calendar_id != calendar_id:
-                    existing.calendar_id = calendar_id
-                updated += 1
+                changed = (
+                    existing.title != parsed['title']
+                    or existing.description != parsed['description']
+                    or existing.start_time != parsed['start_time']
+                    or existing.end_time != parsed['end_time']
+                    or existing.location != parsed['location']
+                    or existing.recurrence_type != parsed['recurrence_type']
+                    or existing.recurrence_end_date != parsed['recurrence_end_date']
+                    or existing.recurrence_interval != parsed['recurrence_interval']
+                    or existing.recurrence_days != parsed['recurrence_days']
+                    or (calendar_id and existing.calendar_id != calendar_id)
+                )
+                if changed:
+                    existing.title = parsed['title']
+                    existing.description = parsed['description']
+                    existing.start_time = parsed['start_time']
+                    existing.end_time = parsed['end_time']
+                    existing.location = parsed['location']
+                    existing.recurrence_type = parsed['recurrence_type']
+                    existing.recurrence_end_date = parsed['recurrence_end_date']
+                    existing.recurrence_interval = parsed['recurrence_interval']
+                    existing.recurrence_days = parsed['recurrence_days']
+                    existing.updated_at = datetime.utcnow()
+                    if calendar_id and existing.calendar_id != calendar_id:
+                        existing.calendar_id = calendar_id
+                    updated += 1
             else:
                 event = CalendarEvent(
                     title=parsed['title'],
@@ -536,12 +606,15 @@ def sync_google_calendar_source(source: CalendarSyncSource, user_id=None, calend
                 db.session.add(event)
                 created += 1
 
-        existing_events = CalendarEvent.query.filter_by(sync_source_id=source.id).all()
-        deleted = 0
-        for event in existing_events:
-            if event.ical_uid not in seen_uids:
-                db.session.delete(event)
-                deleted += 1
+        if not incremental:
+            existing_events = CalendarEvent.query.filter_by(sync_source_id=source.id).all()
+            for event in existing_events:
+                if event.ical_uid not in seen_uids:
+                    db.session.delete(event)
+                    deleted += 1
+
+        if next_sync_token:
+            _save_google_sync_token(conn, google_cal_id, next_sync_token)
 
         source.last_synced_at = datetime.utcnow()
         source.last_error = None

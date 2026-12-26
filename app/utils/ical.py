@@ -139,10 +139,70 @@ def normalize_ical_url(url: str) -> str:
     return cleaned
 
 
+def _is_public_ip(ip_str: str) -> bool:
+    import ipaddress
+    try:
+        ip = ipaddress.ip_address(ip_str)
+    except ValueError:
+        return False
+    if (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_unspecified
+    ):
+        return False
+    if ip.version == 6 and ip in ipaddress.ip_network('fc00::/7'):
+        return False
+    return True
+
+
+def _resolve_and_validate_public_ip(url: str) -> tuple[str, str, int]:
+    """Resolve hostname once and verify all returned IPs are public (prevents DNS-rebinding TOCTOU)."""
+    import socket
+    from urllib.parse import urlparse
+
+    parsed = urlparse(url)
+    if parsed.scheme.lower() != 'https' or not parsed.hostname:
+        raise ValueError('Ungültige URL. Erlaubt sind https:// oder webcal:// (kein HTTP/Intranet).')
+    host = parsed.hostname
+    if host.lower() in ('localhost', 'localhost.localdomain'):
+        raise ValueError('URL nicht erlaubt: private, lokale oder reservierte Ziele sind gesperrt.')
+    port = parsed.port or 443
+    try:
+        infos = socket.getaddrinfo(host, port, proto=socket.IPPROTO_TCP)
+    except socket.gaierror as exc:
+        raise ValueError('Hostname konnte nicht aufgelöst werden.') from exc
+    if not infos:
+        raise ValueError('Keine IP-Adresse für Hostname gefunden.')
+    pinned_ip = None
+    for info in infos:
+        ip_str = info[4][0]
+        if not _is_public_ip(ip_str):
+            raise ValueError('URL nicht erlaubt: private, lokale oder reservierte Ziele sind gesperrt.')
+        if pinned_ip is None:
+            pinned_ip = ip_str
+    return host, pinned_ip, port
+
+
+class _PinnedHTTPSAdapter(requests.adapters.HTTPAdapter):
+    """HTTPAdapter that pins TLS SNI and cert hostname verification to the original hostname."""
+
+    def __init__(self, hostname: str, **kwargs):
+        self._hostname = hostname
+        super().__init__(**kwargs)
+
+    def init_poolmanager(self, connections, maxsize, block=False, **pool_kwargs):
+        pool_kwargs['assert_hostname'] = self._hostname
+        pool_kwargs['server_hostname'] = self._hostname
+        return super().init_poolmanager(connections, maxsize, block=block, **pool_kwargs)
+
+
 def fetch_ical_from_url(url: str) -> str:
-    """Lädt eine iCal-Datei von einer URL (SSRF-geschützt, Timeout, Größenlimit)."""
-    from urllib.parse import urljoin, urlparse
-    from app.utils.link_preview import is_public_http_url
+    """Lädt eine iCal-Datei von einer URL (SSRF-geschützt mit IP-Pinning, Timeout, Größenlimit)."""
+    from urllib.parse import urljoin, urlparse, urlunparse
 
     normalized = normalize_ical_url(url)
     if not normalized.lower().startswith('https://'):
@@ -150,50 +210,58 @@ def fetch_ical_from_url(url: str) -> str:
 
     current = normalized
     max_redirects = 5
-    response = None
 
     for _ in range(max_redirects + 1):
-        if not is_public_http_url(current):
-            raise ValueError(
-                'URL nicht erlaubt: private, lokale oder reservierte Ziele sind gesperrt.'
-            )
         # Nach Redirect erneut nur HTTPS
         if not current.lower().startswith('https://'):
             raise ValueError('Redirect auf Nicht-HTTPS ist nicht erlaubt.')
 
-        response = requests.get(
-            current,
-            timeout=FETCH_TIMEOUT_SECONDS,
-            headers={'User-Agent': 'Prismateams-Calendar-Sync/1.0'},
-            stream=True,
-            allow_redirects=False,
-        )
-        if response.is_redirect or response.status_code in (301, 302, 303, 307, 308):
-            location = response.headers.get('Location')
-            if not location:
-                raise ValueError('Ungültiger Redirect ohne Location-Header.')
-            next_url = urljoin(current, location)
-            # Relative Redirects absichern
-            parsed = urlparse(next_url)
-            if parsed.scheme.lower() != 'https' or not parsed.hostname:
-                raise ValueError('Redirect-Ziel ist ungültig oder nicht HTTPS.')
-            current = next_url
-            continue
-        break
+        host, pinned_ip, port = _resolve_and_validate_public_ip(current)
+        parsed = urlparse(current)
+        ip_host = f'[{pinned_ip}]' if ':' in pinned_ip else pinned_ip
+        pinned_netloc = f'{ip_host}:{port}'
+        pinned_url = urlunparse(parsed._replace(netloc=pinned_netloc))
+
+        with requests.Session() as sess:
+            sess.mount('https://', _PinnedHTTPSAdapter(host))
+            response = sess.get(
+                pinned_url,
+                timeout=FETCH_TIMEOUT_SECONDS,
+                headers={
+                    'User-Agent': 'Prismateams-Calendar-Sync/1.0',
+                    'Host': parsed.netloc,
+                },
+                stream=True,
+                allow_redirects=False,
+            )
+            try:
+                if response.is_redirect or response.status_code in (301, 302, 303, 307, 308):
+                    location = response.headers.get('Location')
+                    if not location:
+                        raise ValueError('Ungültiger Redirect ohne Location-Header.')
+                    next_url = urljoin(current, location)
+                    next_parsed = urlparse(next_url)
+                    if next_parsed.scheme.lower() != 'https' or not next_parsed.hostname:
+                        raise ValueError('Redirect-Ziel ist ungültig oder nicht HTTPS.')
+                    current = next_url
+                    continue
+
+                response.raise_for_status()
+
+                chunks = []
+                total = 0
+                for chunk in response.iter_content(chunk_size=64 * 1024):
+                    if not chunk:
+                        continue
+                    total += len(chunk)
+                    if total > MAX_ICAL_BYTES:
+                        raise ValueError('iCal-Datei ist zu groß (max. 5 MB).')
+                    chunks.append(chunk)
+                break
+            finally:
+                response.close()
     else:
         raise ValueError('Zu viele Redirects beim iCal-Abruf.')
-
-    response.raise_for_status()
-
-    chunks = []
-    total = 0
-    for chunk in response.iter_content(chunk_size=64 * 1024):
-        if not chunk:
-            continue
-        total += len(chunk)
-        if total > MAX_ICAL_BYTES:
-            raise ValueError('iCal-Datei ist zu groß (max. 5 MB).')
-        chunks.append(chunk)
 
     raw = b''.join(chunks)
     try:
@@ -390,19 +458,32 @@ def sync_calendar_source(source, user_id=None, calendar_id=None):
             existing = existing_by_uid.get(uid)
 
             if existing:
-                existing.title = parsed['title']
-                existing.description = parsed['description']
-                existing.start_time = parsed['start_time']
-                existing.end_time = parsed['end_time']
-                existing.location = parsed['location']
-                existing.recurrence_type = parsed['recurrence_type']
-                existing.recurrence_end_date = parsed['recurrence_end_date']
-                existing.recurrence_interval = parsed['recurrence_interval']
-                existing.recurrence_days = parsed['recurrence_days']
-                existing.updated_at = datetime.utcnow()
-                if target_calendar_id and existing.calendar_id != target_calendar_id:
-                    existing.calendar_id = target_calendar_id
-                updated += 1
+                changed = (
+                    existing.title != parsed['title']
+                    or existing.description != parsed['description']
+                    or existing.start_time != parsed['start_time']
+                    or existing.end_time != parsed['end_time']
+                    or existing.location != parsed['location']
+                    or existing.recurrence_type != parsed['recurrence_type']
+                    or existing.recurrence_end_date != parsed['recurrence_end_date']
+                    or existing.recurrence_interval != parsed['recurrence_interval']
+                    or existing.recurrence_days != parsed['recurrence_days']
+                    or (target_calendar_id and existing.calendar_id != target_calendar_id)
+                )
+                if changed:
+                    existing.title = parsed['title']
+                    existing.description = parsed['description']
+                    existing.start_time = parsed['start_time']
+                    existing.end_time = parsed['end_time']
+                    existing.location = parsed['location']
+                    existing.recurrence_type = parsed['recurrence_type']
+                    existing.recurrence_end_date = parsed['recurrence_end_date']
+                    existing.recurrence_interval = parsed['recurrence_interval']
+                    existing.recurrence_days = parsed['recurrence_days']
+                    existing.updated_at = datetime.utcnow()
+                    if target_calendar_id and existing.calendar_id != target_calendar_id:
+                        existing.calendar_id = target_calendar_id
+                    updated += 1
             else:
                 event = CalendarEvent(
                     title=parsed['title'],

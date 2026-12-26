@@ -396,6 +396,11 @@
                 ? Boolean(opts.defaultUseTime)
                 : (inputEl.dataset.defaultTime !== 'false')));
 
+        const wasRequired = Boolean(inputEl.required);
+        if (wasRequired) {
+            inputEl.required = false;
+        }
+
         // Convert native input into hidden value carrier
         inputEl.type = 'hidden';
 
@@ -449,12 +454,37 @@
             if (val) {
                 labelSpan.textContent = formatDisplayValue(val);
                 labelSpan.classList.remove('is-placeholder');
-                clearBtn.hidden = false;
+                clearBtn.hidden = wasRequired;
             } else {
                 labelSpan.textContent = placeholder;
                 labelSpan.classList.add('is-placeholder');
                 clearBtn.hidden = true;
             }
+        }
+
+        const protoDesc = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value');
+        if (protoDesc && protoDesc.get && protoDesc.set) {
+            Object.defineProperty(inputEl, 'value', {
+                configurable: true,
+                enumerable: true,
+                get() {
+                    return protoDesc.get.call(inputEl);
+                },
+                set(v) {
+                    protoDesc.set.call(inputEl, v == null ? '' : v);
+                    syncLabel();
+                },
+            });
+        }
+
+        if (wasRequired && inputEl.form) {
+            inputEl.form.addEventListener('submit', (e) => {
+                if (!(inputEl.value || '').trim()) {
+                    e.preventDefault();
+                    trigger.focus();
+                    openPanel();
+                }
+            });
         }
 
         function setInputVal(nextVal) {

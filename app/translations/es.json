@@ -138,7 +138,13 @@
       "load_more_loading": "Cargando…",
       "load_error": "No se pudieron cargar más elementos"
     },
-    "add": "Añadir"
+    "add": "Añadir",
+    "color_picker": {
+      "title": "Elegir color",
+      "choose": "Elegir color",
+      "reset": "Restablecer",
+      "apply": "Aplicar"
+    }
   },
   "context_menu": {
     "copy_info": "Copiar información",

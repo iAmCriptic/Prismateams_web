@@ -40,6 +40,7 @@ from app.utils.multi_calendars import (
     user_calendar_team_ids,
 )
 from app.utils.ical import (
+    MAX_ICAL_BYTES,
     generate_ical_feed,
     import_events_from_ical,
     normalize_ical_url,
@@ -115,16 +116,26 @@ def public_ical_feed(token):
     if not feed_owner or not getattr(feed_owner, 'is_active', False):
         return Response('Feed unavailable', status=404)
 
-    accessible_cal_ids = [
-        cal.id for cal in Calendar.query.all()
-        if can_view_calendar(feed_owner, cal)
-    ]
+    owner_team_ids = user_calendar_team_ids(feed_owner)
+    all_cals = Calendar.query.options(db.joinedload(Calendar.owner)).all()
+    accessible_cal_ids = []
+    for cal in all_cals:
+        if cal.calendar_type == 'team':
+            if is_calendar_team_enabled() and cal.team_id in owner_team_ids:
+                accessible_cal_ids.append(cal.id)
+        elif can_view_calendar(feed_owner, cal):
+            accessible_cal_ids.append(cal.id)
+
+    feed_window_start = portal_now_naive() - relativedelta(years=1)
     if is_calendar_multi_enabled():
         if accessible_cal_ids:
             events = events_query_for_calendars(
                 feed_owner,
                 accessible_cal_ids,
-                [CalendarEvent.is_recurring_instance == False],
+                [
+                    CalendarEvent.is_recurring_instance == False,
+                    CalendarEvent.end_time >= feed_window_start,
+                ],
             ).order_by(CalendarEvent.start_time).all()
         else:
             events = []
@@ -139,11 +150,20 @@ def public_ical_feed(token):
         )
         events = CalendarEvent.query.filter(
             CalendarEvent.is_recurring_instance == False,
+            CalendarEvent.end_time >= feed_window_start,
             cal_filter,
         ).order_by(CalendarEvent.start_time).all()
 
-    feed.last_synced = datetime.utcnow()
-    db.session.commit()
+    import hashlib
+    etag_seed = f"{feed.id}:{len(events)}:{max((ev.updated_at or ev.created_at).isoformat() for ev in events) if events else ''}"
+    etag = f'"{hashlib.sha256(etag_seed.encode("utf-8")).hexdigest()[:16]}"'
+    if request.headers.get('If-None-Match') == etag:
+        return Response(status=304, headers={'ETag': etag, 'Cache-Control': 'private, no-store'})
+
+    now_utc = datetime.utcnow()
+    if not feed.last_synced or (now_utc - feed.last_synced) >= timedelta(minutes=5):
+        feed.last_synced = now_utc
+        db.session.commit()
 
     feed_name = feed.name or 'Kalender'
     ical_string = generate_ical_feed(events, feed_name)
@@ -153,7 +173,9 @@ def public_ical_feed(token):
         mimetype='text/calendar',
         headers={
             'Content-Disposition': f'attachment; filename="{feed_name}.ics"',
-            'Content-Type': 'text/calendar; charset=utf-8'
+            'Content-Type': 'text/calendar; charset=utf-8',
+            'Cache-Control': 'private, no-store',
+            'ETag': etag,
         }
     )
 
@@ -186,16 +208,31 @@ def manage_feeds():
     )
 
 
+@calendar_bp.route('/feed/rotate', methods=['POST'])
+@login_required
+@check_module_access('module_calendar')
+def rotate_feed():
+    """Erneuert den persönlichen iCal-Feed-Token des aktuellen Benutzers."""
+    if not is_calendar_export_enabled():
+        flash(translate('calendar.flash.export_disabled'), 'warning')
+        return redirect(url_for('calendar.index'))
+    feed = get_or_create_user_feed(current_user.id)
+    feed.token = _generate_unique_feed_token()
+    db.session.commit()
+    flash(translate('calendar.flash.feed_deleted'), 'success')
+    return redirect(url_for('calendar.manage_feeds'))
+
+
 @calendar_bp.route('/feed/delete/<int:feed_id>', methods=['POST'])
 @login_required
 @check_module_access('module_calendar')
 def delete_feed(feed_id):
-    """Nur Admins: Feed löschen (danach wird beim nächsten Besuch neu angelegt)."""
-    if not current_user.is_admin:
+    """Feed löschen (Admin oder eigener Feed; danach wird beim nächsten Besuch neu angelegt)."""
+    feed = PublicCalendarFeed.query.get_or_404(feed_id)
+    if not current_user.is_admin and feed.created_by != current_user.id:
         flash(translate('calendar.flash.no_permission_delete_feed'), 'danger')
         return redirect(url_for('calendar.manage_feeds'))
 
-    feed = PublicCalendarFeed.query.get_or_404(feed_id)
     db.session.delete(feed)
     db.session.commit()
 
@@ -244,12 +281,15 @@ def create_calendar():
     """Create an extra personal, team, public, or Nextcloud calendar."""
     name = request.form.get('name', '').strip()
     calendar_type = request.form.get('calendar_type', '').strip().lower()
-    color = request.form.get('color', '').strip() or '#0d6efd'
+    color = sanitize_event_color(request.form.get('color'))
     team_id = request.form.get('team_id', '').strip() or None
 
     if calendar_type == 'nextcloud':
         from app.utils.nextcloud_calendar_settings import is_nextcloud_calendar_active
         from app.utils.nextcloud_calendar_sync import create_nextcloud_calendar
+        if getattr(current_user, 'is_guest', False):
+            flash(translate('calendar.flash.no_manage_permission'), 'danger')
+            return redirect(url_for('calendar.index'))
         if not name:
             flash(translate('calendar.flash.calendar_invalid_name'), 'danger')
             return redirect(url_for('calendar.index'))
@@ -263,7 +303,8 @@ def create_calendar():
             return redirect(url_for('calendar.index', calendars=cal.id))
         except Exception as exc:
             db.session.rollback()
-            flash(f'Nextcloud-Kalender konnte nicht erstellt werden: {exc}', 'danger')
+            logger.exception('Nextcloud calendar creation failed: %s', exc)
+            flash('Nextcloud-Kalender konnte nicht erstellt werden.', 'danger')
             return redirect(url_for('calendar.index'))
 
     cal, err = create_extra_calendar(
@@ -301,7 +342,8 @@ def update_calendar(calendar_id):
             flash(translate('calendar.flash.calendar_updated'), 'success')
         except Exception as exc:
             db.session.rollback()
-            flash(f'Nextcloud-Kalender konnte nicht aktualisiert werden: {exc}', 'danger')
+            logger.exception('Nextcloud calendar update failed: %s', exc)
+            flash('Nextcloud-Kalender konnte nicht aktualisiert werden.', 'danger')
         return redirect(url_for('calendar.index'))
 
     hidden_raw = request.form.get('hidden_from_others')
@@ -337,7 +379,8 @@ def delete_user_calendar(calendar_id):
             flash(translate('calendar.flash.calendar_deleted'), 'success')
         except Exception as exc:
             db.session.rollback()
-            flash(f'Nextcloud-Kalender konnte nicht gelöscht werden: {exc}', 'danger')
+            logger.exception('Nextcloud calendar deletion failed: %s', exc)
+            flash('Nextcloud-Kalender konnte nicht gelöscht werden.', 'danger')
         return redirect(url_for('calendar.index'))
     if not delete_extra_calendar(current_user, cal):
         flash(translate('calendar.flash.cannot_delete_calendar'), 'danger')
@@ -394,7 +437,8 @@ def google_connect():
     try:
         return redirect(get_google_calendar_oauth_url())
     except Exception as exc:
-        flash(translate('calendar.import.google_oauth_error', error=str(exc)), 'danger')
+        logger.exception('Google Calendar OAuth URL generation failed: %s', exc)
+        flash(translate('calendar.import.google_oauth_error', error='oauth_init_failed'), 'danger')
         return redirect(url_for('calendar.import_calendar'))
 
 
@@ -418,7 +462,7 @@ def import_calendar():
             if not name or not url:
                 flash(translate('calendar.flash.sync_missing_fields'), 'danger')
                 return redirect(url_for('calendar.import_calendar'))
-            if not url.lower().startswith(('http://', 'https://')):
+            if not url.lower().startswith('https://'):
                 flash(translate('calendar.flash.sync_invalid_url'), 'danger')
                 return redirect(url_for('calendar.import_calendar'))
 
@@ -519,7 +563,7 @@ def import_calendar():
             if not name or not url:
                 flash(translate('calendar.flash.sync_missing_fields'), 'danger')
                 return redirect(url_for('calendar.import_calendar'))
-            if not is_google_source and not url.lower().startswith(('http://', 'https://', 'file://')):
+            if not is_google_source and not url.lower().startswith('https://'):
                 flash(translate('calendar.flash.sync_invalid_url'), 'danger')
                 return redirect(url_for('calendar.import_calendar'))
             source.name = name[:200]
@@ -550,7 +594,11 @@ def import_calendar():
             return redirect(url_for('calendar.import_calendar'))
 
         try:
-            ical_data = file.read().decode('utf-8')
+            raw_bytes = file.stream.read(MAX_ICAL_BYTES + 1)
+            if len(raw_bytes) > MAX_ICAL_BYTES:
+                flash('Die iCal-Datei ist zu groß (max. 5 MB).', 'danger')
+                return redirect(url_for('calendar.import_calendar'))
+            ical_data = raw_bytes.decode('utf-8')
             target_calendar_id = None
             if multi:
                 # File import creates a dedicated imported calendar
@@ -585,8 +633,10 @@ def import_calendar():
                 if key not in existing_keys:
                     if multi and not event.calendar_id:
                         if default_personal_cal_id is None:
-                            default_personal_cal_id = get_or_create_personal_calendar(current_user).id
-                        event.calendar_id = default_personal_cal_id
+                            fallback_cal = get_or_create_personal_calendar(current_user) or default_calendar_for_user(current_user)
+                            default_personal_cal_id = fallback_cal.id if fallback_cal else None
+                        if default_personal_cal_id:
+                            event.calendar_id = default_personal_cal_id
                     db.session.add(event)
                     existing_keys.add(key)
                     count += 1
@@ -597,10 +647,16 @@ def import_calendar():
             return redirect(url_for('calendar.index'))
         except Exception as e:
             db.session.rollback()
-            flash(f'Fehler beim Importieren: {str(e)}', 'danger')
+            logger.exception('iCal file import failed: %s', e)
+            flash('Fehler beim Importieren der iCal-Datei.', 'danger')
             return redirect(url_for('calendar.import_calendar'))
 
-    sync_sources = CalendarSyncSource.query.order_by(CalendarSyncSource.created_at.desc()).all()
+    sync_sources = (
+        CalendarSyncSource.query
+        .filter_by(created_by=current_user.id)
+        .order_by(CalendarSyncSource.created_at.desc())
+        .all()
+    )
     source_ids = [s.id for s in sync_sources]
     source_calendars = (
         {
@@ -629,7 +685,8 @@ def import_calendar():
         except GoogleCalendarAuthError:
             google_needs_reauth = True
         except Exception as exc:
-            google_list_error = str(exc)
+            logger.exception('Failed to list Google calendars: %s', exc)
+            google_list_error = 'Google-Kalender konnten derzeit nicht geladen werden.'
 
     existing_google_urls = {
         s.url for s in sync_sources if (s.url or '').startswith(GOOGLE_CALENDAR_URL_PREFIX)

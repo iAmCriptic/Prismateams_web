@@ -142,7 +142,13 @@
     "list_view": "List view",
     "menu": "Menu",
     "toggle": "Toggle",
-    "add": "Add"
+    "add": "Add",
+    "color_picker": {
+      "title": "Choose color",
+      "choose": "Choose color",
+      "reset": "Reset",
+      "apply": "Apply"
+    }
   },
   "context_menu": {
     "copy_info": "Copy info",

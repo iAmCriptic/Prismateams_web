@@ -82,37 +82,41 @@ def nextcloud_sync_now():
 @login_required
 @check_module_access('module_calendar')
 def index():
-    """Calendar overview (list view: ±1 year window, batched participations)."""
+    """Calendar overview (list view only loads ±1 year window when active_view == 'list')."""
     ctx = _sidebar_context(current_user)
     selected_ids = ctx['selected_calendar_ids']
     multi = ctx['calendar_multi_enabled']
 
-    now = portal_now_naive()
-    window_start = now - relativedelta(years=1)
-    window_end = now + relativedelta(years=1)
-    date_window = [
-        CalendarEvent.start_time >= window_start,
-        CalendarEvent.start_time <= window_end,
-    ]
+    if ctx.get('active_view') == 'list':
+        now = portal_now_naive()
+        window_start = now - relativedelta(years=1)
+        window_end = now + relativedelta(years=1)
+        date_window = [
+            CalendarEvent.start_time >= window_start,
+            CalendarEvent.start_time <= window_end,
+        ]
 
-    if multi:
-        q = events_query_for_calendars(
-            current_user,
-            selected_ids,
-            base_filters=[CalendarEvent.is_recurring_instance == False, *date_window],
-        )
-        events = q.options(joinedload(CalendarEvent.calendar)).order_by(CalendarEvent.start_time).all()
+        if multi:
+            q = events_query_for_calendars(
+                current_user,
+                selected_ids,
+                base_filters=[CalendarEvent.is_recurring_instance == False, *date_window],
+            )
+            events = q.options(joinedload(CalendarEvent.calendar)).order_by(CalendarEvent.start_time).all()
+        else:
+            events = (
+                CalendarEvent.query.options(joinedload(CalendarEvent.calendar))
+                .filter(*date_window)
+                .order_by(CalendarEvent.start_time)
+                .all()
+            )
+
+        events = deduplicate_multi_room_events(events)
+        event_ids = [event.id for event in events]
+        participations = participations_for_user(event_ids, current_user.id)
     else:
-        events = (
-            CalendarEvent.query.options(joinedload(CalendarEvent.calendar))
-            .filter(*date_window)
-            .order_by(CalendarEvent.start_time)
-            .all()
-        )
-
-    events = deduplicate_multi_room_events(events)
-    event_ids = [event.id for event in events]
-    participations = participations_for_user(event_ids, current_user.id)
+        events = []
+        participations = {}
 
     return render_template(
         'calendar/index.html',
@@ -215,6 +219,24 @@ def view_event(event_id):
     )
 
 
+def _parse_recurrence_params():
+    """Parse and clamp recurrence_interval and recurrence_days from form input."""
+    raw_interval = request.form.get('recurrence_interval', '1')
+    try:
+        interval = int(raw_interval)
+    except (TypeError, ValueError):
+        interval = 1
+    interval = max(1, min(interval, 365))
+
+    raw_days = request.form.get('recurrence_days', '') or ''
+    valid_days = []
+    for token in raw_days.split(','):
+        token = token.strip()
+        if token in ('0', '1', '2', '3', '4', '5', '6') and token not in valid_days:
+            valid_days.append(token)
+    return interval, ','.join(valid_days)
+
+
 @calendar_bp.route('/create', methods=['GET', 'POST'])
 @login_required
 @check_module_access('module_calendar')
@@ -271,8 +293,7 @@ def create_event():
         is_recurring = request.form.get('is_recurring') == 'on'
         recurrence_type = request.form.get('recurrence_type', 'none')
         recurrence_end_date_str = request.form.get('recurrence_end_date')
-        recurrence_interval = int(request.form.get('recurrence_interval', 1))
-        recurrence_days = request.form.get('recurrence_days', '')
+        recurrence_interval, recurrence_days = _parse_recurrence_params()
 
         if not all([title, start_date, end_date]):
             flash(translate('calendar.flash.fill_all_fields'), 'danger')
@@ -447,8 +468,7 @@ def edit_event(event_id):
         is_recurring = request.form.get('is_recurring') == 'on'
         recurrence_type = request.form.get('recurrence_type', 'none')
         recurrence_end_date_str = request.form.get('recurrence_end_date')
-        recurrence_interval = int(request.form.get('recurrence_interval', 1))
-        recurrence_days = request.form.get('recurrence_days', '')
+        recurrence_interval, recurrence_days = _parse_recurrence_params()
 
         if not all([start_date, end_date]):
             flash(translate('calendar.flash.fill_all_fields'), 'danger')
@@ -669,6 +689,9 @@ def remove_participant(event_id, user_id):
     """Remove a user from an event (admin only)."""
     if not current_user.is_admin:
         return jsonify({'error': translate('calendar.errors.unauthorized')}), 403
+    event = CalendarEvent.query.get_or_404(event_id)
+    if not can_view_event(current_user, event):
+        abort(403)
     
     # Prüfe ob der zu entfernende Benutzer ein Administrator ist
     user_to_remove = User.query.get_or_404(user_id)
@@ -831,6 +854,8 @@ def get_events_for_range(start_date, end_date):
         start_datetime = datetime.strptime(start_date, '%Y-%m-%d')
         end_datetime = datetime.strptime(end_date, '%Y-%m-%d')
         end_datetime = end_datetime.replace(hour=23, minute=59, second=59)
+        if end_datetime < start_datetime or (end_datetime - start_datetime).days > 366:
+            return jsonify({'error': 'Invalid date range'}), 400
 
         selected_ids = _selected_calendar_ids_from_request(current_user)
         multi = is_calendar_multi_enabled()

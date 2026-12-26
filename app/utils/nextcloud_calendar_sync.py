@@ -105,6 +105,13 @@ def sync_nextcloud_calendars(*, force: bool = False) -> list[Calendar]:
             cal.name = rc.name[:200]
             cal.color = rc.color or cal.color
             cal.remote_read_only = bool(rc.read_only)
+            if rc.ctag and cal.remote_ctag != rc.ctag:
+                # Reset event cache when remote ctag changed
+                _EVENT_SYNC_CACHE.pop(cal.id, None)
+                cal._ctag_changed = True
+            elif rc.ctag and cal.remote_ctag == rc.ctag:
+                cal._ctag_changed = False
+            cal._pending_ctag = rc.ctag or cal.remote_ctag
         result.append(cal)
 
     # Remove calendars deleted on Nextcloud
@@ -216,6 +223,9 @@ def sync_nextcloud_calendar_events(
     now_ts = time.monotonic()
     if not force and (now_ts - _EVENT_SYNC_CACHE.get(cal.id, 0.0)) < _SYNC_TTL_SECONDS:
         return
+    if not force and getattr(cal, '_ctag_changed', None) is False and cal.remote_ctag:
+        _EVENT_SYNC_CACHE[cal.id] = now_ts
+        return
 
     now = datetime.utcnow()
     w_start = window_start or (now - timedelta(days=365))
@@ -318,6 +328,10 @@ def sync_nextcloud_calendar_events(
         for ev in to_delete:
             db.session.delete(ev)
 
+    pending_ctag = getattr(cal, '_pending_ctag', None)
+    if pending_ctag:
+        cal.remote_ctag = pending_ctag
+
     db.session.commit()
 
 
@@ -393,12 +407,14 @@ def create_nextcloud_calendar(name: str, color: str = '#0d6efd') -> Calendar:
 def update_nextcloud_calendar(cal: Calendar, *, name: str | None = None, color: str | None = None) -> None:
     if not cal or getattr(cal, 'storage_backend', 'local') != 'nextcloud' or not cal.remote_url:
         return
+    from app.utils.multi_calendars import _sanitize_hex_color
+    safe_color = _sanitize_hex_color(color, None) if color is not None else None
     client = get_portal_caldav_client()
-    client.update_calendar_properties(cal.remote_url, name=name, color=color)
+    client.update_calendar_properties(cal.remote_url, name=name, color=safe_color)
     if name is not None and name.strip():
         cal.name = name.strip()[:200]
-    if color is not None and color.strip():
-        cal.color = color.strip()
+    if safe_color:
+        cal.color = safe_color
     invalidate_caldav_sync_cache()
 
 
