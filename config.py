@@ -4,7 +4,7 @@ from dotenv import load_dotenv
 
 # About-Seite (Release / Build)
 ABOUT_RELEASE_VERSION = 'V3.5.19'
-ABOUT_BUILD_NUMBER = 'B3519.25122026.03'
+ABOUT_BUILD_NUMBER = 'B3519.28122026.01'
 WHATS_NEW_KEY = '3.5'
 
 load_dotenv()
