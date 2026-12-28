@@ -14,11 +14,11 @@
 
 {% macro surveys_folder_nav(dismiss_offcanvas=false) %}
 {% set active_nav = active_nav|default('all') %}
-<nav class="mod-sidebar-nav nav flex-column gap-1">
+<nav class="mod-sidebar-nav nav flex-column gap-1" aria-label="{{ _('surveys.nav.title') }}">
     <a class="nav-link mod-nav-link {% if active_nav == 'all' %}active{% endif %}"
        href="{{ url_for('surveys.index') }}"
        {% if dismiss_offcanvas %}data-surveys-dismiss-offcanvas="1"{% endif %}>
-        <i class="bi bi-ui-checks-grid me-2"></i>{{ _('surveys.nav.all') }}
+        <i class="bi bi-ui-checks-grid me-2" aria-hidden="true"></i><span>{{ _('surveys.nav.all') }}</span>
     </a>
     {{ visibility_space_links(
         'surveys.index',
@@ -37,7 +37,7 @@
     <a href="{{ surveys_create_url() }}"
        class="btn mod-sidebar-new w-100 text-start"
        {% if dismiss_offcanvas %}data-surveys-dismiss-offcanvas="1"{% endif %}>
-        <i class="bi bi-plus-lg me-2"></i>{{ _('surveys.nav.new') }}
+        <i class="bi bi-plus-lg me-2" aria-hidden="true"></i><span>{{ _('surveys.nav.new') }}</span>
     </a>
 </div>
 {% endif %}

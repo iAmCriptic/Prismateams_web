@@ -1,0 +1,129 @@
+/* Canonical Avatar System (5 Rules):
+ * 1. No photo? Two initials on a color picked from a hash of the name.
+ * 2. Circles for people, rounded squares for teams.
+ * 3. Stacks overlap ~30% with a 2px ring. After 4 faces, show +N.
+ * 4. Status dot: quarter of the avatar, bottom right, same 2px ring.
+ * 5. Fixed sizes: 24, 32, 40, 64 px. Initials at 40% of the diameter.
+ */
+
+.pt-avatar {
+    --pt-avatar-size: 40px;
+    --pt-avatar-ring: var(--bs-body-bg, #ffffff);
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: var(--pt-avatar-size);
+    height: var(--pt-avatar-size);
+    border-radius: 50%;
+    overflow: hidden;
+    font-size: calc(var(--pt-avatar-size) * 0.4);
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: 0.02em;
+    color: #ffffff;
+    user-select: none;
+    vertical-align: middle;
+    text-decoration: none;
+}
+
+.pt-avatar--24,
+.pt-avatar-wrap.pt-avatar--24 {
+    --pt-avatar-size: 24px;
+}
+
+.pt-avatar--32,
+.pt-avatar-wrap.pt-avatar--32 {
+    --pt-avatar-size: 32px;
+}
+
+.pt-avatar--40,
+.pt-avatar-wrap.pt-avatar--40 {
+    --pt-avatar-size: 40px;
+}
+
+.pt-avatar--64,
+.pt-avatar-wrap.pt-avatar--64 {
+    --pt-avatar-size: 64px;
+}
+
+.pt-avatar--team {
+    border-radius: calc(var(--pt-avatar-size) * 0.25);
+}
+
+.pt-avatar > img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    border-radius: inherit;
+}
+
+/* Wrapper used when a status dot is attached so overflow:hidden doesn't clip the dot */
+.pt-avatar-wrap {
+    --pt-avatar-size: 40px;
+    --pt-avatar-ring: var(--bs-body-bg, #ffffff);
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: var(--pt-avatar-size);
+    height: var(--pt-avatar-size);
+    vertical-align: middle;
+}
+
+/* Rule 4: Status dot — quarter of the avatar, bottom right, 2px ring */
+.pt-avatar-status {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: calc(var(--pt-avatar-size) * 0.25);
+    height: calc(var(--pt-avatar-size) * 0.25);
+    border-radius: 50%;
+    background-color: var(--bs-secondary-color, #6c757d);
+    box-shadow: 0 0 0 2px var(--pt-avatar-ring, var(--bs-body-bg, #ffffff));
+    pointer-events: none;
+    z-index: 2;
+}
+
+.pt-avatar-status--online {
+    background-color: var(--bs-success, #198754);
+}
+
+.pt-avatar-status--away {
+    background-color: var(--bs-warning, #ffc107);
+}
+
+.pt-avatar-status--busy {
+    background-color: var(--bs-danger, #dc3545);
+}
+
+.pt-avatar-status--offline {
+    background-color: var(--bs-secondary-color, #6c757d);
+}
+
+/* Rule 3: Avatar stacks — overlap ~30% with a 2px ring, +N after 4 */
+.pt-avatar-stack {
+    --pt-avatar-ring: var(--bs-body-bg, #ffffff);
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: nowrap;
+}
+
+.pt-avatar-stack > .pt-avatar,
+.pt-avatar-stack > .pt-avatar-wrap > .pt-avatar {
+    box-shadow: 0 0 0 2px var(--pt-avatar-ring, var(--bs-body-bg, #ffffff));
+}
+
+.pt-avatar-stack > :not(:first-child) {
+    margin-left: calc(var(--pt-avatar-size, 32px) * -0.3);
+}
+
+.pt-avatar--more {
+    background-color: var(--bs-tertiary-bg, #e9ecef);
+    color: var(--bs-body-color, #212529);
+    font-size: calc(var(--pt-avatar-size) * 0.36);
+    font-weight: 700;
+}

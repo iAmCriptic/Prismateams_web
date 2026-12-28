@@ -1,3 +1,4 @@
+{% from 'macros/avatar.html' import render_avatar %}
 {% set _assess_scope = session.get('user_scope') == 'assessment' %}
 {% set _is_meetings_call = request.endpoint in ('meetings.join', 'meetings.guest_join') %}
 {% if force_light_theme %}
@@ -130,14 +131,13 @@
             --accent-style: {{ current_user.accent_style }};
         }
         
-        /* Avatar-Kreise verwenden Akzentfarbe/Gradient und SIND RUND */
+        /* Avatar-Kreise SIND RUND */
         .email-avatar .avatar-circle,
         .email-avatar .avatar-circle-mobile,
         .email-item .avatar-circle,
         .email-item .avatar-circle-mobile,
         .list-group-item .avatar-circle,
         .list-group-item .avatar-circle-mobile {
-            background: var(--accent-style) !important;
             color: white !important;
             border-radius: 50% !important;
             -webkit-border-radius: 50% !important;
@@ -366,11 +366,7 @@
                         aria-expanded="false"
                         aria-haspopup="true"
                         aria-controls="accountPopup">
-                    {% if current_user.profile_picture %}
-                    <img src="{{ url_for('settings.profile_picture', filename=current_user.profile_picture) }}" alt="" class="top-navbar-avatar">
-                    {% else %}
-                    <i class="bi bi-person-circle top-navbar-avatar-fallback" aria-hidden="true"></i>
-                    {% endif %}
+                    {{ render_avatar(name=current_user.full_name, image_url=(url_for('settings.profile_picture', filename=current_user.profile_picture) if current_user.profile_picture else None), size=32) }}
                 </button>
             </div>
         </div>
@@ -474,6 +470,7 @@
     </script>
     <script src="{{ url_for('static', filename='js/csrf.js') }}"></script>
     <script src="{{ url_for('static', filename='js/app.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/avatar.js') }}"></script>
     <script src="{{ url_for('static', filename='js/mod-interactions.js') }}"></script>
     <script src="{{ url_for('static', filename='js/apple-pdf-helper.js') }}?v=20261222"></script>
     <script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}"></script>

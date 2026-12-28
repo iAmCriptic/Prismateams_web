@@ -318,6 +318,14 @@ def register_template_helpers(app):
             return '??'
         except Exception:
             return '??'
+
+    from app.utils.avatar import avatar_initials, avatar_color, normalize_avatar_size
+
+    app.add_template_filter(avatar_initials, name='avatar_initials')
+    app.add_template_filter(avatar_color, name='avatar_color')
+    app.add_template_global(avatar_initials, name='avatar_initials')
+    app.add_template_global(avatar_color, name='avatar_color')
+    app.add_template_global(normalize_avatar_size, name='avatar_normalize_size')
     
     
     from app.utils import format_time, format_datetime

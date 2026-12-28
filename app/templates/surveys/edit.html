@@ -1,405 +1,388 @@
 {% extends "base.html" %}
 
-
-
 {% block title %}{{ survey.title }} – {{ _('surveys.builder.title') }}{% endblock %}
 
-
-
-{% block extra_css %}
-
-<link rel="stylesheet" href="{{ url_for('static', filename='css/surveys.css') }}">
-
-{% endblock %}
-
-
-
 {% block content %}
+{% set has_submitted = survey.has_submitted_responses() if survey.has_submitted_responses is defined else false %}
+{% set builder_i18n = {
+    'save_saving': _('surveys.builder.save_saving'),
+    'save_saved': _('surveys.builder.save_saved'),
+    'save_error': _('surveys.builder.save_error'),
+    'anonymity_locked': _('surveys.settings.anonymous_locked_hint'),
+    'page_label': _('surveys.builder.page_label'),
+    'page_default_name': _('surveys.builder.page_default_name'),
+    'page_title_placeholder': _('surveys.builder.page_title_placeholder'),
+    'page_desc_placeholder': _('surveys.builder.page_desc_placeholder'),
+    'add_page_title': _('surveys.builder.add_page_title'),
+    'add_page_desc': _('surveys.builder.add_page_desc'),
+    'delete_page': _('surveys.builder.delete_page'),
+    'add_question': _('surveys.builder.add_question'),
+    'drag_sort': _('surveys.builder.drag_sort'),
+    'required_short': _('surveys.builder.required_short'),
+    'delete_question': _('surveys.builder.delete_question'),
+    'question_label_placeholder': _('surveys.builder.question_label_placeholder'),
+    'question_desc_placeholder': _('surveys.builder.question_desc_placeholder'),
+    'answer_options': _('surveys.builder.answer_options'),
+    'option_placeholder': _('surveys.builder.option_placeholder'),
+    'option_remove': _('surveys.builder.option_remove'),
+    'option_add': _('surveys.builder.option_add'),
+    'slider_min': _('surveys.builder.slider_min'),
+    'slider_max': _('surveys.builder.slider_max'),
+    'slider_step': _('surveys.builder.slider_step'),
+    'max_stars': _('surveys.builder.max_stars'),
+    'default_color': _('surveys.builder.default_color'),
+    'picker_preview_hint': _('surveys.builder.picker_preview_hint'),
+    'pick_date': _('surveys.fill.pick_date'),
+    'pick_time': _('surveys.fill.pick_time'),
+    'pick_datetime': _('surveys.fill.pick_datetime'),
+    'new_question_default': _('surveys.builder.new_question_default'),
+    'question_default_name': _('surveys.builder.question_default_name'),
+    'confirmation_default': _('surveys.public.done_default'),
+    'types': {
+        'short_text': _('surveys.builder.types.short_text'),
+        'long_text': _('surveys.builder.types.long_text'),
+        'number': _('surveys.builder.types.number'),
+        'slider': _('surveys.builder.types.slider'),
+        'single_choice': _('surveys.builder.types.single_choice'),
+        'multiple_choice': _('surveys.builder.types.multiple_choice'),
+        'dropdown': _('surveys.builder.types.dropdown'),
+        'rating_stars': _('surveys.builder.types.rating_stars'),
+        'file_upload': _('surveys.builder.types.file_upload'),
+        'date': _('surveys.builder.types.date'),
+        'time': _('surveys.builder.types.time'),
+        'datetime': _('surveys.builder.types.datetime'),
+        'color': _('surveys.builder.types.color'),
+        'url': _('surveys.builder.types.url'),
+        'email': _('surveys.builder.types.email')
+    },
+    'logic': {
+        'empty': _('surveys.logic.empty'),
+        'rule_title': _('surveys.logic.rule_title'),
+        'done': _('surveys.logic.done'),
+        'when_question': _('surveys.logic.when_question'),
+        'condition': _('surveys.logic.condition'),
+        'then': _('surveys.logic.then'),
+        'target_question': _('surveys.logic.target_question'),
+        'target_page': _('surveys.logic.target_page'),
+        'edit_rule': _('surveys.logic.edit_rule'),
+        'remove_rule': _('surveys.logic.remove_rule'),
+        'no_options': _('surveys.logic.no_options'),
+        'value_placeholder': _('surveys.logic.value_placeholder'),
+        'op_equals': _('surveys.logic.op_equals'),
+        'op_not_equals': _('surveys.logic.op_not_equals'),
+        'op_contains': _('surveys.logic.op_contains'),
+        'op_empty': _('surveys.logic.op_empty'),
+        'op_not_empty': _('surveys.logic.op_not_empty'),
+        'action_hide_question': _('surveys.logic.action_hide_question'),
+        'action_show_question': _('surveys.logic.action_show_question'),
+        'action_goto_page': _('surveys.logic.action_goto_page'),
+        'action_skip_page': _('surveys.logic.action_skip_page'),
+        'summary_tpl': _('surveys.logic.summary_tpl'),
+        'summary_empty_tpl': _('surveys.logic.summary_empty_tpl')
+    },
+    'wheelPicker': {
+        'withTime': _('surveys.picker.with_time'),
+        'today': _('surveys.picker.today'),
+        'delete': _('common.delete'),
+        'apply': _('surveys.picker.apply'),
+        'day': _('surveys.picker.day'),
+        'month': _('surveys.picker.month'),
+        'year': _('surveys.picker.year'),
+        'hour': _('surveys.picker.hour'),
+        'minute': _('surveys.picker.minute')
+    }
+} %}
 
-<div class="surveys-workspace" id="surveyBuilder"
-
+<div class="surveys-workspace surveys-workspace--editor" id="surveyBuilder"
      data-survey-id="{{ survey.id }}"
-
+     data-active-tab="questions"
      data-structure-url="{{ url_for('surveys.api_structure', survey_id=survey.id) }}"
-
      data-header-url="{{ url_for('surveys.header_image', survey_id=survey.id) }}"
-
      data-toggle-public-url="{{ url_for('surveys.toggle_public_fill', survey_id=survey.id) }}"
-
+     data-toggle-active-url="{{ url_for('surveys.toggle_active', survey_id=survey.id) }}"
      data-results-url="{{ url_for('surveys.results', survey_id=survey.id) }}"
-
      data-preview-url="{{ preview_url }}"
-
+     data-has-submitted="{{ '1' if has_submitted else '0' }}"
      data-csrf="{{ csrf_token() if csrf_token is defined else '' }}">
 
-
-
     <header class="mod-toolbar surveys-workspace-toolbar">
-
         <div class="surveys-workspace-toolbar-start">
-
-            <a href="{{ url_for('surveys.index') }}" class="btn btn-outline-secondary mod-pill-btn">
-
-                <i class="bi bi-arrow-left"></i> {{ _('surveys.builder.back') }}
-
+            <a href="{{ url_for('surveys.index') }}" class="btn mod-pill-btn mod-pill-btn--outline-muted">
+                <i class="bi bi-arrow-left" aria-hidden="true"></i>
+                <span>{{ _('layout.nav.back') }}</span>
             </a>
-
             <div class="surveys-workspace-brand">
-
                 <i class="bi bi-ui-checks-grid" aria-hidden="true"></i>
-
-                <span class="surveys-workspace-title" title="{{ survey.title }}">{{ survey.title }}</span>
-
+                <span class="surveys-workspace-title" id="surveyToolbarTitle" title="{{ survey.title }}">{{ survey.title }}</span>
             </div>
-
         </div>
 
-        <span class="surveys-save-status text-muted small" id="surveySaveStatus"></span>
+        <div class="surveys-workspace-toolbar-meta">
+            <span class="surveys-save-status text-muted small" id="surveySaveStatus" aria-live="polite"></span>
+            <label class="mod-pill-check surveys-active-pill" for="settingIsActive">
+                <input class="form-check-input" type="checkbox" id="settingIsActive" {% if survey.is_active %}checked{% endif %}>
+                <span>{{ _('surveys.settings.is_active') }}</span>
+            </label>
+        </div>
 
         <div class="surveys-workspace-toolbar-end">
-
-            <a href="{{ preview_url }}" class="btn btn-outline-secondary mod-pill-btn" target="_blank" rel="noopener">
-
-                <i class="bi bi-eye"></i> {{ _('surveys.builder.preview') }}
-
+            <a href="{{ preview_url }}" class="btn mod-pill-btn mod-pill-btn--outline-muted" target="_blank" rel="noopener">
+                <i class="bi bi-eye" aria-hidden="true"></i>
+                <span class="d-none d-sm-inline">{{ _('surveys.builder.preview') }}</span>
             </a>
-
-            <button type="button" class="btn btn-outline-secondary mod-pill-btn" id="surveyShareBtn" data-bs-toggle="modal" data-bs-target="#surveyShareModal">
-
-                <i class="bi bi-share"></i> {{ _('surveys.builder.share') }}
-
+            <button type="button" class="btn mod-pill-btn mod-pill-btn--outline" id="surveyShareBtn" data-bs-toggle="modal" data-bs-target="#surveyShareModal">
+                <i class="bi bi-share" aria-hidden="true"></i>
+                <span class="d-none d-sm-inline">{{ _('surveys.builder.share') }}</span>
             </button>
-
             <a href="{{ url_for('surveys.results', survey_id=survey.id) }}" class="btn mod-pill-btn mod-pill-btn--accent">
-
-                <i class="bi bi-bar-chart"></i> {{ _('surveys.index.results') }}
-
+                <i class="bi bi-bar-chart" aria-hidden="true"></i>
+                <span>{{ _('surveys.index.results') }}</span>
             </a>
-
         </div>
-
     </header>
 
-    <div class="alert alert-light border small mx-3 mt-2 mb-0" role="note">
-        <i class="bi bi-shield-exclamation me-1" aria-hidden="true"></i>
-        {{ _('surveys.builder.special_category_hint') }}
-    </div>
+    <nav class="surveys-mobile-tabs d-lg-none" aria-label="{{ _('surveys.builder.title') }}">
+        <button type="button" class="surveys-mobile-tab is-active" data-editor-tab="questions" aria-pressed="true">
+            <i class="bi bi-list-check" aria-hidden="true"></i>
+            <span>{{ _('surveys.builder.tab_questions') }}</span>
+        </button>
+        <button type="button" class="surveys-mobile-tab" data-editor-tab="settings" aria-pressed="false">
+            <i class="bi bi-sliders" aria-hidden="true"></i>
+            <span>{{ _('surveys.builder.tab_settings') }}</span>
+        </button>
+        <button type="button" class="surveys-mobile-tab" data-editor-tab="logic" aria-pressed="false">
+            <i class="bi bi-diagram-3" aria-hidden="true"></i>
+            <span>{{ _('surveys.builder.tab_logic') }}</span>
+        </button>
+    </nav>
 
     <div class="surveys-workspace-body">
-
         <div class="surveys-builder-layout">
-
-            <div class="surveys-builder-main">
-
-                <div class="surveys-header-card" id="surveyHeaderCard">
-
-                    <div class="surveys-header-image-wrap" id="surveyHeaderImageWrap">
-
-                        {% if survey.header_image_path %}
-
-                        <img src="{{ url_for('surveys.header_image_view', survey_id=survey.id) }}" alt="" class="surveys-header-image" id="surveyHeaderPreview">
-
-                        {% else %}
-
-                        <div class="surveys-header-image-placeholder" id="surveyHeaderPreview">
-
-                            <i class="bi bi-image"></i>
-
-                            <span>{{ _('surveys.builder.add_header_image') }}</span>
-
-                        </div>
-
-                        {% endif %}
-
-                        <label class="surveys-header-upload-btn">
-
-                            <input type="file" accept="image/*" id="surveyHeaderInput" hidden>
-
-                            <i class="bi bi-camera"></i>
-
-                        </label>
-
-                    </div>
-
-                    <input type="text" class="form-control surveys-title-input" id="surveyTitleInput" value="{{ survey.title }}" placeholder="{{ _('surveys.builder.title_placeholder') }}">
-
-                    <textarea class="form-control surveys-desc-input" id="surveyDescInput" rows="2" placeholder="{{ _('surveys.builder.description_placeholder') }}">{{ survey.description or '' }}</textarea>
-
+            <div class="surveys-builder-main" data-pane="questions">
+                <div class="surveys-editor-notice mb-3" role="note">
+                    <i class="bi bi-shield-exclamation flex-shrink-0" aria-hidden="true"></i>
+                    <span>{{ _('surveys.builder.special_category_hint') }}</span>
                 </div>
 
-
+                <div class="surveys-header-card" id="surveyHeaderCard">
+                    <div class="surveys-header-image-wrap" id="surveyHeaderImageWrap">
+                        {% if survey.header_image_path %}
+                        <img src="{{ url_for('surveys.header_image_view', survey_id=survey.id) }}" alt="" class="surveys-header-image" id="surveyHeaderPreview">
+                        {% else %}
+                        <div class="surveys-header-image-placeholder" id="surveyHeaderPreview">
+                            <i class="bi bi-image" aria-hidden="true"></i>
+                            <span>{{ _('surveys.builder.add_header_image') }}</span>
+                        </div>
+                        {% endif %}
+                        <label class="surveys-header-upload-btn" title="{{ _('surveys.builder.add_header_image') }}">
+                            <input type="file" accept="image/*" id="surveyHeaderInput" hidden>
+                            <i class="bi bi-camera" aria-hidden="true"></i>
+                        </label>
+                    </div>
+                    <input type="text" class="form-control surveys-title-input" id="surveyTitleInput" value="{{ survey.title }}" maxlength="255" placeholder="{{ _('surveys.builder.title_placeholder') }}">
+                    <textarea class="form-control surveys-desc-input" id="surveyDescInput" rows="2" placeholder="{{ _('surveys.builder.description_placeholder') }}">{{ survey.description or '' }}</textarea>
+                </div>
 
                 <div id="surveyPagesContainer"></div>
 
-
-
                 <div class="surveys-builder-actions d-flex flex-wrap gap-2 mt-2 mb-2">
-
-                    <button type="button" class="btn btn-outline-secondary mod-pill-btn" id="surveyAddPageBtn">
-
-                        <i class="bi bi-file-earmark-plus"></i> {{ _('surveys.builder.add_page') }}
-
+                    <button type="button" class="btn mod-pill-btn mod-pill-btn--outline" id="surveyAddPageBtn">
+                        <i class="bi bi-file-earmark-plus" aria-hidden="true"></i>
+                        <span>{{ _('surveys.builder.add_page') }}</span>
                     </button>
-
                 </div>
-
             </div>
 
-
-
-            <aside class="surveys-settings-panel" id="surveySettingsPanel">
-
+            <aside class="surveys-settings-panel" id="surveySettingsPanel" data-pane="settings">
                 <h2 class="h6 mb-3">{{ _('surveys.settings.title') }}</h2>
 
-
-
-                <details class="surveys-settings-section" open>
-
+                <details class="surveys-settings-section" data-settings-group="general" open>
                     <summary>{{ _('surveys.settings.responses') }}</summary>
-
                     <div class="surveys-settings-body">
-
                         <div class="form-check form-switch surveys-pill-switch mb-2">
-
+                            <input class="form-check-input" type="checkbox" id="settingIsAnonymous" {% if survey.is_anonymous|default(false) %}checked{% endif %} {% if has_submitted %}disabled{% endif %}>
+                            <label class="form-check-label" for="settingIsAnonymous">{{ _('surveys.settings.anonymous') }}</label>
+                        </div>
+                        <p class="text-muted small mb-2" id="settingAnonymousHint">
+                            {{ _('surveys.settings.anonymous_locked_hint') if has_submitted else _('surveys.settings.anonymous_hint') }}
+                        </p>
+                        <div class="form-check form-switch surveys-pill-switch mb-2">
+                            <input class="form-check-input" type="checkbox" id="settingOnePerUser">
+                            <label class="form-check-label" for="settingOnePerUser">{{ _('surveys.settings.one_per_user') }}</label>
+                        </div>
+                        <div class="form-check form-switch surveys-pill-switch mb-2">
                             <input class="form-check-input" type="checkbox" id="settingRequireEmail">
-
                             <label class="form-check-label" for="settingRequireEmail">{{ _('surveys.settings.require_email') }}</label>
-
                         </div>
-
                         <div class="form-check form-switch surveys-pill-switch mb-2">
-
                             <input class="form-check-input" type="checkbox" id="settingOnePerEmail">
-
                             <label class="form-check-label" for="settingOnePerEmail">{{ _('surveys.settings.one_per_email') }}</label>
-
                         </div>
-
                         <div class="form-check form-switch surveys-pill-switch mb-0">
-
                             <input class="form-check-input" type="checkbox" id="settingAllowEdit">
-
                             <label class="form-check-label" for="settingAllowEdit">{{ _('surveys.settings.allow_edit') }}</label>
-
                         </div>
-
                     </div>
-
                 </details>
 
+                <details class="surveys-settings-section" data-settings-group="general">
+                    <summary>{{ _('surveys.settings.schedule_theme') }}</summary>
+                    <div class="surveys-settings-body">
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold" for="settingStartsAt">{{ _('surveys.settings.starts_at') }}</label>
+                            <input type="text"
+                                   class="form-control mod-pill-input"
+                                   id="settingStartsAt"
+                                   data-mod-pill-datetime
+                                   data-default-time="true"
+                                   placeholder="{{ _('surveys.settings.starts_at_placeholder') }}">
+                        </div>
+                        <div class="mb-3">
+                            <label class="form-label small fw-semibold" for="settingEndsAt">{{ _('surveys.settings.ends_at') }}</label>
+                            <input type="text"
+                                   class="form-control mod-pill-input"
+                                   id="settingEndsAt"
+                                   data-mod-pill-datetime
+                                   data-default-time="true"
+                                   placeholder="{{ _('surveys.settings.ends_at_placeholder') }}">
+                        </div>
+                        <div class="form-check form-switch surveys-pill-switch mb-2">
+                            <input class="form-check-input" type="checkbox" id="settingThemeColorEnabled">
+                            <label class="form-check-label" for="settingThemeColorEnabled">{{ _('surveys.settings.theme_color_enable') }}</label>
+                        </div>
+                        <div class="surveys-theme-color-row d-none" id="settingThemeColorRow">
+                            <label class="form-label small fw-semibold mb-0" for="settingThemeColor">{{ _('surveys.settings.theme_color') }}</label>
+                            <div class="d-flex align-items-center gap-2">
+                                <input type="color" id="settingThemeColor" value="#3b82f6">
+                                <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--outline-muted" id="settingThemeColorReset">
+                                    {{ _('surveys.settings.theme_color_reset') }}
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                </details>
 
-
-                <details class="surveys-settings-section">
-
+                <details class="surveys-settings-section" data-settings-group="general">
                     <summary>{{ _('surveys.settings.presentation') }}</summary>
-
                     <div class="surveys-settings-body">
-
-                        <label class="form-label small">{{ _('surveys.settings.layout_mode') }}</label>
-
-                        <select class="form-select form-select-sm mb-2" id="settingLayoutMode" data-mod-pill-select>
-
+                        <label class="form-label small fw-semibold" for="settingLayoutMode">{{ _('surveys.settings.layout_mode') }}</label>
+                        <select class="form-select form-select-sm mb-3" id="settingLayoutMode" data-mod-pill-select>
                             <option value="scroll">{{ _('surveys.settings.layout_scroll') }}</option>
-
                             <option value="pages">{{ _('surveys.settings.layout_pages') }}</option>
-
                         </select>
-
                         <div class="form-check form-switch surveys-pill-switch mb-2">
-
                             <input class="form-check-input" type="checkbox" id="settingProgressBar">
-
                             <label class="form-check-label" for="settingProgressBar">{{ _('surveys.settings.progress_bar') }}</label>
-
                         </div>
-
                         <div class="form-check form-switch surveys-pill-switch mb-0">
-
                             <input class="form-check-input" type="checkbox" id="settingShuffle">
-
                             <label class="form-check-label" for="settingShuffle">{{ _('surveys.settings.shuffle') }}</label>
-
                         </div>
-
                     </div>
-
                 </details>
 
-
-
-                <details class="surveys-settings-section">
-
+                <details class="surveys-settings-section" data-settings-group="general">
                     <summary>{{ _('surveys.settings.after_submit') }}</summary>
-
                     <div class="surveys-settings-body">
-
-                        <label class="form-label small" for="settingConfirmMsg">{{ _('surveys.settings.confirmation_message') }}</label>
-
-                        <textarea class="form-control form-control-sm mb-2" id="settingConfirmMsg" rows="2"></textarea>
-
+                        <label class="form-label small fw-semibold" for="settingConfirmMsg">{{ _('surveys.settings.confirmation_message') }}</label>
+                        <textarea class="form-control form-control-sm mb-2" id="settingConfirmMsg" rows="2" maxlength="1000"></textarea>
                         <div class="form-check form-switch surveys-pill-switch mb-2">
-
                             <input class="form-check-input" type="checkbox" id="settingAnotherLink">
-
                             <label class="form-check-label" for="settingAnotherLink">{{ _('surveys.settings.another_link') }}</label>
-
                         </div>
-
                         <div class="form-check form-switch surveys-pill-switch mb-0">
-
                             <input class="form-check-input" type="checkbox" id="settingDisableAutosave">
-
                             <label class="form-check-label" for="settingDisableAutosave">{{ _('surveys.settings.disable_autosave') }}</label>
-
                         </div>
-
                     </div>
-
                 </details>
 
-
-
-                <details class="surveys-settings-section">
-
+                <details class="surveys-settings-section" id="surveyLogicSection" data-settings-group="logic" open>
                     <summary>{{ _('surveys.logic.title') }}</summary>
-
                     <div class="surveys-settings-body" id="surveyLogicContainer">
-
                         <p class="text-muted small">{{ _('surveys.logic.hint') }}</p>
-
                         <div id="surveyLogicRules"></div>
-
-                        <button type="button" class="btn btn-sm btn-outline-primary mod-pill-btn mt-2" id="surveyAddLogicBtn">
-
-                            <i class="bi bi-diagram-3"></i> {{ _('surveys.logic.add_rule') }}
-
+                        <button type="button" class="btn btn-sm mod-pill-btn mod-pill-btn--outline mt-2" id="surveyAddLogicBtn">
+                            <i class="bi bi-diagram-3" aria-hidden="true"></i>
+                            <span>{{ _('surveys.logic.add_rule') }}</span>
                         </button>
-
                     </div>
-
                 </details>
 
-
-
-                <details class="surveys-settings-section" open>
-
+                <details class="surveys-settings-section" data-settings-group="general" open>
                     <summary>{{ _('surveys.settings.public_fill') }}</summary>
-
                     <div class="surveys-settings-body">
-
                         <div class="form-check form-switch surveys-pill-switch mb-2">
-
                             <input class="form-check-input" type="checkbox" id="settingPublicFill" {% if survey.is_publicly_fillable %}checked{% endif %}>
-
                             <label class="form-check-label" for="settingPublicFill">{{ _('surveys.settings.public_fill_enable') }}</label>
-
                         </div>
-
-                        <div class="input-group input-group-sm" id="publicLinkGroup" {% if not survey.is_publicly_fillable %}style="display:none"{% endif %}>
-
-                            <input type="text" class="form-control" id="publicLinkInput" readonly value="{{ public_url or '' }}">
-
-                            <button type="button" class="btn btn-outline-secondary" id="copyPublicLinkBtn"><i class="bi bi-clipboard"></i></button>
-
+                        <div class="input-group input-group-sm {% if not survey.is_publicly_fillable %}d-none{% endif %}" id="publicLinkGroup">
+                            <input type="text" class="form-control" id="publicLinkInput" readonly value="{{ public_url or '' }}" aria-label="{{ _('surveys.settings.share_link') }}">
+                            <button type="button" class="btn btn-outline-secondary" id="copyPublicLinkBtn" aria-label="{{ _('surveys.settings.copy_link') }}"><i class="bi bi-clipboard" aria-hidden="true"></i></button>
                         </div>
-
                     </div>
-
                 </details>
 
-
-
-                <div class="surveys-settings-danger mt-4">
-
+                <div class="surveys-settings-danger mt-4" data-settings-group="general">
                     <form method="POST" action="{{ url_for('surveys.delete', survey_id=survey.id) }}">
-
-                        <button type="submit" class="btn btn-sm btn-outline-danger mod-pill-btn w-100" data-confirm-delete="{{ _('surveys.builder.delete_confirm') }}">{{ _('surveys.builder.delete') }}</button>
-
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="btn btn-sm mod-pill-btn mod-pill-btn--outline-danger w-100" data-confirm-delete="{{ _('surveys.builder.delete_confirm') }}">
+                            <i class="bi bi-trash" aria-hidden="true"></i>
+                            <span>{{ _('surveys.builder.delete') }}</span>
+                        </button>
                     </form>
-
                 </div>
-
             </aside>
-
         </div>
-
     </div>
-
 </div>
-
-
 
 <div class="modal fade" id="surveyShareModal" tabindex="-1" aria-labelledby="surveyShareModalLabel" aria-hidden="true">
-
     <div class="modal-dialog modal-dialog-centered">
-
         <div class="modal-content surveys-share-modal">
-
             <div class="modal-header border-0 pb-0">
-
                 <h2 class="modal-title h5" id="surveyShareModalLabel">{{ _('surveys.builder.share') }}</h2>
-
                 <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="{{ _('common.close') }}"></button>
-
             </div>
-
             <div class="modal-body">
-
                 <p class="text-muted small">{{ _('surveys.settings.share_hint') }}</p>
-
-                <div class="form-check form-switch surveys-pill-switch mb-3">
-
-                    <input class="form-check-input" type="checkbox" id="shareModalPublicFill" {% if survey.is_publicly_fillable %}checked{% endif %}>
-
-                    <label class="form-check-label" for="shareModalPublicFill">{{ _('surveys.settings.public_fill_enable') }}</label>
-
-                </div>
-
-                <div id="shareModalLinkGroup" {% if not survey.is_publicly_fillable %}style="display:none"{% endif %}>
-
-                    <label class="form-label small" for="shareModalLinkInput">{{ _('surveys.settings.share_link') }}</label>
-
+                <div class="mb-3">
+                    <label class="form-label small fw-semibold" for="shareModalInternalInput">{{ _('surveys.settings.internal_link') }}</label>
                     <div class="input-group">
-
-                        <input type="text" class="form-control" id="shareModalLinkInput" readonly value="{{ public_url or '' }}">
-
-                        <button type="button" class="btn btn-outline-secondary" id="shareModalCopyBtn"><i class="bi bi-clipboard"></i></button>
-
+                        <input type="text" class="form-control" id="shareModalInternalInput" readonly value="{{ url_for('surveys.fill', survey_id=survey.id, _external=True) }}">
+                        <button type="button" class="btn btn-outline-secondary" id="shareModalInternalCopyBtn" aria-label="{{ _('surveys.settings.copy_link') }}"><i class="bi bi-clipboard" aria-hidden="true"></i></button>
                     </div>
-
                 </div>
-
-                <div class="mt-3">
-
-                    <a href="{{ preview_url }}" class="btn btn-outline-secondary mod-pill-btn" target="_blank" rel="noopener">
-
-                        <i class="bi bi-eye"></i> {{ _('surveys.builder.preview') }}
-
+                <div class="form-check form-switch surveys-pill-switch mb-3">
+                    <input class="form-check-input" type="checkbox" id="shareModalPublicFill" {% if survey.is_publicly_fillable %}checked{% endif %}>
+                    <label class="form-check-label" for="shareModalPublicFill">{{ _('surveys.settings.public_fill_enable') }}</label>
+                </div>
+                <div id="shareModalLinkGroup" class="{% if not survey.is_publicly_fillable %}d-none{% endif %}">
+                    <label class="form-label small fw-semibold" for="shareModalLinkInput">{{ _('surveys.settings.share_link') }}</label>
+                    <div class="input-group">
+                        <input type="text" class="form-control" id="shareModalLinkInput" readonly value="{{ public_url or '' }}">
+                        <button type="button" class="btn btn-outline-secondary" id="shareModalCopyBtn" aria-label="{{ _('surveys.settings.copy_link') }}"><i class="bi bi-clipboard" aria-hidden="true"></i></button>
+                    </div>
+                </div>
+                <div class="mt-3 d-flex flex-wrap gap-2">
+                    <a href="{{ preview_url }}" class="btn mod-pill-btn mod-pill-btn--outline-muted" target="_blank" rel="noopener">
+                        <i class="bi bi-eye" aria-hidden="true"></i>
+                        <span>{{ _('surveys.builder.preview') }}</span>
                     </a>
-
+                    <a href="{{ url_for('surveys.fill', survey_id=survey.id) }}" class="btn mod-pill-btn mod-pill-btn--outline">
+                        <i class="bi bi-ui-checks" aria-hidden="true"></i>
+                        <span>{{ _('surveys.index.fill') }}</span>
+                    </a>
                 </div>
-
             </div>
-
         </div>
-
     </div>
-
 </div>
 
-
-
 <script type="application/json" id="surveyStructureData">{{ structure_json|safe }}</script>
-
+<script type="application/json" id="surveyBuilderI18n">{{ builder_i18n|tojson }}</script>
 {% endblock %}
-
-
 
 {% block extra_js %}
-
-<script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}"></script>
-
 <script src="{{ url_for('static', filename='js/survey_builder.js') }}"></script>
-
 {% endblock %}
-

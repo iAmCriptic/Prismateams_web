@@ -65,11 +65,10 @@
     let avatarHtml = '';
     if (item.assignee) {
       const assignAttr = isTodo && item.visibility !== 'private' && item.can_edit ? `data-todo-assignee="${item.id}"` : 'disabled';
-      if (item.assignee.avatar_url) {
-        avatarHtml = `<button type="button" class="todo-item-row__avatar" ${assignAttr} title="${esc(item.assignee.name)}"><img src="${esc(item.assignee.avatar_url)}" alt="${esc(item.assignee.name)}"></button>`;
-      } else {
-        avatarHtml = `<button type="button" class="todo-item-row__avatar" ${assignAttr} title="${esc(item.assignee.name)}"><span>${esc(item.assignee.initials)}</span></button>`;
-      }
+      const avInner = window.PrismateamsAvatar
+        ? window.PrismateamsAvatar.renderHtml({ name: item.assignee.name, imageUrl: item.assignee.avatar_url || '', size: 24, alt: item.assignee.name })
+        : (item.assignee.avatar_url ? `<img src="${esc(item.assignee.avatar_url)}" alt="${esc(item.assignee.name)}">` : `<span>${esc(item.assignee.initials)}</span>`);
+      avatarHtml = `<button type="button" class="todo-item-row__avatar p-0 border-0 bg-transparent" ${assignAttr} title="${esc(item.assignee.name)}">${avInner}</button>`;
     } else if (isTodo && item.visibility !== 'private' && item.can_edit) {
       avatarHtml = `<button type="button" class="todo-item-row__icon-btn" data-todo-assignee="${item.id}" title="${esc(i18n.assign || 'Zuweisen')}" aria-label="${esc(i18n.assign || 'Zuweisen')}"><i class="bi bi-person-plus" aria-hidden="true"></i></button>`;
     }

@@ -590,3 +590,51 @@ def test_connect_folder_for_sync_returns_false_on_connection_drop(db_ctx):
     assert ok is False
     assert state is None
     assert 'EOF' in msg
+
+
+def test_folder_view_renders_without_name_error(app_instance, db_ctx):
+    from app.models.email import EmailPermission
+    from app.models.settings import SystemSettings
+    from app.utils.system_settings_cache import invalidate_system_settings_cache
+
+    db_ctx.session.add_all([
+        SystemSettings(key='module_email', value='true'),
+        SystemSettings(key='global_team_enabled', value='true'),
+    ])
+    invalidate_system_settings_cache()
+
+    user = User(
+        first_name='Folder',
+        last_name='Viewer',
+        email='folderviewer@example.com',
+        is_active=True,
+        is_admin=True,
+        has_full_access=True,
+        is_email_confirmed=True,
+    )
+    user.set_password('Secret123!@#')
+    db_ctx.session.add(user)
+    db_ctx.session.flush()
+    db_ctx.session.add(EmailPermission(user_id=user.id, can_read=True, can_send=True))
+    db_ctx.session.add(
+        EmailFolder(
+            name='INBOX.Trash',
+            display_name='Papierkorb',
+            folder_type='standard',
+            is_system=True,
+            separator='.',
+        )
+    )
+    db_ctx.session.commit()
+
+    client = app_instance.test_client()
+    login_resp = client.post(
+        '/login',
+        data={'email': 'folderviewer@example.com', 'password': 'Secret123!@#'},
+        follow_redirects=False,
+    )
+    assert login_resp.status_code in (200, 302)
+
+    resp = client.get('/email/folder/INBOX.Trash?mailbox=main')
+    assert resp.status_code == 200
+    invalidate_system_settings_cache()

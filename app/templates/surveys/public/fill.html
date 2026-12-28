@@ -1,177 +1,192 @@
+{% if current_user.is_authenticated and current_user.dark_mode and current_user.oled_mode %}
+{% set _theme_dark = true %}{% set _theme_oled = true %}
+{% elif current_user.is_authenticated and current_user.dark_mode %}
+{% set _theme_dark = true %}{% set _theme_oled = false %}
+{% else %}
+{% set _theme_dark = false %}{% set _theme_oled = false %}
+{% endif %}
+{% set fill_i18n = {
+    'required_error': _('surveys.fill.required_error'),
+    'page_indicator': _('surveys.fill.page_indicator'),
+    'wheelPicker': {
+        'withTime': _('surveys.picker.with_time'),
+        'today': _('surveys.picker.today'),
+        'delete': _('common.delete'),
+        'apply': _('surveys.picker.apply'),
+        'day': _('surveys.picker.day'),
+        'month': _('surveys.picker.month'),
+        'year': _('surveys.picker.year'),
+        'hour': _('surveys.picker.hour'),
+        'minute': _('surveys.picker.minute')
+    }
+} %}
 <!DOCTYPE html>
-
-<html lang="de">
-
+<html lang="{{ current_language or 'de' }}"
+      data-bs-theme="{{ 'dark' if _theme_dark else 'light' }}"
+      {% if _theme_oled %}data-oled-mode="true"{% endif %}>
 <head>
-
     <meta charset="UTF-8">
-
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ survey.title }}{% if is_preview %} – {{ _('surveys.builder.preview') }}{% endif %}</title>
-
-{% include 'partials/vendor_bootstrap_css.html' %}
-
+    {% include 'partials/vendor_bootstrap_css.html' %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/module-ui.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/mod-buttons.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/mod-forms.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/surveys.css') }}">
-
     <link rel="stylesheet" href="{{ url_for('static', filename='css/portal-msg.css') }}">
-
     {% include 'auth/_auth_bg.html' %}
-
 </head>
-
-<body class="survey-public-body{% if is_preview %} survey-public-preview{% endif %}">
-
+<body class="survey-public-body{% if is_preview %} survey-public-preview{% endif %}"
+      data-color-picker-i18n='{{ {"title": _("common.color_picker.title"), "choose": _("common.color_picker.choose"), "reset": _("common.color_picker.reset"), "apply": _("common.color_picker.apply"), "close": _("common.close")}|tojson }}'
+      {% if settings.theme_color %}style="--accent-color: {{ settings.theme_color }}; --accent-style: {{ settings.theme_color }};"{% endif %}>
 <div class="survey-public-shell">
-
-    <div class="survey-public-panel">
-
+    <div class="survey-public-panel survey-public-panel--md">
         {% if is_preview %}
-
         <div class="survey-preview-banner d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
-
-            <span><i class="bi bi-eye"></i> {{ _('surveys.public.preview_banner') }}</span>
-
+            <span class="d-inline-flex align-items-center gap-2">
+                <i class="bi bi-eye" aria-hidden="true"></i>
+                <span>{{ _('surveys.public.preview_banner') }}</span>
+            </span>
             {% if preview_back_url %}
-
-            <a href="{{ preview_back_url }}" class="btn btn-sm btn-outline-secondary mod-pill-btn">{{ _('surveys.builder.back') }}</a>
-
+            <a href="{{ preview_back_url }}" class="btn btn-sm mod-pill-btn mod-pill-btn--outline-muted">
+                <i class="bi bi-arrow-left" aria-hidden="true"></i>
+                <span>{{ _('layout.nav.back') }}</span>
+            </a>
             {% endif %}
-
         </div>
-
         {% endif %}
 
         {% if survey.header_image_path %}
-
-        <img src="{% if header_image_url %}{{ header_image_url }}{% else %}{{ url_for('surveys.public_header', token=token) }}{% endif %}" alt="" class="survey-public-header-img">
-
+        <img src="{% if header_image_url %}{{ header_image_url }}{% elif token %}{{ url_for('surveys.public_header', token=token) }}{% endif %}" alt="" class="survey-public-header-img">
         {% endif %}
 
-        <h1 class="survey-public-title">{{ survey.title }}</h1>
-
+        <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mb-1">
+            <h1 class="survey-public-title mb-0">{{ survey.title }}</h1>
+            {% if survey.is_anonymous|default(false) %}
+            <span class="surveys-chip surveys-chip--anon">
+                <i class="bi bi-incognito" aria-hidden="true"></i>
+                <span>{{ _('surveys.badge.anonymous') }}</span>
+            </span>
+            {% endif %}
+        </div>
         {% if survey.description %}<p class="survey-public-desc">{{ survey.description }}</p>{% endif %}
 
-        {% if settings.show_progress_bar and layout_mode == 'pages' and all_pages|length > 1 %}
+        {% set effective_pages = pages_with_questions %}
+        {% if layout_mode == 'pages' and all_pages|default([])|length > pages_with_questions|length %}
+            {% set ns = namespace(items=[]) %}
+            {% for p in all_pages %}
+                {% set ns.items = ns.items + [{'page': p, 'questions': p.questions}] %}
+            {% endfor %}
+            {% set effective_pages = ns.items %}
+        {% endif %}
 
-        <div class="survey-progress mb-4">
-
-            <div class="survey-progress-bar" style="width: {{ ((current_page_index + 1) / all_pages|length * 100)|round }}%"></div>
-
+        {% if settings.show_progress_bar and layout_mode == 'pages' and effective_pages|length > 1 %}
+        <div class="d-flex align-items-center justify-content-between small text-muted mb-1">
+            <span id="surveyPageIndicator">{{ _('surveys.fill.page_indicator', current=1, total=effective_pages|length) }}</span>
         </div>
-
+        <div class="survey-progress mb-4">
+            <div class="survey-progress-bar" id="surveyProgressBar" style="width: {{ (1 / effective_pages|length * 100)|round }}%"></div>
+        </div>
         {% endif %}
 
         {% with messages = get_flashed_messages(with_categories=true) %}
-
         {% if messages %}
-
         {% for category, message in messages %}
-
-        <div class="alert alert-{{ 'danger' if category == 'error' else category }} mb-3">{{ message }}</div>
-
+        <div class="alert alert-{{ 'danger' if category == 'error' else category }} mb-3" role="alert">{{ message }}</div>
         {% endfor %}
-
         {% endif %}
-
         {% endwith %}
 
+        <div id="surveyFillError" class="alert alert-danger d-none mb-3" role="alert"></div>
+
+        {% from 'surveys/_question_field.html' import render_question %}
+        {% set page_ui_map = settings.get('page_ui') or {} %}
+        {% set prefill_data = existing_answers|default({}) %}
+
         {% if is_preview %}
-
-        <div id="surveyPreviewContent">
-
-            {% from 'surveys/_question_field.html' import render_question %}
-
-            {% for item in pages_with_questions %}
-
+        <div id="surveyPreviewContent" data-layout-mode="{{ layout_mode }}">
+            {% for item in effective_pages %}
             {% set page = item.page %}
-
-            <section class="survey-public-page" data-page-id="{{ page.id }}">
-
-                {% if page.title and layout_mode == 'pages' %}<h2 class="h5 mb-3">{{ page.title }}</h2>{% endif %}
-
-                {% if page.description %}<p class="text-muted small">{{ page.description }}</p>{% endif %}
-
+            {% set p_ui = page_ui_map.get(page.id|string) %}
+            {% set show_p_title = (p_ui.get('show_title') if p_ui is mapping else false) or (layout_mode == 'pages' and page.title) %}
+            {% set show_p_desc = (p_ui.get('show_description') if p_ui is mapping else (page.description is not none and page.description != '')) %}
+            <section class="survey-public-page{% if layout_mode == 'pages' and not loop.first %} d-none{% endif %}" data-page-id="{{ page.id }}" data-page-index="{{ loop.index0 }}">
+                {% if show_p_title and page.title %}<h2 class="h5 mb-2">{{ page.title }}</h2>{% endif %}
+                {% if show_p_desc and page.description %}<p class="text-muted small mb-3">{{ page.description }}</p>{% endif %}
                 {% for question in item.questions %}
-
-                {{ render_question(question) }}
-
+                {{ render_question(question, prefill_data) }}
                 {% endfor %}
-
             </section>
-
             {% endfor %}
-
-        </div>
-
-        {% else %}
-
-        <form method="POST" action="{{ url_for('surveys.public_submit', token=token) }}" enctype="multipart/form-data" id="surveyFillForm">
-
-            {% from 'surveys/_question_field.html' import render_question %}
-
-            {% for item in pages_with_questions %}
-
-            {% set page = item.page %}
-
-            <section class="survey-public-page" data-page-id="{{ page.id }}">
-
-                {% if page.title and layout_mode == 'pages' %}<h2 class="h5 mb-3">{{ page.title }}</h2>{% endif %}
-
-                {% if page.description %}<p class="text-muted small">{{ page.description }}</p>{% endif %}
-
-                {% for question in item.questions %}
-
-                {{ render_question(question) }}
-
-                {% endfor %}
-
-            </section>
-
-            {% endfor %}
-
-            {% include 'auth/_bot_protection.html' %}
-
-            <div class="d-flex flex-wrap gap-2 mt-4">
-
-                {% if layout_mode == 'pages' and current_page_index > 0 %}
-
-                <a href="{{ url_for('surveys.public_fill', token=token, page=current_page_index) }}" class="btn btn-outline-secondary mod-pill-btn">{{ _('surveys.public.prev') }}</a>
-
-                {% endif %}
-
-                {% if layout_mode == 'pages' and current_page_index < all_pages|length - 1 %}
-
-                <a href="{{ url_for('surveys.public_fill', token=token, page=current_page_index + 2) }}" class="btn btn-primary mod-pill-btn">{{ _('surveys.public.next') }}</a>
-
-                {% else %}
-
-                <button type="submit" class="btn btn-primary mod-pill-btn">{{ _('surveys.public.submit') }}</button>
-
-                {% endif %}
-
+            {% if layout_mode == 'pages' and effective_pages|length > 1 %}
+            <div class="d-flex flex-wrap justify-content-between gap-2 mt-4">
+                <button type="button" class="btn mod-pill-btn mod-pill-btn--outline-muted d-none" id="surveyPrevPageBtn">
+                    <i class="bi bi-arrow-left" aria-hidden="true"></i>
+                    <span>{{ _('surveys.public.prev') }}</span>
+                </button>
+                <button type="button" class="btn mod-pill-btn mod-pill-btn--accent ms-auto" id="surveyNextPageBtn">
+                    <span>{{ _('surveys.public.next') }}</span>
+                    <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                </button>
             </div>
+            {% endif %}
+        </div>
+        {% else %}
+        <form method="POST"
+              action="{{ form_action or url_for('surveys.public_submit', token=token) }}"
+              enctype="multipart/form-data"
+              id="surveyFillForm"
+              data-layout-mode="{{ layout_mode }}"
+              novalidate>
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            {% for item in effective_pages %}
+            {% set page = item.page %}
+            {% set p_ui = page_ui_map.get(page.id|string) %}
+            {% set show_p_title = (p_ui.get('show_title') if p_ui is mapping else false) or (layout_mode == 'pages' and page.title) %}
+            {% set show_p_desc = (p_ui.get('show_description') if p_ui is mapping else (page.description is not none and page.description != '')) %}
+            <section class="survey-public-page{% if layout_mode == 'pages' and not loop.first %} d-none{% endif %}" data-page-id="{{ page.id }}" data-page-index="{{ loop.index0 }}">
+                {% if show_p_title and page.title %}<h2 class="h5 mb-2">{{ page.title }}</h2>{% endif %}
+                {% if show_p_desc and page.description %}<p class="text-muted small mb-3">{{ page.description }}</p>{% endif %}
+                {% for question in item.questions %}
+                {{ render_question(question, prefill_data) }}
+                {% endfor %}
+            </section>
+            {% endfor %}
 
+            {% if not internal_fill|default(false) %}
+            {% include 'auth/_bot_protection.html' %}
+            {% endif %}
+
+            <div class="d-flex flex-wrap align-items-center justify-content-between gap-2 mt-4">
+                <button type="button" class="btn mod-pill-btn mod-pill-btn--outline-muted d-none" id="surveyPrevPageBtn">
+                    <i class="bi bi-arrow-left" aria-hidden="true"></i>
+                    <span>{{ _('surveys.public.prev') }}</span>
+                </button>
+                <div class="ms-auto d-flex flex-wrap gap-2">
+                    <button type="button" class="btn mod-pill-btn mod-pill-btn--accent {% if not (layout_mode == 'pages' and effective_pages|length > 1) %}d-none{% endif %}" id="surveyNextPageBtn">
+                        <span>{{ _('surveys.public.next') }}</span>
+                        <i class="bi bi-arrow-right" aria-hidden="true"></i>
+                    </button>
+                    <button type="submit" class="btn mod-pill-btn mod-pill-btn--accent {% if layout_mode == 'pages' and effective_pages|length > 1 %}d-none{% endif %}" id="surveySubmitBtn">
+                        <i class="bi bi-check-lg" aria-hidden="true"></i>
+                        <span>{{ _('surveys.public.submit') }}</span>
+                    </button>
+                </div>
+            </div>
         </form>
-
         {% endif %}
-
     </div>
-
 </div>
 
-{% if not is_preview %}
-
+{% include 'partials/vendor_bootstrap_js.html' %}
+<script src="{{ url_for('static', filename='js/csrf.js') }}"></script>
+<script src="{{ url_for('static', filename='js/inventory_pill_select.js') }}"></script>
+<script src="{{ url_for('static', filename='js/mod-wheel-picker.js') }}"></script>
+<script src="{{ url_for('static', filename='js/mod-color-picker.js') }}"></script>
 <script type="application/json" id="surveyLogicData">{{ logic_rules|tojson }}</script>
-
+<script type="application/json" id="surveyFillI18n">{{ fill_i18n|tojson }}</script>
 <script src="{{ url_for('static', filename='js/survey_fill.js') }}"></script>
-
-{% endif %}
-
 {% include 'partials/public_legal_footer.html' %}
 </body>
-
 </html>
-

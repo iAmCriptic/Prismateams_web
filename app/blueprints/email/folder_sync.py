@@ -939,15 +939,18 @@ def upsert_folder_emails(mail_conn, folder_name, mailbox_id, fetched: FolderFetc
                             is_rspamd_enabled_for_mailbox,
                             mark_email_spam_state,
                         )
-                        if is_rspamd_enabled_for_mailbox(mailbox):
-                            rspamd_res = check_email_with_rspamd(email_entry)
-                            if rspamd_res.get('is_spam') and get_rspamd_config().get('auto_move', True):
-                                move_res = mark_email_spam_state(email_entry, is_spam=True)
-                                if move_res.get('success'):
-                                    moved_by_rspamd = True
-                                    stats['moved_emails'] += 1
+                        if is_rspamd_enabled_for_mailbox(mailbox_id):
+                            rspamd_res = check_email_with_rspamd(email_entry, raw_bytes=raw_email)
+                            if rspamd_res.get('ok'):
+                                email_entry.rspamd_scanned = True
+                                db.session.commit()
+                                if rspamd_res.get('is_spam') and get_rspamd_config().get('auto_move', True):
+                                    move_res = mark_email_spam_state(email_entry, is_spam=True, learn=False)
+                                    if move_res.get('success'):
+                                        moved_by_rspamd = True
+                                        stats['moved_emails'] += 1
                     except Exception as rspamd_err:
-                        logging.debug(f"Rspamd sync check skipped: {rspamd_err}")
+                        logging.warning(f"Rspamd sync check skipped: {rspamd_err}")
                 if not moved_by_rspamd:
                     if _is_inbox_folder(folder_name) and not is_sent_folder_flag and not is_read_status:
                         stats['new_unread_inbox_ids'].append(email_entry.id)
@@ -1080,6 +1083,18 @@ def sync_emails_from_folder(folder_name, mail_conn=None, mailbox=None):
         upsert_folder_emails(mail_conn, folder_name, mailbox_id, fetched, stats)
 
         db.session.commit()
+
+        if _is_inbox_folder(folder_name):
+            try:
+                from app.utils.rspamd import scan_unscanned_emails_for_mailbox
+                backfill_res = scan_unscanned_emails_for_mailbox(
+                    mailbox_id=mailbox_id,
+                    folder_name=folder_name,
+                    limit=100,
+                )
+                stats['moved_emails'] += backfill_res.get('moved', 0)
+            except Exception as rspamd_backfill_err:
+                logging.warning(f"Rspamd backfill scan skipped: {rspamd_backfill_err}")
         
         # Schließe IMAP-Verbindung sicher
         try:

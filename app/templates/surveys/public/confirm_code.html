@@ -1,35 +1,50 @@
+{% if current_user.is_authenticated and current_user.dark_mode and current_user.oled_mode %}
+{% set _theme_dark = true %}{% set _theme_oled = true %}
+{% elif current_user.is_authenticated and current_user.dark_mode %}
+{% set _theme_dark = true %}{% set _theme_oled = false %}
+{% else %}
+{% set _theme_dark = false %}{% set _theme_oled = false %}
+{% endif %}
 <!DOCTYPE html>
-<html lang="de">
+<html lang="{{ current_language or 'de' }}"
+      data-bs-theme="{{ 'dark' if _theme_dark else 'light' }}"
+      {% if _theme_oled %}data-oled-mode="true"{% endif %}>
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ _('surveys.public.confirm_title') }}</title>
     {% include 'partials/vendor_bootstrap_css.html' %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/module-ui.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/mod-buttons.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/mod-forms.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/surveys.css') }}">
     {% include 'auth/_auth_bg.html' %}
 </head>
 <body class="survey-public-body">
 <div class="survey-public-shell">
-    <div class="survey-public-panel" style="max-width: 420px;">
+    <div class="survey-public-panel survey-public-panel--xs">
         {% with messages = get_flashed_messages(with_categories=true) %}
         {% if messages %}{% for category, message in messages %}
-        <div class="alert alert-{{ category }} mb-3">{{ message }}</div>
+        <div class="alert alert-{{ 'danger' if category == 'error' else category }} mb-3" role="alert">{{ message }}</div>
         {% endfor %}{% endif %}
         {% endwith %}
         <h1 class="h5 mb-2">{{ _('surveys.public.confirm_title') }}</h1>
         <p class="text-muted small mb-3">{{ _('surveys.public.confirm_hint', email=email) }}</p>
         <form method="POST" action="{{ url_for('surveys.public_confirm_code', token=token) }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <input type="hidden" name="email" value="{{ email }}">
             <div class="mb-3">
-                <label for="code" class="form-label">{{ _('surveys.public.code_label') }}</label>
-                <input type="text" class="form-control text-center" id="code" name="code" maxlength="6" pattern="[0-9]{6}" required autocomplete="one-time-code">
+                <label for="code" class="form-label small fw-semibold">{{ _('surveys.public.code_label') }}</label>
+                <input type="text" class="form-control mod-pill-input text-center" id="code" name="code" maxlength="6" pattern="[0-9]{6}" required autocomplete="one-time-code">
             </div>
             {% include 'auth/_bot_protection.html' %}
-            <button type="submit" class="btn btn-primary mod-pill-btn w-100">{{ _('surveys.public.confirm_btn') }}</button>
+            <button type="submit" class="btn mod-pill-btn mod-pill-btn--accent w-100">{{ _('surveys.public.confirm_btn') }}</button>
         </form>
     </div>
 </div>
+{% include 'partials/vendor_bootstrap_js.html' %}
+<script src="{{ url_for('static', filename='js/csrf.js') }}"></script>
+{% include 'partials/public_legal_footer.html' %}
 </body>
 </html>

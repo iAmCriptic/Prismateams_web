@@ -47,21 +47,16 @@
     {% endif %}
 
     {% if item.assignee %}
-      {% if item.assignee.avatar_url %}
       <button type="button"
-              class="todo-item-row__avatar"
+              class="todo-item-row__avatar p-0 border-0 bg-transparent"
               {% if item.source == 'todo' and item.visibility != 'private' and item.can_edit %}data-todo-assignee="{{ item.id }}"{% else %}disabled{% endif %}
               title="{{ item.assignee.name }}">
-        <img src="{{ item.assignee.avatar_url }}" alt="{{ item.assignee.name }}">
+        {% if item.assignee.avatar_url %}
+        <span class="pt-avatar pt-avatar--24"><img src="{{ item.assignee.avatar_url }}" alt="{{ item.assignee.name }}"></span>
+        {% else %}
+        <span class="pt-avatar pt-avatar--24" style="background-color: {{ avatar_color(item.assignee.name) }};">{{ avatar_initials(item.assignee.name) }}</span>
+        {% endif %}
       </button>
-      {% else %}
-      <button type="button"
-              class="todo-item-row__avatar"
-              {% if item.source == 'todo' and item.visibility != 'private' and item.can_edit %}data-todo-assignee="{{ item.id }}"{% else %}disabled{% endif %}
-              title="{{ item.assignee.name }}">
-        <span>{{ item.assignee.initials }}</span>
-      </button>
-      {% endif %}
     {% elif item.source == 'todo' and item.visibility != 'private' and item.can_edit %}
     <button type="button" class="todo-item-row__icon-btn" data-todo-assignee="{{ item.id }}" title="{{ _('todos.action.assign') }}" aria-label="{{ _('todos.action.assign') }}">
       <i class="bi bi-person-plus" aria-hidden="true"></i>

@@ -1,4 +1,5 @@
 {% extends "settings/base_settings.html" %}
+{% from 'macros/avatar.html' import render_avatar %}
 
 {% block title %}{{ _('settings.admin.teams.page_title') }}{% endblock %}
 {% block settings_mobile_title %}{{ _('settings.admin.cards.teams.title') }}{% endblock %}
@@ -87,13 +88,7 @@
                     <a href="{{ url_for('settings.admin_team_detail', team_id=team.id) }}" class="sp-dir-card sp-dir-card--team settings-admin-teams-card" style="{% if team.color %}--team-accent: {{ team.color }};{% endif %}">
                         <div class="sp-dir-card__accent" aria-hidden="true"></div>
                         <div class="sp-dir-card__top">
-                            <div class="sp-dir-card__avatar sp-dir-card__avatar--img">
-                                {% if team.image %}
-                                <img src="{{ url_for('settings.team_image', filename=team.image) }}" alt="">
-                                {% else %}
-                                <i class="bi bi-people-fill" aria-hidden="true"></i>
-                                {% endif %}
-                            </div>
+                            {{ render_avatar(name=team.name, image_url=(url_for('settings.team_image', filename=team.image) if team.image else None), is_team=True, size=40) }}
                             <i class="bi bi-chevron-right sp-dir-card__chevron" aria-hidden="true"></i>
                         </div>
                         <div class="sp-dir-card__body">

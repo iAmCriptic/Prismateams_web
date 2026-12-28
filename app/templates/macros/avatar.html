@@ -1,0 +1,65 @@
+{# Canonical Avatar Macros (5 Rules):
+   1. No photo? Two initials on a color picked from a hash of the name.
+   2. Circles for people, rounded squares for teams.
+   3. Stacks overlap ~30% with a 2px ring. After 4 faces, show +N.
+   4. Status dot: quarter of the avatar, bottom right, same 2px ring.
+   5. Fixed sizes: 24, 32, 40, 64 px. Initials at 40% of the diameter.
+#}
+
+{% macro render_avatar(name='', image_url=None, is_team=False, size=40, status=None, ring_bg=None, extra_class='', title='', aria_hidden=True) -%}
+{%- set sz = avatar_normalize_size(size) -%}
+{%- set init = avatar_initials(name) -%}
+{%- set bg = avatar_color(name) -%}
+{%- set has_img = image_url is not none and (image_url|string|trim) != '' -%}
+{%- set base_cls = 'pt-avatar pt-avatar--' ~ sz ~ (' pt-avatar--team' if is_team else '') -%}
+{%- if status -%}
+<span class="pt-avatar-wrap pt-avatar--{{ sz }}{% if extra_class %} {{ extra_class }}{% endif %}"
+      {% if ring_bg %}style="--pt-avatar-ring: {{ ring_bg }};"{% endif %}
+      {% if title %}title="{{ title }}"{% endif %}
+      {% if aria_hidden and not title %}aria-hidden="true"{% endif %}>
+    <span class="{{ base_cls }}" {% if not has_img %}style="background-color: {{ bg }};"{% endif %}>
+        {%- if has_img -%}
+        <img src="{{ image_url }}" alt="{{ '' if aria_hidden else name }}"
+             data-pt-initials="{{ init }}" data-pt-color="{{ bg }}"
+             onerror="var p=this.parentElement;if(p){p.style.backgroundColor=this.dataset.ptColor||'';p.textContent=this.dataset.ptInitials||'??';}">
+        {%- else -%}
+        {{ init }}
+        {%- endif -%}
+    </span>
+    <span class="pt-avatar-status pt-avatar-status--{{ status }}" aria-hidden="true"></span>
+</span>
+{%- else -%}
+<span class="{{ base_cls }}{% if extra_class %} {{ extra_class }}{% endif %}"
+      style="{% if not has_img %}background-color: {{ bg }};{% endif %}{% if ring_bg %} --pt-avatar-ring: {{ ring_bg }};{% endif %}"
+      {% if title %}title="{{ title }}"{% endif %}
+      {% if aria_hidden and not title %}aria-hidden="true"{% endif %}>
+    {%- if has_img -%}
+    <img src="{{ image_url }}" alt="{{ '' if aria_hidden else name }}"
+         data-pt-initials="{{ init }}" data-pt-color="{{ bg }}"
+         onerror="var p=this.parentElement;if(p){p.style.backgroundColor=this.dataset.ptColor||'';p.textContent=this.dataset.ptInitials||'??';}">
+    {%- else -%}
+    {{ init }}
+    {%- endif -%}
+</span>
+{%- endif -%}
+{%- endmacro %}
+
+{% macro render_avatar_stack(items, size=32, max_visible=4, is_team=False, ring_bg=None, extra_class='') -%}
+{%- set sz = avatar_normalize_size(size) -%}
+{%- set total = items|length -%}
+{%- set visible = items[:max_visible] -%}
+{%- set overflow = total - (visible|length) -%}
+<div class="pt-avatar-stack{% if extra_class %} {{ extra_class }}{% endif %}"
+     {% if ring_bg %}style="--pt-avatar-ring: {{ ring_bg }};"{% endif %}>
+    {%- for item in visible -%}
+        {%- set item_name = item.name if item.name is defined else (item.full_name if item.full_name is defined else '') -%}
+        {%- set item_img = item.image_url if item.image_url is defined else None -%}
+        {%- set item_team = item.is_team if item.is_team is defined else is_team -%}
+        {%- set item_status = item.status if item.status is defined else None -%}
+        {{ render_avatar(name=item_name, image_url=item_img, is_team=item_team, size=sz, status=item_status, title=item_name, aria_hidden=False) }}
+    {%- endfor -%}
+    {%- if overflow > 0 -%}
+    <span class="pt-avatar pt-avatar--{{ sz }}{% if is_team %} pt-avatar--team{% endif %} pt-avatar--more" title="+{{ overflow }}">+{{ overflow }}</span>
+    {%- endif -%}
+</div>
+{%- endmacro %}

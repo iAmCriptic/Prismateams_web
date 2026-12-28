@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from 'macros/avatar.html' import render_avatar %}
 
 {% block title %}{{ _('chat.create.page_title') }}{% endblock %}
 
@@ -97,13 +98,7 @@
                            data-member-filter
                            data-search="{{ (user.full_name ~ ' ' ~ user.email)|lower }}">
                         <input class="form-check-input member-checkbox" type="checkbox" name="members" value="{{ user.id }}">
-                        <span class="chat-create-member-avatar">
-                            {% if user.profile_picture %}
-                            <img src="{{ url_for('settings.profile_picture', filename=user.profile_picture) }}" alt="">
-                            {% else %}
-                            <span class="chat-create-member-initial">{{ user.full_name[0].upper() }}</span>
-                            {% endif %}
-                        </span>
+                        {{ render_avatar(name=user.full_name, image_url=(url_for('settings.profile_picture', filename=user.profile_picture) if user.profile_picture else None), size=32) }}
                         <span class="chat-create-member-meta">
                             <span class="chat-create-member-name">
                                 {{ user.full_name }}

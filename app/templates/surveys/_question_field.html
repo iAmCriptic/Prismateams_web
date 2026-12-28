@@ -1,58 +1,164 @@
-{% macro render_question(question) %}
+{% macro render_question(question, prefill_map=none) %}
+{% set pmap = prefill_map or {} %}
+{% set raw_val = pmap.get(question.id|string, pmap.get(question.id)) %}
 <div class="survey-public-question mb-4" data-question-id="{{ question.id }}" data-question-type="{{ question.question_type }}">
-    <label class="form-label fw-semibold">
+    <label class="form-label fw-semibold" for="q_input_{{ question.id }}">
         {{ question.label }}
-        {% if question.is_required %}<span class="text-danger">*</span>{% endif %}
+        {% if question.is_required %}<span class="text-danger" aria-hidden="true">*</span>{% endif %}
     </label>
     {% if question.description %}
-    <p class="text-muted small">{{ question.description }}</p>
+    <p class="text-muted small mb-2">{{ question.description }}</p>
     {% endif %}
 
     {% set cfg = question.get_config() %}
     {% if question.question_type == 'short_text' %}
-    <input type="text" class="form-control" name="q_{{ question.id }}" {% if question.is_required %}required{% endif %}>
-    {% elif question.question_type == 'long_text' %}
-    <textarea class="form-control" name="q_{{ question.id }}" rows="4" {% if question.is_required %}required{% endif %}></textarea>
-    {% elif question.question_type == 'number' %}
-    <input type="number" class="form-control" name="q_{{ question.id }}" step="any" {% if question.is_required %}required{% endif %}>
-    {% elif question.question_type == 'email' %}
-    <input type="email" class="form-control" name="q_{{ question.id }}" {% if question.is_required %}required{% endif %}>
-    {% elif question.question_type == 'url' %}
-    <input type="url" class="form-control" name="q_{{ question.id }}" placeholder="https://" {% if question.is_required %}required{% endif %}>
-    {% elif question.question_type == 'date' %}
-    <input type="date" class="form-control" name="q_{{ question.id }}" {% if question.is_required %}required{% endif %}>
-    {% elif question.question_type == 'time' %}
-    <input type="time" class="form-control" name="q_{{ question.id }}" {% if question.is_required %}required{% endif %}>
-    {% elif question.question_type == 'slider' %}
-    <input type="range" class="form-range" name="q_{{ question.id }}"
-           min="{{ cfg.get('min', 0) }}" max="{{ cfg.get('max', 100) }}"
-           {% if cfg.get('step') %}step="{{ cfg.step }}"{% endif %}
+    <input type="text"
+           id="q_input_{{ question.id }}"
+           class="form-control mod-pill-input"
+           name="q_{{ question.id }}"
+           value="{{ raw_val|default('', true) }}"
            {% if question.is_required %}required{% endif %}>
+    {% elif question.question_type == 'long_text' %}
+    <textarea id="q_input_{{ question.id }}"
+              class="form-control surveys-fill-textarea"
+              name="q_{{ question.id }}"
+              rows="4"
+              {% if question.is_required %}required{% endif %}>{{ raw_val|default('', true) }}</textarea>
+    {% elif question.question_type == 'number' %}
+    <input type="number"
+           id="q_input_{{ question.id }}"
+           class="form-control mod-pill-input"
+           name="q_{{ question.id }}"
+           step="any"
+           value="{{ raw_val|default('', true) }}"
+           {% if question.is_required %}required{% endif %}>
+    {% elif question.question_type == 'email' %}
+    <input type="email"
+           id="q_input_{{ question.id }}"
+           class="form-control mod-pill-input"
+           name="q_{{ question.id }}"
+           value="{{ raw_val|default('', true) }}"
+           {% if question.is_required %}required{% endif %}>
+    {% elif question.question_type == 'url' %}
+    <input type="url"
+           id="q_input_{{ question.id }}"
+           class="form-control mod-pill-input"
+           name="q_{{ question.id }}"
+           placeholder="https://"
+           value="{{ raw_val|default('', true) }}"
+           {% if question.is_required %}required{% endif %}>
+    {% elif question.question_type == 'date' %}
+    <input type="text"
+           id="q_input_{{ question.id }}"
+           class="form-control mod-pill-input"
+           name="q_{{ question.id }}"
+           data-mod-pill-datetime
+           data-date-only="true"
+           data-placeholder="{{ _('surveys.fill.pick_date') }}"
+           placeholder="{{ _('surveys.fill.pick_date') }}"
+           value="{{ raw_val|default('', true) }}"
+           {% if question.is_required %}data-orig-required="1"{% endif %}>
+    {% elif question.question_type == 'time' %}
+    <input type="text"
+           id="q_input_{{ question.id }}"
+           class="form-control mod-pill-input"
+           name="q_{{ question.id }}"
+           data-mod-pill-datetime
+           data-time-only="true"
+           data-placeholder="{{ _('surveys.fill.pick_time') }}"
+           placeholder="{{ _('surveys.fill.pick_time') }}"
+           value="{{ raw_val|default('', true) }}"
+           {% if question.is_required %}data-orig-required="1"{% endif %}>
+    {% elif question.question_type == 'datetime' %}
+    <input type="text"
+           id="q_input_{{ question.id }}"
+           class="form-control mod-pill-input"
+           name="q_{{ question.id }}"
+           data-mod-pill-datetime
+           data-default-time="true"
+           data-placeholder="{{ _('surveys.fill.pick_datetime') }}"
+           placeholder="{{ _('surveys.fill.pick_datetime') }}"
+           value="{{ raw_val|default('', true) }}"
+           {% if question.is_required %}data-orig-required="1"{% endif %}>
+    {% elif question.question_type == 'color' %}
+    <div class="surveys-fill-color-wrap">
+        <input type="color"
+               id="q_input_{{ question.id }}"
+               name="q_{{ question.id }}"
+               value="{{ raw_val or cfg.get('default_color') or '#3b82f6' }}"
+               {% if question.is_required %}required{% endif %}>
+    </div>
+    {% elif question.question_type == 'slider' %}
+    {% set smin = cfg.get('min', 0) %}
+    {% set smax = cfg.get('max', 100) %}
+    {% set sstep = cfg.get('step', 1) %}
+    {% set sval = raw_val if raw_val is not none and raw_val != '' else smin %}
+    <div class="surveys-slider-fill">
+        <div class="d-flex justify-content-between align-items-center small text-muted mb-1">
+            <span>{{ smin }}</span>
+            <span class="fw-semibold text-body surveys-slider-value" data-slider-output>{{ sval }}</span>
+            <span>{{ smax }}</span>
+        </div>
+        <input type="range"
+               id="q_input_{{ question.id }}"
+               class="form-range"
+               name="q_{{ question.id }}"
+               min="{{ smin }}"
+               max="{{ smax }}"
+               step="{{ sstep }}"
+               value="{{ sval }}"
+               {% if question.is_required %}required{% endif %}>
+    </div>
     {% elif question.question_type == 'rating_stars' %}
-    <div class="survey-star-rating" data-max="{{ cfg.get('max_stars', 5) }}">
-        {% for i in range(1, (cfg.get('max_stars', 5)|int) + 1) %}
+    {% set max_stars = cfg.get('max_stars', 5)|int %}
+    <div class="survey-star-rating" data-max="{{ max_stars }}" role="radiogroup" aria-label="{{ question.label }}">
+        {% for i in range(1, max_stars + 1) %}
+        {% set is_checked = (raw_val|string == i|string) %}
         <label class="survey-star">
-            <input type="radio" name="q_{{ question.id }}" value="{{ i }}" {% if question.is_required %}required{% endif %}>
-            <i class="bi bi-star"></i>
+            <input type="radio" name="q_{{ question.id }}" value="{{ i }}" {% if is_checked %}checked{% endif %} {% if question.is_required %}required{% endif %}>
+            <i class="bi {% if raw_val and i <= (raw_val|int) %}bi-star-fill{% else %}bi-star{% endif %}" aria-hidden="true"></i>
         </label>
         {% endfor %}
     </div>
+    {% elif question.question_type == 'dropdown' %}
+    <select id="q_input_{{ question.id }}"
+            class="form-select mod-pill-input"
+            name="q_{{ question.id }}"
+            data-mod-pill-select
+            {% if question.is_required %}required{% endif %}>
+        <option value="">{{ _('surveys.fill.select_placeholder') }}</option>
+        {% for opt in cfg.get('options', []) %}
+        {% set opt_val = opt.id or opt.label %}
+        <option value="{{ opt_val }}" {% if raw_val|string == opt_val|string %}selected{% endif %}>{{ opt.label }}</option>
+        {% endfor %}
+    </select>
     {% elif question.question_type == 'single_choice' %}
-    {% for opt in cfg.get('options', []) %}
-    <div class="form-check">
-        <input class="form-check-input" type="radio" name="q_{{ question.id }}" id="q{{ question.id }}_{{ loop.index }}" value="{{ opt.id or opt.label }}" {% if question.is_required %}required{% endif %}>
-        <label class="form-check-label" for="q{{ question.id }}_{{ loop.index }}">{{ opt.label }}</label>
+    <div class="surveys-choice-group">
+        {% for opt in cfg.get('options', []) %}
+        {% set opt_val = opt.id or opt.label %}
+        <div class="form-check surveys-choice-item">
+            <input class="form-check-input" type="radio" name="q_{{ question.id }}" id="q{{ question.id }}_{{ loop.index }}" value="{{ opt_val }}" {% if raw_val|string == opt_val|string %}checked{% endif %} {% if question.is_required %}required{% endif %}>
+            <label class="form-check-label" for="q{{ question.id }}_{{ loop.index }}">{{ opt.label }}</label>
+        </div>
+        {% endfor %}
     </div>
-    {% endfor %}
     {% elif question.question_type == 'multiple_choice' %}
-    {% for opt in cfg.get('options', []) %}
-    <div class="form-check">
-        <input class="form-check-input" type="checkbox" name="q_{{ question.id }}" id="q{{ question.id }}_{{ loop.index }}" value="{{ opt.id or opt.label }}">
-        <label class="form-check-label" for="q{{ question.id }}_{{ loop.index }}">{{ opt.label }}</label>
+    {% set selected_list = raw_val if raw_val is iterable and raw_val is not string else ([raw_val] if raw_val else []) %}
+    <div class="surveys-choice-group" data-required-group="{{ '1' if question.is_required else '0' }}">
+        {% for opt in cfg.get('options', []) %}
+        {% set opt_val = opt.id or opt.label %}
+        <div class="form-check surveys-choice-item">
+            <input class="form-check-input" type="checkbox" name="q_{{ question.id }}" id="q{{ question.id }}_{{ loop.index }}" value="{{ opt_val }}" {% if opt_val|string in selected_list|map('string')|list %}checked{% endif %}>
+            <label class="form-check-label" for="q{{ question.id }}_{{ loop.index }}">{{ opt.label }}</label>
+        </div>
+        {% endfor %}
     </div>
-    {% endfor %}
     {% elif question.question_type == 'file_upload' %}
-    <input type="file" class="form-control" name="q_{{ question.id }}" {% if question.is_required %}required{% endif %}>
+    <input type="file"
+           id="q_input_{{ question.id }}"
+           class="form-control mod-pill-input"
+           name="q_{{ question.id }}"
+           {% if question.is_required %}required{% endif %}>
     {% endif %}
 </div>
 {% endmacro %}

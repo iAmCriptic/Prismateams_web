@@ -1,25 +1,48 @@
+{% if current_user.is_authenticated and current_user.dark_mode and current_user.oled_mode %}
+{% set _theme_dark = true %}{% set _theme_oled = true %}
+{% elif current_user.is_authenticated and current_user.dark_mode %}
+{% set _theme_dark = true %}{% set _theme_oled = false %}
+{% else %}
+{% set _theme_dark = false %}{% set _theme_oled = false %}
+{% endif %}
 <!DOCTYPE html>
-<html lang="de">
+<html lang="{{ current_language or 'de' }}"
+      data-bs-theme="{{ 'dark' if _theme_dark else 'light' }}"
+      {% if _theme_oled %}data-oled-mode="true"{% endif %}>
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+    <meta name="csrf-token" content="{{ csrf_token() }}">
     <title>{{ survey.title }}</title>
     {% include 'partials/vendor_bootstrap_css.html' %}
     <link rel="stylesheet" href="{{ url_for('static', filename='css/module-ui.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/mod-buttons.css') }}">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/mod-forms.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/surveys.css') }}">
     {% include 'auth/_auth_bg.html' %}
 </head>
-<body class="survey-public-body">
+<body class="survey-public-body"
+      {% if settings.theme_color %}style="--accent-color: {{ settings.theme_color }}; --accent-style: {{ settings.theme_color }};"{% endif %}>
 <div class="survey-public-shell">
-    <div class="survey-public-panel text-center" style="max-width: 480px;">
-        <i class="bi bi-check-circle-fill text-success display-4 mb-3"></i>
+    <div class="survey-public-panel survey-public-panel--sm text-center">
+        <i class="bi bi-check-circle-fill text-success display-4 mb-3 d-block" aria-hidden="true"></i>
         <h1 class="h4 mb-2">{{ _('surveys.public.done_title') }}</h1>
-        <p>{{ settings.confirmation_message or _('surveys.public.done_default') }}</p>
+        <p class="text-muted">{{ settings.confirmation_message or _('surveys.public.done_default') }}</p>
         {% if settings.show_submit_another_link %}
-        <a href="{{ url_for('surveys.public_fill', token=token) }}" class="btn btn-outline-primary mod-pill-btn mt-2">{{ _('surveys.public.submit_another') }}</a>
+            {% if internal_fill|default(false) %}
+            <a href="{{ url_for('surveys.fill', survey_id=survey.id) }}" class="btn mod-pill-btn mod-pill-btn--outline mt-2">
+                {{ _('surveys.public.submit_another') }}
+            </a>
+            {% elif token %}
+            <a href="{{ url_for('surveys.public_fill', token=token) }}" class="btn mod-pill-btn mod-pill-btn--outline mt-2">
+                {{ _('surveys.public.submit_another') }}
+            </a>
+            {% endif %}
         {% endif %}
     </div>
 </div>
+{% include 'partials/vendor_bootstrap_js.html' %}
+<script src="{{ url_for('static', filename='js/csrf.js') }}"></script>
+{% include 'partials/public_legal_footer.html' %}
 </body>
 </html>
