@@ -471,4 +471,26 @@ def test_email_attachment_content_column_supports_longblob():
     assert getattr(col_type, 'length', None) == 2**32 - 1
 
 
+@pytest.mark.parametrize('skip_val', ['0', 'false', 'no', ''])
+def test_run_app_startup_starts_background_jobs_when_skip_env_is_falsy(app_instance, monkeypatch, skip_val):
+    """PRISMATEAMS_SKIP_BACKGROUND_JOBS=0/false must NOT disable background jobs."""
+    from app.factory import startup as startup_mod
+
+    monkeypatch.setenv('PRISMATEAMS_SKIP_BACKGROUND_JOBS', skip_val)
+    monkeypatch.delenv('WERKZEUG_RUN_MAIN', raising=False)
+    monkeypatch.delenv('WERKZEUG_SERVER_FD', raising=False)
+    monkeypatch.setitem(app_instance.config, 'DEBUG', False)
+
+    with (
+        patch('app.utils.startup_bootstrap.run_startup_database'),
+        patch('app.utils.main_mail_config.migrate_main_mail_from_env_if_needed'),
+        patch('app.utils.webdav.mount_webdav'),
+        patch.object(startup_mod, '_start_background_jobs') as mock_bg,
+    ):
+        startup_mod.run_app_startup(app_instance)
+
+    mock_bg.assert_called_once_with(app_instance)
+
+
+
 
