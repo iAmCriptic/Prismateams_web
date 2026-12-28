@@ -166,7 +166,7 @@ def run_app_startup(app):
         _log_startup(f"[WARNUNG] Haupt-E-Mail-Migration fehlgeschlagen: {mail_mig_err}")
 
     # Background-Jobs: ein Leader unter allen Gunicorn-Workern (QA G05)
-    if is_main_process and not os.getenv('PRISMATEAMS_SKIP_BACKGROUND_JOBS'):
+    if is_main_process and not _env_flag('PRISMATEAMS_SKIP_BACKGROUND_JOBS', False):
         try:
             _start_background_jobs(app)
         except Exception as jobs_err:
