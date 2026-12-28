@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import json
 import os
 from typing import Dict, Optional
 
@@ -204,6 +205,12 @@ def import_surveys_bundle(
         pub_token = row.get("public_token")
         survey = existing_surveys.get(pub_token) if pub_token else None
         if not survey:
+            is_anon = row.get("is_anonymous")
+            if is_anon is None and row.get("settings_json"):
+                try:
+                    is_anon = bool(json.loads(row["settings_json"]).get("is_anonymous", False))
+                except (TypeError, ValueError):
+                    is_anon = False
             survey = Survey(
                 title=row.get("title") or "Umfrage",
                 description=row.get("description"),
@@ -211,6 +218,7 @@ def import_surveys_bundle(
                 visibility=row.get("visibility") or "private",
                 team_id=resolve_team_id(row.get("team_name"), team_map),
                 is_active=bool(row.get("is_active", True)),
+                is_anonymous=bool(is_anon),
                 is_publicly_fillable=bool(row.get("is_publicly_fillable", False)),
                 public_token=pub_token,
                 layout_mode=row.get("layout_mode") or "scroll",

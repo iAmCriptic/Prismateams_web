@@ -346,3 +346,81 @@ def test_email_sync_scheduler_compensates_sync_duration_for_15_min_cadence(app_i
 
     assert wait_calls == [30, 780]
 
+
+def test_wake_email_sync_scheduler_cross_worker_marker(app_instance, tmp_path):
+    """Cross-worker wakeup marker wakes _wait_for_next_cycle even without local Event.set()."""
+    app_instance.instance_path = str(tmp_path)
+    marker = email_scheduler_mod._wakeup_marker_path(app_instance)
+    assert marker is not None
+
+    # Simulate leader waiting in small poll steps; another worker writes wakeup marker
+    calls = []
+    real_event = email_scheduler_mod._sync_wakeup_event
+    real_event.clear()
+
+    def fake_event_wait(timeout=None):
+        calls.append(timeout)
+        if len(calls) == 1:
+            # Simulate another worker touching the marker file (without calling local event.set())
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text('9999999999.0', encoding='utf-8')
+            import os
+            os.utime(marker, ns=(2_000_000_000, 2_000_000_000))
+        return False
+
+    with (
+        patch.object(email_scheduler_mod, 'WAKEUP_POLL_SECONDS', 1),
+        patch.object(real_event, 'wait', side_effect=fake_event_wait),
+    ):
+        email_scheduler_mod._wait_for_next_cycle(app_instance, 1800)
+
+    # Returned after 1 poll step instead of sleeping full 1800s
+    assert calls == [1.0]
+
+
+def test_background_jobs_starts_email_sync_even_when_module_initially_disabled(app_instance, tmp_path):
+    """Leader always starts email sync thread so worker recycling cannot strand email_sync_leader."""
+    from app.factory import startup as startup_mod
+
+    class FakeLeader:
+        def heartbeat(self):
+            pass
+
+        def release(self):
+            pass
+
+    prev_leader = startup_mod._background_jobs_leader
+    try:
+        startup_mod._background_jobs_leader = None
+        with (
+            patch('app.utils.lock_manager.try_acquire_background_jobs_leader', return_value=FakeLeader()),
+            patch('app.utils.common.is_module_enabled', return_value=False),
+            patch.object(startup_mod, 'start_email_sync') as mock_email_sync,
+            patch('app.tasks.notification_scheduler.start_notification_scheduler'),
+            patch('app.tasks.access_log_cleanup.start_access_log_cleanup'),
+            patch.object(startup_mod.threading, 'Thread'),
+        ):
+            acquired = startup_mod._acquire_and_start_background_jobs(app_instance, str(tmp_path))
+
+        assert acquired is True
+        mock_email_sync.assert_called_once_with(app_instance)
+    finally:
+        startup_mod._background_jobs_leader = prev_leader
+
+
+def test_lock_manager_does_not_unlink_when_fcntl_enabled(tmp_path):
+    """With fcntl.flock active, lock files must not be unlinked on release (prevents inode race)."""
+    from app.utils import lock_manager as lm_mod
+
+    mgr = lm_mod.LockManager(lock_dir=str(tmp_path))
+    lock_path = tmp_path / 'email_sync.lock'
+    lock_path.write_text('PID: 1\n', encoding='utf-8')
+    f = open(lock_path, 'a+', encoding='utf-8')
+
+    with patch.object(lm_mod, 'HAS_FCNTL', True), patch.object(lm_mod, 'fcntl', create=True) as mock_fcntl:
+        mgr._release_lock_file('email_sync', f, lock_path, unlink=True)
+
+    assert lock_path.exists()
+    mock_fcntl.flock.assert_called_once()
+
+

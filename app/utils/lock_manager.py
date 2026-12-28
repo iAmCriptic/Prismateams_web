@@ -258,7 +258,7 @@ class LockManager:
                 lock_file.close()
             except Exception:
                 pass
-            if unlink and lock_file_path is not None:
+            if unlink and not HAS_FCNTL and lock_file_path is not None:
                 try:
                     if lock_file_path.exists():
                         lock_file_path.unlink()

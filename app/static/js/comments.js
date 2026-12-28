@@ -216,10 +216,18 @@ class CommentSystem {
         }
 
         let picUrl = (author.avatar_url || author.profile_picture || '').trim();
+        if (picUrl && !picUrl.startsWith('/') && !picUrl.startsWith('http://') && !picUrl.startsWith('https://') && !picUrl.startsWith('data:')) {
+            picUrl = `/settings/profile-picture/${encodeURIComponent(picUrl)}`;
+        }
+        if (window.PrismateamsAvatar) {
+            return window.PrismateamsAvatar.renderHtml({
+                name,
+                imageUrl: picUrl,
+                size: 32,
+                alt: ''
+            });
+        }
         if (picUrl) {
-            if (!picUrl.startsWith('/') && !picUrl.startsWith('http://') && !picUrl.startsWith('https://') && !picUrl.startsWith('data:')) {
-                picUrl = `/settings/profile-picture/${encodeURIComponent(picUrl)}`;
-            }
             return `<img src="${this.escapeHtml(picUrl)}" alt="" onerror="this.style.display='none';if(this.nextElementSibling)this.nextElementSibling.style.display='inline';"><span class="avatar-initials" style="display:none;">${this.escapeHtml(initials)}</span>`;
         }
         return `<span class="avatar-initials">${this.escapeHtml(initials)}</span>`;

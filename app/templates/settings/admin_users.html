@@ -1,4 +1,5 @@
 {% extends "settings/base_settings.html" %}
+{% from 'macros/avatar.html' import render_avatar %}
 
 {% block title %}{{ _('settings.admin.users.page_title') }}{% endblock %}
 {% block settings_mobile_title %}{{ _('settings.admin.cards.user_management.title') }}{% endblock %}
@@ -847,7 +848,7 @@
                     <div class="col-12 col-sm-6 col-xl-4 sau-searchable" data-user-kind="active" data-search-name="{{ user.full_name|lower }}" data-search-email="{{ user.email|lower }}">
                         <div class="sp-dir-card">
                             <div class="sp-dir-card__top">
-                                <div class="sp-dir-card__avatar" aria-hidden="true">{{ user_initials(user.full_name) }}</div>
+                                {{ render_avatar(name=user.full_name, image_url=(url_for('settings.profile_picture', filename=user.profile_picture) if user.profile_picture else None), size=40) }}
                                 <div class="mod-list-actions sp-dir-card__actions">
                                     {{ active_user_actions(user, member_team_ids, false) }}
                                 </div>
@@ -884,7 +885,7 @@
                     <div class="col-12 col-sm-6 col-xl-4 sau-searchable{% if is_expired %} is-warn{% elif not guest.is_active %} is-muted{% endif %}" data-user-kind="guest" data-search-name="{{ guest.full_name|lower }}" data-search-email="{{ (guest.guest_username or guest.email)|lower }}">
                         <div class="sp-dir-card{% if is_expired %} sp-dir-card--warn{% elif not guest.is_active %} sp-dir-card--muted{% endif %}">
                             <div class="sp-dir-card__top">
-                                <div class="sp-dir-card__avatar" aria-hidden="true">{{ user_initials(guest.full_name) }}</div>
+                                {{ render_avatar(name=guest.full_name, image_url=(url_for('settings.profile_picture', filename=guest.profile_picture) if guest.profile_picture else None), size=40) }}
                                 <div class="mod-list-actions sp-dir-card__actions">
                                     {{ guest_user_actions(guest, guest_team_ids, false) }}
                                 </div>

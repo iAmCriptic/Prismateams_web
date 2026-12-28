@@ -22,7 +22,7 @@
        class="btn mod-search-clear"
        id="surveysSearchClear"
        aria-label="{{ _('common.cancel') }}">
-        <i class="bi bi-x-lg"></i>
+        <i class="bi bi-x-lg" aria-hidden="true"></i>
     </a>
     {% endif %}
 </form>
@@ -65,7 +65,7 @@
        class="btn mod-search-clear"
        id="surveysSearchClear{{ id_suffix }}"
        aria-label="{{ _('common.cancel') }}">
-        <i class="bi bi-x-lg"></i>
+        <i class="bi bi-x-lg" aria-hidden="true"></i>
     </a>
     {% endif %}
 </form>
@@ -74,11 +74,11 @@
 {% macro surveys_view_toggle(suffix='', extra_class='') %}
 <div class="mod-view-toggle {{ extra_class }}" data-view="grid" role="group" aria-label="{{ _('surveys.index.view_toggle.label') }}">
     <span class="mod-view-toggle__indicator" aria-hidden="true"></span>
-    <button type="button" class="mod-view-toggle__btn" id="listViewBtn{{ suffix }}" title="{{ _('surveys.index.view_toggle.list') }}">
-        <i class="bi bi-list"></i>
+    <button type="button" class="mod-view-toggle__btn" id="listViewBtn{{ suffix }}" title="{{ _('surveys.index.view_toggle.list') }}" aria-label="{{ _('surveys.index.view_toggle.list') }}">
+        <i class="bi bi-list" aria-hidden="true"></i>
     </button>
-    <button type="button" class="mod-view-toggle__btn active is-active" id="gridViewBtn{{ suffix }}" title="{{ _('surveys.index.view_toggle.grid') }}">
-        <i class="bi bi-grid-3x3-gap"></i>
+    <button type="button" class="mod-view-toggle__btn active is-active" id="gridViewBtn{{ suffix }}" title="{{ _('surveys.index.view_toggle.grid') }}" aria-label="{{ _('surveys.index.view_toggle.grid') }}">
+        <i class="bi bi-grid-3x3-gap" aria-hidden="true"></i>
     </button>
 </div>
 {% endmacro %}
@@ -95,88 +95,160 @@
 {%- endif -%}
 {% endmacro %}
 
+{% macro survey_status_chips(survey) %}
+<span class="surveys-chip">{{ survey_visibility_label(survey) }}</span>
+{% if survey.is_active %}
+<span class="surveys-chip surveys-chip--active">{{ _('surveys.badge.active') }}</span>
+{% else %}
+<span class="surveys-chip surveys-chip--inactive">{{ _('surveys.index.inactive') }}</span>
+{% endif %}
+{% if survey.is_anonymous|default(false) %}
+<span class="surveys-chip surveys-chip--anon">
+    <i class="bi bi-incognito" aria-hidden="true"></i>
+    <span>{{ _('surveys.badge.anonymous') }}</span>
+</span>
+{% endif %}
+{% if survey.is_publicly_fillable %}
+<span class="surveys-chip surveys-chip--public">
+    <i class="bi bi-globe2" aria-hidden="true"></i>
+    <span>{{ _('surveys.index.public_fill') }}</span>
+</span>
+{% endif %}
+{% endmacro %}
+
 {% macro survey_menu_items(survey) %}
 <li>
     <a class="dropdown-item" href="{{ url_for('surveys.edit', survey_id=survey.id) }}">
-        <i class="bi bi-pencil me-2"></i>{{ _('surveys.index.edit') }}
+        <i class="bi bi-pencil me-2" aria-hidden="true"></i><span>{{ _('surveys.index.edit') }}</span>
     </a>
 </li>
 <li>
     <a class="dropdown-item" href="{{ url_for('surveys.results', survey_id=survey.id) }}">
-        <i class="bi bi-bar-chart me-2"></i>{{ _('surveys.index.results') }}
+        <i class="bi bi-bar-chart me-2" aria-hidden="true"></i><span>{{ _('surveys.index.results') }}</span>
     </a>
 </li>
-{% if survey.is_publicly_fillable and survey.public_token %}
+{% if survey.is_active %}
+<li>
+    <a class="dropdown-item" href="{{ url_for('surveys.fill', survey_id=survey.id) }}">
+        <i class="bi bi-ui-checks me-2" aria-hidden="true"></i><span>{{ _('surveys.index.fill') }}</span>
+    </a>
+</li>
+{% endif %}
+<li>
+    <form method="POST" action="{{ url_for('surveys.duplicate', survey_id=survey.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="dropdown-item">
+            <i class="bi bi-copy me-2" aria-hidden="true"></i><span>{{ _('surveys.index.duplicate') }}</span>
+        </button>
+    </form>
+</li>
+{% if survey.is_publicly_fillable and survey.public_token and survey.is_active %}
 <li>
     <a class="dropdown-item" href="{{ url_for('surveys.public_fill', token=survey.public_token) }}" target="_blank" rel="noopener">
-        <i class="bi bi-box-arrow-up-right me-2"></i>{{ _('surveys.index.open') }}
+        <i class="bi bi-box-arrow-up-right me-2" aria-hidden="true"></i><span>{{ _('surveys.index.open_public') }}</span>
     </a>
 </li>
 {% endif %}
 <li><hr class="dropdown-divider"></li>
 <li>
-    <form method="POST" action="{{ url_for('surveys.delete', survey_id=survey.id) }}" class="d-inline">
+    <form method="POST" action="{{ url_for('surveys.delete', survey_id=survey.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <button type="submit" class="dropdown-item text-danger" data-confirm-delete="{{ _('surveys.builder.delete_confirm') }}">
-            <i class="bi bi-trash me-2"></i>{{ _('common.delete') }}
+            <i class="bi bi-trash me-2" aria-hidden="true"></i><span>{{ _('common.delete') }}</span>
         </button>
     </form>
 </li>
 {% endmacro %}
 
+{% macro survey_hover_actions(survey, is_grid=true) %}
+<div class="{{ 'mod-grid-hover-actions' if is_grid else 'mod-list-hover-actions' }}">
+    <a class="btn btn-sm btn-link" href="{{ url_for('surveys.edit', survey_id=survey.id) }}" title="{{ _('surveys.index.edit') }}" aria-label="{{ _('surveys.index.edit') }}">
+        <i class="bi bi-pencil" aria-hidden="true"></i>
+    </a>
+    <a class="btn btn-sm btn-link" href="{{ url_for('surveys.results', survey_id=survey.id) }}" title="{{ _('surveys.index.results') }}" aria-label="{{ _('surveys.index.results') }}">
+        <i class="bi bi-bar-chart" aria-hidden="true"></i>
+    </a>
+    {% if survey.is_active %}
+    <a class="btn btn-sm btn-link" href="{{ url_for('surveys.fill', survey_id=survey.id) }}" title="{{ _('surveys.index.fill') }}" aria-label="{{ _('surveys.index.fill') }}">
+        <i class="bi bi-ui-checks" aria-hidden="true"></i>
+    </a>
+    {% endif %}
+    <form method="POST" action="{{ url_for('surveys.duplicate', survey_id=survey.id) }}" class="d-inline">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="btn btn-sm btn-link" title="{{ _('surveys.index.duplicate') }}" aria-label="{{ _('surveys.index.duplicate') }}">
+            <i class="bi bi-copy" aria-hidden="true"></i>
+        </button>
+    </form>
+    {% if survey.is_publicly_fillable and survey.public_token and survey.is_active %}
+    <a class="btn btn-sm btn-link" href="{{ url_for('surveys.public_fill', token=survey.public_token) }}" target="_blank" rel="noopener" title="{{ _('surveys.index.open_public') }}" aria-label="{{ _('surveys.index.open_public') }}">
+        <i class="bi bi-box-arrow-up-right" aria-hidden="true"></i>
+    </a>
+    {% endif %}
+</div>
+{% endmacro %}
+
 {% macro render_survey_card(survey) %}
-<article class="surveys-card" data-lazy-item>
-    <div class="surveys-card-body">
-        <h2 class="h6 mb-1">
-            <a href="{{ url_for('surveys.edit', survey_id=survey.id) }}">{{ survey.title }}</a>
-        </h2>
-        {% if survey.description %}
-        <p class="text-muted small mb-2">{{ survey.description[:160] }}{% if survey.description|length > 160 %}…{% endif %}</p>
-        {% endif %}
-        <div class="d-flex flex-wrap gap-2 align-items-center">
-            <span class="badge bg-light text-dark border">{{ survey_visibility_label(survey) }}</span>
-            {% if not survey.is_active %}
-            <span class="badge bg-secondary">{{ _('surveys.index.inactive') }}</span>
-            {% endif %}
-            {% if survey.is_publicly_fillable %}
-            <span class="badge bg-success">{{ _('surveys.index.public_fill') }}</span>
-            {% endif %}
-            <span class="text-muted small">{{ survey.updated_at.strftime('%d.%m.%Y') if survey.updated_at else '' }}</span>
+<div class="col-12" data-lazy-item data-item-id="{{ survey.id }}">
+    <article class="card file-item surveys-grid-card position-relative">
+        <div class="card-body p-3">
+            <div class="surveys-grid-card__row">
+                <div class="surveys-grid-card__icon" aria-hidden="true">
+                    <i class="bi bi-ui-checks-grid"></i>
+                </div>
+                <div class="surveys-grid-card__content min-width-0 flex-grow-1">
+                    <div class="surveys-grid-card__head">
+                        <h2 class="h6 mb-0 mod-item-name">
+                            <a href="{{ url_for('surveys.open_survey', survey_id=survey.id) }}" class="surveys-grid-card__title stretched-link text-decoration-none">
+                                <span class="mod-item-name-text">{{ survey.title }}</span>
+                            </a>
+                        </h2>
+                    </div>
+                    {% if survey.description %}
+                    <p class="text-muted small mb-2 mt-1 surveys-grid-card__desc">{{ survey.description[:180] }}{% if survey.description|length > 180 %}…{% endif %}</p>
+                    {% endif %}
+                    <div class="surveys-grid-card__meta mt-2">
+                        {{ survey_status_chips(survey) }}
+                        {% if survey.updated_at %}
+                        <span class="surveys-grid-card__date text-muted small">{{ survey.updated_at.strftime('%d.%m.%Y') }}</span>
+                        {% endif %}
+                    </div>
+                </div>
+                <div class="surveys-grid-card__actions position-relative z-2 flex-shrink-0" onclick="event.stopPropagation()">
+                    {{ survey_hover_actions(survey, is_grid=true) }}
+                    <div class="dropdown d-inline-block">
+                        <button class="btn btn-sm btn-link surveys-card-menu-btn"
+                                type="button"
+                                data-bs-toggle="dropdown"
+                                data-bs-popper-config='{"strategy":"fixed"}'
+                                aria-expanded="false"
+                                aria-label="{{ _('common.actions') }}">
+                            <i class="bi bi-three-dots-vertical" aria-hidden="true"></i>
+                        </button>
+                        <ul class="dropdown-menu dropdown-menu-end mod-dropdown-menu">
+                            {{ survey_menu_items(survey) }}
+                        </ul>
+                    </div>
+                </div>
+            </div>
         </div>
-    </div>
-    <div class="surveys-card-actions">
-        <a href="{{ url_for('surveys.results', survey_id=survey.id) }}" class="btn btn-sm mod-pill-btn mod-pill-btn--accent">{{ _('surveys.index.results') }}</a>
-        <div class="dropdown d-inline-block">
-            <button class="btn btn-sm btn-link" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" aria-label="{{ _('common.actions') }}">
-                <i class="bi bi-three-dots-vertical"></i>
-            </button>
-            <ul class="dropdown-menu dropdown-menu-end surveys-actions-menu">
-                {{ survey_menu_items(survey) }}
-            </ul>
-        </div>
-    </div>
-</article>
+    </article>
+</div>
 {% endmacro %}
 
 {% macro render_survey_list_row(survey) %}
-<tr class="mod-list-row" data-lazy-item>
-    <td>
-        <a class="mod-list-name text-decoration-none d-inline-flex align-items-center gap-2 min-width-0" href="{{ url_for('surveys.edit', survey_id=survey.id) }}">
-            <i class="bi bi-ui-checks-grid flex-shrink-0 text-muted"></i>
-            <span class="text-truncate">{{ survey.title }}</span>
+<tr class="mod-list-row" data-lazy-item data-item-id="{{ survey.id }}">
+    <td class="mod-list-name-cell">
+        <a class="mod-list-name mod-item-name text-decoration-none" href="{{ url_for('surveys.open_survey', survey_id=survey.id) }}">
+            <i class="bi bi-ui-checks-grid flex-shrink-0 text-muted" aria-hidden="true"></i>
+            <span class="mod-item-name-text text-truncate" title="{{ survey.title }}">{{ survey.title }}</span>
         </a>
         {% if survey.description %}
-        <div class="small text-muted text-truncate d-md-none" style="max-width: 16rem;">{{ survey.description[:80] }}{% if survey.description|length > 80 %}…{% endif %}</div>
+        <div class="small text-muted text-truncate d-md-none surveys-list-desc-mobile">{{ survey.description[:80] }}{% if survey.description|length > 80 %}…{% endif %}</div>
         {% endif %}
     </td>
     <td>
         <div class="d-flex flex-wrap gap-1 align-items-center">
-            <span class="badge bg-light text-dark border">{{ survey_visibility_label(survey) }}</span>
-            {% if not survey.is_active %}
-            <span class="badge bg-secondary">{{ _('surveys.index.inactive') }}</span>
-            {% endif %}
-            {% if survey.is_publicly_fillable %}
-            <span class="badge bg-success">{{ _('surveys.index.public_fill') }}</span>
-            {% endif %}
+            {{ survey_status_chips(survey) }}
         </div>
     </td>
     <td class="d-none d-md-table-cell text-muted">
@@ -184,24 +256,17 @@
     </td>
     <td class="text-end">
         <div class="mod-list-actions">
-            <div class="mod-list-hover-actions">
-                <a class="btn btn-sm btn-link" href="{{ url_for('surveys.edit', survey_id=survey.id) }}" title="{{ _('surveys.index.edit') }}">
-                    <i class="bi bi-pencil"></i>
-                </a>
-                <a class="btn btn-sm btn-link" href="{{ url_for('surveys.results', survey_id=survey.id) }}" title="{{ _('surveys.index.results') }}">
-                    <i class="bi bi-bar-chart"></i>
-                </a>
-                {% if survey.is_publicly_fillable and survey.public_token %}
-                <a class="btn btn-sm btn-link" href="{{ url_for('surveys.public_fill', token=survey.public_token) }}" target="_blank" rel="noopener" title="{{ _('surveys.index.open') }}">
-                    <i class="bi bi-box-arrow-up-right"></i>
-                </a>
-                {% endif %}
-            </div>
+            {{ survey_hover_actions(survey, is_grid=false) }}
             <div class="dropdown d-inline-block">
-                <button class="btn btn-sm btn-link" type="button" data-bs-toggle="dropdown" data-bs-popper-config='{"strategy":"fixed"}' aria-expanded="false" aria-label="{{ _('common.actions') }}">
-                    <i class="bi bi-three-dots-vertical"></i>
+                <button class="btn btn-sm btn-link"
+                        type="button"
+                        data-bs-toggle="dropdown"
+                        data-bs-popper-config='{"strategy":"fixed"}'
+                        aria-expanded="false"
+                        aria-label="{{ _('common.actions') }}">
+                    <i class="bi bi-three-dots-vertical" aria-hidden="true"></i>
                 </button>
-                <ul class="dropdown-menu dropdown-menu-end surveys-actions-menu">
+                <ul class="dropdown-menu dropdown-menu-end mod-dropdown-menu">
                     {{ survey_menu_items(survey) }}
                 </ul>
             </div>
@@ -237,7 +302,7 @@
             <div class="d-flex justify-content-between align-items-center gap-2">
                 <div class="d-flex align-items-center min-width-0 gap-2">
                     <button type="button" class="btn btn-outline-secondary mod-menu-btn" data-bs-toggle="offcanvas" data-bs-target="#surveysMobileNav" aria-controls="surveysMobileNav" aria-label="{{ _('surveys.index.nav.menu') }}">
-                        <i class="bi bi-list"></i>
+                        <i class="bi bi-list" aria-hidden="true"></i>
                     </button>
                     <h1 class="h5 mb-0 text-truncate mod-mobile-title">
                         <i class="bi bi-ui-checks-grid" aria-hidden="true"></i>
@@ -245,7 +310,8 @@
                     </h1>
                 </div>
                 <a href="{{ create_url }}" class="btn mod-new-btn btn-sm flex-shrink-0">
-                    <i class="bi bi-plus-lg"></i> {{ _('surveys.nav.new') }}
+                    <i class="bi bi-plus-lg" aria-hidden="true"></i>
+                    <span>{{ _('surveys.nav.new') }}</span>
                 </a>
             </div>
             <div class="surveys-mobile-toolbar mt-2">
@@ -277,16 +343,16 @@
              data-lazy-has-more="{{ '1' if list_has_more|default(false) else '0' }}"
              data-lazy-param="page"
              data-lazy-items="[data-lazy-item]"
-             data-lazy-targets="#surveysGrid,#surveysListBody">
+             data-lazy-targets="#gridView,#surveysListBody">
             <div id="gridViewContainer" class="mod-view-pane mod-view-pane--active">
-                <div class="surveys-list" id="surveysGrid">
+                <div id="gridView" class="row g-3">
                     {% for survey in surveys %}
                     {{ render_survey_card(survey) }}
                     {% endfor %}
                 </div>
             </div>
 
-            <div id="listViewContainer" class="mod-view-pane" style="display:none">
+            <div id="listViewContainer" class="mod-view-pane d-none">
                 <div class="mod-list-table-wrap">
                     <table class="table mod-list-table align-middle mb-0">
                         <thead>
@@ -308,10 +374,10 @@
             {% include 'partials/mod_lazy_more.html' %}
         </div>
         {% else %}
-        <div class="surveys-empty text-center py-5">
-            <i class="bi bi-ui-checks-grid display-4 text-muted"></i>
-            <p class="text-muted mt-3">{{ _('surveys.index.empty') }}</p>
-            <a href="{{ create_url }}" class="btn btn-primary mod-pill-btn">{{ _('surveys.nav.new') }}</a>
+        <div class="mod-empty-state flex-column gap-3 py-5">
+            <i class="bi bi-ui-checks-grid display-5 text-muted opacity-50" aria-hidden="true"></i>
+            <p class="text-muted mb-0">{{ _('surveys.index.empty') }}</p>
+            <a href="{{ create_url }}" class="btn mod-pill-btn mod-pill-btn--accent">{{ _('surveys.nav.new') }}</a>
         </div>
         {% endif %}
     </div>

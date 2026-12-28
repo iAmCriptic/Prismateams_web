@@ -56,23 +56,73 @@ import calendar
 
 from app.blueprints.calendar._bp import DEFAULT_EVENT_COLOR, calendar_bp, logger
 
+_SYNC_LOCK = threading.Lock()
+_ACTIVE_SYNC_SOURCES: set[int] = set()
+_NC_BG_SYNC_LOCK = threading.Lock()
+_NC_BG_SYNC_RUNNING = False
+_NC_BG_LAST_TRIGGER = 0.0
+
+
 def _enqueue_calendar_source_sync(source_id, user_id):
-    """P22: iCal-Sync im Background — Request wartet nicht auf Download/Parse."""
+    """P22: iCal-Sync im Background — Request wartet nicht auf Download/Parse (dedupliziert)."""
+    with _SYNC_LOCK:
+        if source_id in _ACTIVE_SYNC_SOURCES:
+            return
+        _ACTIVE_SYNC_SOURCES.add(source_id)
+
     app = current_app._get_current_object()
 
     def _run():
-        with app.app_context():
-            try:
-                source = CalendarSyncSource.query.get(source_id)
-                if not source:
-                    return
-                sync_calendar_source(source, user_id)
-            except Exception as exc:
-                logger.exception('Background iCal-Sync fehlgeschlagen (source=%s): %s', source_id, exc)
+        try:
+            with app.app_context():
+                try:
+                    source = CalendarSyncSource.query.get(source_id)
+                    if not source:
+                        return
+                    sync_calendar_source(source, user_id)
+                except Exception as exc:
+                    logger.exception('Background iCal-Sync fehlgeschlagen (source=%s): %s', source_id, exc)
+        finally:
+            with _SYNC_LOCK:
+                _ACTIVE_SYNC_SOURCES.discard(source_id)
 
     threading.Thread(
         target=_run,
         name=f'ical-sync-{source_id}',
+        daemon=True,
+    ).start()
+
+
+def _trigger_nextcloud_background_sync():
+    """Startet einen nicht-blockierenden Nextcloud-Sync im Hintergrund (max. 1x pro 15s)."""
+    global _NC_BG_SYNC_RUNNING, _NC_BG_LAST_TRIGGER
+    if current_app.config.get('TESTING'):
+        return
+    import time as _time
+    now = _time.monotonic()
+    with _NC_BG_SYNC_LOCK:
+        if _NC_BG_SYNC_RUNNING or (now - _NC_BG_LAST_TRIGGER) < 15.0:
+            return
+        _NC_BG_SYNC_RUNNING = True
+        _NC_BG_LAST_TRIGGER = now
+
+    app = current_app._get_current_object()
+
+    def _run():
+        global _NC_BG_SYNC_RUNNING
+        try:
+            with app.app_context():
+                from app.utils.nextcloud_calendar_sync import sync_all_nextcloud_calendars
+                sync_all_nextcloud_calendars(force=False)
+        except Exception as exc:
+            logger.warning('Background Nextcloud calendar sync failed: %s', exc)
+        finally:
+            with _NC_BG_SYNC_LOCK:
+                _NC_BG_SYNC_RUNNING = False
+
+    threading.Thread(
+        target=_run,
+        name='nextcloud-cal-bg-sync',
         daemon=True,
     ).start()
 
@@ -145,11 +195,7 @@ def _sidebar_context(user, selected_ids=None):
     nc_active = is_nextcloud_calendar_active()
     portal_active = is_portal_calendar_active()
     if nc_active:
-        try:
-            from app.utils.nextcloud_calendar_sync import sync_all_nextcloud_calendars
-            sync_all_nextcloud_calendars(force=False)
-        except Exception as exc:
-            logger.warning('Nextcloud calendar sync failed: %s', exc)
+        _trigger_nextcloud_background_sync()
 
     multi = is_calendar_multi_enabled()
     if not multi:
@@ -424,7 +470,7 @@ def event_to_api_dict(event, participation_status=None, extra=None, user=None):
     return data
 
 
-def generate_recurring_instances(master_event, start_date, end_date):
+def generate_recurring_instances(master_event, start_date, end_date, max_instances=1000):
     """
     Generiert wiederkehrende Event-Instanzen für einen gegebenen Zeitraum.
     
@@ -432,6 +478,7 @@ def generate_recurring_instances(master_event, start_date, end_date):
         master_event: Das Master-Event mit Wiederholungsinformationen
         start_date: Startdatum des Zeitraums
         end_date: Enddatum des Zeitraums
+        max_instances: Maximale Anzahl generierter Instanzen (DoS-Schutz)
     
     Returns:
         Liste von Event-Instanzen (als Dictionary-Repräsentationen)
@@ -440,6 +487,24 @@ def generate_recurring_instances(master_event, start_date, end_date):
     current_date = master_event.start_time
     duration = master_event.end_time - master_event.start_time
     sequence = 0
+    try:
+        interval = max(1, int(master_event.recurrence_interval or 1))
+    except (TypeError, ValueError):
+        interval = 1
+
+    valid_days = []
+    if master_event.recurrence_type == 'weekly' and master_event.recurrence_days:
+        for d in str(master_event.recurrence_days).split(','):
+            d = d.strip()
+            if not d:
+                continue
+            try:
+                day_num = int(d)
+                if 0 <= day_num <= 6 and day_num not in valid_days:
+                    valid_days.append(day_num)
+            except ValueError:
+                continue
+        valid_days.sort()
     
     # Enddatum für Wiederholungen bestimmen
     recurrence_end = master_event.recurrence_end_date if master_event.recurrence_end_date else end_date
@@ -450,24 +515,24 @@ def generate_recurring_instances(master_event, start_date, end_date):
         # Berechne wie viele Wiederholungen bis zum Startdatum
         if master_event.recurrence_type == 'daily':
             days_diff = (start_date - current_date).days
-            skip_count = days_diff // master_event.recurrence_interval
-            current_date += timedelta(days=skip_count * master_event.recurrence_interval)
+            skip_count = days_diff // interval
+            current_date += timedelta(days=skip_count * interval)
             sequence = skip_count
         elif master_event.recurrence_type == 'weekly':
             weeks_diff = (start_date - current_date).days // 7
-            skip_count = weeks_diff // master_event.recurrence_interval
-            current_date += timedelta(weeks=skip_count * master_event.recurrence_interval)
+            skip_count = weeks_diff // interval
+            current_date += timedelta(weeks=skip_count * interval)
             sequence = skip_count
-        elif master_event.recurrence_type == 'monthly':
+        elif master_event.recurrence_type in ('monthly', 'yearly'):
             # Für monatlich/jährlich verwenden wir relativedelta
             while current_date < start_date and current_date <= recurrence_end:
                 if master_event.recurrence_type == 'monthly':
-                    current_date += relativedelta(months=master_event.recurrence_interval)
-                elif master_event.recurrence_type == 'yearly':
-                    current_date += relativedelta(years=master_event.recurrence_interval)
+                    current_date += relativedelta(months=interval)
+                else:
+                    current_date += relativedelta(years=interval)
                 sequence += 1
     
-    while current_date <= recurrence_end and current_date <= end_date:
+    while current_date <= recurrence_end and current_date <= end_date and len(instances) < max_instances:
         # Prüfe ob Instanz im gewünschten Zeitraum liegt
         if current_date >= start_date:
             instance_end = current_date + duration
@@ -489,33 +554,30 @@ def generate_recurring_instances(master_event, start_date, end_date):
         
         # Berechne nächsten Termin basierend auf Wiederholungstyp
         if master_event.recurrence_type == 'daily':
-            current_date += timedelta(days=master_event.recurrence_interval)
+            current_date += timedelta(days=interval)
         elif master_event.recurrence_type == 'weekly':
-            if master_event.recurrence_days:
+            if valid_days:
                 # Spezielle Wochentage
-                days = [int(d) for d in master_event.recurrence_days.split(',')]
-                # Finde nächsten passenden Wochentag
                 current_weekday = current_date.weekday()  # 0=Mo, 6=So
                 next_day = None
-                for day in sorted(days):
+                for day in valid_days:
                     if day > current_weekday:
                         next_day = day
                         break
                 if next_day is None:
                     # Nächste Woche, erster Tag
-                    next_day = min(days)
-                    current_date += timedelta(days=7 * master_event.recurrence_interval - (current_weekday - min(days)))
+                    current_date += timedelta(days=7 * interval - (current_weekday - valid_days[0]))
                 else:
                     current_date += timedelta(days=next_day - current_weekday)
                 # Wenn Intervall > 1, springe Wochen
-                if master_event.recurrence_interval > 1:
-                    current_date += timedelta(weeks=master_event.recurrence_interval - 1)
+                if interval > 1 and next_day is not None:
+                    current_date += timedelta(weeks=interval - 1)
             else:
-                current_date += timedelta(weeks=master_event.recurrence_interval)
+                current_date += timedelta(weeks=interval)
         elif master_event.recurrence_type == 'monthly':
-            current_date += relativedelta(months=master_event.recurrence_interval)
+            current_date += relativedelta(months=interval)
         elif master_event.recurrence_type == 'yearly':
-            current_date += relativedelta(years=master_event.recurrence_interval)
+            current_date += relativedelta(years=interval)
         else:
             break
         

@@ -48,11 +48,11 @@
                     <label class="form-label">{{ _('calendar.create.form.start_time') }}</label>
                     <div class="row g-2">
                         <div class="col-6">
-                            <input type="date" class="form-control" id="start_date" name="start_date" value="{{ event.start_time.strftime('%Y-%m-%d') }}" required>
+                            <input type="date" class="form-control" id="start_date" name="start_date" value="{{ event.start_time.strftime('%Y-%m-%d') }}" data-mod-pill-datetime data-date-only="true" required>
                             <small class="form-text">Datum</small>
                         </div>
                         <div class="col-6">
-                            <input type="time" class="form-control" id="start_time" name="start_time" value="{{ event.start_time.strftime('%H:%M') }}">
+                            <input type="time" class="form-control" id="start_time" name="start_time" value="{{ event.start_time.strftime('%H:%M') }}" data-mod-pill-datetime data-time-only="true">
                             <small class="form-text">Uhrzeit (optional - leer = ganztägig)</small>
                         </div>
                     </div>
@@ -61,11 +61,11 @@
                     <label class="form-label">{{ _('calendar.create.form.end_time') }}</label>
                     <div class="row g-2">
                         <div class="col-6">
-                            <input type="date" class="form-control" id="end_date" name="end_date" value="{{ event.end_time.strftime('%Y-%m-%d') }}" required>
+                            <input type="date" class="form-control" id="end_date" name="end_date" value="{{ event.end_time.strftime('%Y-%m-%d') }}" data-mod-pill-datetime data-date-only="true" required>
                             <small class="form-text">Datum</small>
                         </div>
                         <div class="col-6">
-                            <input type="time" class="form-control" id="end_time" name="end_time" value="{{ event.end_time.strftime('%H:%M') }}">
+                            <input type="time" class="form-control" id="end_time" name="end_time" value="{{ event.end_time.strftime('%H:%M') }}" data-mod-pill-datetime data-time-only="true">
                             <small class="form-text">Uhrzeit (optional - leer = ganztägig)</small>
                         </div>
                     </div>
@@ -118,7 +118,7 @@
                     <div class="calendar-form-fields">
                         <div class="calendar-form-field">
                             <label for="recurrence_type" class="form-label">{{ _('calendar.create.form.recurrence.type_label') }}</label>
-                            <select class="form-select" id="recurrence_type" name="recurrence_type">
+                            <select class="form-select" id="recurrence_type" name="recurrence_type" data-mod-pill-select>
                                 <option value="none" {% if event.recurrence_type == 'none' %}selected{% endif %}>{{ _('calendar.create.form.recurrence.options.none') }}</option>
                                 <option value="daily" {% if event.recurrence_type == 'daily' %}selected{% endif %}>{{ _('calendar.create.form.recurrence.options.daily') }}</option>
                                 <option value="weekly" {% if event.recurrence_type == 'weekly' %}selected{% endif %}>{{ _('calendar.create.form.recurrence.options.weekly') }}</option>
@@ -145,7 +145,7 @@
                         </div>
                         <div class="calendar-form-field">
                             <label for="recurrence_end_date" class="form-label">{{ _('calendar.create.form.recurrence.end_label') }}</label>
-                            <input type="datetime-local" class="form-control" id="recurrence_end_date" name="recurrence_end_date" value="{% if event.recurrence_end_date %}{{ event.recurrence_end_date.strftime('%Y-%m-%dT%H:%M') }}{% endif %}">
+                            <input type="datetime-local" class="form-control" id="recurrence_end_date" name="recurrence_end_date" value="{% if event.recurrence_end_date %}{{ event.recurrence_end_date.strftime('%Y-%m-%dT%H:%M') }}{% endif %}" data-mod-pill-datetime>
                             <small class="form-text">{{ _('calendar.create.form.recurrence.end_help') }}</small>
                         </div>
                     </div>

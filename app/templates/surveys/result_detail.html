@@ -2,40 +2,137 @@
 
 {% block title %}{{ _('surveys.results.response_detail') }} #{{ response.id }}{% endblock %}
 
-{% block extra_css %}
-<link rel="stylesheet" href="{{ url_for('static', filename='css/surveys.css') }}">
-{% endblock %}
-
 {% block content %}
-<div class="container py-4" style="max-width: 720px;">
-    <a href="{{ url_for('surveys.results', survey_id=survey.id) }}" class="btn btn-sm btn-outline-secondary mod-pill-btn mb-3">
-        <i class="bi bi-arrow-left"></i> {{ _('surveys.results.title') }}
-    </a>
-    <h1 class="h5">{{ survey.title }}</h1>
-    <p class="text-muted small">
-        #{{ response.id }}
-        {% if response.respondent_email %} · {{ response.respondent_email }}{% endif %}
-        {% if response.submitted_at %} · {{ response.submitted_at.strftime('%d.%m.%Y %H:%M') }}{% endif %}
-    </p>
-
-    {% for page in survey.pages %}
-        {% for question in page.questions %}
-        {% set ans = answer_map.get(question.id) %}
-        <div class="surveys-answer-row mb-3">
-            <div class="fw-semibold small">{{ question.label }}</div>
-            <div class="text-muted">
-                {% if ans and ans.file_path %}
-                <a href="{{ url_for('surveys.download_file', survey_id=survey.id, response_id=response.id, filename=ans.file_path.split('/')[-1]) }}">{{ ans.value_text or ans.file_path.split('/')[-1] }}</a>
-                {% elif ans and ans.value_json %}
-                {{ ans.get_value_json()|join(', ') if ans.get_value_json() is iterable and ans.get_value_json() is not string else ans.get_value_json() }}
-                {% elif ans and ans.value_text %}
-                {{ ans.value_text }}
-                {% else %}
-                —
-                {% endif %}
+{% set is_anon = survey.is_anonymous|default(false) %}
+<div class="surveys-workspace surveys-workspace--results">
+    <header class="mod-toolbar surveys-workspace-toolbar">
+        <div class="surveys-workspace-toolbar-start">
+            <a href="{{ url_for('surveys.results', survey_id=survey.id) }}" class="btn mod-pill-btn mod-pill-btn--outline-muted">
+                <i class="bi bi-arrow-left" aria-hidden="true"></i>
+                <span>{{ _('layout.nav.back') }}</span>
+            </a>
+            <div class="surveys-workspace-brand">
+                <i class="bi bi-card-text" aria-hidden="true"></i>
+                <span class="surveys-workspace-title" title="{{ survey.title }}">{{ survey.title }}</span>
             </div>
+            {% if is_anon %}
+            <span class="surveys-chip surveys-chip--anon">
+                <i class="bi bi-incognito" aria-hidden="true"></i>
+                <span>{{ _('surveys.badge.anonymous') }}</span>
+            </span>
+            {% endif %}
         </div>
-        {% endfor %}
-    {% endfor %}
+        <div class="surveys-workspace-toolbar-end">
+            <a href="{{ url_for('surveys.export_pdf', survey_id=survey.id) }}" class="btn mod-pill-btn mod-pill-btn--outline" data-pdf-download>
+                <i class="bi bi-filetype-pdf" aria-hidden="true"></i>
+                <span>{{ _('surveys.results.export_pdf') }}</span>
+            </a>
+            {% if can_edit|default(true) %}
+            <a href="{{ url_for('surveys.edit', survey_id=survey.id) }}" class="btn mod-pill-btn mod-pill-btn--accent">
+                <i class="bi bi-pencil" aria-hidden="true"></i>
+                <span>{{ _('surveys.index.edit') }}</span>
+            </a>
+            {% endif %}
+        </div>
+    </header>
+
+    <div class="surveys-workspace-body surveys-workspace-body--scroll">
+        <div class="surveys-detail-container">
+            <div class="surveys-detail-meta-card mb-4">
+                <h1 class="h5 mb-1">
+                    {% if is_anon %}
+                    {{ _('surveys.results.anonymous_response_detail') }} #{{ response.id }}
+                    {% else %}
+                    {{ _('surveys.results.response_detail') }} #{{ response.id }}
+                    {% endif %}
+                </h1>
+                <p class="text-muted small mb-0">
+                    {% if not is_anon %}
+                        {% set d_resp = detail_payload.respondent if (detail_payload is defined and detail_payload) else none %}
+                        {% if d_resp and d_resp.label %}
+                        <span>{{ d_resp.label }}</span>
+                        {% elif response.user %}
+                        <span>{{ response.user.full_name or response.user.guest_username or response.user.email or _('surveys.results.guest') }}</span>
+                        {% elif response.respondent_email %}
+                        <span>{{ response.respondent_email }}</span>
+                        {% else %}
+                        <span>{{ _('surveys.results.guest') }}</span>
+                        {% endif %}
+                        {% set disp_email = d_resp.email if d_resp else (response.respondent_email or (response.user.email if response.user else none)) %}
+                        {% set disp_name = d_resp.label if d_resp else ((response.user.full_name or response.user.guest_username) if response.user else none) %}
+                        {% if disp_email and disp_email != disp_name %}
+                        <span> · {{ disp_email }}</span>
+                        {% endif %}
+                        {% if response.submitted_at %}<span> · </span>{% endif %}
+                    {% endif %}
+                    {% if response.submitted_at %}
+                    <span>{{ response.submitted_at.strftime('%d.%m.%Y %H:%M') }}</span>
+                    {% endif %}
+                </p>
+            </div>
+
+            {% set dp_answers = (detail_payload.answers if (detail_payload is defined and detail_payload and detail_payload.answers) else []) %}
+            {% for page in survey.pages %}
+                {% for question in page.questions %}
+                {% set ans = answer_map.get(question.id) %}
+                {% set fmt_ans = (formatted_answers or {}).get(question.id) if formatted_answers is defined else none %}
+                {% set dp_ans = (dp_answers|selectattr('question_id', 'equalto', question.id)|first) if dp_answers else none %}
+                <div class="surveys-answer-row mb-3">
+                    <div class="fw-semibold small mb-1">{{ question.label }}</div>
+                    <div class="text-muted">
+                        {% if ans and ans.file_path %}
+                        {% set stored_fname = ans.file_path.split('/')[-1] %}
+                        <a href="{{ url_for('surveys.download_file', survey_id=survey.id, response_id=response.id, filename=stored_fname) }}" class="text-decoration-none d-inline-flex align-items-center gap-1">
+                            <i class="bi bi-paperclip" aria-hidden="true"></i>
+                            <span>{{ stored_fname if is_anon else (ans.value_text or stored_fname) }}</span>
+                        </a>
+                        {% elif fmt_ans is string and fmt_ans %}
+                        {{ fmt_ans }}
+                        {% elif fmt_ans is mapping and fmt_ans.display_value %}
+                        {{ fmt_ans.display_value }}
+                        {% elif dp_ans and dp_ans.display_value %}
+                        {{ dp_ans.display_value }}
+                        {% elif ans and ans.value_json %}
+                        {% set jval = ans.get_value_json() %}
+                        {% set opt_list = question.get_config().get('options', []) %}
+                        {% set items = jval if (jval is iterable and jval is not string) else [jval] %}
+                        {% set ns = namespace(labels=[]) %}
+                        {% for item in items %}
+                            {% set hit = namespace(label=none) %}
+                            {% for opt in opt_list %}
+                                {% if (opt.get('id')|string == item|string) or (opt.get('label')|string == item|string) %}
+                                    {% set hit.label = opt.get('label') or item %}
+                                {% endif %}
+                            {% endfor %}
+                            {% set ns.labels = ns.labels + [hit.label if hit.label is not none else item|string] %}
+                        {% endfor %}
+                        {{ ns.labels|join(', ') }}
+                        {% elif ans and ans.value_text %}
+                            {% if question.question_type == 'color' %}
+                            <span class="d-inline-flex align-items-center gap-2">
+                                <span class="surveys-pie-swatch" style="background: {{ ans.value_text }};"></span>
+                                <span>{{ ans.value_text }}</span>
+                            </span>
+                            {% elif question.question_type in ['single_choice', 'multiple_choice', 'dropdown'] %}
+                            {% set opt_list = question.get_config().get('options', []) %}
+                            {% set hit = namespace(label=none) %}
+                            {% for opt in opt_list %}
+                                {% if (opt.get('id')|string == ans.value_text|string) or (opt.get('label')|string == ans.value_text|string) %}
+                                    {% set hit.label = opt.get('label') or ans.value_text %}
+                                {% endif %}
+                            {% endfor %}
+                            {{ hit.label if hit.label is not none else ans.value_text }}
+                            {% else %}
+                            {{ ans.value_text }}
+                            {% endif %}
+                        {% else %}
+                        —
+                        {% endif %}
+                    </div>
+                </div>
+                {% endfor %}
+            {% endfor %}
+        </div>
+    </div>
 </div>
 {% endblock %}

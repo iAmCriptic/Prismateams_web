@@ -889,6 +889,7 @@ def ensure_critical_columns(db) -> None:
             for col_name, ddl in (
                 ("ai_trust_score", "INTEGER NULL"),
                 ("ai_trust_result_json", "TEXT NULL"),
+                ("rspamd_scanned", bool_false),
             ):
                 if col_name not in em_cols:
                     try:
@@ -897,6 +898,17 @@ def ensure_critical_columns(db) -> None:
                         logger.info("[OK] email_messages.%s ergänzt", col_name)
                     except Exception as err:
                         logger.warning("Konnte email_messages.%s nicht ergänzen: %s", col_name, err)
+
+        if "surveys" in table_names:
+            survey_cols = {col["name"] for col in inspector.get_columns("surveys")}
+            if "is_anonymous" not in survey_cols:
+                try:
+                    logger.info("Ergänze fehlende Spalte surveys.is_anonymous ...")
+                    with db.engine.begin() as conn:
+                        conn.execute(text(f"ALTER TABLE surveys ADD COLUMN is_anonymous {bool_false}"))
+                    logger.info("[OK] surveys.is_anonymous ergänzt")
+                except Exception as err:
+                    logger.warning("Konnte surveys.is_anonymous nicht ergänzen: %s", err)
 
     except Exception as exc:
         logger.warning("ensure_critical_columns fehlgeschlagen: %s", exc)

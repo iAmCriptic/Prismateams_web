@@ -110,7 +110,8 @@ def save_rspamd_config_from_form(form) -> None:
     if web_url and not web_url.endswith('/'):
         web_url += '/'
     try:
-        threshold = max(0.5, min(50.0, float(form.get('rspamd_spam_threshold') or 6.0)))
+        raw_threshold = str(form.get('rspamd_spam_threshold') or '6.0').strip().replace(',', '.')
+        threshold = max(0.5, min(50.0, float(raw_threshold)))
     except (TypeError, ValueError):
         threshold = 6.0
 
@@ -133,6 +134,11 @@ def is_rspamd_enabled_for_mailbox(mailbox=None) -> bool:
         return False
     if mailbox is None:
         return bool(cfg.get('main_mailbox_enabled', True))
+    if isinstance(mailbox, int):
+        from app.models.email import Mailbox
+        mailbox = db.session.get(Mailbox, mailbox)
+        if mailbox is None:
+            return False
     return bool(getattr(mailbox, 'rspamd_enabled', False))
 
 
@@ -156,7 +162,11 @@ def build_rfc2822_bytes(email_msg) -> bytes:
     return mime.as_bytes()
 
 
-def check_email_with_rspamd(email_msg, timeout: float = 3.0) -> dict[str, Any]:
+def check_email_with_rspamd(
+    email_msg,
+    timeout: float = 3.0,
+    raw_bytes: Optional[bytes] = None,
+) -> dict[str, Any]:
     """Scan an EmailMessage with Rspamd /checkv2. Fail-open on network errors."""
     cfg = get_rspamd_config(include_secrets=True)
     if not cfg.get('enabled') or not cfg.get('url'):
@@ -167,17 +177,18 @@ def check_email_with_rspamd(email_msg, timeout: float = 3.0) -> dict[str, Any]:
         headers['Password'] = cfg['password']
         headers['Pass'] = cfg['password']
 
+    payload = raw_bytes if raw_bytes is not None else build_rfc2822_bytes(email_msg)
     try:
         resp = requests.post(
             f"{cfg['url']}/checkv2",
-            data=build_rfc2822_bytes(email_msg),
+            data=payload,
             headers=headers,
             timeout=timeout,
         )
         resp.raise_for_status()
         data = resp.json() if resp.content else {}
     except Exception as exc:
-        logger.debug('Rspamd checkv2 failed (fail-open): %s', exc)
+        logger.warning('Rspamd checkv2 failed (fail-open): %s', exc)
         return {'ok': False, 'is_spam': False, 'error': str(exc)}
 
     score = float(data.get('score') or 0.0)
@@ -272,14 +283,14 @@ def autodiscover_rspamd(password: Optional[str] = None, timeout: float = 1.5) ->
     }
 
 
-def mark_email_spam_state(email_msg, is_spam: bool = True) -> dict[str, Any]:
+def mark_email_spam_state(email_msg, is_spam: bool = True, learn: bool = True) -> dict[str, Any]:
     """Learn spam/ham to Rspamd (if active) and move email to Spam or INBOX."""
     from app.blueprints.email.imap_client import imap_move_message
     from app.blueprints.email.mailbox import _find_email_folder
     from app.utils.ai_email_tools import find_spam_folder
 
     learned = False
-    if is_rspamd_enabled_for_mailbox(email_msg.mailbox):
+    if learn and is_rspamd_enabled_for_mailbox(email_msg.mailbox):
         learned = learn_rspamd(email_msg, is_spam=is_spam)
 
     target_folder = find_spam_folder(email_msg.mailbox_id) if is_spam else 'INBOX'
@@ -308,3 +319,52 @@ def mark_email_spam_state(email_msg, is_spam: bool = True) -> dict[str, Any]:
         'learned': learned,
         'is_spam': is_spam,
     }
+
+
+def scan_unscanned_emails_for_mailbox(
+    mailbox_id: Optional[int] = None,
+    folder_name: str = 'INBOX',
+    limit: int = 100,
+) -> dict[str, int]:
+    """Scan existing unscanned emails in a folder when Rspamd is enabled for that mailbox."""
+    if not is_rspamd_enabled_for_mailbox(mailbox_id):
+        return {'scanned': 0, 'spam': 0, 'moved': 0}
+
+    from app.models.email import EmailMessage
+
+    cfg = get_rspamd_config(include_secrets=False)
+    auto_move = bool(cfg.get('auto_move', True))
+
+    query = EmailMessage.query.filter(
+        EmailMessage.folder == folder_name,
+        EmailMessage.is_deleted_imap.is_(False),
+        EmailMessage.is_sent.is_(False),
+        EmailMessage.rspamd_scanned.is_(False),
+    )
+    if mailbox_id is None:
+        query = query.filter(EmailMessage.mailbox_id.is_(None))
+    else:
+        query = query.filter(EmailMessage.mailbox_id == mailbox_id)
+
+    pending = query.order_by(EmailMessage.received_at.desc()).limit(limit).all()
+    if not pending:
+        return {'scanned': 0, 'spam': 0, 'moved': 0}
+
+    scanned = 0
+    spam = 0
+    moved = 0
+    for email_entry in pending:
+        res = check_email_with_rspamd(email_entry)
+        if not res.get('ok'):
+            continue
+        email_entry.rspamd_scanned = True
+        scanned += 1
+        if res.get('is_spam'):
+            spam += 1
+            if auto_move:
+                move_res = mark_email_spam_state(email_entry, is_spam=True, learn=False)
+                if move_res.get('success'):
+                    moved += 1
+
+    db.session.commit()
+    return {'scanned': scanned, 'spam': spam, 'moved': moved}

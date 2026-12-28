@@ -1,194 +1,219 @@
 {% extends "base.html" %}
 
-
-
 {% block title %}{{ _('surveys.results.title') }} – {{ survey.title }}{% endblock %}
 
-
-
-{% block extra_css %}
-
-<link rel="stylesheet" href="{{ url_for('static', filename='css/surveys.css') }}">
-
-{% endblock %}
-
-
-
 {% block content %}
-
-<div class="surveys-workspace surveys-workspace--results">
-
+{% set is_anon = survey.is_anonymous|default(false) %}
+{% set submitted_responses = responses|selectattr('status', 'equalto', 'submitted')|list %}
+<div class="surveys-workspace surveys-workspace--results" id="surveyResultsRoot">
     <header class="mod-toolbar surveys-workspace-toolbar">
-
         <div class="surveys-workspace-toolbar-start">
-
-            <a href="{{ url_for('surveys.index') }}" class="btn btn-outline-secondary mod-pill-btn">
-
-                <i class="bi bi-arrow-left"></i> {{ _('surveys.builder.back') }}
-
+            <a href="{{ url_for('surveys.index') }}" class="btn mod-pill-btn mod-pill-btn--outline-muted">
+                <i class="bi bi-arrow-left" aria-hidden="true"></i>
+                <span>{{ _('layout.nav.back') }}</span>
             </a>
-
             <div class="surveys-workspace-brand">
-
                 <i class="bi bi-bar-chart" aria-hidden="true"></i>
-
                 <span class="surveys-workspace-title" title="{{ survey.title }}">{{ survey.title }}</span>
-
             </div>
-
+            {% if is_anon %}
+            <span class="surveys-chip surveys-chip--anon">
+                <i class="bi bi-incognito" aria-hidden="true"></i>
+                <span>{{ _('surveys.badge.anonymous') }}</span>
+            </span>
+            {% endif %}
         </div>
-
         <div class="surveys-workspace-toolbar-end">
-
-            <a href="{{ preview_url }}" class="btn btn-outline-secondary mod-pill-btn" target="_blank" rel="noopener">
-
-                <i class="bi bi-eye"></i> {{ _('surveys.builder.preview') }}
-
+            <a href="{{ preview_url }}" class="btn mod-pill-btn mod-pill-btn--outline-muted" target="_blank" rel="noopener">
+                <i class="bi bi-eye" aria-hidden="true"></i>
+                <span class="d-none d-sm-inline">{{ _('surveys.builder.preview') }}</span>
             </a>
-
-            <a href="{{ url_for('surveys.export_csv', survey_id=survey.id) }}" class="btn btn-outline-secondary mod-pill-btn">
-
-                <i class="bi bi-download"></i> {{ _('surveys.results.export_csv') }}
-
+            <a href="{{ url_for('surveys.export_csv', survey_id=survey.id) }}" class="btn mod-pill-btn mod-pill-btn--outline-muted">
+                <i class="bi bi-filetype-csv" aria-hidden="true"></i>
+                <span>{{ _('surveys.results.export_csv') }}</span>
             </a>
-
+            <a href="{{ url_for('surveys.export_pdf', survey_id=survey.id) }}" class="btn mod-pill-btn mod-pill-btn--outline" data-pdf-download>
+                <i class="bi bi-filetype-pdf" aria-hidden="true"></i>
+                <span>{{ _('surveys.results.export_pdf') }}</span>
+            </a>
+            {% if can_edit|default(true) %}
             <a href="{{ url_for('surveys.edit', survey_id=survey.id) }}" class="btn mod-pill-btn mod-pill-btn--accent">
-
-                <i class="bi bi-pencil"></i> {{ _('surveys.index.edit') }}
-
+                <i class="bi bi-pencil" aria-hidden="true"></i>
+                <span>{{ _('surveys.index.edit') }}</span>
             </a>
-
+            {% endif %}
         </div>
-
     </header>
 
-
-
     <div class="surveys-workspace-body surveys-workspace-body--scroll">
-
-        <p class="text-muted small mb-3">{{ _('surveys.results.title') }}</p>
-
-
-
-        <div class="row g-3 mb-4">
-
-            <div class="col-md-4">
-
-                <div class="surveys-stat-card">
-
-                    <div class="surveys-stat-value">{{ summary.total_submitted }}</div>
-
-                    <div class="surveys-stat-label">{{ _('surveys.results.total_submitted') }}</div>
-
-                </div>
-
+        <div class="surveys-results-container">
+            <div class="surveys-editor-notice mb-3" role="note">
+                <i class="bi {{ 'bi-incognito' if is_anon else 'bi-person-check' }} flex-shrink-0" aria-hidden="true"></i>
+                <span>{{ _('surveys.results.anonymous_mode') if is_anon else _('surveys.results.identified_mode') }}</span>
             </div>
 
-            <div class="col-md-4">
-
-                <div class="surveys-stat-card">
-
-                    <div class="surveys-stat-value">{{ summary.completion_rate }}%</div>
-
-                    <div class="surveys-stat-label">{{ _('surveys.results.completion_rate') }}</div>
-
+            <div class="row g-3 mb-4">
+                <div class="col-12 col-sm-4">
+                    <div class="surveys-stat-card">
+                        <div class="surveys-stat-value">{{ summary.total_submitted }}</div>
+                        <div class="surveys-stat-label">{{ _('surveys.results.total_submitted') }}</div>
+                    </div>
                 </div>
-
+                <div class="col-6 col-sm-4">
+                    <div class="surveys-stat-card">
+                        <div class="surveys-stat-value">{{ summary.completion_rate }}%</div>
+                        <div class="surveys-stat-label">{{ _('surveys.results.completion_rate') }}</div>
+                    </div>
+                </div>
+                <div class="col-6 col-sm-4">
+                    <div class="surveys-stat-card">
+                        <div class="surveys-stat-value">{{ summary.total_started }}</div>
+                        <div class="surveys-stat-label">{{ _('surveys.results.total_started') }}</div>
+                    </div>
+                </div>
             </div>
 
-            <div class="col-md-4">
-
-                <div class="surveys-stat-card">
-
-                    <div class="surveys-stat-value">{{ summary.total_started }}</div>
-
-                    <div class="surveys-stat-label">{{ _('surveys.results.total_started') }}</div>
-
+            <div class="surveys-results-toolbar mb-3">
+                <div class="surveys-segmented-group" role="tablist" aria-label="{{ _('surveys.results.title') }}">
+                    <button type="button"
+                            class="surveys-segmented-btn is-active"
+                            role="tab"
+                            aria-selected="true"
+                            data-results-tab="summary">
+                        <i class="bi bi-pie-chart" aria-hidden="true"></i>
+                        <span>{{ _('surveys.results.tab_summary') }}</span>
+                    </button>
+                    <button type="button"
+                            class="surveys-segmented-btn"
+                            role="tab"
+                            aria-selected="false"
+                            data-results-tab="responses">
+                        <i class="bi bi-list-ul" aria-hidden="true"></i>
+                        <span>{{ _('surveys.results.tab_responses') }} ({{ submitted_responses|length }})</span>
+                    </button>
                 </div>
 
+                <div class="surveys-segmented-group" id="globalChartModeGroup" role="group" aria-label="{{ _('surveys.results.pie_chart') }}">
+                    <button type="button" class="surveys-segmented-btn is-active" data-global-chart-mode="pie" aria-pressed="true">
+                        <i class="bi bi-pie-chart-fill" aria-hidden="true"></i>
+                        <span>{{ _('surveys.results.chart_pie') }}</span>
+                    </button>
+                    <button type="button" class="surveys-segmented-btn" data-global-chart-mode="bar" aria-pressed="false">
+                        <i class="bi bi-bar-chart-fill" aria-hidden="true"></i>
+                        <span>{{ _('surveys.results.chart_bar') }}</span>
+                    </button>
+                    <button type="button" class="surveys-segmented-btn" data-global-chart-mode="list" aria-pressed="false">
+                        <i class="bi bi-list-task" aria-hidden="true"></i>
+                        <span>{{ _('surveys.results.chart_list') }}</span>
+                    </button>
+                </div>
             </div>
 
+            <section id="resultsTabSummary" data-results-panel="summary">
+                {% from 'surveys/_result_chart.html' import surveys_result_chart %}
+                {% for stat in summary.question_stats %}
+                <article class="surveys-result-widget mb-3" data-question-stat-card>
+                    <div class="surveys-result-widget__head">
+                        <div class="min-width-0">
+                            <h2 class="h6 mb-1">{{ stat.label }}</h2>
+                            <p class="text-muted small mb-0">{{ _('surveys.results.answered', count=stat.answered_count, total=stat.response_count) }}</p>
+                        </div>
+                        {% if stat.distribution %}
+                        <div class="surveys-segmented-group surveys-segmented-group--sm" role="group" aria-label="{{ stat.label }}">
+                            <button type="button" class="surveys-segmented-btn is-active" data-local-chart-mode="pie" title="{{ _('surveys.results.chart_pie') }}" aria-pressed="true">
+                                <i class="bi bi-pie-chart" aria-hidden="true"></i>
+                                <span class="d-none d-md-inline">{{ _('surveys.results.chart_pie') }}</span>
+                            </button>
+                            <button type="button" class="surveys-segmented-btn" data-local-chart-mode="bar" title="{{ _('surveys.results.chart_bar') }}" aria-pressed="false">
+                                <i class="bi bi-bar-chart" aria-hidden="true"></i>
+                                <span class="d-none d-md-inline">{{ _('surveys.results.chart_bar') }}</span>
+                            </button>
+                            <button type="button" class="surveys-segmented-btn" data-local-chart-mode="list" title="{{ _('surveys.results.chart_list') }}" aria-pressed="false">
+                                <i class="bi bi-list-ul" aria-hidden="true"></i>
+                                <span class="d-none d-md-inline">{{ _('surveys.results.chart_list') }}</span>
+                            </button>
+                        </div>
+                        {% endif %}
+                    </div>
+                    <div class="mt-3">
+                        {{ surveys_result_chart(stat, survey.id) }}
+                    </div>
+                </article>
+                {% else %}
+                <div class="mod-empty-state py-4">{{ _('surveys.results.no_responses') }}</div>
+                {% endfor %}
+            </section>
+
+            <section id="resultsTabResponses" class="d-none" data-results-panel="responses">
+                <div class="mod-list-table-wrap surveys-responses-table-wrap">
+                    <table class="table mod-list-table align-middle mb-0">
+                        <thead>
+                            <tr>
+                                <th scope="col">#</th>
+                                {% if not is_anon %}
+                                <th scope="col">{{ _('surveys.results.participant') }}</th>
+                                <th scope="col" class="d-none d-md-table-cell">{{ _('surveys.results.email') }}</th>
+                                {% endif %}
+                                <th scope="col">{{ _('surveys.results.submitted_at') }}</th>
+                                <th scope="col" class="text-end">{{ _('common.actions') }}</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for resp in submitted_responses %}
+                            <tr class="mod-list-row">
+                                <td class="fw-medium">
+                                    {% if is_anon %}
+                                    {{ _('surveys.results.anonymous_response', num=loop.index) }}
+                                    {% else %}
+                                    #{{ resp.id }}
+                                    {% endif %}
+                                </td>
+                                {% if not is_anon %}
+                                {% set meta = (response_meta or {}).get(resp.id) if response_meta is defined else none %}
+                                <td>
+                                    {% if meta and meta.respondent_label %}
+                                    {{ meta.respondent_label }}
+                                    {% elif resp.user %}
+                                    {{ resp.user.full_name or resp.user.guest_username or resp.user.email or _('surveys.results.guest') }}
+                                    {% elif resp.respondent_email %}
+                                    {{ resp.respondent_email }}
+                                    {% else %}
+                                    {{ _('surveys.results.guest') }}
+                                    {% endif %}
+                                </td>
+                                <td class="d-none d-md-table-cell text-muted">
+                                    {% if meta and meta.email is defined %}
+                                    {{ meta.email or '—' }}
+                                    {% else %}
+                                    {{ resp.respondent_email or (resp.user.email if resp.user else '—') }}
+                                    {% endif %}
+                                </td>
+                                {% endif %}
+                                <td class="text-muted">
+                                    {{ resp.submitted_at.strftime('%d.%m.%Y %H:%M') if resp.submitted_at else '—' }}
+                                </td>
+                                <td class="text-end">
+                                    <a href="{{ url_for('surveys.result_detail', survey_id=survey.id, response_id=resp.id) }}" class="btn btn-sm mod-pill-btn mod-pill-btn--outline">
+                                        {{ _('surveys.results.view') }}
+                                    </a>
+                                </td>
+                            </tr>
+                            {% else %}
+                            <tr>
+                                <td colspan="{{ 3 if is_anon else 5 }}" class="text-muted text-center py-4">
+                                    {{ _('surveys.results.no_responses') }}
+                                </td>
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </section>
         </div>
-
-
-
-        <h2 class="h5 mb-3">{{ _('surveys.results.by_question') }}</h2>
-
-        {% from 'surveys/_result_chart.html' import surveys_result_chart %}
-
-        {% for stat in summary.question_stats %}
-
-        <div class="surveys-result-widget mb-3">
-
-            <h3 class="h6">{{ stat.label }}</h3>
-
-            <p class="text-muted small">{{ _('surveys.results.answered', count=stat.answered_count, total=stat.response_count) }}</p>
-
-            {{ surveys_result_chart(stat) }}
-
-        </div>
-
-        {% endfor %}
-
-
-
-        <h2 class="h5 mt-4 mb-3">{{ _('surveys.results.all_responses') }}</h2>
-
-        <div class="table-responsive">
-
-            <table class="table table-sm align-middle">
-
-                <thead>
-
-                    <tr>
-
-                        <th>ID</th>
-
-                        <th>{{ _('surveys.results.email') }}</th>
-
-                        <th>{{ _('surveys.results.submitted_at') }}</th>
-
-                        <th></th>
-
-                    </tr>
-
-                </thead>
-
-                <tbody>
-
-                    {% for resp in responses if resp.status == 'submitted' %}
-
-                    <tr>
-
-                        <td>{{ resp.id }}</td>
-
-                        <td>{{ resp.respondent_email or '—' }}</td>
-
-                        <td>{{ resp.submitted_at.strftime('%d.%m.%Y %H:%M') if resp.submitted_at else '—' }}</td>
-
-                        <td>
-
-                            <a href="{{ url_for('surveys.result_detail', survey_id=survey.id, response_id=resp.id) }}" class="btn btn-sm btn-outline-primary mod-pill-btn">{{ _('surveys.results.view') }}</a>
-
-                        </td>
-
-                    </tr>
-
-                    {% else %}
-
-                    <tr><td colspan="4" class="text-muted">{{ _('surveys.results.no_responses') }}</td></tr>
-
-                    {% endfor %}
-
-                </tbody>
-
-            </table>
-
-        </div>
-
     </div>
-
 </div>
-
 {% endblock %}
 
+{% block extra_js %}
+<script src="{{ url_for('static', filename='js/survey_results.js') }}"></script>
+{% endblock %}

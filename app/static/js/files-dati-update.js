@@ -1118,26 +1118,38 @@
             const anchors = document.querySelectorAll(`.mod-presence-anchor[data-presence-file="${fileId}"]`);
             anchors.forEach(anchor => {
                 const stack = document.createElement('span');
-                stack.className = 'files-presence-stack';
+                stack.className = 'files-presence-stack pt-avatar-stack';
                 const names = users.map(u => u.display_name).filter(Boolean);
                 stack.title = names.join(', ');
                 stack.setAttribute('aria-label', names.length
                     ? ('Aktuell im Dokument: ' + names.join(', '))
                     : 'Aktuell im Dokument');
                 users.slice(0, 4).forEach(u => {
-                    const av = document.createElement('span');
-                    av.className = 'files-presence-avatar';
-                    av.title = u.display_name || '';
-                    if (u.avatar_url) {
-                        av.innerHTML = `<img src="${escapeHtml(u.avatar_url)}" alt="">`;
+                    if (window.PrismateamsAvatar) {
+                        const tmp = document.createElement('span');
+                        tmp.innerHTML = window.PrismateamsAvatar.renderHtml({
+                            name: u.display_name || '',
+                            initials: u.initials,
+                            imageUrl: u.avatar_url || '',
+                            size: 24,
+                            title: u.display_name || ''
+                        });
+                        if (tmp.firstElementChild) stack.appendChild(tmp.firstElementChild);
                     } else {
-                        av.textContent = u.initials || '?';
+                        const av = document.createElement('span');
+                        av.className = 'files-presence-avatar';
+                        av.title = u.display_name || '';
+                        if (u.avatar_url) {
+                            av.innerHTML = `<img src="${escapeHtml(u.avatar_url)}" alt="">`;
+                        } else {
+                            av.textContent = u.initials || '?';
+                        }
+                        stack.appendChild(av);
                     }
-                    stack.appendChild(av);
                 });
                 if (users.length > 4) {
                     const more = document.createElement('span');
-                    more.className = 'files-presence-avatar files-presence-avatar--more';
+                    more.className = 'pt-avatar pt-avatar--24 pt-avatar--more';
                     more.textContent = '+' + (users.length - 4);
                     more.title = names.slice(4).join(', ');
                     stack.appendChild(more);

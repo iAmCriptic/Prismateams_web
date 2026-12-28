@@ -249,7 +249,7 @@
             <div class="d-flex align-items-start">
                 {{ email_color_dot(email.color_dot, 'email-item-color-dot') }}
                 <div class="email-avatar me-3 flex-shrink-0">
-                    <div class="avatar-circle {% if variant == 'mobile' %}avatar-circle-mobile{% endif %}">{{ email.sender|email_sender_initials }}</div>
+                    <div class="avatar-circle {% if variant == 'mobile' %}avatar-circle-mobile{% endif %} pt-avatar pt-avatar--40" style="background-color: {{ avatar_color(email.sender|decode_email_header) }};">{{ email.sender|email_sender_initials }}</div>
                 </div>
                 <div class="flex-grow-1 min-width-0">
                     <div class="d-flex align-items-center gap-2 mb-1 flex-wrap">

@@ -107,7 +107,7 @@
 </div>
 
 <!-- Terminübersicht -->
-<div id="listView" class="calendar-view {% if av == 'list' %}calendar-view--active{% endif %}" {% if av != 'list' %}style="display: none;"{% endif %}>
+<div id="listView" class="calendar-view {% if av == 'list' %}calendar-view--active{% endif %}" data-list-loaded="{{ '1' if av == 'list' else '0' }}" {% if av != 'list' %}style="display: none;"{% endif %}>
     <h1 class="h4 mb-3 calendar-list-title">{{ _('calendar.index.heading') }}</h1>
     {% if events %}
     <div class="list-group">
@@ -215,8 +215,11 @@
 const CAL_I18N = {{ i18n_ns('calendar', 'index')|tojson }};
 const CAL_MULTI = {{ calendar_multi_enabled|tojson }};
 const CAL_PERSONAL_ID = {{ (sc.personal.id if sc and sc.personal else (sc.public.id if sc and sc.public else (sc.teams[0].id if sc and sc.teams else none)))|tojson }};
+const CURRENT_USER_ID = {{ (current_user.id if current_user and current_user.is_authenticated else 0)|tojson }};
 const CAL_SELECTED_IDS = {{ selected_calendar_ids|tojson }};
-const CAL_STORAGE_KEY = 'pt_calendar_selected_ids';
+const CAL_STORAGE_KEY = `pt_calendar_selected_ids_${CURRENT_USER_ID}`;
+const CAL_LEGACY_STORAGE_KEY = 'pt_calendar_selected_ids';
+const CAL_FOLDERS_STORAGE_KEY = `pt_calendar_folders_${CURRENT_USER_ID}`;
 const CURRENT_LANG = "{{ current_language }}";
 const LOCALE_MAP = { "de": "de-DE", "en": "en-US", "es": "es-ES", "pt": "pt-PT", "ru": "ru-RU" };
 
@@ -331,6 +334,12 @@ function persistSelectedCalendars() {
 function reloadWithCalendars(ids) {
     const url = new URL(window.location.href);
     url.searchParams.set('calendars', ids.join(','));
+    if (typeof window.ptCalendarRefreshActiveView === 'function') {
+        window.history.replaceState({}, '', url.toString());
+        if (window.ptCalendarRefreshActiveView()) {
+            return;
+        }
+    }
     window.location.href = url.toString();
 }
 
@@ -448,19 +457,88 @@ document.addEventListener('DOMContentLoaded', function() {
     if (CAL_MULTI) {
         const personalId = CAL_PERSONAL_ID;
         function syncChecksFromStorage() {
-            let ids = CAL_SELECTED_IDS;
-            try {
-                const raw = localStorage.getItem(CAL_STORAGE_KEY);
-                if (raw) {
-                    const parsed = JSON.parse(raw);
-                    if (Array.isArray(parsed) && parsed.length) ids = parsed.map(Number);
-                }
-            } catch (e) {}
+            const urlHasCalendars = new URLSearchParams(window.location.search).has('calendars');
+            const availableIds = new Set(
+                Array.from(document.querySelectorAll('#calendarSidebarNav .calendar-visibility-check'))
+                    .map(cb => parseInt(cb.value, 10))
+                    .filter(Boolean)
+            );
+            let ids = CAL_SELECTED_IDS.filter(id => availableIds.has(Number(id)));
+            if (urlHasCalendars && ids.length) {
+                try {
+                    localStorage.setItem(CAL_STORAGE_KEY, JSON.stringify(ids));
+                    document.cookie = 'pt_calendar_selected_ids=' + encodeURIComponent(ids.join(',')) + '; path=/; max-age=31536000; SameSite=Lax';
+                } catch (e) {}
+            } else {
+                try {
+                    const raw = localStorage.getItem(CAL_STORAGE_KEY) || localStorage.getItem(CAL_LEGACY_STORAGE_KEY);
+                    if (raw) {
+                        const parsed = JSON.parse(raw);
+                        if (Array.isArray(parsed)) {
+                            const valid = [...new Set(parsed.map(Number))].filter(id => availableIds.has(id));
+                            if (valid.length) {
+                                ids = valid;
+                                localStorage.setItem(CAL_STORAGE_KEY, JSON.stringify(ids));
+                                document.cookie = 'pt_calendar_selected_ids=' + encodeURIComponent(ids.join(',')) + '; path=/; max-age=31536000; SameSite=Lax';
+                            }
+                        }
+                    }
+                } catch (e) {}
+            }
+            if (!ids.length && availableIds.size) {
+                ids = personalId && availableIds.has(personalId) ? [personalId] : [Array.from(availableIds)[0]];
+            }
             document.querySelectorAll('.calendar-visibility-check').forEach(cb => {
                 cb.checked = ids.includes(parseInt(cb.value, 10));
             });
         }
         syncChecksFromStorage();
+
+        function readFolderStates() {
+            try {
+                const raw = localStorage.getItem(CAL_FOLDERS_STORAGE_KEY);
+                const parsed = raw ? JSON.parse(raw) : {};
+                return parsed && typeof parsed === 'object' ? parsed : {};
+            } catch (e) {
+                return {};
+            }
+        }
+
+        function writeFolderState(folderKey, isOpen) {
+            if (!folderKey) return;
+            try {
+                const state = readFolderStates();
+                state[folderKey] = !!isOpen;
+                localStorage.setItem(CAL_FOLDERS_STORAGE_KEY, JSON.stringify(state));
+            } catch (e) {}
+        }
+
+        function setFolderOpenState(folderEl, isOpen) {
+            if (!folderEl) return;
+            const collapseEl = folderEl.querySelector('.collapse');
+            const btnEl = folderEl.querySelector('.calendar-sidebar-folder-btn');
+            if (collapseEl) {
+                collapseEl.classList.toggle('show', !!isOpen);
+            }
+            if (btnEl) {
+                btnEl.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+                btnEl.classList.toggle('collapsed', !isOpen);
+            }
+        }
+
+        function applySavedFolderStates(root) {
+            if (!root) return;
+            const state = readFolderStates();
+            root.querySelectorAll('.calendar-sidebar-folder-wrap[data-calendar-folder]').forEach(folder => {
+                const key = folder.dataset.calendarFolder;
+                if (key && Object.prototype.hasOwnProperty.call(state, key)) {
+                    setFolderOpenState(folder, state[key] !== false);
+                }
+            });
+        }
+
+        const desktopNav = document.getElementById('calendarSidebarNav');
+        applySavedFolderStates(desktopNav);
 
         document.querySelectorAll('#calendarSidebarNav .calendar-visibility-check').forEach(cb => {
             cb.addEventListener('change', function() {
@@ -483,7 +561,6 @@ document.addEventListener('DOMContentLoaded', function() {
 
         // Setup mobile sidebar clone first
         const mobileNav = document.getElementById('calendarMobileNavBody');
-        const desktopNav = document.getElementById('calendarSidebarNav');
         if (mobileNav && desktopNav) {
             mobileNav.innerHTML = desktopNav.innerHTML;
             mobileNav.querySelectorAll('[id]').forEach(el => { el.id = el.id + '_m'; });
@@ -508,6 +585,31 @@ document.addEventListener('DOMContentLoaded', function() {
                 });
             });
         }
+
+        function bindFolderPersistence(root, counterpartRoot) {
+            if (!root) return;
+            root.querySelectorAll('.calendar-sidebar-folder-wrap[data-calendar-folder]').forEach(folder => {
+                const key = folder.dataset.calendarFolder;
+                const collapseEl = folder.querySelector('.collapse');
+                if (!key || !collapseEl) return;
+                const onToggle = (isOpen) => {
+                    const activeSearch = (
+                        (document.getElementById('calendarSearchFilterDesktop') && document.getElementById('calendarSearchFilterDesktop').value.trim()) ||
+                        (document.getElementById('calendarSearchFilterMobile') && document.getElementById('calendarSearchFilterMobile').value.trim())
+                    );
+                    if (activeSearch) return;
+                    writeFolderState(key, isOpen);
+                    if (counterpartRoot) {
+                        const peer = counterpartRoot.querySelector(`.calendar-sidebar-folder-wrap[data-calendar-folder="${key}"]`);
+                        setFolderOpenState(peer, isOpen);
+                    }
+                };
+                collapseEl.addEventListener('shown.bs.collapse', () => onToggle(true));
+                collapseEl.addEventListener('hidden.bs.collapse', () => onToggle(false));
+            });
+        }
+        bindFolderPersistence(desktopNav, mobileNav);
+        bindFolderPersistence(mobileNav, desktopNav);
 
         // Unified calendar search across both desktop and mobile sidebars
         const searchDesktop = document.getElementById('calendarSearchFilterDesktop');
@@ -694,7 +796,22 @@ document.addEventListener('DOMContentLoaded', function() {
         if (viewKey === 'month') updateCalendar();
         else if (viewKey === 'week') generateWeekView();
         else if (viewKey === 'day') generateDayView();
+        else if (viewKey === 'list' && listView && listView.dataset.listLoaded !== '1') {
+            try {
+                localStorage.setItem('pt_calendar_active_view', 'list');
+                document.cookie = 'pt_calendar_view=list; path=/; max-age=31536000; SameSite=Lax';
+            } catch (e) {}
+            const url = new URL(window.location.href);
+            url.searchParams.set('view', 'list');
+            window.location.href = url.toString();
+        }
     }
+
+    window.ptCalendarRefreshActiveView = function() {
+        if (currentViewKey === 'list') return false;
+        refreshViewContent(currentViewKey);
+        return true;
+    };
 
     function switchView(viewKey, options) {
         const opts = options || {};

@@ -357,9 +357,12 @@ def admin_email_settings():
             save_rspamd_config_from_form(request.form)
 
         db.session.commit()
+        from app.utils.system_settings_cache import invalidate_system_settings_cache
+        invalidate_system_settings_cache()
         try:
-            from app.blueprints.email.scheduler import wake_email_sync_scheduler
-            wake_email_sync_scheduler()
+            from app.blueprints.email.scheduler import start_email_sync, wake_email_sync_scheduler
+            start_email_sync(current_app._get_current_object())
+            wake_email_sync_scheduler(current_app._get_current_object())
         except Exception:
             pass
         redirect_ep = 'settings.admin_email_module' if request.form.get('return_to') == 'module' else 'settings.admin_email_settings'

@@ -57,6 +57,7 @@ MIN_EMAIL_SYNC_INTERVAL_MINUTES = 15
 MAX_EMAIL_SYNC_INTERVAL_MINUTES = 60
 LOCK_WAIT_SECONDS = 30
 LOCK_BUSY_RETRY_SECONDS = 60
+WAKEUP_POLL_SECONDS = 15
 
 sync_thread = None
 _sync_started = False
@@ -66,9 +67,66 @@ _leader_heartbeat_stop = threading.Event()
 _sync_wakeup_event = threading.Event()
 
 
-def wake_email_sync_scheduler():
-    """Weckt den Scheduler sofort (z. B. nach Änderung des Sync-Intervalls)."""
+def _wakeup_marker_path(app=None):
+    """Pfad zur Cross-Worker-Wakeup-Markerdatei im instance/locks-Verzeichnis."""
+    from pathlib import Path
+    instance_path = None
+    if app is not None:
+        instance_path = getattr(app, 'instance_path', None)
+    if not instance_path:
+        try:
+            from flask import has_app_context
+            if has_app_context() and current_app:
+                instance_path = current_app.instance_path
+        except Exception:
+            pass
+    if not instance_path:
+        return None
+    return Path(instance_path) / 'locks' / 'email_sync.wakeup'
+
+
+def _read_wakeup_token(marker_path) -> int:
+    """Liest den aktuellen Wakeup-Token (mtime_ns) oder 0 falls nicht vorhanden."""
+    if marker_path is None:
+        return 0
+    try:
+        return marker_path.stat().st_mtime_ns
+    except OSError:
+        return 0
+
+
+def wake_email_sync_scheduler(app=None):
+    """Weckt den Scheduler sofort über Worker-Grenzen hinweg (z. B. nach Intervall-Änderung)."""
+    marker_path = _wakeup_marker_path(app)
+    if marker_path is not None:
+        try:
+            marker_path.parent.mkdir(parents=True, exist_ok=True)
+            marker_path.write_text(str(time.time()), encoding='utf-8')
+        except OSError as exc:
+            logger.debug("Konnte Wakeup-Marker nicht schreiben: %s", exc)
     _sync_wakeup_event.set()
+
+
+def _wait_for_next_cycle(app, sleep_seconds: int) -> None:
+    """Wartet bis zum nächsten Zyklus; reagiert auf Cross-Worker-Wakeups."""
+    # Test-Kompatibilität: Wenn _sync_wakeup_event durch einen Fake ersetzt wurde,
+    # direkt einen einzelnen wait()-Aufruf ausführen.
+    if not isinstance(_sync_wakeup_event, threading.Event):
+        _sync_wakeup_event.wait(timeout=sleep_seconds)
+        _sync_wakeup_event.clear()
+        return
+
+    marker_path = _wakeup_marker_path(app)
+    initial_token = _read_wakeup_token(marker_path)
+    remaining = max(0, float(sleep_seconds))
+    while remaining > 0:
+        step = min(float(WAKEUP_POLL_SECONDS), remaining)
+        if _sync_wakeup_event.wait(timeout=step):
+            _sync_wakeup_event.clear()
+            return
+        if _read_wakeup_token(marker_path) != initial_token:
+            return
+        remaining -= step
 
 
 def _email_sync_interval_seconds():
@@ -147,8 +205,7 @@ def email_sync_scheduler(app):
                 sleep_seconds = wait_seconds
             else:
                 sleep_seconds = LOCK_BUSY_RETRY_SECONDS
-            _sync_wakeup_event.wait(timeout=sleep_seconds)
-            _sync_wakeup_event.clear()
+            _wait_for_next_cycle(app, sleep_seconds)
     finally:
         _sync_started = False
         _leader_heartbeat_stop.set()
@@ -176,12 +233,6 @@ def _leader_heartbeat_loop():
 def start_email_sync(app):
     """Start the background email synchronization thread (nur ein Worker = Leader)."""
     global sync_thread, _sync_started, _email_sync_leader
-
-    with app.app_context():
-        from app.utils.common import is_module_enabled
-        if not is_module_enabled('module_email'):
-            logger.info("module_email deaktiviert — E-Mail-Sync-Scheduler startet nicht")
-            return
 
     # Prüfe zuerst, ob bereits ein Thread mit diesem Namen läuft (auch nach Reload)
     existing_threads = [t for t in threading.enumerate() if t.name == "email-sync-scheduler" and t.is_alive()]

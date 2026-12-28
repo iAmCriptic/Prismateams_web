@@ -47,7 +47,7 @@ class CalendarEvent(db.Model):
     title = db.Column(db.String(200), nullable=False)
     description = db.Column(db.Text, nullable=True)
     start_time = db.Column(db.DateTime, nullable=False, index=True)
-    end_time = db.Column(db.DateTime, nullable=False)
+    end_time = db.Column(db.DateTime, nullable=False, index=True)
     location = db.Column(db.String(255), nullable=True)
     event_color = db.Column(db.String(7), nullable=False, default='#0d6efd')
     
@@ -58,12 +58,12 @@ class CalendarEvent(db.Model):
     calendar_id = db.Column(db.Integer, db.ForeignKey('calendars.id'), nullable=True, index=True)
     
     # Wiederkehrende Termine
-    recurrence_type = db.Column(db.String(20), default='none', nullable=False)  # 'none', 'daily', 'weekly', 'monthly', 'yearly'
+    recurrence_type = db.Column(db.String(20), default='none', nullable=False, index=True)  # 'none', 'daily', 'weekly', 'monthly', 'yearly'
     recurrence_end_date = db.Column(db.DateTime, nullable=True)
     recurrence_interval = db.Column(db.Integer, default=1, nullable=False)  # z.B. alle 2 Wochen
     recurrence_days = db.Column(db.String(50), nullable=True)  # Wochentage für wöchentliche Wiederholung (z.B. "1,3,5" für Mo,Mi,Fr)
-    parent_event_id = db.Column(db.Integer, db.ForeignKey('calendar_events.id'), nullable=True)
-    is_recurring_instance = db.Column(db.Boolean, default=False, nullable=False)
+    parent_event_id = db.Column(db.Integer, db.ForeignKey('calendar_events.id'), nullable=True, index=True)
+    is_recurring_instance = db.Column(db.Boolean, default=False, nullable=False, index=True)
     recurrence_sequence = db.Column(db.Integer, nullable=True)  # Sequenznummer für Instanzen
     
     # Öffentliche iCal-Feeds
@@ -71,7 +71,7 @@ class CalendarEvent(db.Model):
     is_public = db.Column(db.Boolean, default=False, nullable=False)
     
     # Buchungsmodul-Integration
-    booking_request_id = db.Column(db.Integer, db.ForeignKey('booking_requests.id'), nullable=True)
+    booking_request_id = db.Column(db.Integer, db.ForeignKey('booking_requests.id'), nullable=True, index=True)
 
     # Inbound-Sync (externe Kalender-URLs / Nextcloud CalDAV)
     sync_source_id = db.Column(db.Integer, db.ForeignKey('calendar_sync_sources.id'), nullable=True, index=True)
@@ -89,6 +89,7 @@ class CalendarEvent(db.Model):
 
     __table_args__ = (
         db.UniqueConstraint('sync_source_id', 'ical_uid', name='unique_sync_source_ical_uid'),
+        db.Index('ix_calendar_events_cal_start_end', 'calendar_id', 'start_time', 'end_time'),
     )
     
     def __repr__(self):
@@ -105,7 +106,7 @@ class EventParticipant(db.Model):
     
     id = db.Column(db.Integer, primary_key=True)
     event_id = db.Column(db.Integer, db.ForeignKey('calendar_events.id'), nullable=False)
-    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False)
+    user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=False, index=True)
     status = db.Column(db.String(20), default='pending', nullable=False)  # pending, accepted, declined, removed
     responded_at = db.Column(db.DateTime, nullable=True)
     

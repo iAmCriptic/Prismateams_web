@@ -241,3 +241,107 @@ def test_rspamd_fallback_proxy_requires_admin_and_forwards_ui(app, client):
     assert b'Rspamd' in resp.data
     assert resp.headers.get('X-Frame-Options') != 'DENY'
     assert mock_req.call_args.kwargs['url'] == 'http://127.0.0.1:11334/'
+
+
+def test_sync_and_backfill_scan_all_inbox_emails_with_rspamd(app):
+    from app.blueprints.email.folder_sync import FolderFetch, upsert_folder_emails
+    from app.utils.email_sync_index import FolderSyncIndex
+    from app.utils.rspamd import scan_unscanned_emails_for_mailbox
+
+    _enable_email_module()
+    db.session.add_all([
+        SystemSettings(key='rspamd_enabled', value='True'),
+        SystemSettings(key='rspamd_main_mailbox_enabled', value='True'),
+        SystemSettings(key='rspamd_auto_move', value='True'),
+        SystemSettings(key='rspamd_url', value='http://127.0.0.1:11334'),
+        EmailFolder(name='INBOX', display_name='Posteingang', folder_type='standard', is_system=True),
+        EmailFolder(name='Spam', display_name='Spam', folder_type='standard', is_system=True),
+    ])
+
+    mb_on = Mailbox(name='mb_on', display_name='MB On', mailbox_type='team', rspamd_enabled=True, is_active=True)
+    mb_off = Mailbox(name='mb_off', display_name='MB Off', mailbox_type='team', rspamd_enabled=False, is_active=True)
+    db.session.add_all([mb_on, mb_off])
+    db.session.flush()
+
+    # is_rspamd_enabled_for_mailbox supports None, Mailbox instance, and int mailbox_id
+    assert is_rspamd_enabled_for_mailbox(None) is True
+    assert is_rspamd_enabled_for_mailbox(mb_on.id) is True
+    assert is_rspamd_enabled_for_mailbox(mb_off.id) is False
+
+    # Existing unscanned email in main mailbox INBOX
+    existing_ham = EmailMessage(
+        message_id='<existing-ham@example.org>',
+        subject='Existing Ham',
+        sender='friend@example.org',
+        recipients='me@example.org',
+        body_text='Hello there',
+        folder='INBOX',
+        mailbox_id=None,
+        rspamd_scanned=False,
+        received_at=datetime.utcnow(),
+    )
+    db.session.add(existing_ham)
+    db.session.commit()
+
+    # 1. New email synced via upsert_folder_emails (main mailbox, mailbox_id=None)
+    raw_spam = (
+        b'From: spammer@bad.example\r\n'
+        b'To: me@example.org\r\n'
+        b'Subject: Free Prize\r\n'
+        b'Message-ID: <new-spam@bad.example>\r\n'
+        b'\r\n'
+        b'Click here to claim!'
+    )
+
+    class FakeConn:
+        def uid(self, cmd, seq, *args):
+            return 'OK', [(b'1 (UID 101)',)]
+
+        def fetch(self, seq, what):
+            if 'FLAGS' in what:
+                return 'OK', [b'1 (FLAGS ())']
+            return 'OK', [(b'1 (BODY[] {100})', raw_spam)]
+
+    fetched = FolderFetch(
+        all_seq_numbers=[b'1'],
+        seq_to_uid={'1': '101'},
+        highest_uid=101,
+        emails_to_process=[b'1'],
+        sync_index=FolderSyncIndex('INBOX', None),
+        seq_to_seen={b'1': False},
+    )
+    stats = {
+        'new_emails': 0,
+        'updated_emails': 0,
+        'moved_emails': 0,
+        'deleted_emails': 0,
+        'skipped_emails': 0,
+        'errors': 0,
+        'new_unread_inbox_ids': [],
+    }
+
+    spam_resp = MagicMock(status_code=200, content=b'{"score":9.2,"required_score":6.0,"action":"add header"}')
+    spam_resp.json.return_value = {'score': 9.2, 'required_score': 6.0, 'action': 'add header'}
+
+    with patch('app.utils.rspamd.requests.post', return_value=spam_resp) as mock_post, \
+         patch('app.blueprints.email.imap_client.imap_move_message', return_value={'success': True}):
+        upsert_folder_emails(FakeConn(), 'INBOX', None, fetched, stats)
+
+    synced_spam = EmailMessage.query.filter_by(message_id='<new-spam@bad.example>').first()
+    assert synced_spam is not None
+    assert synced_spam.rspamd_scanned is True
+    assert synced_spam.folder == 'Spam'
+    assert stats['moved_emails'] == 1
+    assert mock_post.call_args.kwargs['data'] == raw_spam
+
+    # 2. Backfill scan scans existing unscanned email in main mailbox INBOX
+    ham_resp = MagicMock(status_code=200, content=b'{"score":0.1,"required_score":6.0,"action":"no action"}')
+    ham_resp.json.return_value = {'score': 0.1, 'required_score': 6.0, 'action': 'no action'}
+
+    with patch('app.utils.rspamd.requests.post', return_value=ham_resp):
+        res_backfill = scan_unscanned_emails_for_mailbox(mailbox_id=None, folder_name='INBOX')
+        res_second = scan_unscanned_emails_for_mailbox(mailbox_id=None, folder_name='INBOX')
+
+    assert res_backfill == {'scanned': 1, 'spam': 0, 'moved': 0}
+    assert res_second == {'scanned': 0, 'spam': 0, 'moved': 0}
+    assert db.session.get(EmailMessage, existing_ham.id).rspamd_scanned is True

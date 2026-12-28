@@ -138,6 +138,7 @@ def export_surveys_bundle() -> Dict:
             "visibility": s.visibility,
             "team_name": lookup_team_name(s.team_id) if s.team_id else None,
             "is_active": s.is_active,
+            "is_anonymous": bool(getattr(s, "is_anonymous", False)),
             "is_publicly_fillable": s.is_publicly_fillable,
             "public_token": s.public_token,
             "layout_mode": s.layout_mode,

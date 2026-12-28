@@ -25,6 +25,20 @@ def register_calendar_routes(api_bp, require_api_auth):
         if not has_module_access(current_user, "module_calendar"):
             return jsonify({"error": "Keine Berechtigung"}), 403
         multi = is_calendar_multi_enabled()
+        base_filters = []
+        raw_start = request.args.get('start')
+        raw_end = request.args.get('end')
+        if raw_start:
+            try:
+                base_filters.append(CalendarEvent.end_time >= datetime.fromisoformat(raw_start))
+            except ValueError:
+                pass
+        if raw_end:
+            try:
+                base_filters.append(CalendarEvent.start_time <= datetime.fromisoformat(raw_end))
+            except ValueError:
+                pass
+
         if multi:
             default = default_calendar_for_user(current_user)
             default_ids = [default.id] if default else []
@@ -32,18 +46,25 @@ def register_calendar_routes(api_bp, require_api_auth):
                 request.args.get('calendars'),
                 default_ids=default_ids,
             ) or default_ids
-            events = (
-                events_query_for_calendars(current_user, selected)
+            q = (
+                events_query_for_calendars(current_user, selected, base_filters=base_filters or None)
                 .options(joinedload(CalendarEvent.creator))
                 .order_by(CalendarEvent.start_time)
-                .all()
             )
+            if not (raw_start and raw_end):
+                q = q.limit(500)
+            events = q.all()
         else:
-            events = (
-                CalendarEvent.query.options(joinedload(CalendarEvent.creator))
-                .order_by(CalendarEvent.start_time)
-                .all()
+            q = CalendarEvent.query.options(
+                joinedload(CalendarEvent.creator),
+                joinedload(CalendarEvent.calendar),
             )
+            if base_filters:
+                q = q.filter(*base_filters)
+            q = q.order_by(CalendarEvent.start_time)
+            if not (raw_start and raw_end):
+                q = q.limit(500)
+            events = [ev for ev in q.all() if can_view_event(current_user, ev)]
         by_id = participations_for_user([event.id for event in events], current_user.id)
         result = []
         for event in events:
@@ -70,7 +91,11 @@ def register_calendar_routes(api_bp, require_api_auth):
         event = CalendarEvent.query.get_or_404(event_id)
         if not can_view_event(current_user, event):
             return jsonify({"error": "Keine Berechtigung"}), 403
-        participants = EventParticipant.query.filter_by(event_id=event_id).all()
+        participants = (
+            EventParticipant.query.options(joinedload(EventParticipant.user))
+            .filter_by(event_id=event_id)
+            .all()
+        )
         return jsonify({
             "id": event.id,
             "title": event.title,
@@ -113,5 +138,5 @@ def register_calendar_routes(api_bp, require_api_auth):
                     CalendarEvent.start_time <= week_from_now,
                 ).count()
             return jsonify({"count": upcoming_count})
-        except Exception as e:
-            return jsonify({"error": str(e)}), 500
+        except Exception:
+            return jsonify({"error": "Interner Serverfehler"}), 500

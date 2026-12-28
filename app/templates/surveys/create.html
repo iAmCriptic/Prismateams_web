@@ -2,6 +2,21 @@
 
 {% block title %}{{ _('surveys.nav.create') }}{% endblock %}
 
+{% block navbar_search %}
+<form method="GET" action="{{ url_for('surveys.index') }}" class="mod-search mod-search--icon" role="search" id="surveysSearchForm">
+    <i class="bi bi-search mod-search-icon" aria-hidden="true"></i>
+    <input type="search"
+           name="q"
+           id="surveysSearchInput"
+           class="form-control mod-search-input"
+           placeholder="{{ _('surveys.index.search_placeholder') }}"
+           aria-label="{{ _('surveys.index.search_placeholder') }}"
+           autocomplete="off"
+           spellcheck="false"
+           enterkeyhint="search">
+</form>
+{% endblock %}
+
 {% block content %}
 {% from 'surveys/_sidebar.html' import surveys_sidebar_chrome, surveys_create_url with context %}
 {% set create_url = surveys_create_url() %}
@@ -33,7 +48,7 @@
         <div class="offcanvas-body pt-0">
             <nav class="mod-sidebar-nav nav flex-column gap-1 mb-2">
                 <a class="nav-link mod-nav-link" href="{{ index_url }}">
-                    <i class="bi bi-arrow-left me-2"></i>{{ _('layout.nav.back') }}
+                    <i class="bi bi-arrow-left me-2" aria-hidden="true"></i><span>{{ _('layout.nav.back') }}</span>
                 </a>
             </nav>
             {{ surveys_sidebar_chrome(id_suffix='-mobile', dismiss_offcanvas=true, include_new=false) }}
@@ -45,7 +60,7 @@
             <div class="d-flex justify-content-between align-items-center gap-2">
                 <div class="d-flex align-items-center min-width-0 gap-2">
                     <button type="button" class="btn btn-outline-secondary mod-menu-btn" data-bs-toggle="offcanvas" data-bs-target="#surveysMobileNav" aria-controls="surveysMobileNav" aria-label="{{ _('surveys.index.nav.menu') }}">
-                        <i class="bi bi-list"></i>
+                        <i class="bi bi-list" aria-hidden="true"></i>
                     </button>
                     <h1 class="h5 mb-0 text-truncate mod-mobile-title">
                         <i class="bi bi-plus-circle" aria-hidden="true"></i>
@@ -57,7 +72,7 @@
 
         <div class="surveys-form">
             <div class="surveys-form-header">
-                <a href="{{ index_url }}" class="surveys-form-back mod-back-link">
+                <a href="{{ index_url }}" class="mod-back-link mb-2">
                     <i class="bi bi-arrow-left" aria-hidden="true"></i>
                     <span>{{ _('layout.nav.back') }}</span>
                 </a>
@@ -68,6 +83,7 @@
             </div>
 
             <form method="POST" class="surveys-form-body surveys-create-form" action="{{ create_url }}">
+                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <section class="surveys-form-card" aria-labelledby="surveys-form-basics">
                     <div class="surveys-form-card-head">
                         <h2 id="surveys-form-basics" class="surveys-form-section-title">
@@ -77,13 +93,14 @@
                     </div>
                     <div class="surveys-form-fields">
                         <div class="surveys-form-field">
-                            <label for="surveyTitle" class="form-label">{{ _('surveys.create.title_label') }} <span class="text-danger">*</span></label>
+                            <label for="surveyTitle" class="form-label small fw-semibold">{{ _('surveys.create.title_label') }} <span class="text-danger">*</span></label>
                             <input type="text"
-                                   class="form-control"
+                                   class="form-control mod-pill-input"
                                    id="surveyTitle"
                                    name="title"
                                    value="{{ title|default('') }}"
                                    placeholder="{{ _('surveys.create.title_placeholder') }}"
+                                   maxlength="255"
                                    required
                                    autofocus>
                         </div>
@@ -91,14 +108,24 @@
                             {% from 'partials/visibility_select.html' import visibility_select with context %}
                             {{ visibility_select(allowed=allowed_visibilities, teams=visibility_teams, selected=selected_visibility) }}
                         </div>
+                        <div class="surveys-form-field">
+                            <div class="form-check form-switch surveys-pill-switch">
+                                <input class="form-check-input" type="checkbox" id="createIsAnonymous" name="is_anonymous" value="1" {% if is_anonymous|default(false) %}checked{% endif %}>
+                                <label class="form-check-label fw-semibold" for="createIsAnonymous">{{ _('surveys.create.anonymous_label') }}</label>
+                            </div>
+                            <p class="text-muted small mb-0 mt-1">{{ _('surveys.create.anonymous_hint') }}</p>
+                        </div>
                     </div>
                 </section>
 
                 <div class="surveys-form-actions">
-                    <button type="submit" class="btn btn-accent surveys-form-submit mod-pill-btn">
-                        <i class="bi bi-check-lg" aria-hidden="true"></i> {{ _('surveys.create.submit') }}
+                    <button type="submit" class="btn mod-pill-btn mod-pill-btn--accent surveys-form-submit">
+                        <i class="bi bi-check-lg" aria-hidden="true"></i>
+                        <span>{{ _('surveys.create.submit') }}</span>
                     </button>
-                    <a href="{{ index_url }}" class="btn btn-outline-secondary surveys-form-cancel mod-pill-btn">{{ _('common.cancel') }}</a>
+                    <a href="{{ index_url }}" class="btn mod-pill-btn mod-pill-btn--outline-muted surveys-form-cancel">
+                        <span>{{ _('common.cancel') }}</span>
+                    </a>
                 </div>
             </form>
         </div>

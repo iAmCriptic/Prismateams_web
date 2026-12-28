@@ -251,7 +251,7 @@ def folder_view(folder_name):
         ai_email_available=_is_ai_email_available(),
         ai_spam_folder=_find_spam_folder(mailbox_id),
         ai_email_batch_limit=get_email_batch_limit(),
-        is_spam_folder=(current_folder == _find_spam_folder(mailbox_id)),
+        is_spam_folder=(folder_name == _find_spam_folder(mailbox_id)),
     )
 
 

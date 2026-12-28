@@ -1076,6 +1076,12 @@ body:not(.embed-scope):not(.assessment-scope-solo) .calendar-shell.mod-shell--na
     flex-wrap: nowrap;
     overflow-x: hidden;
     overflow-y: auto;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+}
+
+.calendar-sidebar-nav::-webkit-scrollbar {
+    display: none;
 }
 
 .calendar-sidebar-nav > * {
@@ -1380,6 +1386,12 @@ body:not(.embed-scope):not(.assessment-scope-solo) .calendar-shell.mod-shell--na
     border-color: rgba(255, 255, 255, 0.12);
 }
 
+[data-oled-mode="true"] .calendar-nav-arrows,
+[data-oled-mode="true"] .calendar-view-nav .calendar-nav-arrow {
+    background: #000000;
+    border-color: #1a1a1a;
+}
+
 .calendar-nav-item {
     padding: 0.15rem 0.25rem;
 }
@@ -1574,6 +1586,11 @@ body:not(.embed-scope):not(.assessment-scope-solo) .calendar-shell.mod-shell--na
 [data-bs-theme="dark"] .calendar-view-pills {
     background: color-mix(in srgb, var(--bs-body-bg, #212529) 88%, #fff);
     border-color: rgba(255, 255, 255, 0.12);
+}
+
+[data-oled-mode="true"] .calendar-view-pills {
+    background: #000000;
+    border-color: #1a1a1a;
 }
 
 .calendar-grid--fill {

@@ -12,10 +12,13 @@ SURVEY_QUESTION_TYPES = (
     'slider',
     'single_choice',
     'multiple_choice',
+    'dropdown',
     'rating_stars',
     'file_upload',
     'date',
     'time',
+    'datetime',
+    'color',
     'url',
     'email',
 )
@@ -41,13 +44,49 @@ SURVEY_LOGIC_ACTIONS = (
 DEFAULT_SURVEY_SETTINGS = {
     'require_email_verification': False,
     'one_response_per_email': False,
+    'one_response_per_user': False,
+    'is_anonymous': False,
     'show_progress_bar': True,
     'shuffle_questions': False,
     'confirmation_message': 'Ihre Antwort wurde gespeichert.',
     'allow_edit_response': False,
     'show_submit_another_link': True,
     'disable_autosave': False,
+    'theme_color': '',
+    'starts_at': '',
+    'ends_at': '',
 }
+
+
+def _parse_schedule_datetime(value, *, end_of_day: bool = False):
+    """Parse ISO date or datetime string into a naive portal wall-time datetime."""
+    if not value:
+        return None
+    if isinstance(value, datetime):
+        from app.utils.common import as_portal_wall_time
+        return as_portal_wall_time(value)
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    if len(text) == 10:
+        try:
+            dt = datetime.strptime(text, '%Y-%m-%d')
+            return dt.replace(hour=23, minute=59, second=59) if end_of_day else dt
+        except ValueError:
+            return None
+    for fmt in ('%Y-%m-%dT%H:%M', '%Y-%m-%d %H:%M', '%Y-%m-%dT%H:%M:%S', '%Y-%m-%d %H:%M:%S'):
+        try:
+            return datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+    try:
+        parsed = datetime.fromisoformat(text.replace('Z', '+00:00'))
+        from app.utils.common import as_portal_wall_time
+        return as_portal_wall_time(parsed)
+    except ValueError:
+        return None
 
 
 class Survey(db.Model):
@@ -61,6 +100,7 @@ class Survey(db.Model):
     visibility = db.Column(db.String(20), nullable=False, default='private')
     team_id = db.Column(db.Integer, db.ForeignKey('teams.id', ondelete='SET NULL'), nullable=True, index=True)
     is_active = db.Column(db.Boolean, default=True, nullable=False)
+    is_anonymous = db.Column(db.Boolean, default=False, nullable=False)
     is_publicly_fillable = db.Column(db.Boolean, default=False, nullable=False)
     public_token = db.Column(db.String(64), unique=True, nullable=True, index=True)
     layout_mode = db.Column(db.String(20), nullable=False, default='scroll')
@@ -88,21 +128,58 @@ class Survey(db.Model):
     )
 
     def get_settings(self):
-        if not self.settings_json:
-            return dict(DEFAULT_SURVEY_SETTINGS)
-        try:
-            data = json.loads(self.settings_json)
-            merged = dict(DEFAULT_SURVEY_SETTINGS)
-            merged.update(data)
-            return merged
-        except (TypeError, ValueError):
-            return dict(DEFAULT_SURVEY_SETTINGS)
+        merged = dict(DEFAULT_SURVEY_SETTINGS)
+        if self.settings_json:
+            try:
+                data = json.loads(self.settings_json)
+                if isinstance(data, dict):
+                    merged.update(data)
+            except (TypeError, ValueError):
+                pass
+        merged['is_anonymous'] = bool(self.is_anonymous)
+        return merged
 
     def set_settings(self, data):
         merged = dict(DEFAULT_SURVEY_SETTINGS)
         if data:
             merged.update(data)
+            if (
+                'is_anonymous' in data
+                and data is not DEFAULT_SURVEY_SETTINGS
+                and data['is_anonymous'] is not None
+            ):
+                self.is_anonymous = bool(data['is_anonymous'])
+        merged['is_anonymous'] = bool(self.is_anonymous)
         self.settings_json = json.dumps(merged)
+
+    def has_submitted_responses(self) -> bool:
+        if not self.id:
+            return False
+        return (
+            db.session.query(SurveyResponse.id)
+            .filter_by(survey_id=self.id, status='submitted')
+            .limit(1)
+            .first()
+            is not None
+        )
+
+    def is_within_schedule(self, now: datetime | None = None) -> tuple[bool, str | None]:
+        from app.utils.common import as_portal_wall_time, portal_now_naive
+
+        settings = self.get_settings()
+        current = as_portal_wall_time(now) if now is not None else portal_now_naive()
+        start_dt = _parse_schedule_datetime(settings.get('starts_at'), end_of_day=False)
+        end_dt = _parse_schedule_datetime(settings.get('ends_at'), end_of_day=True)
+        if start_dt is not None and current < start_dt:
+            return False, 'not_started'
+        if end_dt is not None and current > end_dt:
+            return False, 'ended'
+        return True, None
+
+    def is_open_for_responses(self, now: datetime | None = None) -> tuple[bool, str | None]:
+        if not self.is_active:
+            return False, 'inactive'
+        return self.is_within_schedule(now=now)
 
     def ensure_public_token(self):
         if not self.public_token:

@@ -59,9 +59,8 @@ def _acquire_and_start_background_jobs(app, lock_dir):
         files_enabled = is_module_enabled('module_files')
         booking_enabled = is_module_enabled('module_booking')
 
-    # PERF-01: E-Mail-Sync nur wenn Modul adminseitig aktiv
-    if email_enabled:
-        start_email_sync(app)
+    # PERF-01: E-Mail-Sync-Scheduler auf dem Leader starten (bleibt idle, falls Modul deaktiviert)
+    start_email_sync(app)
 
     from app.tasks.notification_scheduler import start_notification_scheduler
     start_notification_scheduler(app)

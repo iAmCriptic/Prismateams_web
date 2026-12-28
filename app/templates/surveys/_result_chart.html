@@ -1,76 +1,160 @@
-{% macro surveys_result_chart(stat) %}
-{% if stat.chart_type == 'pie' and stat.pie_segments %}
-<div class="surveys-chart surveys-chart--pie">
-    <div class="surveys-pie-wrap">
-        <div class="surveys-pie" style="background: conic-gradient({{ stat.pie_gradient }});" role="img" aria-label="{{ _('surveys.results.pie_chart') }}"></div>
-    </div>
-    <ul class="surveys-pie-legend list-unstyled mb-0">
-        {% for seg in stat.pie_segments %}
-        <li class="surveys-pie-legend-item">
-            <span class="surveys-pie-swatch" style="background: {{ seg.color }};"></span>
-            <span class="surveys-pie-legend-label">{{ seg.label }}</span>
-            <span class="surveys-pie-legend-value">{{ seg.count }} ({{ seg.percent }}%)</span>
-        </li>
-        {% endfor %}
-    </ul>
-</div>
+{% macro surveys_result_chart(stat, survey_id=none) %}
+{% set palette = ['#3b82f6', '#8b5cf6', '#ec4899', '#f97316', '#eab308', '#22c55e', '#14b8a6', '#6366f1'] %}
+{% set dist = stat.distribution|default([]) %}
 
-{% elif stat.chart_type == 'bar' and stat.distribution %}
-<div class="surveys-chart surveys-chart--bar">
-    <div class="surveys-bar-chart">
-        {% for item in stat.distribution %}
-        <div class="surveys-bar-row">
-            <span class="surveys-bar-label">{{ item.label }}</span>
-            <div class="surveys-bar-track">
-                <div class="surveys-bar-fill" style="width: {{ item.percent }}%"></div>
-            </div>
-            <span class="surveys-bar-count">{{ item.count }} ({{ item.percent }}%)</span>
-        </div>
-        {% endfor %}
-    </div>
-</div>
-
-{% elif stat.chart_type == 'stars_avg' and stat.average is defined %}
-<div class="surveys-chart surveys-chart--avg">
+{% if stat.average is defined %}
+<div class="surveys-chart surveys-chart--avg mb-3">
     <div class="surveys-avg-display">
-        <div class="surveys-avg-value">{{ '%.1f'|format(stat.average) }}</div>
+        <div class="surveys-avg-value">{{ '%.1f'|format(stat.average) if stat.type == 'rating_stars' else stat.average }}</div>
+        {% if stat.type == 'rating_stars' %}
         <div class="surveys-avg-stars" aria-hidden="true">
-            {% set max_stars = stat.max_stars|default(5) %}
+            {% set max_stars = stat.max_stars|default(5)|int %}
             {% set rounded = (stat.average + 0.5)|int %}
             {% for i in range(1, max_stars + 1) %}
             <i class="bi {% if i <= rounded %}bi-star-fill{% else %}bi-star{% endif %}"></i>
             {% endfor %}
         </div>
-        <div class="surveys-avg-caption">{{ _('surveys.results.avg') }} · {{ _('surveys.results.of_max', max=max_stars) }}</div>
-    </div>
-</div>
-
-{% elif stat.chart_type == 'slider_avg' and stat.average is defined %}
-<div class="surveys-chart surveys-chart--avg">
-    <div class="surveys-avg-display">
-        <div class="surveys-avg-value">{{ stat.average }}</div>
-        <div class="surveys-avg-caption">{{ _('surveys.results.avg') }}</div>
-        {% if stat.min is defined and stat.max is defined %}
-        <div class="surveys-avg-range text-muted small">{{ _('surveys.results.range') }}: {{ stat.min }} – {{ stat.max }}</div>
+        <div class="surveys-avg-caption text-muted">{{ _('surveys.results.avg') }} · {{ _('surveys.results.of_max', max=max_stars) }}</div>
+        {% else %}
+        <div class="surveys-avg-caption text-muted">
+            {{ _('surveys.results.avg') }}
+            {% if stat.median is defined %} · {{ _('surveys.results.median') }}: {{ stat.median }}{% endif %}
+            {% if stat.min is defined and stat.max is defined %} · {{ _('surveys.results.min_label') }}: {{ stat.min }} · {{ _('surveys.results.max_label') }}: {{ stat.max }}{% endif %}
+        </div>
         {% endif %}
     </div>
 </div>
+{% endif %}
 
-{% elif stat.average is defined %}
-<div class="surveys-chart surveys-chart--avg">
-    <p class="mb-0">{{ _('surveys.results.avg') }}: <strong>{{ stat.average }}</strong>
-    {% if stat.median is defined %} · {{ _('surveys.results.median') }}: {{ stat.median }}{% endif %}
-    {% if stat.min is defined %} · Min: {{ stat.min }} · Max: {{ stat.max }}{% endif %}</p>
+{% if dist %}
+{% set total_count = dist|sum(attribute='count') %}
+<div class="surveys-chart-host" data-chart-host data-chart-mode="pie">
+    {# 1. Inline SVG Pie / Donut Chart #}
+    <div class="surveys-chart-view" data-chart-view="pie">
+        <div class="surveys-chart surveys-chart--pie">
+            <div class="surveys-pie-wrap">
+                <svg class="surveys-svg-pie" viewBox="0 0 42 42" role="img" aria-label="{{ _('surveys.results.pie_chart') }}">
+                    <circle class="surveys-svg-pie__track" cx="21" cy="21" r="15.91549430918954" fill="transparent" stroke-width="6"></circle>
+                    {% set ns = namespace(offset=0.0) %}
+                    {% for item in dist %}
+                    {% set seg_pct = (100.0 * item.count / total_count) if total_count else 0.0 %}
+                    {% if seg_pct > 0 %}
+                    {% set seg_color = item.color or palette[loop.index0 % (palette|length)] %}
+                    <circle cx="21" cy="21" r="15.91549430918954"
+                            fill="transparent"
+                            stroke="{{ seg_color }}"
+                            stroke-width="6"
+                            stroke-dasharray="{{ '%.3f'|format(seg_pct) }} {{ '%.3f'|format(100.0 - seg_pct) }}"
+                            stroke-dashoffset="{{ '%.3f'|format(25.0 - ns.offset) }}">
+                        <title>{{ item.label }}: {{ item.count }} ({{ item.percent }}%)</title>
+                    </circle>
+                    {% set ns.offset = ns.offset + seg_pct %}
+                    {% endif %}
+                    {% endfor %}
+                    <text x="21" y="21" text-anchor="middle" dominant-baseline="central" class="surveys-svg-pie__total">{{ total_count }}</text>
+                </svg>
+            </div>
+            <ul class="surveys-pie-legend list-unstyled mb-0">
+                {% for item in dist %}
+                {% set seg_color = item.color or palette[loop.index0 % (palette|length)] %}
+                <li class="surveys-pie-legend-item">
+                    <span class="surveys-pie-swatch" style="background: {{ seg_color }};"></span>
+                    <span class="surveys-pie-legend-label" title="{{ item.label }}">{{ item.label }}</span>
+                    <span class="surveys-pie-legend-value">{{ item.count }} ({{ item.percent }}%)</span>
+                </li>
+                {% endfor %}
+            </ul>
+        </div>
+    </div>
+
+    {# 2. Inline SVG Vertical Column Chart (Säulendiagramm) #}
+    <div class="surveys-chart-view d-none" data-chart-view="bar">
+        {% set bar_items = dist[:12] %}
+        {% set n_bars = bar_items|length %}
+        {% set svg_w = [360, n_bars * 64 + 40]|max %}
+        {% set max_pct = (bar_items|map(attribute='percent')|max) or 100 %}
+        {% set chart_h = 110.0 %}
+        {% set base_y = 136.0 %}
+        {% set col_w = (svg_w - 40) / n_bars %}
+        {% set bar_w = [30.0, col_w * 0.56]|min %}
+        <div class="surveys-svg-bar-wrap">
+            <svg class="surveys-svg-bar" viewBox="0 0 {{ svg_w }} 184" role="img" aria-label="{{ _('surveys.results.bar_chart') }}">
+                <line x1="16" y1="26" x2="{{ svg_w - 16 }}" y2="26" class="surveys-svg-bar__grid"></line>
+                <line x1="16" y1="81" x2="{{ svg_w - 16 }}" y2="81" class="surveys-svg-bar__grid"></line>
+                <line x1="16" y1="{{ base_y }}" x2="{{ svg_w - 16 }}" y2="{{ base_y }}" class="surveys-svg-bar__axis"></line>
+                {% for item in bar_items %}
+                {% set seg_color = item.color or palette[loop.index0 % (palette|length)] %}
+                {% set bar_x = 20 + loop.index0 * col_w + (col_w - bar_w) / 2 %}
+                {% set raw_h = (item.percent / max_pct * chart_h) if max_pct else 0 %}
+                {% set bar_h = ([raw_h, 3.0]|max) if item.count > 0 else 0 %}
+                {% set bar_y = base_y - bar_h %}
+                <rect x="{{ '%.1f'|format(bar_x) }}"
+                      y="{{ '%.1f'|format(bar_y) }}"
+                      width="{{ '%.1f'|format(bar_w) }}"
+                      height="{{ '%.1f'|format(bar_h) }}"
+                      rx="4"
+                      fill="{{ seg_color }}"
+                      class="surveys-svg-bar__col">
+                    <title>{{ item.label }}: {{ item.count }} ({{ item.percent }}%)</title>
+                </rect>
+                <text x="{{ '%.1f'|format(bar_x + bar_w / 2) }}" y="{{ '%.1f'|format(bar_y - 5) }}" text-anchor="middle" class="surveys-svg-bar__val">{{ item.count }}</text>
+                <text x="{{ '%.1f'|format(bar_x + bar_w / 2) }}" y="154" text-anchor="middle" class="surveys-svg-bar__lbl">{{ item.label[:11] }}{% if item.label|length > 11 %}…{% endif %}</text>
+                <text x="{{ '%.1f'|format(bar_x + bar_w / 2) }}" y="170" text-anchor="middle" class="surveys-svg-bar__pct">{{ item.percent }}%</text>
+                {% endfor %}
+            </svg>
+        </div>
+    </div>
+
+    {# 3. Ranked Result List (Ergebnisliste) #}
+    <div class="surveys-chart-view d-none" data-chart-view="list">
+        <div class="surveys-result-list">
+            {% for item in dist %}
+            {% set seg_color = item.color or palette[loop.index0 % (palette|length)] %}
+            <div class="surveys-result-list-row">
+                <div class="surveys-result-list-label">
+                    <span class="surveys-pie-swatch" style="background: {{ seg_color }};"></span>
+                    <span class="text-truncate" title="{{ item.label }}">{{ item.label }}</span>
+                </div>
+                <div class="surveys-bar-track">
+                    <div class="surveys-bar-fill" style="width: {{ item.percent }}%; background: {{ seg_color }};"></div>
+                </div>
+                <span class="surveys-bar-count">{{ item.count }} ({{ item.percent }}%)</span>
+            </div>
+            {% endfor %}
+        </div>
+    </div>
 </div>
+{% endif %}
 
-{% elif stat.text_answers %}
-<ul class="list-unstyled mb-0 small">
+{% if stat.files %}
+<ul class="list-unstyled mb-0 surveys-file-answers-list">
+    {% for f in stat.files %}
+    <li class="surveys-file-answer-item">
+        {% if survey_id %}
+        <a href="{{ url_for('surveys.download_file', survey_id=survey_id, response_id=f.response_id, filename=f.file_path.split('/')[-1]) }}" class="text-decoration-none d-inline-flex align-items-center gap-2">
+            <i class="bi bi-paperclip" aria-hidden="true"></i>
+            <span>{{ f.label }}</span>
+        </a>
+        {% else %}
+        <span><i class="bi bi-paperclip me-1" aria-hidden="true"></i>{{ f.label }}</span>
+        {% endif %}
+    </li>
+    {% endfor %}
+</ul>
+{% endif %}
+
+{% if stat.text_answers and not dist %}
+<ul class="list-unstyled mb-0 small surveys-text-answers-list">
     {% for text in stat.text_answers[:10] %}
-    <li class="border-bottom py-1">{{ text }}</li>
+    <li class="surveys-text-answer-item">{{ text }}</li>
     {% endfor %}
     {% if stat.text_answers|length > 10 %}
-    <li class="text-muted pt-1">+ {{ stat.text_answers|length - 10 }} weitere</li>
+    <li class="text-muted pt-2">{{ _('surveys.results.more_answers', count=stat.text_answers|length - 10) }}</li>
     {% endif %}
 </ul>
+{% endif %}
+
+{% if not dist and stat.average is not defined and not stat.files and not stat.text_answers %}
+<p class="text-muted small mb-0">{{ _('surveys.results.no_answers') }}</p>
 {% endif %}
 {% endmacro %}

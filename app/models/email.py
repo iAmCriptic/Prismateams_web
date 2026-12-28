@@ -40,6 +40,7 @@ class EmailMessage(db.Model):
     last_flag_sync_at = db.Column(db.DateTime, nullable=True)
     ai_trust_score = db.Column(db.Integer, nullable=True)
     ai_trust_result_json = db.Column(db.Text, nullable=True)
+    rspamd_scanned = db.Column(db.Boolean, default=False, nullable=False)
 
     sent_by_user_id = db.Column(db.Integer, db.ForeignKey('users.id'), nullable=True)
     # NULL = globales Hauptpostfach (App-Config); sonst Multi-Postfach

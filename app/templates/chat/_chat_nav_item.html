@@ -1,4 +1,5 @@
 {# Shared chat nav list item. Expects: item, active_chat_id #}
+{% from 'macros/avatar.html' import render_avatar %}
 {% set chat = item.chat %}
 {% set is_active = active_chat_id is not none and active_chat_id == item.nav_id %}
 {% set other_user = item.other_user %}
@@ -97,19 +98,13 @@
                     <img src="{{ url_for('static', filename='img/logo.png') }}" alt="" class="chat-nav-avatar-img">
                     {% endif %}
                 {% elif chat.is_direct_message %}
-                    {% if other_user and other_user.profile_picture %}
-                    <img src="{{ url_for('settings.profile_picture', filename=other_user.profile_picture) }}" alt="" class="chat-nav-avatar-img">
-                    {% elif other_user %}
-                    <div class="chat-nav-avatar-initial">{{ other_user.full_name[0].upper() }}</div>
+                    {% if other_user %}
+                    {{ render_avatar(name=other_user.full_name, image_url=(url_for('settings.profile_picture', filename=other_user.profile_picture) if other_user.profile_picture else None), size=40) }}
                     {% else %}
-                    <div class="chat-nav-avatar-initial"><i class="bi bi-person-circle"></i></div>
+                    {{ render_avatar(name=display_name, size=40) }}
                     {% endif %}
                 {% else %}
-                    {% if chat.group_avatar %}
-                    <img src="{{ url_for('chat.serve_media', filename='avatars/' + chat.group_avatar) }}" alt="" class="chat-nav-avatar-img">
-                    {% else %}
-                    <div class="chat-nav-avatar-group"><i class="bi bi-people-fill"></i></div>
-                    {% endif %}
+                    {{ render_avatar(name=display_name, image_url=(url_for('chat.serve_media', filename='avatars/' + chat.group_avatar) if chat.group_avatar else None), is_team=True, size=40) }}
                 {% endif %}
             </div>
         </div>

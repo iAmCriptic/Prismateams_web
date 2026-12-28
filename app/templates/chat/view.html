@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% from 'macros/avatar.html' import render_avatar %}
 
 {% block title %}{{ get_chat_display_name(chat) }} - {{ _('chat.view.page_title_suffix') }}{% endblock %}
 
@@ -53,27 +54,13 @@
                     {% endif %}
                 {% elif chat.is_direct_message %}
                     {% set other_user = get_other_chat_user(chat) %}
-                    {% if other_user and other_user.profile_picture %}
-                    <img src="{{ url_for('settings.profile_picture', filename=other_user.profile_picture) }}" 
-                         class="chat-avatar rounded-circle" 
-                         alt="{{ get_chat_display_name(chat) }}">
-                    {% elif other_user %}
-                    <div class="chat-avatar chat-avatar-initial rounded-circle">{{ other_user.full_name[0].upper() }}</div>
+                    {% if other_user %}
+                    {{ render_avatar(name=other_user.full_name, image_url=(url_for('settings.profile_picture', filename=other_user.profile_picture) if other_user.profile_picture else None), size=40) }}
                     {% else %}
-                    <div class="chat-avatar chat-avatar-group">
-                        <i class="bi bi-person-circle"></i>
-                    </div>
+                    {{ render_avatar(name=get_chat_display_name(chat), size=40) }}
                     {% endif %}
                 {% else %}
-                    {% if chat.group_avatar %}
-                    <img src="{{ url_for('chat.serve_media', filename='avatars/' + chat.group_avatar) }}" 
-                         class="chat-avatar rounded-circle" 
-                         alt="{{ chat.name }}">
-                    {% else %}
-                    <div class="chat-avatar chat-avatar-group">
-                        <i class="bi bi-people-fill"></i>
-                    </div>
-                    {% endif %}
+                    {{ render_avatar(name=chat.name, image_url=(url_for('chat.serve_media', filename='avatars/' + chat.group_avatar) if chat.group_avatar else None), is_team=True, size=40) }}
                 {% endif %}
             </div>
             
@@ -81,9 +68,9 @@
                 <h2 class="chat-title">{{ get_chat_display_name(chat) }}</h2>
                 <div class="chat-members-info">
                     <span class="member-count">{{ _('chat.view.member_count').format(count=members|length) }}</span>
-                    <div class="member-avatars">
+                    <div class="member-avatars pt-avatar-stack">
                         {% for member in members[:4] %}
-                        <div class="member-avatar clickable-member" 
+                        <div class="clickable-member d-inline-flex" 
                              title="{{ member.full_name }}"
                              data-member-id="{{ member.id }}"
                              data-member-name="{{ member.full_name }}"
@@ -92,17 +79,11 @@
                              data-member-phone="{{ member.phone or '' }}"
                              data-member-picture="{{ member.profile_picture or '' }}"
                              onclick="showMemberModal(this)">
-                            {% if member.profile_picture %}
-                                <img src="{{ url_for('settings.profile_picture', filename=member.profile_picture) }}" 
-                                     alt="{{ member.full_name }}" 
-                                     class="rounded-circle">
-                            {% else %}
-                                <div class="member-avatar-initial">{{ member.full_name[0].upper() }}</div>
-                            {% endif %}
+                            {{ render_avatar(name=member.full_name, image_url=(url_for('settings.profile_picture', filename=member.profile_picture) if member.profile_picture else None), size=24) }}
                         </div>
                         {% endfor %}
                         {% if members|length > 4 %}
-                        <div class="member-avatar member-avatar-more clickable-member" 
+                        <div class="pt-avatar pt-avatar--24 pt-avatar--more clickable-member" 
                              title="{{ _('chat.view.member_more') }}"
                              onclick="showAllMembersModal()">
                             +{{ members|length - 4 }}
@@ -166,18 +147,11 @@
             {% endif %}
         {% elif chat.is_direct_message %}
             {% set other_user = get_other_chat_user(chat) %}
-            {% if other_user and other_user.profile_picture %}
-            <img src="{{ url_for('settings.profile_picture', filename=other_user.profile_picture) }}" 
-                 class="rounded-circle me-2" 
-                 style="width: 32px; height: 32px; object-fit: cover;" 
-                 alt="{{ get_chat_display_name(chat) }}">
-            {% elif other_user %}
-            <div class="chat-header-avatar-fallback me-2">
-                <span>{{ other_user.full_name[0].upper() }}</span>
-            </div>
+            {% if other_user %}
+            <span class="me-2 d-inline-flex">{{ render_avatar(name=other_user.full_name, image_url=(url_for('settings.profile_picture', filename=other_user.profile_picture) if other_user.profile_picture else None), size=32) }}</span>
             {% else %}
-            <div class="chat-header-avatar-fallback me-2">
-                <i class="bi bi-person-circle"></i>
+            <span class="me-2 d-inline-flex">{{ render_avatar(name=get_chat_display_name(chat), size=32) }}</span>
+            {% endif %}
             </div>
             {% endif %}
         {% else %}
@@ -263,13 +237,7 @@
                  data-member-picture="{{ member.profile_picture or '' }}"
                  onclick="showMemberModal(this)">
                 <div class="member-info">
-                    {% if member.profile_picture %}
-                        <img src="{{ url_for('settings.profile_picture', filename=member.profile_picture) }}" 
-                             alt="{{ member.full_name }}" 
-                             class="member-avatar-small">
-                    {% else %}
-                        <div class="member-avatar-small member-avatar-initial">{{ member.full_name[0].upper() }}</div>
-                    {% endif %}
+                    {{ render_avatar(name=member.full_name, image_url=(url_for('settings.profile_picture', filename=member.profile_picture) if member.profile_picture else None), size=32) }}
                     <div class="member-details">
                         <span class="member-name">{{ member.full_name }}</span>
                         {% if member.is_guest %}
@@ -702,13 +670,7 @@
                          data-member-picture="{{ member.profile_picture or '' }}"
                          onclick="showMemberModal(this)">
                         <div class="member-card-avatar">
-                            {% if member.profile_picture %}
-                                <img src="{{ url_for('settings.profile_picture', filename=member.profile_picture) }}" 
-                                     alt="{{ member.full_name }}" 
-                                     class="rounded-circle">
-                            {% else %}
-                                <div class="member-avatar-initial">{{ member.full_name[0].upper() }}</div>
-                            {% endif %}
+                            {{ render_avatar(name=member.full_name, image_url=(url_for('settings.profile_picture', filename=member.profile_picture) if member.profile_picture else None), size=40) }}
                         </div>
                         <div class="member-card-info">
                             <h6 class="member-card-name">

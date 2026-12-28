@@ -8,6 +8,7 @@ import threading
 
 CORE_CSS_FILES = (
     'css/base.css',
+    'css/avatar.css',
     'css/top-navbar.css',
     'css/portal-msg.css',
     'css/module-ui.css',

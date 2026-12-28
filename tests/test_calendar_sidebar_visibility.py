@@ -194,3 +194,55 @@ def test_calendar_sidebar_private_inactive(app):
         # Public and teams are listed
         assert len(sc['publics']) >= 1
         assert len(sc['teams']) == 1
+
+
+def test_guest_has_no_personal_calendar(app):
+    from app.models.calendar import Calendar
+    from app.utils.multi_calendars import (
+        create_extra_calendar,
+        get_or_create_personal_calendar,
+        list_personal_calendars,
+    )
+
+    with app.test_request_context('/calendar/'):
+        guest = User(
+            email='guest@example.com',
+            password_hash='hash',
+            first_name='Guest',
+            last_name='User',
+            is_active=True,
+            is_guest=True,
+        )
+        member = User(
+            email='member@example.com',
+            password_hash='hash',
+            first_name='Portal',
+            last_name='Member',
+            is_active=True,
+            is_guest=False,
+        )
+        db.session.add_all([guest, member])
+        db.session.commit()
+
+        _set_setting('modules_allow_public', 'true')
+        _set_setting('modules_allow_private', 'true')
+        _set_setting('modules_allow_team', 'true')
+        _set_setting('calendar_public_enabled', 'true')
+        _set_setting('calendar_personal_enabled', 'true')
+
+        assert get_or_create_personal_calendar(guest) is None
+        assert list_personal_calendars(guest) == []
+
+        cal, err = create_extra_calendar(guest, 'Guest Cal', 'personal')
+        assert cal is None
+        assert err == 'personal_disabled'
+
+        ctx = _sidebar_context(guest)
+        sc = ctx['sidebar_calendars']
+        assert sc['personal'] is None
+        assert sc['personals'] == []
+        assert Calendar.query.filter_by(calendar_type='personal', owner_id=guest.id).count() == 0
+
+        # Full portal user still gets their personal calendar
+        assert get_or_create_personal_calendar(member) is not None
+

@@ -1,9 +1,34 @@
-"""Conditional logic evaluation for surveys."""
+"""Conditional logic evaluation and answer validation for surveys."""
 
 from __future__ import annotations
 
-import json
+from datetime import datetime
+import math
+import re
 from typing import Any
+from urllib.parse import urlparse
+
+
+_HEX_COLOR_RE = re.compile(r'^#[0-9a-fA-F]{6}$')
+_EMAIL_RE = re.compile(r'^[^@\s]+@[^@\s]+\.[^@\s]+$')
+_DATE_RE = re.compile(r'^\d{4}-\d{2}-\d{2}$')
+_TIME_RE = re.compile(r'^\d{2}:\d{2}(:\d{2})?$')
+_DATETIME_RE = re.compile(r'^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?$')
+
+
+def _msg(key: str, fallback: str, **kwargs: Any) -> str:
+    try:
+        from app.utils.i18n import translate
+
+        translated = translate(key, **kwargs)
+        if translated and translated != key:
+            return translated
+    except Exception:
+        pass
+    try:
+        return fallback.format(**kwargs) if kwargs else fallback
+    except Exception:
+        return fallback
 
 
 def _normalize_answer(value: Any) -> Any:
@@ -24,13 +49,49 @@ def _answer_for_question(answers: dict, question_id: int) -> Any:
     return None
 
 
-def _coerce_numeric(value: Any):
-    if value is None or value == '':
+def _coerce_numeric(value: Any) -> float | None:
+    if value is None or value == '' or isinstance(value, bool):
         return None
     try:
-        return float(value)
+        num = float(value)
     except (TypeError, ValueError):
         return None
+    return num if math.isfinite(num) else None
+
+
+def _coerce_temporal(value: Any) -> tuple[str, datetime] | None:
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    if _DATE_RE.match(text):
+        try:
+            return ('date', datetime.strptime(text, '%Y-%m-%d'))
+        except ValueError:
+            return None
+    if _TIME_RE.match(text):
+        fmt = '%H:%M:%S' if len(text) == 8 else '%H:%M'
+        try:
+            return ('time', datetime.strptime(text, fmt))
+        except ValueError:
+            return None
+    if _DATETIME_RE.match(text):
+        normalized = text.replace(' ', 'T')
+        fmt = '%Y-%m-%dT%H:%M:%S' if len(normalized) == 19 else '%Y-%m-%dT%H:%M'
+        try:
+            return ('datetime', datetime.strptime(normalized, fmt))
+        except ValueError:
+            return None
+    return None
+
+
+def _scalar_equals(a: Any, b: Any) -> bool:
+    sa = str(a)
+    sb = str(b)
+    if _HEX_COLOR_RE.match(sa) and _HEX_COLOR_RE.match(sb):
+        return sa.lower() == sb.lower()
+    return sa == sb
 
 
 def evaluate_condition(operator: str, answer: Any, expected: Any) -> bool:
@@ -45,30 +106,36 @@ def evaluate_condition(operator: str, answer: Any, expected: Any) -> bool:
         return not evaluate_condition('is_empty', answer, expected)
 
     if operator == 'equals':
+        if answer is None:
+            return False
         if isinstance(answer, list):
-            return expected in answer
-        return str(answer) == str(expected)
+            return any(_scalar_equals(item, expected) for item in answer)
+        return _scalar_equals(answer, expected)
     if operator == 'not_equals':
         return not evaluate_condition('equals', answer, expected)
     if operator == 'contains':
-        if answer is None:
+        if answer is None or expected is None:
             return False
         if isinstance(answer, list):
             return any(str(expected) in str(item) for item in answer)
         return str(expected) in str(answer)
     if operator == 'one_of':
+        if answer is None:
+            return False
         options = expected if isinstance(expected, list) else [expected]
         if isinstance(answer, list):
-            return any(str(item) in [str(o) for o in options] for item in answer)
-        return str(answer) in [str(o) for o in options]
-    if operator == 'greater_than':
+            return any(_scalar_equals(item, opt) for item in answer for opt in options)
+        return any(_scalar_equals(answer, opt) for opt in options)
+    if operator in ('greater_than', 'less_than'):
         a_num = _coerce_numeric(answer)
         e_num = _coerce_numeric(expected)
-        return a_num is not None and e_num is not None and a_num > e_num
-    if operator == 'less_than':
-        a_num = _coerce_numeric(answer)
-        e_num = _coerce_numeric(expected)
-        return a_num is not None and e_num is not None and a_num < e_num
+        if a_num is not None and e_num is not None:
+            return a_num > e_num if operator == 'greater_than' else a_num < e_num
+        a_temp = _coerce_temporal(answer)
+        e_temp = _coerce_temporal(expected)
+        if a_temp and e_temp and a_temp[0] == e_temp[0]:
+            return a_temp[1] > e_temp[1] if operator == 'greater_than' else a_temp[1] < e_temp[1]
+        return False
     return False
 
 
@@ -88,6 +155,11 @@ def evaluate_rules(survey, answers: dict | None = None) -> dict:
     goto_page_map: dict[int, int] = {}
     skip_pages: set[int] = set()
 
+    question_page_map: dict[int, int] = {}
+    for page in survey.pages or []:
+        for question in page.questions or []:
+            question_page_map[question.id] = page.id
+
     rules = sorted(survey.logic_rules or [], key=lambda r: r.rule_order)
     for rule in rules:
         answer = _answer_for_question(answers, rule.source_question_id)
@@ -99,6 +171,8 @@ def evaluate_rules(survey, answers: dict | None = None) -> dict:
             source_page_id = None
             if rule.source_question and rule.source_question.page_id:
                 source_page_id = rule.source_question.page_id
+            elif rule.source_question_id in question_page_map:
+                source_page_id = question_page_map[rule.source_question_id]
             if source_page_id:
                 goto_page_map[source_page_id] = rule.target_page_id
         elif rule.action == 'skip_page' and rule.target_page_id:
@@ -185,6 +259,300 @@ def answers_from_request(form_data, files, questions) -> dict:
             if val is not None:
                 answers[qid] = val
     return answers
+
+
+def _allowed_option_values(question) -> set[str]:
+    cfg = question.get_config() or {}
+    options = cfg.get('options') or []
+    allowed: set[str] = set()
+    for opt in options:
+        if isinstance(opt, dict):
+            if opt.get('id') is not None and str(opt.get('id')).strip() != '':
+                allowed.add(str(opt['id']).strip())
+            if opt.get('label') is not None and str(opt.get('label')).strip() != '':
+                allowed.add(str(opt['label']).strip())
+        elif isinstance(opt, str) and opt.strip():
+            allowed.add(opt.strip())
+    return allowed
+
+
+def _finite_float(value: Any, default: float) -> float:
+    num = _coerce_numeric(value)
+    return num if num is not None else default
+
+
+def _parse_int_rating(value: Any) -> int | None:
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value
+    if isinstance(value, str):
+        text = value.strip()
+        if re.match(r'^[+-]?\d+$', text):
+            try:
+                return int(text)
+            except ValueError:
+                return None
+    return None
+
+
+def _write_back_normalized(answers: dict, question_id: int, value: Any) -> None:
+    key = str(question_id)
+    if key in answers:
+        answers[key] = value
+    elif question_id in answers:
+        answers[question_id] = value
+
+
+def validate_submitted_answers(survey, answers: dict | None) -> tuple[bool, dict[int, str]]:
+    """
+    Validate and normalize submitted survey answers for visible pages & questions.
+
+    Returns (is_valid, errors_by_question_id).
+    """
+    answers_dict = answers if isinstance(answers, dict) else {}
+    logic = evaluate_rules(survey, answers_dict)
+    hidden_pages = logic['hidden_page_ids']
+    hidden_questions = logic['hidden_question_ids']
+
+    errors: dict[int, str] = {}
+
+    for page in survey.pages or []:
+        if page.id in hidden_pages:
+            continue
+        for question in page.questions or []:
+            if question.id in hidden_questions:
+                continue
+
+            qtype = question.question_type
+            label = question.label or f'Frage {question.id}'
+            raw = _answer_for_question(answers_dict, question.id)
+
+            if qtype == 'multiple_choice':
+                if raw is None or raw == '':
+                    items: list[str] = []
+                elif isinstance(raw, list):
+                    items = [str(v).strip() for v in raw if v is not None and str(v).strip() != '']
+                elif isinstance(raw, str):
+                    stripped = raw.strip()
+                    items = [stripped] if stripped else []
+                else:
+                    errors[question.id] = _msg(
+                        'surveys.validation.invalid_choice',
+                        '„{label}“: Ungültige Auswahl.',
+                        label=label,
+                    )
+                    continue
+
+                if not items:
+                    if question.is_required:
+                        errors[question.id] = _msg(
+                            'surveys.validation.required',
+                            '„{label}“ ist erforderlich.',
+                            label=label,
+                        )
+                    continue
+
+                allowed = _allowed_option_values(question)
+                if any(item not in allowed for item in items):
+                    errors[question.id] = _msg(
+                        'surveys.validation.invalid_choice',
+                        '„{label}“: Ungültige Auswahl.',
+                        label=label,
+                    )
+                    continue
+                _write_back_normalized(answers_dict, question.id, items)
+                continue
+
+            if raw is None:
+                is_empty = True
+                val_str = ''
+            elif isinstance(raw, str):
+                val_str = raw.strip()
+                is_empty = val_str == ''
+            elif isinstance(raw, (list, dict)):
+                errors[question.id] = _msg(
+                    'surveys.validation.invalid_value',
+                    '„{label}“: Ungültiger Wert.',
+                    label=label,
+                )
+                continue
+            else:
+                val_str = str(raw).strip()
+                is_empty = val_str == ''
+
+            if is_empty:
+                if question.is_required:
+                    errors[question.id] = _msg(
+                        'surveys.validation.required',
+                        '„{label}“ ist erforderlich.',
+                        label=label,
+                    )
+                continue
+
+            if qtype == 'number':
+                num = _coerce_numeric(raw if not isinstance(raw, str) else val_str)
+                if num is None:
+                    errors[question.id] = _msg(
+                        'surveys.validation.invalid_number',
+                        '„{label}“: Bitte eine gültige Zahl eingeben.',
+                        label=label,
+                    )
+                elif isinstance(raw, str):
+                    _write_back_normalized(answers_dict, question.id, val_str)
+
+            elif qtype == 'slider':
+                cfg = question.get_config() or {}
+                min_val = _finite_float(cfg.get('min'), 0.0)
+                max_val = _finite_float(cfg.get('max'), 100.0)
+                if min_val > max_val:
+                    min_val, max_val = max_val, min_val
+                num = _coerce_numeric(raw if not isinstance(raw, str) else val_str)
+                if num is None or num < min_val or num > max_val:
+                    errors[question.id] = _msg(
+                        'surveys.validation.invalid_slider',
+                        '„{label}“: Wert muss zwischen {min_val} und {max_val} liegen.',
+                        label=label,
+                        min_val=min_val,
+                        max_val=max_val,
+                    )
+                elif isinstance(raw, str):
+                    _write_back_normalized(answers_dict, question.id, val_str)
+
+            elif qtype == 'rating_stars':
+                cfg = question.get_config() or {}
+                try:
+                    max_stars = max(1, int(cfg.get('max_stars') or 5))
+                except (TypeError, ValueError):
+                    max_stars = 5
+                rating = _parse_int_rating(raw if not isinstance(raw, str) else val_str)
+                if rating is None or rating < 1 or rating > max_stars:
+                    errors[question.id] = _msg(
+                        'surveys.validation.invalid_rating',
+                        '„{label}“: Bewertung muss zwischen 1 und {max_stars} liegen.',
+                        label=label,
+                        max_stars=max_stars,
+                    )
+                elif isinstance(raw, str):
+                    _write_back_normalized(answers_dict, question.id, str(rating))
+
+            elif qtype in ('single_choice', 'dropdown'):
+                allowed = _allowed_option_values(question)
+                if val_str not in allowed:
+                    errors[question.id] = _msg(
+                        'surveys.validation.invalid_choice',
+                        '„{label}“: Ungültige Auswahl.',
+                        label=label,
+                    )
+                elif isinstance(raw, str):
+                    _write_back_normalized(answers_dict, question.id, val_str)
+
+            elif qtype == 'email':
+                if not _EMAIL_RE.match(val_str):
+                    errors[question.id] = _msg(
+                        'surveys.validation.invalid_email',
+                        '„{label}“: Bitte eine gültige E-Mail-Adresse eingeben.',
+                        label=label,
+                    )
+                elif isinstance(raw, str):
+                    _write_back_normalized(answers_dict, question.id, val_str)
+
+            elif qtype == 'url':
+                if any(ch.isspace() for ch in val_str):
+                    errors[question.id] = _msg(
+                        'surveys.validation.invalid_url',
+                        '„{label}“: Bitte eine gültige URL (http/https) eingeben.',
+                        label=label,
+                    )
+                else:
+                    parsed = urlparse(val_str)
+                    if parsed.scheme.lower() not in ('http', 'https') or not parsed.netloc:
+                        errors[question.id] = _msg(
+                            'surveys.validation.invalid_url',
+                            '„{label}“: Bitte eine gültige URL (http/https) eingeben.',
+                            label=label,
+                        )
+                    elif isinstance(raw, str):
+                        _write_back_normalized(answers_dict, question.id, val_str)
+
+            elif qtype == 'date':
+                if not _DATE_RE.match(val_str):
+                    errors[question.id] = _msg(
+                        'surveys.validation.invalid_date',
+                        '„{label}“: Bitte ein gültiges Datum (JJJJ-MM-TT) eingeben.',
+                        label=label,
+                    )
+                else:
+                    try:
+                        datetime.strptime(val_str, '%Y-%m-%d')
+                    except ValueError:
+                        errors[question.id] = _msg(
+                            'surveys.validation.invalid_date',
+                            '„{label}“: Bitte ein gültiges Datum (JJJJ-MM-TT) eingeben.',
+                            label=label,
+                        )
+                    else:
+                        if isinstance(raw, str):
+                            _write_back_normalized(answers_dict, question.id, val_str)
+
+            elif qtype == 'time':
+                if not _TIME_RE.match(val_str):
+                    errors[question.id] = _msg(
+                        'surveys.validation.invalid_time',
+                        '„{label}“: Bitte eine gültige Uhrzeit (HH:MM) eingeben.',
+                        label=label,
+                    )
+                else:
+                    fmt = '%H:%M:%S' if len(val_str) == 8 else '%H:%M'
+                    try:
+                        datetime.strptime(val_str, fmt)
+                    except ValueError:
+                        errors[question.id] = _msg(
+                            'surveys.validation.invalid_time',
+                            '„{label}“: Bitte eine gültige Uhrzeit (HH:MM) eingeben.',
+                            label=label,
+                        )
+                    else:
+                        if isinstance(raw, str):
+                            _write_back_normalized(answers_dict, question.id, val_str)
+
+            elif qtype == 'datetime':
+                if not _DATETIME_RE.match(val_str):
+                    errors[question.id] = _msg(
+                        'surveys.validation.invalid_datetime',
+                        '„{label}“: Bitte ein gültiges Datum mit Uhrzeit eingeben.',
+                        label=label,
+                    )
+                else:
+                    normalized_dt = val_str.replace(' ', 'T')
+                    fmt = '%Y-%m-%dT%H:%M:%S' if len(normalized_dt) == 19 else '%Y-%m-%dT%H:%M'
+                    try:
+                        datetime.strptime(normalized_dt, fmt)
+                    except ValueError:
+                        errors[question.id] = _msg(
+                            'surveys.validation.invalid_datetime',
+                            '„{label}“: Bitte ein gültiges Datum mit Uhrzeit eingeben.',
+                            label=label,
+                        )
+                    else:
+                        if isinstance(raw, str):
+                            _write_back_normalized(answers_dict, question.id, normalized_dt)
+
+            elif qtype == 'color':
+                if not _HEX_COLOR_RE.match(val_str):
+                    errors[question.id] = _msg(
+                        'surveys.validation.invalid_color',
+                        '„{label}“: Bitte einen gültigen Farbwert (#RRGGBB) eingeben.',
+                        label=label,
+                    )
+                elif isinstance(raw, str):
+                    _write_back_normalized(answers_dict, question.id, val_str.lower())
+
+            else:
+                if isinstance(raw, str):
+                    _write_back_normalized(answers_dict, question.id, val_str)
+
+    return len(errors) == 0, errors
 
 
 def validate_required_answers(survey, answers: dict) -> list[str]:

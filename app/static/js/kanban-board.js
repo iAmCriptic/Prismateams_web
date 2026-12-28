@@ -107,8 +107,18 @@
   function avatarHtml(user, title) {
     if (!user) return '';
     const name = title || user.name || '';
-    const initials = user.initials || '?';
     const url = user.avatar_url || user.profile_picture || '';
+    if (window.PrismateamsAvatar) {
+      return window.PrismateamsAvatar.renderHtml({
+        name,
+        initials: user.initials,
+        imageUrl: url,
+        size: 24,
+        title: name,
+        alt: name
+      });
+    }
+    const initials = user.initials || '?';
     if (url) {
       return `<img class="kanban-avatar kanban-avatar--img" src="${esc(url)}" alt="${esc(initials)}" title="${esc(name)}" onerror="var s=document.createElement('span');s.className='kanban-avatar';s.title=this.title;s.textContent=this.alt||'?';this.replaceWith(s);">`;
     }
@@ -237,10 +247,11 @@
     } else {
       const visibleMembers = members.slice(0, maxVisible);
       const extraCount = members.length - maxVisible;
-      topbarHtml = visibleMembers.map((m) => avatarHtml(m)).join('');
+      topbarHtml = '<span class="pt-avatar-stack">' + visibleMembers.map((m) => avatarHtml(m)).join('');
       if (extraCount > 0) {
-        topbarHtml += `<span class="kanban-avatar kanban-avatar--more" title="+${extraCount} weitere Personen">+${extraCount}</span>`;
+        topbarHtml += `<span class="pt-avatar pt-avatar--24 pt-avatar--more" title="+${extraCount} weitere Personen">+${extraCount}</span>`;
       }
+      topbarHtml += '</span>';
     }
     if (board.has_public_board_share) {
       topbarHtml += `<span class="kanban-avatar kanban-avatar--globe" title="${esc(i18n.publicBoardShareActive || 'Board ist extern freigegeben')}"><i class="bi bi-globe2" aria-hidden="true"></i></span>`;

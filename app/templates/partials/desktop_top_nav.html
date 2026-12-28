@@ -1,3 +1,4 @@
+{% from 'macros/avatar.html' import render_avatar %}
 {% macro launcher_tile(item) %}
 {% set _current_key = current_nav_module.key if current_nav_module else '' %}
 <a class="module-launcher-item{% if _current_key == item.key %} is-current{% endif %}"
@@ -64,11 +65,7 @@
             aria-expanded="false"
             aria-haspopup="true"
             aria-controls="accountPopup">
-        {% if current_user.profile_picture %}
-        <img src="{{ url_for('settings.profile_picture', filename=current_user.profile_picture) }}" alt="" class="top-navbar-avatar">
-        {% else %}
-        <i class="bi bi-person-circle top-navbar-avatar-fallback"></i>
-        {% endif %}
+        {{ render_avatar(name=current_user.full_name, image_url=(url_for('settings.profile_picture', filename=current_user.profile_picture) if current_user.profile_picture else None), size=32) }}
     </button>
 </div>
 {% endmacro %}
@@ -132,11 +129,7 @@
             </button>
         </div>
         <div class="account-popup-identity">
-            {% if current_user.profile_picture %}
-            <img src="{{ url_for('settings.profile_picture', filename=current_user.profile_picture) }}" alt="" class="account-popup-photo">
-            {% else %}
-            <i class="bi bi-person-circle account-popup-photo-fallback"></i>
-            {% endif %}
+            {{ render_avatar(name=current_user.full_name, image_url=(url_for('settings.profile_picture', filename=current_user.profile_picture) if current_user.profile_picture else None), size=64, extra_class='account-popup-photo') }}
             <p class="account-popup-hello">{{ _('layout.account.greeting', name=current_user.first_name or current_user.full_name) }}</p>
             <a class="account-popup-manage" href="{{ url_for('settings.profile') }}">{{ _('layout.account.manage_profile') }}</a>
         </div>
