@@ -142,8 +142,14 @@ def run_app_startup(app):
     from app.utils.schema_init import should_run_startup_schema
     run_schema_init = should_run_startup_schema(debug=is_debug)
     run_startup_migrations = _env_flag('PRISMATEAMS_STARTUP_MIGRATIONS', False)
-    # Legacy-Name: Background-Jobs nur im „Hauptprozess“ (kein Reloader-Parent)
-    is_main_process = (werkzeug_run_main == 'true') or (not is_debug)
+    # Legacy-Name: Background-Jobs nur im „Hauptprozess“ (kein Werkzeug-Reloader-Parent;
+    # unter Gunicorn auch bei DEBUG=True starten, da kein WERKZEUG_SERVER_FD gesetzt ist).
+    is_reloader_parent = bool(
+        is_debug
+        and os.environ.get('WERKZEUG_SERVER_FD')
+        and werkzeug_run_main != 'true'
+    )
+    is_main_process = not is_reloader_parent
 
     from app.utils.startup_bootstrap import run_startup_database
     run_startup_database(

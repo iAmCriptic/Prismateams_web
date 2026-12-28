@@ -899,6 +899,19 @@ def ensure_critical_columns(db) -> None:
                     except Exception as err:
                         logger.warning("Konnte email_messages.%s nicht ergänzen: %s", col_name, err)
 
+        if inspector.has_table("email_attachments") and db.engine.dialect.name in ("mysql", "mariadb"):
+            try:
+                ea_cols = {col["name"]: col for col in inspector.get_columns("email_attachments")}
+                content_col = ea_cols.get("content")
+                if content_col is not None:
+                    type_name = str(content_col.get("type") or "").lower()
+                    if "blob" in type_name and "longblob" not in type_name:
+                        with db.engine.begin() as conn:
+                            conn.execute(text("ALTER TABLE email_attachments MODIFY COLUMN content LONGBLOB NULL"))
+                        logger.info("[OK] email_attachments.content auf LONGBLOB erweitert")
+            except Exception as err:
+                logger.warning("Konnte email_attachments.content nicht auf LONGBLOB erweitern: %s", err)
+
         if "surveys" in table_names:
             survey_cols = {col["name"] for col in inspector.get_columns("surveys")}
             if "is_anonymous" not in survey_cols:
