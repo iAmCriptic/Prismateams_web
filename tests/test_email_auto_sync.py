@@ -424,3 +424,51 @@ def test_lock_manager_does_not_unlink_when_fcntl_enabled(tmp_path):
     mock_fcntl.flock.assert_called_once()
 
 
+def test_run_app_startup_starts_background_jobs_under_gunicorn_even_with_debug_true(app_instance, monkeypatch):
+    """Under Gunicorn (no WERKZEUG_SERVER_FD), background jobs start even if DEBUG=True."""
+    from app.factory import startup as startup_mod
+
+    monkeypatch.delenv('PRISMATEAMS_SKIP_BACKGROUND_JOBS', raising=False)
+    monkeypatch.delenv('WERKZEUG_RUN_MAIN', raising=False)
+    monkeypatch.delenv('WERKZEUG_SERVER_FD', raising=False)
+    monkeypatch.setitem(app_instance.config, 'DEBUG', True)
+
+    with (
+        patch('app.utils.startup_bootstrap.run_startup_database'),
+        patch('app.utils.main_mail_config.migrate_main_mail_from_env_if_needed'),
+        patch('app.utils.webdav.mount_webdav'),
+        patch.object(startup_mod, '_start_background_jobs') as mock_bg,
+    ):
+        startup_mod.run_app_startup(app_instance)
+
+    mock_bg.assert_called_once_with(app_instance)
+
+
+def test_run_app_startup_skips_background_jobs_in_werkzeug_reloader_parent(app_instance, monkeypatch):
+    """In Werkzeug debug reloader parent (WERKZEUG_SERVER_FD set, no WERKZEUG_RUN_MAIN), skip background jobs."""
+    from app.factory import startup as startup_mod
+
+    monkeypatch.delenv('PRISMATEAMS_SKIP_BACKGROUND_JOBS', raising=False)
+    monkeypatch.delenv('WERKZEUG_RUN_MAIN', raising=False)
+    monkeypatch.setenv('WERKZEUG_SERVER_FD', '5')
+    monkeypatch.setitem(app_instance.config, 'DEBUG', True)
+
+    with (
+        patch('app.utils.startup_bootstrap.run_startup_database'),
+        patch('app.utils.main_mail_config.migrate_main_mail_from_env_if_needed'),
+        patch('app.utils.webdav.mount_webdav'),
+        patch.object(startup_mod, '_start_background_jobs') as mock_bg,
+    ):
+        startup_mod.run_app_startup(app_instance)
+
+    mock_bg.assert_not_called()
+
+
+def test_email_attachment_content_column_supports_longblob():
+    from app.models.email import EmailAttachment
+
+    col_type = EmailAttachment.__table__.c.content.type
+    assert getattr(col_type, 'length', None) == 2**32 - 1
+
+
+

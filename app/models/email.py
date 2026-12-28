@@ -73,7 +73,7 @@ class EmailAttachment(db.Model):
     filename = db.Column(db.String(500), nullable=False)  # Erweitert von 255 auf 500 für längere Dateinamen
     content_type = db.Column(db.String(100), nullable=False)
     size = db.Column(db.Integer, nullable=False)  # Size in bytes
-    content = db.Column(db.LargeBinary, nullable=True)  # File content (can be None for file storage)
+    content = db.Column(db.LargeBinary(length=2**32 - 1), nullable=True)  # File content (LONGBLOB in MySQL)
     file_path = db.Column(db.String(500), nullable=True)  # Path to file on disk
     is_inline = db.Column(db.Boolean, default=False)  # True if inline image
     content_id = db.Column(db.String(255), nullable=True)  # Content-ID for inline images

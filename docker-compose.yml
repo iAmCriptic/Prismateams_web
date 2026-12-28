@@ -234,8 +234,12 @@ services:
     profiles: ["rspamd"]
     image: ${RSPAMD_IMAGE:-rspamd/rspamd:latest}
     restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
     volumes:
       - rspamd_data:/var/lib/rspamd
+      - ./docker/rspamd/local.d:/etc/rspamd/local.d:ro
     ports:
       - "${RSPAMD_HOST_BIND:-127.0.0.1}:${RSPAMD_HOST_PORT:-11334}:11334"
     healthcheck:
