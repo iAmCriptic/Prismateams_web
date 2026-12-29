@@ -638,3 +638,181 @@ def test_folder_view_renders_without_name_error(app_instance, db_ctx):
     resp = client.get('/email/folder/INBOX.Trash?mailbox=main')
     assert resp.status_code == 200
     invalidate_system_settings_cache()
+
+
+def test_gmail_slash_folder_url_and_mobile_offcanvas_multi_mailboxes(app_instance, db_ctx):
+    from app.models.email import EmailPermission, Mailbox
+    from app.models.settings import SystemSettings
+    from app.utils.system_settings_cache import invalidate_system_settings_cache
+
+    db_ctx.session.add_all([
+        SystemSettings(key='module_email', value='true'),
+        SystemSettings(key='global_team_enabled', value='true'),
+        SystemSettings(key='email_multi_enabled', value='true'),
+    ])
+    invalidate_system_settings_cache()
+
+    user = User(
+        first_name='Gmail',
+        last_name='Tester',
+        email='gmailtester@example.com',
+        is_active=True,
+        is_admin=True,
+        has_full_access=True,
+        is_email_confirmed=True,
+    )
+    user.set_password('Secret123!@#')
+    db_ctx.session.add(user)
+    db_ctx.session.flush()
+    db_ctx.session.add(EmailPermission(user_id=user.id, can_read=True, can_send=True))
+
+    mb = Mailbox(
+        name='Gmail',
+        display_name='Gmail',
+        mailbox_type='private',
+        provider='google',
+        auth_type='oauth',
+        imap_server='imap.gmail.com',
+        imap_port=993,
+        imap_username='tester@gmail.com',
+        smtp_server='smtp.gmail.com',
+        smtp_port=587,
+        smtp_username='tester@gmail.com',
+        owner_id=user.id,
+        is_active=True,
+    )
+    db_ctx.session.add(mb)
+    db_ctx.session.flush()
+
+    db_ctx.session.add_all([
+        EmailFolder(
+            name='INBOX',
+            display_name='Posteingang',
+            folder_type='standard',
+            is_system=True,
+            separator='/',
+            mailbox_id=mb.id,
+        ),
+        EmailFolder(
+            name='[Gmail]/Papierkorb',
+            display_name='Papierkorb',
+            folder_type='standard',
+            is_system=True,
+            separator='/',
+            mailbox_id=mb.id,
+        ),
+    ])
+    db_ctx.session.commit()
+
+    client = app_instance.test_client()
+    login_resp = client.post(
+        '/login',
+        data={'email': 'gmailtester@example.com', 'password': 'Secret123!@#'},
+        follow_redirects=False,
+    )
+    assert login_resp.status_code in (200, 302)
+
+    # Both decoded slash and percent-encoded %2F must route to folder_view (not 404)
+    resp_decoded = client.get(f'/email/folder/[Gmail]/Papierkorb?mailbox={mb.id}')
+    assert resp_decoded.status_code == 200
+    resp_encoded = client.get(f'/email/folder/%5BGmail%5D%2FPapierkorb?mailbox={mb.id}')
+    assert resp_encoded.status_code == 200
+
+    # Mobile offcanvas must include both Hauptpostfach and private Gmail mailbox
+    html = resp_decoded.get_data(as_text=True)
+    offcanvas_start = html.find('id="mobileFolderMenu"')
+    offcanvas_end = html.find('class="email-layout-desktop', offcanvas_start)
+    assert offcanvas_start != -1 and offcanvas_end != -1
+    mobile_menu_html = html[offcanvas_start:offcanvas_end]
+    assert f'mailbox={mb.id}' in mobile_menu_html
+    assert 'mailbox=main' in mobile_menu_html
+    assert 'Gmail' in mobile_menu_html
+
+    invalidate_system_settings_cache()
+
+
+def test_gmail_sync_does_not_steal_inbox_emails_to_virtual_or_label_folders(db_ctx):
+    from app.blueprints.email.folder_sync import sync_emails_from_folder
+    from app.models.email import Mailbox
+
+    user = User(
+        first_name='Sync',
+        last_name='Gmail',
+        email='syncgmail@example.com',
+        is_active=True,
+        is_email_confirmed=True,
+    )
+    user.set_password('Secret123!@#')
+    db_ctx.session.add(user)
+    db_ctx.session.flush()
+
+    mb = Mailbox(
+        name='Gmail',
+        display_name='Gmail',
+        mailbox_type='private',
+        provider='google',
+        auth_type='oauth',
+        imap_server='imap.gmail.com',
+        imap_port=993,
+        imap_username='sync@gmail.com',
+        smtp_server='smtp.gmail.com',
+        smtp_port=587,
+        smtp_username='sync@gmail.com',
+        owner_id=user.id,
+        is_active=True,
+    )
+    db_ctx.session.add(mb)
+    db_ctx.session.flush()
+
+    raw_inbox = (
+        b'From: sender@example.com\r\n'
+        b'To: sync@gmail.com\r\n'
+        b'Subject: Inbox Mail\r\n'
+        b'Message-ID: <gmail-inbox-1@example.com>\r\n'
+        b'Date: Sun, 29 Nov 2026 20:00:00 +0100\r\n\r\nBody'
+    )
+
+    class FakeGmailConn:
+        def __init__(self):
+            self.current_folder = None
+
+        def select(self, folder):
+            self.current_folder = folder.strip('"')
+            return ('OK', [b'1'])
+
+        def search(self, charset, criterion):
+            return ('OK', [b'1'])
+
+        def fetch(self, seq, parts):
+            uid = '10' if self.current_folder == 'INBOX' else '200'
+            if parts == '(UID FLAGS)':
+                return ('OK', [f'1 (FLAGS () UID {uid})'.encode()])
+            if parts == '(BODY.PEEK[])':
+                return ('OK', [(b'1 (BODY[] {100}', raw_inbox), b')'])
+            if parts == '(FLAGS)':
+                return ('OK', [b'1 (FLAGS ())'])
+            return ('NO', [])
+
+        def close(self):
+            pass
+
+        def logout(self):
+            pass
+
+    conn = FakeGmailConn()
+    with (
+        patch('app.blueprints.email.folder_sync.connect_imap', return_value=conn),
+        patch('app.utils.email_counts.emit_email_unread_update'),
+    ):
+        ok, _ = sync_emails_from_folder('INBOX', mail_conn=conn, mailbox=mb)
+        assert ok is True
+        ok, _ = sync_emails_from_folder('[Gmail]/Important', mail_conn=conn, mailbox=mb)
+        assert ok is True
+        ok, _ = sync_emails_from_folder('[Gmail]/All Mail', mail_conn=conn, mailbox=mb)
+        assert ok is True
+        ok, _ = sync_emails_from_folder('Games', mail_conn=conn, mailbox=mb)
+        assert ok is True
+
+    msg = EmailMessage.query.filter_by(message_id='<gmail-inbox-1@example.com>', mailbox_id=mb.id).first()
+    assert msg is not None
+    assert msg.folder == 'INBOX'

@@ -236,6 +236,65 @@
     {% endfor %}
 {% endmacro %}
 
+{% macro mailbox_folder_groups(folder_tree, current_folder, mode='sidebar', id_prefix='Desktop') %}
+    {% if email_multi_enabled|default(false) %}
+    {% set wrap_tag = 'li' if mode == 'sidebar' else 'div' %}
+    {% set list_tag = 'ul' if mode == 'sidebar' else 'div' %}
+    <{{ wrap_tag }} class="{% if mode == 'sidebar' %}nav-item {% endif %}email-mailbox-group">
+        <a class="nav-link mod-nav-link email-mailbox-toggle {% if not active_mailbox_id %}active{% endif %}"
+           data-bs-toggle="collapse" href="#mailboxMainFolders{{ id_prefix }}" role="button"
+           aria-expanded="{{ 'true' if not active_mailbox_id else 'false' }}">
+            <i class="bi bi-chevron-down email-mailbox-chevron" aria-hidden="true"></i>
+            <i class="bi bi-inbox ms-1" aria-hidden="true"></i>
+            <span class="ms-2">{{ _('email.multi.main_mailbox') }}</span>
+        </a>
+        <div class="collapse {% if not active_mailbox_id %}show{% endif %}" id="mailboxMainFolders{{ id_prefix }}">
+            <{{ list_tag }} class="nav flex-column gap-1 ps-1">
+                {% set main_tree = (mailbox_folder_trees or {}).get('main', folder_tree if not active_mailbox_id else []) %}
+                {% if main_tree %}
+                {{ folder_tree_links(main_tree, current_folder, mode, for_mailbox_id=none, unread_counts=(mailbox_unread_counts or {}).get('main')) }}
+                {% else %}
+                {% if mode == 'sidebar' %}<li class="nav-item">{% endif %}
+                    <a href="{{ url_for('email.index', mailbox='main') }}" class="nav-link mod-nav-link email-folder-link"{% if mode == 'offcanvas' %} data-email-dismiss-offcanvas="1"{% endif %}>
+                        <i class="bi bi-inbox"></i>
+                        <span class="ms-2">INBOX</span>
+                    </a>
+                {% if mode == 'sidebar' %}</li>{% endif %}
+                {% endif %}
+            </{{ list_tag }}>
+        </div>
+    </{{ wrap_tag }}>
+    {% for mb in accessible_mailboxes|default([]) %}
+    <{{ wrap_tag }} class="{% if mode == 'sidebar' %}nav-item {% endif %}email-mailbox-group">
+        <a class="nav-link mod-nav-link email-mailbox-toggle {% if active_mailbox_id == mb.id %}active{% endif %}"
+           data-bs-toggle="collapse" href="#mailboxFolders{{ id_prefix }}{{ mb.id }}" role="button"
+           aria-expanded="{{ 'true' if active_mailbox_id == mb.id else 'false' }}">
+            <i class="bi bi-chevron-down email-mailbox-chevron" aria-hidden="true"></i>
+            <span class="d-inline-block rounded-circle ms-1" style="width:8px;height:8px;background:{{ mb.color }};"></span>
+            <span class="ms-2">{{ mb.display_name }}</span>
+        </a>
+        <div class="collapse {% if active_mailbox_id == mb.id %}show{% endif %}" id="mailboxFolders{{ id_prefix }}{{ mb.id }}">
+            <{{ list_tag }} class="nav flex-column gap-1 ps-1">
+                {% set mb_tree = (mailbox_folder_trees or {}).get(mb.id, folder_tree if active_mailbox_id == mb.id else []) %}
+                {% if mb_tree %}
+                {{ folder_tree_links(mb_tree, current_folder, mode, for_mailbox_id=mb.id, unread_counts=(mailbox_unread_counts or {}).get(mb.id)) }}
+                {% else %}
+                {% if mode == 'sidebar' %}<li class="nav-item">{% endif %}
+                    <a href="{{ url_for('email.index', mailbox=mb.id) }}" class="nav-link mod-nav-link email-folder-link"{% if mode == 'offcanvas' %} data-email-dismiss-offcanvas="1"{% endif %}>
+                        <i class="bi bi-inbox"></i>
+                        <span class="ms-2">INBOX</span>
+                    </a>
+                {% if mode == 'sidebar' %}</li>{% endif %}
+                {% endif %}
+            </{{ list_tag }}>
+        </div>
+    </{{ wrap_tag }}>
+    {% endfor %}
+    {% else %}
+    {{ folder_tree_links(folder_tree, current_folder, mode) }}
+    {% endif %}
+{% endmacro %}
+
 {% macro email_list_item(email, variant, folder_tree, current_folder) %}
 <div class="list-group-item email-item {% if not email.is_read %}fw-bold{% endif %} email-draggable"
      data-context-zone data-context-menu="dropdown"
@@ -455,7 +514,7 @@
     </div>
     <div class="offcanvas-body pt-0 d-flex flex-column">
         <nav class="nav flex-column gap-1 mod-sidebar-nav email-folder-list email-mobile-folder-nav">
-            {{ folder_tree_links(folder_tree, current_folder, 'offcanvas') }}
+            {{ mailbox_folder_groups(folder_tree, current_folder, 'offcanvas', 'Mobile') }}
         </nav>
         <div class="email-mobile-offcanvas-actions mt-3 pt-3">
             <button type="button" class="btn mod-sidebar-action w-100 justify-content-start" data-action="open-folder-create" data-folder-inline="emailFolderCreateMobile">
@@ -503,60 +562,7 @@
         {{ email_folder_create_inline('emailFolderCreateSidebar') }}
         <hr class="my-2">
         <ul class="nav flex-column gap-1 mod-sidebar-nav email-folder-list" id="emailFolderList">
-            {% if email_multi_enabled|default(false) %}
-            <li class="nav-item email-mailbox-group">
-                <a class="nav-link mod-nav-link email-mailbox-toggle {% if not active_mailbox_id %}active{% endif %}"
-                   data-bs-toggle="collapse" href="#mailboxMainFolders" role="button"
-                   aria-expanded="{{ 'true' if not active_mailbox_id else 'false' }}">
-                    <i class="bi bi-chevron-down email-mailbox-chevron" aria-hidden="true"></i>
-                    <i class="bi bi-inbox ms-1" aria-hidden="true"></i>
-                    <span class="ms-2">{{ _('email.multi.main_mailbox') }}</span>
-                </a>
-                <div class="collapse {% if not active_mailbox_id %}show{% endif %}" id="mailboxMainFolders">
-                    <ul class="nav flex-column gap-1 ps-1">
-                        {% set main_tree = (mailbox_folder_trees or {}).get('main', folder_tree if not active_mailbox_id else []) %}
-                        {% if main_tree %}
-                        {{ folder_tree_links(main_tree, current_folder, 'sidebar', for_mailbox_id=none, unread_counts=(mailbox_unread_counts or {}).get('main')) }}
-                        {% else %}
-                        <li class="nav-item">
-                            <a href="{{ url_for('email.index', mailbox='main') }}" class="nav-link mod-nav-link email-folder-link">
-                                <i class="bi bi-inbox"></i>
-                                <span class="ms-2">INBOX</span>
-                            </a>
-                        </li>
-                        {% endif %}
-                    </ul>
-                </div>
-            </li>
-            {% for mb in accessible_mailboxes|default([]) %}
-            <li class="nav-item email-mailbox-group">
-                <a class="nav-link mod-nav-link email-mailbox-toggle {% if active_mailbox_id == mb.id %}active{% endif %}"
-                   data-bs-toggle="collapse" href="#mailboxFolders{{ mb.id }}" role="button"
-                   aria-expanded="{{ 'true' if active_mailbox_id == mb.id else 'false' }}">
-                    <i class="bi bi-chevron-down email-mailbox-chevron" aria-hidden="true"></i>
-                    <span class="d-inline-block rounded-circle ms-1" style="width:8px;height:8px;background:{{ mb.color }};"></span>
-                    <span class="ms-2">{{ mb.display_name }}</span>
-                </a>
-                <div class="collapse {% if active_mailbox_id == mb.id %}show{% endif %}" id="mailboxFolders{{ mb.id }}">
-                    <ul class="nav flex-column gap-1 ps-1">
-                        {% set mb_tree = (mailbox_folder_trees or {}).get(mb.id, folder_tree if active_mailbox_id == mb.id else []) %}
-                        {% if mb_tree %}
-                        {{ folder_tree_links(mb_tree, current_folder, 'sidebar', for_mailbox_id=mb.id, unread_counts=(mailbox_unread_counts or {}).get(mb.id)) }}
-                        {% else %}
-                        <li class="nav-item">
-                            <a href="{{ url_for('email.index', mailbox=mb.id) }}" class="nav-link mod-nav-link email-folder-link">
-                                <i class="bi bi-inbox"></i>
-                                <span class="ms-2">INBOX</span>
-                            </a>
-                        </li>
-                        {% endif %}
-                    </ul>
-                </div>
-            </li>
-            {% endfor %}
-            {% else %}
-            {{ folder_tree_links(folder_tree, current_folder, 'sidebar') }}
-            {% endif %}
+            {{ mailbox_folder_groups(folder_tree, current_folder, 'sidebar', 'Desktop') }}
         </ul>
     </div>
 

@@ -23,9 +23,11 @@ from app.blueprints.email.imap_client import (
     connect_imap,
     decode_email_payload,
     decode_header_field,
+    gmail_folder_role,
     is_sent_folder,
     is_standard_mail_folder,
     sanitize_attachment_content_type,
+    strip_inbox_prefix,
     truncate_filename,
 )
 
@@ -45,6 +47,23 @@ def _empty_stats():
 def _is_inbox_folder(folder_name: str) -> bool:
     name = (folder_name or '').strip().strip('"').upper()
     return name == 'INBOX' or name.endswith('/INBOX') or name.endswith('.INBOX')
+
+
+def _is_gmail_virtual_folder(folder_name: str) -> bool:
+    """True für Gmail-Sammel-/Label-Ansichten, die Mails aus INBOX/Sent spiegeln."""
+    return gmail_folder_role(folder_name) in ('All Mail', 'Important', 'Starred')
+
+
+def _is_trash_or_spam_folder(folder_name: str) -> bool:
+    role = gmail_folder_role(folder_name)
+    if role in ('Trash', 'Spam'):
+        return True
+    stripped = strip_inbox_prefix(folder_name).strip().lower()
+    return stripped in {
+        'trash', 'deleted messages', 'deleted items', 'papierkorb',
+        'gelöschte elemente', 'gelöschte objekte', 'gelöscht', 'corbeille',
+        'spam', 'spamverdacht', 'junk', 'junk e-mail', 'junk-e-mail', 'junk email',
+    }
 
 
 @dataclass
@@ -590,6 +609,15 @@ def upsert_folder_emails(mail_conn, folder_name, mailbox_id, fetched: FolderFetc
                         else:
                             raise update_error
                 else:
+                    if not existing_by_message_id.is_deleted_imap:
+                        if _is_gmail_virtual_folder(folder_name):
+                            # Gmail-Sammelordner (All Mail / Important / Starred) dürfen Mails
+                            # nicht aus ihrem primären Ordner (z. B. INBOX) abziehen.
+                            continue
+                        if _is_inbox_folder(existing_by_message_id.folder) and not _is_trash_or_spam_folder(folder_name):
+                            # Solange die Mail noch in INBOX liegt, darf ein zusätzliches Label
+                            # (z. B. Custom-Ordner) sie nicht aus INBOX verschieben.
+                            continue
                     try:
                         existing_by_message_id.folder = folder_name
                         existing_by_message_id.imap_uid = imap_uid_str

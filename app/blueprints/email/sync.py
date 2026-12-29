@@ -414,14 +414,27 @@ def sync_emails_from_server(mailbox=None, priority_folder=None):
             folder_rows = [('INBOX', 'Posteingang')]
             logging.info("Keine Ordner in Datenbank gefunden, verwende Standard-Ordner")
 
+        from app.blueprints.email.imap_client import gmail_folder_role
+
+        def _folder_sync_order(row):
+            fname = row[0] or ''
+            upper = fname.strip().upper()
+            if upper == 'INBOX' or upper.endswith('/INBOX') or upper.endswith('.INBOX'):
+                return (1, fname)
+            if gmail_folder_role(fname) in ('All Mail', 'Important', 'Starred'):
+                return (3, fname)
+            return (2, fname)
+
         if priority_folder:
             from app.blueprints.email.mailbox import _resolve_mailbox_folder
             resolved_prio = _resolve_mailbox_folder(priority_folder, mailbox_id)
             prio_name = resolved_prio.name if resolved_prio else priority_folder
             folder_rows = sorted(
                 folder_rows,
-                key=lambda row: (0 if row[0] == prio_name else 1),
+                key=lambda row: (0 if row[0] == prio_name else 1, *_folder_sync_order(row)),
             )
+        else:
+            folder_rows = sorted(folder_rows, key=_folder_sync_order)
         
         logging.info(f"Syncing emails from {len(folder_rows)} folders: {[name for (name, _) in folder_rows]}")
         

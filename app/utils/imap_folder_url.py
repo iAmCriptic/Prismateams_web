@@ -4,11 +4,11 @@ from __future__ import annotations
 
 from urllib.parse import quote, unquote
 
-from werkzeug.routing import BaseConverter
+from werkzeug.routing import PathConverter
 
 
-class ImapFolderConverter(BaseConverter):
-    """Kodiert Ordnernamen so, dass /, & usw. ein einzelnes Path-Segment bleiben."""
+class ImapFolderConverter(PathConverter):
+    """Kodiert Ordnernamen so, dass /, & usw. auch nach WSGI-%2F-Dekodierung matchen."""
 
     def to_python(self, value: str) -> str:
         return unquote(value or '')
