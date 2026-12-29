@@ -20,10 +20,22 @@ logger = logging.getLogger(__name__)
 # Short in-process TTL cache (folder_id:remote_dir -> timestamp) to avoid redundant PROPFINDs
 _SYNC_CACHE: dict[str, float] = {}
 _SYNC_TTL_SECONDS = 5.0
+_FOLDER_SYNC_LOCKS: dict[str, threading.Lock] = {}
+_FOLDER_SYNC_LOCK_GUARD = threading.Lock()
+_ROOT_ENSURE_LOCK = threading.Lock()
 _PORTAL_SYNC_CACHE: dict[int, float] = {}
 _PORTAL_SYNC_TTL_SECONDS = 30.0
 _PORTAL_SYNC_IN_PROGRESS: set[int] = set()
 _PORTAL_SYNC_LOCK = threading.Lock()
+
+
+def _get_folder_sync_lock(cache_key: str) -> threading.Lock:
+    with _FOLDER_SYNC_LOCK_GUARD:
+        lock = _FOLDER_SYNC_LOCKS.get(cache_key)
+        if lock is None:
+            lock = threading.Lock()
+            _FOLDER_SYNC_LOCKS[cache_key] = lock
+        return lock
 
 
 def is_nextcloud_folder(folder: Folder | None) -> bool:
@@ -78,48 +90,123 @@ def ensure_nextcloud_root_folder(
 ) -> Folder:
     """Find or create the DB shadow root Folder for a Nextcloud space."""
     norm = _norm_remote(remote_path)
-    q = Folder.query.filter(
-        Folder.storage_backend == 'nextcloud',
-        Folder.space == space,
-        Folder.parent_id.is_(None),
-        Folder.deleted_at.is_(None),
-    )
-    if space == 'team' and team_id is not None:
-        q = q.filter(Folder.team_id == int(team_id), Folder.is_team_root.is_(True))
-    elif space == 'personal':
-        q = q.filter(Folder.created_by == int(user_id), Folder.is_personal_root.is_(True))
-    else:
-        q = q.filter(Folder.is_personal_root.is_(False), Folder.is_team_root.is_(False), Folder.remote_path == norm)
+    with _ROOT_ENSURE_LOCK:
+        q = Folder.query.filter(
+            Folder.storage_backend == 'nextcloud',
+            Folder.space == space,
+            Folder.parent_id.is_(None),
+            Folder.deleted_at.is_(None),
+        )
+        if space == 'team' and team_id is not None:
+            q = q.filter(Folder.team_id == int(team_id), Folder.is_team_root.is_(True))
+        elif space == 'personal':
+            q = q.filter(Folder.created_by == int(user_id), Folder.is_personal_root.is_(True))
+        else:
+            q = q.filter(Folder.is_personal_root.is_(False), Folder.is_team_root.is_(False), Folder.remote_path == norm)
 
-    root = q.first()
-    if root:
-        if root.remote_path != norm:
-            root.remote_path = norm
-            db.session.flush()
+        root = q.first()
+        if root:
+            if root.remote_path != norm:
+                root.remote_path = norm
+                db.session.flush()
+            return root
+
+        if create_remote_if_missing and norm:
+            try:
+                provider = get_portal_nextcloud_provider()
+                provider.create_folder(norm)
+            except Exception as exc:
+                logger.warning('Could not ensure Nextcloud folder %s: %s', norm, exc)
+
+        display_name = name or (norm.rsplit('/', 1)[-1] if norm else 'Nextcloud')
+        root = Folder(
+            name=display_name,
+            parent_id=None,
+            created_by=int(user_id),
+            space=space,
+            is_personal_root=(space == 'personal'),
+            is_team_root=(space == 'team'),
+            team_id=int(team_id) if (space == 'team' and team_id is not None) else None,
+            storage_backend='nextcloud',
+            remote_path=norm,
+        )
+        db.session.add(root)
+        db.session.flush()
         return root
 
-    if create_remote_if_missing and norm:
-        try:
-            provider = get_portal_nextcloud_provider()
-            provider.create_folder(norm)
-        except Exception as exc:
-            logger.warning('Could not ensure Nextcloud folder %s: %s', norm, exc)
 
-    display_name = name or (norm.rsplit('/', 1)[-1] if norm else 'Nextcloud')
-    root = Folder(
-        name=display_name,
-        parent_id=None,
-        created_by=int(user_id),
-        space=space,
-        is_personal_root=(space == 'personal'),
-        is_team_root=(space == 'team'),
-        team_id=int(team_id) if (space == 'team' and team_id is not None) else None,
-        storage_backend='nextcloud',
-        remote_path=norm,
-    )
-    db.session.add(root)
-    db.session.flush()
-    return root
+def _delete_shadow_folder_tree(folder_row: Folder) -> None:
+    for child_dir in list(folder_row.subfolders):
+        _delete_shadow_folder_tree(child_dir)
+    db.session.delete(folder_row)
+
+
+def _merge_duplicate_shadow_folders(rows: list[Folder]) -> Folder:
+    """Keep one canonical Folder row and clean up duplicate alive shadow rows."""
+    rows.sort(key=lambda f: (f.deleted_at is not None, f.id or 0))
+    canonical = rows[0]
+    dups = [r for r in rows[1:] if r.deleted_at is None]
+    if not dups:
+        return canonical
+
+    from app.models.booking import BookingRequest
+    from app.models.cloud_import import CloudImportJob
+    from app.models.event import Event
+    from app.models.file import FolderFavorite, UserFolderAccess
+
+    for dup in dups:
+        Event.query.filter(Event.folder_id == dup.id).update({'folder_id': canonical.id}, synchronize_session=False)
+        BookingRequest.query.filter(BookingRequest.folder_id == dup.id).update(
+            {'folder_id': canonical.id}, synchronize_session=False
+        )
+        CloudImportJob.query.filter(CloudImportJob.target_folder_id == dup.id).update(
+            {'target_folder_id': canonical.id}, synchronize_session=False
+        )
+        for ufa in UserFolderAccess.query.filter(UserFolderAccess.folder_id == dup.id).all():
+            exists = UserFolderAccess.query.filter_by(user_id=ufa.user_id, folder_id=canonical.id).first()
+            if exists:
+                db.session.delete(ufa)
+            else:
+                ufa.folder_id = canonical.id
+        for fav in FolderFavorite.query.filter(FolderFavorite.folder_id == dup.id).all():
+            exists = FolderFavorite.query.filter_by(user_id=fav.user_id, folder_id=canonical.id).first()
+            if exists:
+                db.session.delete(fav)
+            else:
+                fav.folder_id = canonical.id
+        _delete_shadow_folder_tree(dup)
+    return canonical
+
+
+def _merge_duplicate_shadow_files(rows: list[File]) -> File:
+    """Keep one canonical File row and clean up duplicate alive shadow rows."""
+    rows.sort(key=lambda f: (f.deleted_at is not None, f.id or 0))
+    canonical = rows[0]
+    dups = [r for r in rows[1:] if r.deleted_at is None]
+    if not dups:
+        return canonical
+
+    from app.models.file import FileEditLock, FileFavorite
+    from app.models.onlyoffice_session import OnlyOfficeSession
+
+    for dup in dups:
+        OnlyOfficeSession.query.filter(OnlyOfficeSession.file_id == dup.id).update(
+            {'file_id': canonical.id}, synchronize_session=False
+        )
+        for fav in FileFavorite.query.filter(FileFavorite.file_id == dup.id).all():
+            exists = FileFavorite.query.filter_by(user_id=fav.user_id, file_id=canonical.id).first()
+            if exists:
+                db.session.delete(fav)
+            else:
+                fav.file_id = canonical.id
+        for lock in FileEditLock.query.filter(FileEditLock.file_id == dup.id).all():
+            exists = FileEditLock.query.filter_by(file_id=canonical.id).first()
+            if exists:
+                db.session.delete(lock)
+            else:
+                lock.file_id = canonical.id
+        db.session.delete(dup)
+    return canonical
 
 
 def sync_folder_children(
@@ -133,129 +220,135 @@ def sync_folder_children(
         return
     remote_dir = _norm_remote(parent_folder.remote_path)
     cache_key = f'{parent_folder.id}:{remote_dir}'
-    now_ts = time.monotonic()
-    if not force and (now_ts - _SYNC_CACHE.get(cache_key, 0.0)) < _SYNC_TTL_SECONDS:
-        return
+    with _get_folder_sync_lock(cache_key):
+        now_ts = time.monotonic()
+        if not force and (now_ts - _SYNC_CACHE.get(cache_key, 0.0)) < _SYNC_TTL_SECONDS:
+            return
 
-    provider = get_portal_nextcloud_provider()
-    entries = provider.list_children(remote_dir)
-    _SYNC_CACHE[cache_key] = now_ts
+        provider = get_portal_nextcloud_provider()
+        entries = provider.list_children(remote_dir)
+        _SYNC_CACHE[cache_key] = time.monotonic()
 
-    existing_folders = {
-        _norm_remote(f.remote_path): f
+        folders_by_path: dict[str, list[Folder]] = {}
         for f in Folder.query.filter(
             Folder.parent_id == parent_folder.id,
             Folder.storage_backend == 'nextcloud',
-        ).all()
-        if f.remote_path is not None
-    }
-    existing_files = {
-        _norm_remote(f.remote_path): f
+        ).all():
+            if f.remote_path is not None:
+                folders_by_path.setdefault(_norm_remote(f.remote_path), []).append(f)
+
+        files_by_path: dict[str, list[File]] = {}
         for f in File.query.filter(
             File.folder_id == parent_folder.id,
             File.storage_backend == 'nextcloud',
             File.is_current.is_(True),
-        ).all()
-        if f.remote_path is not None
-    }
+        ).all():
+            if f.remote_path is not None:
+                files_by_path.setdefault(_norm_remote(f.remote_path), []).append(f)
 
-    seen_dirs: set[str] = set()
-    seen_files: set[str] = set()
+        existing_folders: dict[str, Folder] = {
+            rpath: (_merge_duplicate_shadow_folders(rows) if len(rows) > 1 else rows[0])
+            for rpath, rows in folders_by_path.items()
+        }
+        existing_files: dict[str, File] = {
+            rpath: (_merge_duplicate_shadow_files(rows) if len(rows) > 1 else rows[0])
+            for rpath, rows in files_by_path.items()
+        }
 
-    for entry in entries:
-        rpath = _norm_remote(entry.path or entry.id)
-        if not rpath:
-            continue
-        if entry.is_dir:
-            seen_dirs.add(rpath)
-            row = existing_folders.get(rpath)
-            if row is None:
-                now = datetime.utcnow()
-                row = Folder(
-                    name=entry.name,
-                    parent_id=parent_folder.id,
-                    created_by=int(user_id),
-                    space=parent_folder.space,
-                    team_id=parent_folder.team_id,
-                    storage_backend='nextcloud',
-                    remote_path=rpath,
-                    remote_etag=entry.etag or None,
-                    remote_owner=entry.owner or None,
-                    created_at=entry.created_at or now,
-                    updated_at=entry.modified_at or entry.created_at or now,
-                )
-                db.session.add(row)
+        seen_dirs: set[str] = set()
+        seen_files: set[str] = set()
+
+        for entry in entries:
+            rpath = _norm_remote(entry.path or entry.id)
+            if not rpath:
+                continue
+            if entry.is_dir:
+                seen_dirs.add(rpath)
+                row = existing_folders.get(rpath)
+                if row is None:
+                    now = datetime.utcnow()
+                    row = Folder(
+                        name=entry.name,
+                        parent_id=parent_folder.id,
+                        created_by=int(user_id),
+                        space=parent_folder.space,
+                        team_id=parent_folder.team_id,
+                        storage_backend='nextcloud',
+                        remote_path=rpath,
+                        remote_etag=entry.etag or None,
+                        remote_owner=entry.owner or None,
+                        created_at=entry.created_at or now,
+                        updated_at=entry.modified_at or entry.created_at or now,
+                    )
+                    db.session.add(row)
+                    existing_folders[rpath] = row
+                else:
+                    # Keep portal trash state untouched until permanently deleted or restored
+                    if row.name != entry.name:
+                        row.name = entry.name
+                    if entry.etag and row.remote_etag != entry.etag:
+                        row.remote_etag = entry.etag
+                    if entry.owner and row.remote_owner != entry.owner:
+                        row.remote_owner = entry.owner
+                    if entry.created_at and row.created_at != entry.created_at:
+                        row.created_at = entry.created_at
+                    if entry.modified_at and row.updated_at != entry.modified_at:
+                        row.updated_at = entry.modified_at
             else:
-                # Keep portal trash state untouched until permanently deleted or restored
-                if row.name != entry.name:
-                    row.name = entry.name
-                if entry.etag and row.remote_etag != entry.etag:
-                    row.remote_etag = entry.etag
-                if entry.owner and row.remote_owner != entry.owner:
-                    row.remote_owner = entry.owner
-                if entry.created_at and row.created_at != entry.created_at:
-                    row.created_at = entry.created_at
-                if entry.modified_at and row.updated_at != entry.modified_at:
-                    row.updated_at = entry.modified_at
-        else:
-            seen_files.add(rpath)
-            row = existing_files.get(rpath)
-            mime = entry.content_type or mimetypes.guess_type(entry.name)[0] or 'application/octet-stream'
-            if row is None:
-                now = datetime.utcnow()
-                row = File(
-                    name=entry.name,
-                    original_name=entry.name,
-                    folder_id=parent_folder.id,
-                    uploaded_by=int(user_id),
-                    file_path=f'nextcloud://{rpath}',
-                    file_size=int(entry.size or 0),
-                    mime_type=mime,
-                    version_number=1,
-                    is_current=True,
-                    space=parent_folder.space,
-                    team_id=parent_folder.team_id,
-                    storage_backend='nextcloud',
-                    remote_path=rpath,
-                    remote_etag=entry.etag or None,
-                    remote_owner=entry.owner or None,
-                    created_at=entry.created_at or now,
-                    updated_at=entry.modified_at or entry.created_at or now,
-                )
-                db.session.add(row)
-            else:
-                if row.name != entry.name:
-                    row.name = entry.name
-                    row.original_name = entry.name
-                if int(entry.size or 0) != int(row.file_size or 0):
-                    row.file_size = int(entry.size or 0)
-                if mime and row.mime_type != mime:
-                    row.mime_type = mime
-                if entry.etag and row.remote_etag != entry.etag:
-                    row.remote_etag = entry.etag
-                    if not entry.modified_at:
-                        row.updated_at = datetime.utcnow()
-                if entry.owner and row.remote_owner != entry.owner:
-                    row.remote_owner = entry.owner
-                if entry.created_at and row.created_at != entry.created_at:
-                    row.created_at = entry.created_at
-                if entry.modified_at and row.updated_at != entry.modified_at:
-                    row.updated_at = entry.modified_at
+                seen_files.add(rpath)
+                row = existing_files.get(rpath)
+                mime = entry.content_type or mimetypes.guess_type(entry.name)[0] or 'application/octet-stream'
+                if row is None:
+                    now = datetime.utcnow()
+                    row = File(
+                        name=entry.name,
+                        original_name=entry.name,
+                        folder_id=parent_folder.id,
+                        uploaded_by=int(user_id),
+                        file_path=f'nextcloud://{rpath}',
+                        file_size=int(entry.size or 0),
+                        mime_type=mime,
+                        version_number=1,
+                        is_current=True,
+                        space=parent_folder.space,
+                        team_id=parent_folder.team_id,
+                        storage_backend='nextcloud',
+                        remote_path=rpath,
+                        remote_etag=entry.etag or None,
+                        remote_owner=entry.owner or None,
+                        created_at=entry.created_at or now,
+                        updated_at=entry.modified_at or entry.created_at or now,
+                    )
+                    db.session.add(row)
+                    existing_files[rpath] = row
+                else:
+                    if row.name != entry.name:
+                        row.name = entry.name
+                        row.original_name = entry.name
+                    if int(entry.size or 0) != int(row.file_size or 0):
+                        row.file_size = int(entry.size or 0)
+                    if mime and row.mime_type != mime:
+                        row.mime_type = mime
+                    if entry.etag and row.remote_etag != entry.etag:
+                        row.remote_etag = entry.etag
+                        if not entry.modified_at:
+                            row.updated_at = datetime.utcnow()
+                    if entry.owner and row.remote_owner != entry.owner:
+                        row.remote_owner = entry.owner
+                    if entry.created_at and row.created_at != entry.created_at:
+                        row.created_at = entry.created_at
+                    if entry.modified_at and row.updated_at != entry.modified_at:
+                        row.updated_at = entry.modified_at
 
-    # Remove shadow rows that no longer exist on Nextcloud (and are not in portal trash)
-    def _delete_shadow_folder(folder_row: Folder) -> None:
-        for child_dir in list(folder_row.subfolders):
-            _delete_shadow_folder(child_dir)
-        db.session.delete(folder_row)
+        # Remove shadow rows that no longer exist on Nextcloud (and are not in portal trash)
+        for rpath, row in existing_folders.items():
+            if rpath not in seen_dirs and row.deleted_at is None:
+                _delete_shadow_folder_tree(row)
+        for rpath, row in existing_files.items():
+            if rpath not in seen_files and row.deleted_at is None:
+                db.session.delete(row)
 
-    for rpath, row in existing_folders.items():
-        if rpath not in seen_dirs and row.deleted_at is None:
-            _delete_shadow_folder(row)
-    for rpath, row in existing_files.items():
-        if rpath not in seen_files and row.deleted_at is None:
-            db.session.delete(row)
-
-    db.session.commit()
+        db.session.commit()
 
 
 def sync_accessible_nextcloud_files(
@@ -416,6 +509,14 @@ def create_nextcloud_folder(
     rpath = join_remote_path(parent_folder.remote_path, name)
     provider.create_folder(rpath)
     invalidate_sync_cache(parent_folder.remote_path)
+    existing = Folder.query.filter(
+        Folder.parent_id == parent_folder.id,
+        Folder.storage_backend == 'nextcloud',
+        Folder.remote_path == rpath,
+        Folder.deleted_at.is_(None),
+    ).first()
+    if existing is not None:
+        return existing
     folder = Folder(
         name=name,
         parent_id=parent_folder.id,

@@ -756,4 +756,77 @@ def test_kanban_portal_files_sync_and_link_nextcloud(app, client):
         assert synced_file.file_size == len(b'%PDF-1.4\nhello-updated-version')
 
 
+def test_sync_deduplicates_duplicate_shadow_folders(app):
+    """Duplicate shadow Folder rows with the same remote_path are merged on sync."""
+    from app.models.file import FolderFavorite
+    from app.utils.nextcloud_settings import upsert_nextcloud_setting
+    from app.utils.nextcloud_storage import create_nextcloud_folder
+
+    admin = _create_user('nc_dedup_admin', is_admin=True)
+    upsert_nextcloud_setting(SETTING_NC_ENABLED, 'true')
+    upsert_nextcloud_setting(SETTING_NC_MODE, 'nextcloud')
+    upsert_nextcloud_setting(SETTING_NC_PUBLIC_ENABLED, 'true')
+    upsert_nextcloud_setting(SETTING_NC_PUBLIC_PATH, '/Public')
+    upsert_nextcloud_setting(SETTING_NC_PUBLIC_ACCESS, 'all')
+    db.session.commit()
+
+    root = ensure_nextcloud_root_folder(
+        space='public',
+        user_id=admin.id,
+        remote_path='Public',
+        name='Public',
+    )
+    dup_a = Folder(
+        name='20260912_Family_Friends_Modeselektor',
+        parent_id=root.id,
+        created_by=admin.id,
+        space='public',
+        storage_backend='nextcloud',
+        remote_path='Public/20260912_Family_Friends_Modeselektor',
+    )
+    dup_b = Folder(
+        name='20260912_Family_Friends_Modeselektor',
+        parent_id=root.id,
+        created_by=admin.id,
+        space='public',
+        storage_backend='nextcloud',
+        remote_path='Public/20260912_Family_Friends_Modeselektor',
+    )
+    db.session.add_all([dup_a, dup_b])
+    db.session.flush()
+    db.session.add(FolderFavorite(user_id=admin.id, folder_id=dup_b.id))
+    db.session.commit()
+
+    fake = FakeNextcloudProvider()
+    fake.dirs.add('Public/20260912_Family_Friends_Modeselektor')
+
+    with patch('app.utils.nextcloud_storage.get_portal_nextcloud_provider', return_value=fake):
+        sync_folder_children(root, user_id=admin.id, force=True)
+
+        remaining = Folder.query.filter(
+            Folder.parent_id == root.id,
+            Folder.storage_backend == 'nextcloud',
+            Folder.remote_path == 'Public/20260912_Family_Friends_Modeselektor',
+            Folder.deleted_at.is_(None),
+        ).all()
+        assert len(remaining) == 1
+        assert remaining[0].id == dup_a.id
+        fav = FolderFavorite.query.filter_by(user_id=admin.id, folder_id=dup_a.id).first()
+        assert fav is not None
+
+        # Calling create_nextcloud_folder for an already-synced path must not create a duplicate
+        created = create_nextcloud_folder(root, '20260912_Family_Friends_Modeselektor', user_id=admin.id)
+        assert created.id == dup_a.id
+        assert (
+            Folder.query.filter(
+                Folder.parent_id == root.id,
+                Folder.storage_backend == 'nextcloud',
+                Folder.remote_path == 'Public/20260912_Family_Friends_Modeselektor',
+                Folder.deleted_at.is_(None),
+            ).count()
+            == 1
+        )
+
+
+
 
